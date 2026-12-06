@@ -140,13 +140,15 @@ _PROSPEKTFALT = (
     # Kontaktens källa (migration 203, P12): foten byggs om vid godkännandet i
     # main ur den, så den följer leadet (granskningen 2026-12-06, K1).
     "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url",
+    # Händelserna (migration 204, P9): sparas med bedömningen.
+    "handelser",
 )
 
 #: Fälten som sätts med update_prospect efter create_prospect (de är inga
 #: profilfält), och som kräver migration 203 i main.
 _KONTAKTKALLFALT = ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
 #: Fälten som inte går i create_prospects profil.
-_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", *_KONTAKTKALLFALT)
+_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", "handelser", *_KONTAKTKALLFALT)
 
 
 #: Listradens fält i en flytt. Samma kund i båda miljöerna, så
@@ -559,6 +561,15 @@ async def _importera_utkast(storage, tenant_id: str, prospect_id: str, utkast: A
     return True
 
 
+async def _bedomningen(storage, p: dict[str, Any]) -> dict[str, Any]:
+    """Bedömningens fält ur paketet. Händelserna (migration 204) tas bara med när main
+    har kolumnen; utan den hade hela leadet fallit, och händelserna går att hämta om."""
+    bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+    if "handelser" in bedomning and not await storage.har_prospektkolumn("handelser"):
+        del bedomning["handelser"]
+    return bedomning
+
+
 def _bar_kontaktens_kalla(paket: dict[str, Any]) -> bool:
     """Bär något lead i paketet en kontaktkälla (migration 203)?"""
     return any(
@@ -616,7 +627,7 @@ async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fra
     )
     # Bedömningen följer med, som i körningsflytten nedan: create_prospect tar
     # bara grundfälten, och leadet hade annars landat i main obedömt.
-    bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+    bedomning = await _bedomningen(storage, p)
     if bedomning:
         await storage.spara_bedomning(tenant_id, skapad["id"], bedomning=bedomning)
     await _satt_kontaktens_kalla(storage, tenant_id, str(skapad["id"]), p)
@@ -658,7 +669,7 @@ async def _importera_korning(storage, tenant_id: str, post: dict[str, Any], fran
             # Bedömningen följer med (2026-10-05): create_prospect tar bara
             # grundfälten, så nivå, poäng, motivering, kriterier, lägesbeskrivning
             # och webbrevisionen föll bort och leadet landade i main obedömt.
-            bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+            bedomning = await _bedomningen(storage, p)
             if bedomning:
                 await storage.spara_bedomning(tenant_id, rad["id"], bedomning=bedomning)
             await _satt_kontaktens_kalla(storage, tenant_id, str(rad["id"]), p)

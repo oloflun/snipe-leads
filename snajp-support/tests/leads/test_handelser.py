@@ -351,3 +351,60 @@ def test_utkastens_promptblock_ar_orrorda():
         text = fil.read_text(encoding="utf-8")
         if "Händelser hos bolaget" in text:
             assert fil.name in ("handelser.py", "leads_research_v2.py"), fil
+
+
+@pytest.mark.anyio
+async def test_ett_lager_utan_migration_204_faller_inte_researchen(pa, natet, monkeypatch):
+    """Koden kan nå en miljö före migrationen: händelserna lämnas ändå till researchen,
+    bara sparandet uteblir."""
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons()]}
+    storage = MemoryStorage()
+    tid, p = await _prospekt(storage)
+
+    async def saknar_kolumnen(*_a, **_k):
+        raise RuntimeError('column "handelser" of relation "prospects" does not exist')
+
+    monkeypatch.setattr(storage, "spara_bedomning", saknar_kolumnen)
+    ut = await handelser.hamta_for_prospekt(storage, tid, p)
+    assert [h["typ"] for h in ut] == ["platsannons"]
+
+
+@pytest.mark.anyio
+async def test_handelserna_foljer_med_flytten_till_main(pa, natet):
+    from app.api import admin_flytt
+
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons()]}
+    dev = MemoryStorage()
+    tid, p = await _prospekt(dev)
+    await handelser.hamta_for_prospekt(dev, tid, p)
+    paket = await admin_flytt._bygg_paket(dev, {"id": tid, "slug": "x"}, "prospekt", [str(p["id"])])
+    post = paket["poster"][0]
+    post["prospekt"][0]["company_name"] = "Exempelbolaget Main AB"
+    main = MemoryStorage()
+    mtid = (await main.list_tenants())[0]["id"]
+    ut = await admin_flytt._importera_prospekt(main, mtid, post, "development")
+    assert (await main.get_prospect(mtid, str(ut["id"])))["handelser"][0]["typ"] == "platsannons"
+
+
+@pytest.mark.anyio
+async def test_main_utan_migration_204_tar_leadet_utan_handelserna(pa, natet, monkeypatch):
+    from app.api import admin_flytt
+
+    _logg, svar = natet
+    svar["json"] = {"hits": [_annons()]}
+    dev = MemoryStorage()
+    tid, p = await _prospekt(dev)
+    await handelser.hamta_for_prospekt(dev, tid, p)
+    post = (await admin_flytt._bygg_paket(dev, {"id": tid, "slug": "x"}, "prospekt", [str(p["id"])]))["poster"][0]
+    main = MemoryStorage()
+
+    async def utan_204(namn):
+        return namn != "handelser"
+
+    monkeypatch.setattr(main, "har_prospektkolumn", utan_204)
+    mtid = (await main.list_tenants())[0]["id"]
+    ut = await admin_flytt._importera_prospekt(main, mtid, post, "development")
+    assert ut["resultat"] == "importerad"
+    assert not (await main.get_prospect(mtid, str(ut["id"]))).get("handelser")

@@ -407,7 +407,10 @@ async def hamta_for_prospekt(
             hittade += await _fran_kalla(storage, tenant_id, apify.LinkedinInlagg(sida, storage, tenant_id), bolag)
     valda = [h.som_dict() for h in _urval(hittade)]
     if valda:
-        await storage.spara_bedomning(tenant_id, str(prospekt["id"]), bedomning={"handelser": valda})
+        try:
+            await storage.spara_bedomning(tenant_id, str(prospekt["id"]), bedomning={"handelser": valda})
+        except Exception:  # noqa: BLE001 — t.ex. migration 204 inte körd: researchen får dem ändå
+            logger.exception("Händelserna gick inte att spara på prospektet.")
     return valda
 
 
