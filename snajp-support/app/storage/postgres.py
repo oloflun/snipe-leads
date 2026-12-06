@@ -1280,7 +1280,7 @@ class PostgresStorage:
         produkt: str | None = None,
         belagg: list[dict[str, Any]] | None = None,
         ursprung: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         _krav_saljfalt(slag, ursprung)
         # asyncpg kräver ett date-objekt för en date-kolumn, aldrig en sträng.
         if isinstance(giltig_till, str):
@@ -1298,6 +1298,10 @@ class PostgresStorage:
                   (tenant_id, title, content, category, embedding, source_url, giltig_till, is_placeholder,
                    slag, produkt, belagg, ursprung)
                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
+                -- Det enda unika indexet utöver nyckeln är 192:s: högst en
+                -- artikel ur webbplatsen per produkt och slag. Krocken ger
+                -- ingen rad, och metoden lämnar None.
+                on conflict do nothing
                 returning id, title, category, source_url, giltig_till, is_placeholder, slag, produkt, ursprung
                 """,
                 tenant_id,
@@ -1313,7 +1317,7 @@ class PostgresStorage:
                 _json_eller_null(belagg),
                 ursprung,
             )
-        return _row(record)
+        return _row(record) if record is not None else None
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
         """Se Storage.delete_kb_article. Ett id som inte är en uuid är en
@@ -1354,20 +1358,41 @@ class PostgresStorage:
         fel: str | None = None,
         profiler: list[str] | None = None,
         adresser: list[str] | None = None,
-    ) -> dict[str, Any]:
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 insert into ss_kb_skanningar
-                  (tenant_id, webbplats, startad_av, status, fel, klar_at, profiler, adresser)
+                  (tenant_id, webbplats, startad_av, status, fel, klar_at, profiler, adresser, fel_kod)
                 values ($1, $2, $3, $4, $5, case when $4 = 'pagar' then null else now() end,
-                        $6::jsonb, $7::jsonb)
+                        $6::jsonb, $7::jsonb, $8)
+                -- Högst en pågående per kund (det unika indexet i migration
+                -- 192). Krocken ger ingen rad, och metoden lämnar None.
+                on conflict do nothing
                 returning *
                 """,
                 tenant_id, webbplats, startad_av, status, fel,
-                _json_eller_null(profiler), _json_eller_null(adresser),
+                _json_eller_null(profiler), _json_eller_null(adresser), fel_kod,
             )
+        if record is None:
+            return None
         return _avkoda_jsonb(_row(record), *_SKANNING_JSONB)
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        async with self._scoped(tenant_id) as conn:
+            resultat = await conn.execute(
+                """
+                update ss_kb_skanningar
+                   set status = 'fel', fel = $2, fel_kod = $3, klar_at = now()
+                 where tenant_id = $1 and status = 'pagar'
+                """,
+                tenant_id, fel, fel_kod,
+            )
+        try:
+            return int(str(resultat).rsplit(" ", 1)[-1])
+        except ValueError:
+            return 0
 
     async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
         try:
@@ -1403,17 +1428,18 @@ class PostgresStorage:
         redan_fanns: int = 0,
         fel: str | None = None,
         utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
     ) -> None:
         async with self._scoped(tenant_id) as conn:
             await conn.execute(
                 """
                 update ss_kb_skanningar
                    set status = $3, sidor = $4, lasbara_sidor = $5, forslag = $6,
-                       redan_fanns = $7, fel = $8, klar_at = now(), utfall = $9::jsonb
+                       redan_fanns = $7, fel = $8, klar_at = now(), utfall = $9::jsonb, fel_kod = $10
                  where tenant_id = $1 and id = $2::uuid
                 """,
                 tenant_id, str(skanning_id), status, sidor, lasbara_sidor, forslag, redan_fanns, fel,
-                _json_eller_null(utfall),
+                _json_eller_null(utfall), fel_kod,
             )
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
@@ -6240,6 +6266,57 @@ class PostgresStorage:
             # underhålla och kan inte glömmas bort vid en miljöflytt.
             await conn.execute(
                 "delete from platform_rate_events where created_at < now() - interval '1 day'"
+            )
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        if count <= 0:
+            return 0
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                # Låset gäller transaktionen: två samtidiga reservationer för
+                # samma räknare går en i taget, så räkningen och bokföringen är
+                # en sats för den som väntar.
+                await conn.execute(
+                    "select pg_advisory_xact_lock(hashtext($1))", f"rate:{scope_kind}:{scope_id}:{kind}"
+                )
+                anvanda = await conn.fetchval(
+                    """
+                    select count(*) from platform_rate_events
+                    where scope_kind = $1 and scope_id = $2 and kind = $3 and created_at >= $4
+                    """,
+                    scope_kind, scope_id, kind, since,
+                )
+                ledigt = max(0, int(cap) - int(anvanda or 0))
+                antal = count if ledigt >= count else (0 if hela else ledigt)
+                if antal > 0:
+                    await conn.execute(
+                        """
+                        insert into platform_rate_events (scope_kind, scope_id, kind)
+                        select $1, $2, $3 from generate_series(1, $4)
+                        """,
+                        scope_kind, scope_id, kind, antal,
+                    )
+        return antal
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        if count <= 0:
+            return
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                delete from platform_rate_events
+                 where id in (
+                   select id from platform_rate_events
+                    where scope_kind = $1 and scope_id = $2 and kind = $3
+                    order by created_at desc, id desc
+                    limit $4
+                 )
+                """,
+                scope_kind, scope_id, kind, count,
             )
 
     # -- Admin: cross-tenant-läsning (Fas 6) --------------------------------

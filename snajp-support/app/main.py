@@ -192,6 +192,20 @@ async def lifespan(app: FastAPI):
         logger.info("Lagring: in-memory (demo-läge)")
     app.state.storage = storage
 
+    # Webbplatshämtningar (app/api/kb.py) körs som uppgifter i den här
+    # processen och överlever ingen omstart. En rad som står som pågående nu
+    # hålls inte av någon: den avslutas som fel med skälet, så att kunden ser
+    # vad som hände och kan starta om direkt (P7, rättning 2.7). Före det stod
+    # raden kvar och spärrade nya hämtningar i en halvtimme.
+    try:
+        from .api import kb as kb_api
+
+        avbrutna = await kb_api.avbryt_vid_uppstart(storage)
+        if avbrutna:
+            logger.info("Webbplatshämtningar som avbröts av omstarten: %s avslutade med skäl.", avbrutna)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna webbplatshämtningar (%s).", error)
+
     jobs = None
     if settings.redis_url:
         try:

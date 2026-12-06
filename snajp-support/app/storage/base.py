@@ -491,7 +491,7 @@ class Storage(Protocol):
         produkt: str | None = None,
         belagg: list[dict[str, Any]] | None = None,
         ursprung: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         """Lägger in en artikel. `is_placeholder` sätts BARA av seedningen av
         exempelbasen (`seed_kb.ensure_tenant_kb`). En artikel utan den är eget
         innehåll, och då raderas tenantens exempelrader i samma transaktion
@@ -501,7 +501,12 @@ class Storage(Protocol):
         `produkt` produktens namn (None = hela företaget), `belagg` varje
         faktum med sitt citat ([{text, citat}]) och `ursprung` ett av
         config.KB_URSPRUNG (None = kundens egen artikel). Ett okänt slag eller
-        ursprung är ett ValueError, i båda lagren."""
+        ursprung är ett ValueError, i båda lagren.
+
+        None när artikeln inte lades till: kunden har redan en artikel ur
+        webbplatsen (`ursprung="webbplats"`) för samma produkt och slag
+        (migration 192, rättning 2.1). Det gäller bara artiklar med det
+        ursprunget; kundens egna och godkända förslag läggs alltid till."""
         ...
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
@@ -549,10 +554,22 @@ class Storage(Protocol):
         fel: str | None = None,
         profiler: list[str] | None = None,
         adresser: list[str] | None = None,
-    ) -> dict[str, Any]:
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
         """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta.
         `profiler` är urvalets profiler (support, salj) och `adresser` de
-        enskilda sidor kunden lagt till (P7, migration 191)."""
+        enskilda sidor kunden lagt till (P7, migration 191). `fel_kod` är den
+        stabila koden bredvid meningen i `fel` (migration 192).
+
+        None när kunden redan har en pågående skanning: högst en rad med
+        status "pagar" per kund (det unika indexet i migration 192). En rad
+        som skapas med `status="fel"` berörs inte."""
+        ...
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        """Avslutar kundens pågående skanningar som `fel` med skälet, och
+        lämnar antalet. Körs när tjänsten startar: hämtningen körs i
+        api-processen och överlever ingen omstart (rättning 2.7)."""
         ...
 
     async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
@@ -577,9 +594,11 @@ class Storage(Protocol):
         redan_fanns: int = 0,
         fel: str | None = None,
         utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
     ) -> None:
         """`utfall` (migration 191) är vad hämtningen gav: lästa sidor,
-        JavaScript-läget, godkända och kasserade fakta, tillagda och förslag."""
+        JavaScript-läget, godkända och kasserade fakta, tillagda och förslag.
+        `fel_kod` (migration 192) är den stabila koden för skälet i `fel`."""
         ...
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
@@ -2394,6 +2413,23 @@ class Storage(Protocol):
     async def record_rate_events(
         self, *, scope_kind: str, scope_id: str, kind: str, count: int
     ) -> None: ...
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        """Räknar och bokför i EN sats: så många av `count` händelser som ryms
+        under `cap` sedan `since` bokförs, och antalet lämnas. Med `hela`
+        bokförs alla eller ingen. Två samtidiga anrop kan aldrig båda få plats
+        på samma lediga utrymme (P7, rättning 2.2: ett tak för något som
+        kostar räknas innan anropet går ut, inte efter)."""
+        ...
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        """Tar bort de `count` senast bokförda händelserna: det som
+        reserverades men inte användes."""
+        ...
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) ------------------
 

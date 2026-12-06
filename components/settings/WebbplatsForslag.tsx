@@ -85,7 +85,25 @@ const SKANNINGSFEL: Localized[] = [
     en: "The pages were read, but the drafts could not be written. Try again in a while."
   },
   { sv: "Skanningen avbröts. Försök igen om en stund.", en: "The scan was interrupted. Try again in a while." },
-  { sv: "Skanningen avbröts. Försök igen.", en: "The scan was interrupted. Try again." }
+  { sv: "Skanningen avbröts. Försök igen.", en: "The scan was interrupted. Try again." },
+  // Meningarna som kom med felkoderna (P7, rättningsrundan 2026-12-05; `fel_kod` bär koden bredvid).
+  {
+    sv: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.",
+    en: "The fetch took too long and was stopped. Try again in a while."
+  },
+  {
+    sv: "Hämtningen avbröts när tjänsten startades om. Starta den igen.",
+    en: "The fetch was interrupted when the service restarted. Start it again."
+  },
+  { sv: "Hämtningen avbröts. Starta den igen.", en: "The fetch was interrupted. Start it again." },
+  {
+    sv: "Hämtningen av er webbplats kunde inte startas. Försök igen.",
+    en: "The fetch of your website could not be started. Try again."
+  },
+  {
+    sv: "Hämtningen gäller er egen webbplats. Har ni bytt webbplats, ändra den i företagsprofilen först.",
+    en: "The fetch applies to your own website. If you have changed website, update it in the company profile first."
+  }
 ];
 
 export function skanningsfel(fel: string | null): Localized {

@@ -1693,6 +1693,22 @@ def _bolagsnyckel(namn: str) -> str:
     return _BOLAGSFORM.sub("", produktnyckel(namn))
 
 
+#: Skälen ett faktum kasseras av (`_sanera_faktum`), med sin stabila kod.
+#: Gränssnittet väljer text på koden; meningen är reserven (rättning 2.8).
+KASSERAD_KOD = {
+    "inte ett objekt": "inte_objekt",
+    "källan är inte en av sidorna i underlaget": "okand_kalla",
+    "okänt slag": "okant_slag",
+    "för kort text": "kort_text",
+    "för kort citat": "kort_citat",
+    "för långt citat": "langt_citat",
+    "citatet står inte på sidan": "citat_saknas",
+    "siffror som inte står i citatet": "siffror_utan_citat",
+    "länk eller adress som inte står i citatet": "lank_utan_citat",
+    "prisfaktum när sidan saknar pris": "pris_utan_pris",
+}
+
+
 def _samma_citat(a: str, b: str) -> bool:
     """Samma ställe på sidan: citaten är lika, eller det ena står i det andra."""
     a, b = _for_citat(a), _for_citat(b)
@@ -1848,6 +1864,8 @@ async def utkast_med_llm(
                         "text": _ren_rad(ra.get("text"), 200),
                         "source_url": _ren_rad(ra.get("source_url"), 300),
                         "skal": skal,
+                        # Den stabila koden bredvid meningen (rättning 2.8).
+                        "kod": KASSERAD_KOD.get(skal, "okant"),
                     }
                 )
                 continue

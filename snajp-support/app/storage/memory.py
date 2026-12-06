@@ -916,7 +916,7 @@ class MemoryStorage:
         produkt: str | None = None,
         belagg: list[dict[str, Any]] | None = None,
         ursprung: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         # Samma gräns som databasens ss_knowledge_base_category_check, så att
         # ett test mot minneslagret faller där Postgres hade fallit.
         from ..config import KB_CATEGORIES
@@ -924,6 +924,15 @@ class MemoryStorage:
         if category not in KB_CATEGORIES:
             raise ValueError(f"okänd kategori för kunskapsbasen: {category!r}")
         self._krav_saljfalt(slag, ursprung)
+        # Samma gräns som databasens unika index (migration 192): högst en
+        # artikel ur webbplatsen per produkt och slag. Ingen await före
+        # tillägget nedan, så prövningen och skrivningen är ett steg.
+        if ursprung == "webbplats" and slag is not None and any(
+            a.get("ursprung") == "webbplats" and a.get("slag") == slag
+            and _produktindex(a.get("produkt")) == _produktindex(produkt)
+            for a in self.kb.get(tenant_id, [])
+        ):
+            return None
         row = _kb_row(tenant_id, {"title": title, "content": content, "category": category})
         row["embedding"] = embedding
         row["source_url"] = source_url
@@ -1002,12 +1011,17 @@ class MemoryStorage:
         fel: str | None = None,
         profiler: list[str] | None = None,
         adresser: list[str] | None = None,
-    ) -> dict[str, Any]:
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
+        # Samma gräns som databasens unika index (migration 192): högst en
+        # pågående per kund. Ingen await mellan prövningen och tillägget.
+        if status == "pagar" and any(r["status"] == "pagar" for r in self.kb_skanningar.get(tenant_id, [])):
+            return None
         nu = datetime.now(timezone.utc).isoformat()
         rad = {
             "id": str(uuid.uuid4()), "tenant_id": tenant_id, "webbplats": webbplats,
             "status": status, "startad_av": startad_av, "sidor": None, "lasbara_sidor": None,
-            "forslag": 0, "redan_fanns": 0, "fel": fel, "startad_at": nu,
+            "forslag": 0, "redan_fanns": 0, "fel": fel, "fel_kod": fel_kod, "startad_at": nu,
             "klar_at": nu if status != "pagar" else None,
             "profiler": list(profiler) if profiler is not None else None,
             "adresser": list(adresser) if adresser is not None else None,
@@ -1021,9 +1035,18 @@ class MemoryStorage:
             if rad["id"] == str(skanning_id) and rad["status"] == "pagar":
                 rad["forlopp"] = copy.deepcopy(forlopp)
 
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        antal = 0
+        for rad in self.kb_skanningar.get(tenant_id, []):
+            if rad["status"] == "pagar":
+                rad.update(status="fel", fel=fel, fel_kod=fel_kod, klar_at=datetime.now(timezone.utc).isoformat())
+                antal += 1
+        return antal
+
     async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
         rader = self.kb_skanningar.get(tenant_id, [])
-        return [copy.deepcopy(r) for r in reversed(rader)][: max(0, limit)]
+        # Rader från före migration 192 saknar koden: null, som i Postgres.
+        return [{"fel_kod": None, **copy.deepcopy(r)} for r in reversed(rader)][: max(0, limit)]
 
     async def avsluta_kb_skanning(
         self,
@@ -1037,18 +1060,20 @@ class MemoryStorage:
         redan_fanns: int = 0,
         fel: str | None = None,
         utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
     ) -> None:
         for rad in self.kb_skanningar.get(tenant_id, []):
             if rad["id"] == str(skanning_id):
                 rad.update(
                     status=status, sidor=sidor, lasbara_sidor=lasbara_sidor, forslag=forslag,
-                    redan_fanns=redan_fanns, fel=fel, klar_at=datetime.now(timezone.utc).isoformat(),
+                    redan_fanns=redan_fanns, fel=fel, fel_kod=fel_kod,
+                    klar_at=datetime.now(timezone.utc).isoformat(),
                     utfall=copy.deepcopy(utfall) if utfall is not None else None,
                 )
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
         rader = self.kb_skanningar.get(tenant_id, [])
-        return copy.deepcopy(rader[-1]) if rader else None
+        return {"fel_kod": None, **copy.deepcopy(rader[-1])} if rader else None
 
     async def list_kb_forslag(self, tenant_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
         rader = [f for f in self.kb_forslag.get(tenant_id, []) if status is None or f["status"] == status]
@@ -4692,6 +4717,26 @@ class MemoryStorage:
             return
         now = datetime.now(timezone.utc)
         self.rate_events.setdefault((scope_kind, scope_id, kind), []).extend([now] * count)
+
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        # Ingen await mellan räkningen och bokföringen: ett steg, som
+        # transaktionen med lås i Postgres-vägen.
+        if count <= 0:
+            return 0
+        handelser = self.rate_events.setdefault((scope_kind, scope_id, kind), [])
+        ledigt = max(0, cap - sum(1 for at in handelser if at >= since))
+        antal = count if ledigt >= count else (0 if hela else ledigt)
+        handelser.extend([datetime.now(timezone.utc)] * antal)
+        return antal
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        handelser = self.rate_events.get((scope_kind, scope_id, kind), [])
+        if count > 0 and handelser:
+            del handelser[max(0, len(handelser) - count):]
 
     # -- Admin: cross-tenant-läsning (Fas 6) --------------------------------
 

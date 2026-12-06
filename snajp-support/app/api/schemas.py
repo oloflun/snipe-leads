@@ -982,12 +982,21 @@ class KbSkannaRequest(BaseModel):
     #: i varje skrivning. Hämtningen får köras, men inget läggs då till direkt
     #: i kundens kunskapsbas: allt blir förslag som kunden själv godkänner.
     is_test: bool = False
+    # Utan webbplats gäller den som står på kunden (app/api/kb.py,
+    # _kundens_webbplats). Saknas också den svarar vägen 422 med koden
+    # `webbplats_saknas`, i stället för ett valideringsfel utan kod.
 
-    @model_validator(mode="after")
-    def _webbplats_eller_adresser(self) -> "KbSkannaRequest":
-        if not (self.webbplats or "").strip() and not self.adresser:
-            raise ValueError("ange webbplats eller adresser")
-        return self
+
+class KbStartfelRequest(BaseModel):
+    """Ett startförsök av webbplatshämtningen som aldrig nådde fram (P7,
+    rättning 2.9): onboardingen sparar det, så att kunden ser att hämtningen
+    inte startade."""
+
+    webbplats: str = Field(default="", max_length=300)
+    startad_av: Literal["onboarding", "kund"] = "onboarding"
+    profiler: list[Literal["support", "salj"]] | None = Field(default=None, max_length=2)
+    #: Kundbesök (se KbSkannaRequest.is_test): då sparas ingenting.
+    is_test: bool = False
 
 
 class KbSaljProduktRequest(BaseModel):

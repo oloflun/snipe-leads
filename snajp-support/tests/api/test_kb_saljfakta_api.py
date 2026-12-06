@@ -89,6 +89,15 @@ async def _skanna(c: AsyncClient, nyckel: dict, **kropp) -> dict:
     raise AssertionError("hämtningen blev aldrig klar")
 
 
+async def _ledigt() -> None:
+    """Väntar tills ingen hämtning är igång i processen."""
+    for _ in range(800):
+        if not kb_api._pagaende:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("hämtningen blev aldrig klar")
+
+
 async def _salj(c: AsyncClient, nyckel: dict) -> list[dict]:
     return [a for a in (await c.get("/api/kb", headers=nyckel)).json()["articles"] if a["category"] == "salj"]
 
@@ -307,7 +316,8 @@ async def test_adresser_utanfor_webbplatsen_och_konstiga_adresser_nekas(sajt, ad
             nyckel, _ = await _kund(c)
             r = await c.post("/api/kb/skanna", json={"webbplats": SAJT, "spara": True, "adresser": adresser}, headers=nyckel)
             assert r.status_code == 422, r.text
-            assert del_av_skalet in r.json()["detail"]
+            assert del_av_skalet in r.json()["detail"]["message"]
+            assert r.json()["detail"]["kod"] in ("sida_annan_webbplats", "sida_olaslig")
             assert (await c.get("/api/kb/forslag", headers=nyckel)).json()["skanning"] is None, "ingen hämtning startade"
 
 
@@ -322,15 +332,15 @@ async def test_en_underdoman_som_inte_ar_publik_nekas_och_fler_an_tio_adresser_n
                 "/api/kb/skanna",
                 json={"webbplats": SAJT, "adresser": ["https://intern.nordvaxel-exempel.se/admin"]}, headers=nyckel,
             )
-            assert r.status_code == 422 and "hittades inte" in r.json()["detail"]
+            assert r.status_code == 422 and r.json()["detail"]["kod"] == "sida_hittades_inte"
             elva = [_u(f"/tjanster/t{i}") for i in range(11)]
             r = await c.post("/api/kb/skanna", json={"webbplats": SAJT, "adresser": elva}, headers=nyckel)
             assert r.status_code == 422
             # Varken webbplats eller en tidigare hämtning: det finns ingen webbplats att pröva adressen mot.
             r = await c.post("/api/kb/skanna", json={"adresser": [_u("/tjanster")]}, headers=nyckel)
-            assert r.status_code == 422 and "webbplats" in r.json()["detail"]
+            assert r.status_code == 422 and r.json()["detail"]["kod"] == "webbplats_saknas"
             r = await c.post("/api/kb/skanna", json={}, headers=nyckel)
-            assert r.status_code == 422
+            assert r.status_code == 422 and r.json()["detail"]["kod"] == "webbplats_saknas"
 
 
 @pytest.mark.anyio
@@ -344,14 +354,16 @@ async def test_takten_for_enskilda_sidor_ar_trettio_per_timme(sajt):
             tva = {"webbplats": SAJT, "adresser": [_u("/priser"), _u("/om-oss")]}
             r = await c.post("/api/kb/skanna", json=tva, headers=nyckel)
             assert r.status_code == 429, "två sidor ryms inte när en är kvar"
+            assert r.json()["detail"]["kod"] == "for_manga_sidor"
             en = await c.post("/api/kb/skanna", json={"webbplats": SAJT, "adresser": [_u("/priser")]}, headers=nyckel)
-            assert en.status_code == 202, en.text
+            assert en.status_code == 202 and en.json()["job_id"], en.text
+            await _ledigt()  # en hämtning i taget, också utan spara
             igen = await c.post("/api/kb/skanna", json={"webbplats": SAJT, "adresser": [_u("/om-oss")]}, headers=nyckel)
             assert igen.status_code == 429
             # Hela hämtningar har sitt eget tak och stoppas inte av sidtaket.
             hel = await c.post("/api/kb/skanna", json={"webbplats": SAJT}, headers=nyckel)
-            assert hel.status_code == 202, hel.text
-            await asyncio.sleep(0.2)
+            assert hel.status_code == 202 and hel.json()["job_id"], hel.text
+            await _ledigt()
 
 
 @pytest.mark.anyio

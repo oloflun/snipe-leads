@@ -7,6 +7,8 @@ lämnas kolumnen tom och sökningen faller tillbaka på fulltext/nyckelord.
 import asyncio
 import base64
 import logging
+import os
+import re
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -24,6 +26,7 @@ from .schemas import (
     KbForslagChattRequest,
     KbSaljProduktRequest,
     KbSkannaRequest,
+    KbStartfelRequest,
 )
 
 router = APIRouter()
@@ -155,9 +158,17 @@ async def ta_bort_kb_artikel(
     return {"deleted": artikel_id}
 
 
-#: En skanning som står som pågående längre än så räknas som avbruten (en
-#: omstart av api-tjänsten mitt i), och en ny får starta.
-SKANNING_HANGER_MINUTER = 30
+#: Jobbets klocka (rättning 2.7): hela hämtningen, från första sidan till
+#: sista modellanropet, får ta så här länge. Sedan avslutas den som `fel`
+#: med koden `tiden_ute`. Hämtningen av sidor har en egen, kortare klocka
+#: (kb_skanning.HAMTNING_MAX_SEKUNDER).
+JOBB_MAX_SEKUNDER = 720.0
+
+#: En skanning som står som pågående längre än så räknas som avbruten, och en
+#: ny får starta. Jobbets klocka plus marginal: en äldre rad kan ingen process
+#: hålla i. En omstart av api-tjänsten avslutar dessutom raderna direkt
+#: (avbryt_vid_uppstart). Före rättningen: 30 minuter.
+SKANNING_HANGER_MINUTER = 15
 
 
 def nya_forslag(utkast: list[dict], befintliga_titlar: Iterable[str]) -> tuple[list[dict], int]:
@@ -236,7 +247,7 @@ async def _spara_saljfakta(storage, tenant_id: str, skanning_id: str, salj: dict
                 from ..agent.embeddings import embed_text
 
                 embedding = await embed_text(f"{artikel['title']}\n{artikel['content']}")
-            await storage.add_kb_article(
+            tillagd = await storage.add_kb_article(
                 tenant_id,
                 title=artikel["title"],
                 content=artikel["content"],
@@ -249,7 +260,10 @@ async def _spara_saljfakta(storage, tenant_id: str, skanning_id: str, salj: dict
                 ursprung="webbplats",
             )
             titlar.add(titelnyckel(artikel["title"]))
-            utfall["tillagda"] += 1
+            # None: kunden har redan en artikel ur webbplatsen för samma
+            # produkt och slag (lagrets dubblettskydd, migration 192). En
+            # annan hämtning hann före läsningen ovan.
+            utfall["tillagda" if tillagd is not None else "redan_fanns"] += 1
             continue
         tidigare = senaste.get(nyckel(artikel))
         if tidigare is not None and tidigare.get("status") == "avvisad" and _citat(artikel) <= _citat(tidigare):
@@ -289,6 +303,8 @@ async def _spara_utfall(
         saljutfall = {
             **{k: salj.get(k) for k in ("fakta", "per_slag", "kasserade_antal", "kasserade", "oforandrade", "foraldrade")},
             "foreslagna_produkter": salj.get("foreslagna_produkter") or [],
+            # Sant när hämtningen fick lägga till direkt (onboardingens första).
+            "direkt": bool(direkt),
             **sparat,
         }
     ej_lasta = resultat.get("ej_lasta") or {}
@@ -300,6 +316,8 @@ async def _spara_utfall(
             "blockerade": ej_lasta.get("blockerade") or [],
             "fel": ej_lasta.get("fel") or [],
             "over_sidtaket": ej_lasta.get("over_sidtaket") or [],
+            # Sidor som inte hanns med innan hämtningens klocka gick ut.
+            "tiden_ute": ej_lasta.get("tiden_ute") or [],
             "over_anropstaket": ej_lasta.get("over_anropstaket") or [],
         },
         "js": resultat.get("js"),
@@ -357,21 +375,97 @@ class _Forlopp:
             await self._uppgift
 
 
-async def _js_kvar(storage, tenant_id: str) -> int:
-    """Så många JavaScript-hämtningar kunden har kvar i dag. Går räkningen
-    inte att läsa är svaret noll: ett tak för något som kostar krediter är
-    stängt när det inte går att mäta, till skillnad från takten för anrop."""
-    from ..kb_skanning import KB_JS_PER_DYGN
+#: Skälen en hämtning slutar som `fel` av, med sin stabila kod (rättning 2.8).
+#: Gränssnittet väljer text på koden (`skanning.fel_kod`); meningen är reserven.
+FEL_UTKAST = ("utkast_fel", "Sidorna lästes, men utkasten gick inte att skriva. Försök igen om en stund.")
+FEL_AVBRUTEN = ("avbruten", "Skanningen avbröts. Försök igen om en stund.")
+FEL_TIDEN_UTE = ("tiden_ute", "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.")
+FEL_OMSTART = ("omstart", "Hämtningen avbröts när tjänsten startades om. Starta den igen.")
+FEL_START = ("start_fel", "Hämtningen av er webbplats kunde inte startas. Försök igen.")
+
+#: Koderna för ett startförsök som aldrig kom igång: backendens egna nej till
+#: adressen, och onboardingens sparade försök (POST /api/kb/skanna/startfel).
+#: En sådan rad är ingen hämtning: den förbrukar inte onboardingens direkta
+#: tillägg (beslut 3.3) och gör ingen webbplats till kundens (rättning 2.5).
+STARTFORSOK_KODER = frozenset(
+    {"start_fel", "webbplats_saknas", "adress_olaslig", "inte_egen_webbplats", "annan_webbplats", "webbplats_hittades_inte"}
+)
+
+#: Sparade startförsök per kund och timme (POST /api/kb/skanna/startfel).
+STARTFEL_PER_TIMME = 10
+STARTFEL = "kb_startfel"
+
+#: Kunder med en hämtning igång i den här processen, med hämtningens märke.
+#: "En i taget" gäller också utan `spara`, där ingen rad finns att läsa
+#: (rättning 2.2), och märket tas innan något väntas in, så att två samtidiga
+#: starter aldrig båda ser "ingen pågår". Mellan processer är det databasens
+#: unika index som avgör (migration 192).
+_aktiva: dict[str, object] = {}
+
+
+def _slapp(tenant_id: str | None, marke: object | None) -> None:
+    if tenant_id and marke is not None and _aktiva.get(tenant_id) is marke:
+        del _aktiva[tenant_id]
+
+
+def direkt_tillagg_pa() -> bool:
+    """Avstängningen för onboardingens direkta tillägg (rättning 1.2).
+
+    `KB_SALJ_DIREKT_TILLAGG` är på när den inte är satt, eftersom tillägg B
+    beställer det. Satt till `0` (eller tom) blir allt förslag som kunden
+    godkänner, också i onboardingens första hämtning. Läses vid varje start av
+    en hämtning, så att en ändrad variabel gäller utan ny kod."""
+    return os.environ.get("KB_SALJ_DIREKT_TILLAGG", "1").strip().lower() not in ("", "0", "false", "nej", "av", "off")
+
+
+class _RaknandeLasare:
+    """JavaScript-läsaren, med räkning av anropen som faktiskt gick ut. Det är
+    den räkningen som avgör hur mycket av reservationen som lämnas tillbaka,
+    också när hämtningen avbryts mitt i."""
+
+    def __init__(self, lasare) -> None:
+        self._lasare = lasare
+        self.anrop = 0
+
+    def stangt(self) -> str | None:
+        return self._lasare.stangt()
+
+    async def las(self, url: str):
+        self.anrop += 1
+        return await self._lasare.las(url)
+
+
+async def _reservera_js(storage, tenant_id: str) -> tuple[int, str | None]:
+    """Reserverar hämtningens andel av dygnstaket för JavaScript INNAN något
+    anrop går ut, och lämnar (antal, stängt läge).
+
+    Före rättningen (2.2) lästes saldot när hämtningen startade och bokfördes
+    när den var klar: samtidiga hämtningar läste samma saldo. Nu räknas och
+    bokförs det i en sats (storage.reservera_rate_events), och det som inte
+    användes lämnas tillbaka efteråt. Går bokföringen inte att föra går inget
+    anrop ut, och läget säger det (`raknare_fel`) i stället för att påstå att
+    taket är nått."""
+    from ..kb_skanning import KB_JS_PER_DYGN, KB_JS_PER_SKANNING
 
     try:
-        anvanda = await storage.count_rate_events(
-            scope_kind="tenant", scope_id=tenant_id, kind=KB_JS,
-            since=datetime.now(timezone.utc) - rate_limit_db.DAY,
+        antal = await storage.reservera_rate_events(
+            scope_kind="tenant", scope_id=tenant_id, kind=KB_JS, count=KB_JS_PER_SKANNING,
+            cap=KB_JS_PER_DYGN, since=datetime.now(timezone.utc) - rate_limit_db.DAY,
         )
-    except Exception:  # noqa: BLE001
-        logger.warning("kb-skanning: dygnstaket för JavaScript gick inte att läsa, reserven stängs")
-        return 0
-    return max(0, KB_JS_PER_DYGN - int(anvanda or 0))
+    except Exception:  # noqa: BLE001 — ett tak för något som kostar är stängt när det inte går att räkna
+        logger.warning("kb-skanning: dygnstaket för JavaScript gick inte att räkna, reserven stängs")
+        return 0, "raknare_fel"
+    antal = max(0, min(int(antal or 0), KB_JS_PER_SKANNING))
+    return antal, (None if antal else "tak")
+
+
+async def _aterlamna_js(storage, tenant_id: str | None, antal: int) -> None:
+    if not tenant_id or antal <= 0:
+        return
+    try:
+        await storage.aterlamna_rate_events(scope_kind="tenant", scope_id=tenant_id, kind=KB_JS, count=antal)
+    except Exception:  # noqa: BLE001 — då står reservationen kvar: för högt räknat, aldrig för lågt
+        logger.warning("kb-skanning: oanvänd JavaScript-reserv gick inte att lämna tillbaka")
 
 
 async def _kor_skanning(
@@ -387,52 +481,72 @@ async def _kor_skanning(
     adresser: list[str] | None = None,
     bara_adresser: bool = False,
     direkt: bool = False,
+    marke: object | None = None,
+    js_tillaten: bool = True,
 ) -> None:
     from .. import kb_skanning
     from ..leads import produktkalla
 
     storage = app_state.storage
+    klocka: asyncio.Timeout | None = None
+
+    async def sluta_som_fel(skal: tuple[str, str], **falt) -> None:
+        kod, mening = skal
+        if skanning_id:
+            try:
+                await storage.avsluta_kb_skanning(tenant_id, skanning_id, status="fel", fel=mening, fel_kod=kod, **falt)
+            except Exception:  # noqa: BLE001 — raden får inte fälla jobbets slutläge
+                logger.exception("kb-skanningens rad kunde inte avslutas")
+        await app_state.jobs.fail(job_id, mening)
+
     try:
         await app_state.jobs.start(job_id)
         salj = "salj" in profiler
         produkter = await produktkalla.kundens_produkter(storage, tenant_id) if salj and tenant_id else []
         befintliga = await storage.list_kb(tenant_id) if salj and tenant_id else []
-        js_tak = min(kb_skanning.KB_JS_PER_SKANNING, await _js_kvar(storage, tenant_id)) if tenant_id else 0
+        lasare = _RaknandeLasare(kb_skanning.SidhamtningJs())
+        reserverat, js_stangt = 0, None
+        if not js_tillaten or not tenant_id:
+            js_stangt = "avstangt"
+        elif lasare.stangt() is None:
+            # Bara en öppen reserv reserverar: utan nyckel går ändå inget anrop ut.
+            reserverat, js_stangt = await _reservera_js(storage, tenant_id)
         forlopp = _Forlopp(storage, tenant_id, skanning_id) if skanning_id else None
-        resultat = await kb_skanning.skanna(
-            webbplats,
-            bolagsnamn,
-            kb_skanning.bygg_anropare(),
-            fordrojning=kb_skanning.STANDARD_FORDROJNING,
-            js_lasare=kb_skanning.SidhamtningJs(),
-            js_tak=js_tak,
-            profiler=profiler,
-            produkter=produkter,
-            befintliga=befintliga,
-            adresser=adresser or [],
-            bara_adresser=bara_adresser,
-            pa_forlopp=forlopp,
-        )
+        try:
+            # Jobbets klocka (rättning 2.7): hämtningen av sidor har sin egen
+            # (kb_skanning.HAMTNING_MAX_SEKUNDER), den här gäller allt, också
+            # modellens anrop. Ett jobb får alltid ett slut.
+            async with asyncio.timeout(JOBB_MAX_SEKUNDER) as klocka:
+                resultat = await kb_skanning.skanna(
+                    webbplats,
+                    bolagsnamn,
+                    kb_skanning.bygg_anropare(),
+                    fordrojning=kb_skanning.STANDARD_FORDROJNING,
+                    js_lasare=lasare,
+                    js_tak=reserverat,
+                    js_stangt=js_stangt,
+                    profiler=profiler,
+                    produkter=produkter,
+                    befintliga=befintliga,
+                    adresser=adresser or [],
+                    bara_adresser=bara_adresser,
+                    pa_forlopp=forlopp,
+                )
+        finally:
+            # Det som reserverades men inte gick ut lämnas tillbaka, också när
+            # hämtningen avbröts. Anropen som gick står kvar, också de som inte
+            # gav text.
+            await _aterlamna_js(storage, tenant_id, reserverat - lasare.anrop)
+            # Sidorna och modellen är klara: nästa hämtning får starta. Raden
+            # avslutas efter det, så den som följer raden och ser den klar
+            # aldrig möts av "en hämtning pågår redan".
+            _slapp(tenant_id, marke)
         if forlopp is not None:
             await forlopp.klart()
         # Modellanropen räknas mot tenantens vanliga LLM-tak, som allt annat.
         await rate_limit_db.record(app_state.storage, scopes, resultat["anrop"])
-        # JavaScript-anropen räknas mot kundens dygnstak, också de som inte gav text.
-        js_anrop = int((resultat.get("js") or {}).get("anrop") or 0)
-        if js_anrop and tenant_id:
-            await rate_limit_db.record(
-                storage,
-                [rate_limit_db.Scope("tenant", tenant_id, kb_skanning.KB_JS_PER_DYGN, KB_JS, rate_limit_db.DAY)],
-                js_anrop,
-            )
         if resultat["anrop"] and len(resultat["fel"]) == resultat["anrop"]:
-            if skanning_id:
-                await storage.avsluta_kb_skanning(
-                    tenant_id, skanning_id, status="fel", sidor=resultat.get("sidor"),
-                    lasbara_sidor=resultat.get("lasbara_sidor"),
-                    fel="Sidorna lästes, men utkasten gick inte att skriva. Försök igen om en stund.",
-                )
-            await app_state.jobs.fail(job_id, resultat["fel"][0])
+            await sluta_som_fel(FEL_UTKAST, sidor=resultat.get("sidor"), lasbara_sidor=resultat.get("lasbara_sidor"))
             return
         if skanning_id:
             await _spara_utfall(
@@ -441,16 +555,15 @@ async def _kor_skanning(
             )
         await app_state.jobs.complete(job_id, resultat)
     except Exception as fel:  # noqa: BLE001 — jobbet ska alltid landa i ett slutläge
-        logger.exception("kb-skanning föll för %s", webbplats)
-        if skanning_id:
-            try:
-                await storage.avsluta_kb_skanning(
-                    tenant_id, skanning_id, status="fel", fel="Skanningen avbröts. Försök igen om en stund."
-                )
-            except Exception:  # noqa: BLE001 — raden får inte fälla jobbets slutläge
-                logger.exception("kb-skanningens rad kunde inte avslutas")
-        # Feltypen ("TypeError") står i loggen ovan; kunden får samma mening som raden.
-        await app_state.jobs.fail(job_id, "Skanningen avbröts. Försök igen om en stund.")
+        # Feltypen ("TypeError") står i loggen; kunden får samma mening som raden.
+        ute = klocka is not None and klocka.expired()
+        if ute:
+            logger.warning("kb-skanning av %s avbröts av jobbets klocka (%s s)", webbplats, JOBB_MAX_SEKUNDER)
+        else:
+            logger.exception("kb-skanning föll för %s", webbplats)
+        await sluta_som_fel(FEL_TIDEN_UTE if ute else FEL_AVBRUTEN)
+    finally:
+        _slapp(tenant_id, marke)
 
 
 async def _pagaende_skanning(storage, tenant_id: str) -> dict | None:
@@ -466,10 +579,120 @@ async def _pagaende_skanning(storage, tenant_id: str) -> dict | None:
         startad = startad.replace(tzinfo=timezone.utc)
     if datetime.now(timezone.utc) - startad > timedelta(minutes=SKANNING_HANGER_MINUTER):
         await storage.avsluta_kb_skanning(
-            tenant_id, senaste["id"], status="fel", fel="Skanningen avbröts. Försök igen."
+            tenant_id, senaste["id"], status="fel", fel="Skanningen avbröts. Försök igen.", fel_kod=FEL_AVBRUTEN[0]
         )
         return None
     return senaste
+
+
+async def avbryt_vid_uppstart(storage) -> int:
+    """Avslutar varje pågående hämtning som `fel` med skälet när tjänsten
+    startar (rättning 2.7), och lämnar antalet.
+
+    Hämtningen körs som en uppgift i api-processen och överlever ingen
+    omstart: en rad som står som pågående när processen startar hålls inte av
+    någon. Före rättningen stod den kvar och spärrade nya hämtningar i en
+    halvtimme, och blev `fel` först när någon råkade läsa den. Körs fler än en
+    api-process och en av dem startar om medan en annan hämtar, märks den
+    hämtningens rad som avbruten tills hämtningen är klar och skriver sitt
+    utfall: raden rättar sig själv."""
+    antal = 0
+    for kund in await storage.list_tenants():
+        try:
+            antal += await storage.avbryt_pagaende_kb_skanningar(str(kund["id"]), fel=FEL_OMSTART[1], fel_kod=FEL_OMSTART[0])
+        except Exception:  # noqa: BLE001 — en kund som inte går att läsa får inte hindra de andra
+            logger.exception("kb-skanning: pågående hämtningar kunde inte avslutas för en kund")
+    return antal
+
+
+def _normalisera_webbplats(angiven: str) -> str:
+    """Webbplatsen som `scheme://värd/sökväg`. ValueError på en adress som
+    inte går att läsa, och på inloggning eller egen port i adressen (rättning
+    2.5): en publik webbplats har ingetdera, och de vidgar vad vår server kan
+    fås att hämta. Samma regel som för enskilda sidor (normalisera_adress)."""
+    raw = (angiven or "").strip()
+    if not raw or any(t.isspace() for t in raw):
+        raise ValueError("adressen går inte att läsa")
+    if not raw.startswith(("http://", "https://")):
+        raw = "https://" + raw
+    delar = urlparse(raw)
+    port = delar.port  # ValueError på en port som inte är ett tal
+    vard = (delar.hostname or "").lower()
+    if not vard or delar.username or delar.password or port not in (None, 80, 443):
+        raise ValueError("adressen går inte att läsa")
+    return f"{delar.scheme}://{vard}{delar.path.rstrip('/')}"
+
+
+def _utan_inloggning(adress: str) -> str:
+    """Adressen som den får sparas på en rad: aldrig med inloggning eller port."""
+    raw = (adress or "").strip()
+    try:
+        delar = urlparse(raw if "://" in raw else "https://" + raw)
+        vard = delar.hostname or ""
+    except ValueError:
+        vard = ""
+    if not vard:
+        return raw.rsplit("@", 1)[-1][:300]
+    return f"{delar.scheme}://{vard}{delar.path.rstrip('/')}"[:300]
+
+
+_WEBBPLATSRAD = re.compile(r"^[ \t]*(?:webbplats|hemsida|website)[ \t]*:[ \t]*(\S+)", re.IGNORECASE | re.MULTILINE)
+
+
+async def _registrerad_webbplats(storage, tenant_id: str) -> str | None:
+    """Webbplatsen som står på kunden: raden `Webbplats:` i företagsprofilen,
+    som onboardingen skriver den (lib/actions/onboarding.ts) och kunden ändrar
+    i sin företagsprofil. Backendens kundregister har inget eget fält för den.
+    None när raden saknas eller inte är en webbplats som går att hämta."""
+    from ..leads.discovery import webbplats_ar_bolagets
+
+    try:
+        dokument = await storage.get_latest_context_doc(tenant_id, kind="product_marketing")
+    except Exception:  # noqa: BLE001 — då gäller regeln för en kund utan registrerad webbplats
+        return None
+    traff = _WEBBPLATSRAD.search(str((dokument or {}).get("content") or ""))
+    if not traff:
+        return None
+    try:
+        webbplats = _normalisera_webbplats(traff.group(1))
+    except ValueError:
+        return None
+    if "." not in (urlparse(webbplats).hostname or "") or not webbplats_ar_bolagets(webbplats):
+        return None
+    return webbplats
+
+
+def _kom_igang(rad: dict) -> bool:
+    """Sant för en hämtning som faktiskt startade, vad utfallet än blev. Ett
+    sparat startförsök (STARTFORSOK_KODER) är ingen hämtning."""
+    return not (rad.get("status") == "fel" and rad.get("fel_kod") in STARTFORSOK_KODER)
+
+
+async def _kundens_webbplats(storage, tenant_id: str) -> str | None:
+    """Kundens egen webbplats (rättning 2.5): den som står på kunden, annars
+    den i kundens senaste avslutade hämtning. Aldrig den i ett anrop, och
+    aldrig den i en hämtning som inte blev klar."""
+    registrerad = await _registrerad_webbplats(storage, tenant_id)
+    if registrerad:
+        return registrerad
+    for rad in await storage.list_kb_skanningar(tenant_id, limit=20):
+        if rad.get("status") == "klar" and rad.get("webbplats"):
+            return rad["webbplats"]
+    return None
+
+
+async def _svar_pagar(storage, tenant_id: str, webbplats: str) -> dict:
+    """Svaret när kunden redan har en hämtning igång: samma form, vem som än
+    upptäckte det (processens märke, läsningen eller databasens index)."""
+    senaste = await storage.senaste_kb_skanning(tenant_id)
+    pagar = senaste if senaste and senaste.get("status") == "pagar" else None
+    return {
+        "job_id": None,
+        "status": "pagar",
+        "kod": "pagar",
+        "webbplats": (pagar or {}).get("webbplats") or webbplats,
+        "skanning": pagar,
+    }
 
 
 @router.post("/api/kb/skanna", status_code=202)
@@ -483,41 +706,69 @@ async def skanna_webbplats(
     lägger till eller avvisar (GET /api/kb/forslag), och skanningens läge
     sparas så att den går att följa efter en omladdning. Onboardingen startar
     den så. Utan `spara` finns utkasten bara i jobbsvaret.
+
+    Varje nej bär en stabil kod bredvid meningen (`detail.kod`), och värdena
+    som egna fält (`vard`, `adress`, `tak`). Koderna står i docs/plan-buddy/p7.md.
     """
     from .. import kb_skanning
-    from ..leads.discovery import normalisera_webbplats, webbplats_ar_bolagets
+    from ..config import DEFAULT_TENANT_ID, KB_SALJ
+    from ..leads.discovery import webbplats_ar_bolagets
 
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
     profiler = kb_skanning.normalisera_profiler(payload.profiler)
     bara_adresser = bool(payload.adresser)
+    demo = tenant_id == DEFAULT_TENANT_ID
+    if demo and ("salj" in profiler or payload.adresser or payload.hamta_om):
+        # Demonyckeln står i källkoden. Den får visa supporthämtningen, aldrig
+        # säljprofilen, enskilda sidor eller Hämta om (beslut 3.4). JavaScript-
+        # reserven är dessutom alltid stängd för den, se nedan.
+        raise _fel(
+            403, "demo",
+            "Det här går inte att göra i demon. Skapa ett konto för att hämta säljfakta och enskilda sidor.",
+            "This cannot be done in the demo. Create an account to fetch sales facts and single pages.",
+        )
 
-    async def neka(detalj: str, adress: str) -> HTTPException:
+    async def neka(kod: str, sv: str, en: str, adress: str, **falt) -> HTTPException:
         # En sparad skanning som inte kunde starta syns ändå för kunden, med
         # skälet, i stället för att onboardingen tyst inte gav något.
         if payload.spara:
             await storage.skapa_kb_skanning(
-                tenant_id, webbplats=adress, startad_av=payload.startad_av, status="fel", fel=detalj,
-                profiler=list(profiler),
+                tenant_id, webbplats=_utan_inloggning(adress), startad_av=payload.startad_av, status="fel",
+                fel=sv, fel_kod=kod, profiler=list(profiler),
             )
-        return HTTPException(status_code=422, detail=detalj)
+        return _fel(422, kod, sv, en, **falt)
 
+    # Kundens egen webbplats är den som står på kunden, inte den anropet säger
+    # (rättning 2.5). Demon har ingen egen: den visar hämtningen på besökarens sajt.
+    egen = None if demo else await _kundens_webbplats(storage, tenant_id)
     angiven = (payload.webbplats or "").strip()
     if not angiven:
-        # Lägg till sida utan webbplats i anropet: den senaste hämtningens gäller.
-        angiven = await _kundens_webbplats(storage, tenant_id) or ""
+        # Ingen webbplats i anropet (Lägg till sida, Hämta om): kundens gäller.
+        angiven = egen or ""
         if not angiven:
-            raise HTTPException(status_code=422, detail="Ange er webbplats först.")
+            raise _fel(422, "webbplats_saknas", "Ange er webbplats först.", "Enter your website first.")
     try:
-        webbplats = normalisera_webbplats(angiven)
-    except Exception as fel:  # noqa: BLE001 — en adress som inte går att tolka
-        raise await neka("Adressen går inte att läsa.", angiven) from fel
+        webbplats = _normalisera_webbplats(angiven)
+    except ValueError as fel:
+        raise await neka("adress_olaslig", "Adressen går inte att läsa.", "The address cannot be read.", angiven) from fel
     if not webbplats_ar_bolagets(webbplats):
         raise await neka(
-            "Ange er egen webbplats. Register, annonsplattformar och exempeldomäner skannas inte.", webbplats
+            "inte_egen_webbplats",
+            "Ange er egen webbplats. Register, annonsplattformar och exempeldomäner skannas inte.",
+            "Enter your own website. Registers, ad platforms and example domains are not scanned.",
+            webbplats,
+        )
+    if egen and not kb_skanning.samma_sajt(webbplats, egen):
+        raise await neka(
+            "annan_webbplats",
+            "Hämtningen gäller er egen webbplats. Har ni bytt webbplats, ändra den i företagsprofilen först.",
+            "The fetch applies to your own website. If you have changed website, update it in the company profile first.",
+            webbplats,
+            vard=urlparse(egen).hostname,
         )
     if not await asyncio.to_thread(kb_skanning.ar_publik_vard, webbplats):
-        raise await neka("Webbplatsen hittades inte.", webbplats)
+        raise await neka("webbplats_hittades_inte", "Webbplatsen hittades inte.", "The website was not found.", webbplats)
 
     # Sidor kunden lägger till eller hämtar om (P7). Varje adress prövas innan
     # något hämtas: en vanlig http-adress, på kundens egen webbplats, med en
@@ -528,98 +779,149 @@ async def skanna_webbplats(
         try:
             url = kb_skanning.normalisera_adress(adress)
         except ValueError as fel:
-            raise HTTPException(status_code=422, detail=f"Adressen går inte att läsa: {adress[:120]}") from fel
+            raise _fel(
+                422, "sida_olaslig", "Adressen går inte att läsa.", "The address cannot be read.",
+                adress=str(adress)[:120],
+            ) from fel
         if not kb_skanning.samma_sajt(url, webbplats):
-            raise HTTPException(
-                status_code=422, detail=f"Sidan måste ligga på er egen webbplats ({urlparse(webbplats).hostname})."
+            raise _fel(
+                422, "sida_annan_webbplats",
+                "Sidan måste ligga på er egen webbplats.", "The page must be on your own website.",
+                vard=urlparse(webbplats).hostname, adress=url[:300],
             )
         if url not in adresser:
             adresser.append(url)
-    for vard in dict.fromkeys(urlparse(url).hostname or "" for url in adresser):
+    provade: set[str] = set()
+    for url in adresser:
+        vard = urlparse(url).hostname or ""
+        if vard in provade:
+            continue
+        provade.add(vard)
         if not await asyncio.to_thread(kb_skanning.ar_publik_vard, f"https://{vard}"):
-            raise HTTPException(status_code=422, detail="Sidan hittades inte.")
+            raise _fel(422, "sida_hittades_inte", "Sidan hittades inte.", "The page was not found.", adress=url[:300])
 
-    if payload.spara:
-        # En skanning i taget. Startas den igen medan en pågår (onboardingen
-        # skickas om, kunden trycker två gånger) svarar vi med den som pågår.
-        pagar = await _pagaende_skanning(storage, tenant_id)
-        if pagar:
-            return {"job_id": None, "status": "pagar", "webbplats": pagar["webbplats"], "skanning": pagar}
-    scopes = rate_limit_db.scopes_for(tenant["tenant_id"], request.headers.get("x-snajp-user"))
-    if bara_adresser:
-        # Enskilda sidor har ett eget tak, räknat i sidor. Hela hämtningar
-        # stoppas inte av det, och tvärtom.
-        skanningar = [rate_limit_db.Scope("tenant", tenant_id, SIDOR_PER_TIMME, SIDA)]
-        antal = len(adresser)
-        try:
-            hamtade = await storage.count_rate_events(
-                scope_kind="tenant", scope_id=tenant_id, kind=SIDA,
-                since=datetime.now(timezone.utc) - rate_limit_db.WINDOW,
-            )
-        except Exception:  # noqa: BLE001 — samma fail-open som rate_limit_db.enforce
-            hamtade = 0
-        if hamtade + antal > SIDOR_PER_TIMME:
-            raise HTTPException(
-                status_code=429, detail="För många sidor den senaste timmen. Försök igen senare."
-            )
-        skanningar_att_prova: list = []
-    else:
-        skanningar = [rate_limit_db.Scope("tenant", tenant_id, SKANNINGAR_PER_TIMME, SKANNING)]
-        antal = 1
-        skanningar_att_prova = skanningar
+    # En hämtning i taget per kund, med eller utan `spara`. Märket tas här,
+    # utan någon väntan mellan prövningen och tillägget, så att två samtidiga
+    # starter aldrig båda går vidare (rättning 2.1 och 2.2).
+    if tenant_id in _aktiva:
+        return await _svar_pagar(storage, tenant_id, webbplats)
+    marke = object()
+    _aktiva[tenant_id] = marke
     try:
-        await rate_limit_db.enforce(storage, skanningar_att_prova + scopes)
-    except rate_limit_db.RateLimitDbExceededError as fel:
-        raise HTTPException(
-            status_code=429, detail="För många skanningar den senaste timmen. Försök igen senare."
-        ) from fel
-    # Skanningen räknas när den STARTAR, så att fem snabba klick inte blir tio.
-    await rate_limit_db.record(storage, skanningar, antal)
+        if payload.spara:
+            # En hämtning en annan process håller i (eller en rad som blev kvar):
+            # startas den igen medan en pågår svarar vi med den som pågår.
+            if await _pagaende_skanning(storage, tenant_id):
+                _slapp(tenant_id, marke)
+                return await _svar_pagar(storage, tenant_id, webbplats)
+        scopes = rate_limit_db.scopes_for(tenant["tenant_id"], request.headers.get("x-snajp-user"))
+        try:
+            await rate_limit_db.enforce(storage, scopes)
+        except rate_limit_db.RateLimitDbExceededError as fel:
+            raise _fel(
+                429, "for_manga_anrop",
+                "Ni har nått taket för anrop den senaste timmen. Försök igen senare.",
+                "You have reached the limit for calls in the last hour. Try again later.",
+            ) from fel
+        # Hela hämtningar och enskilda sidor har var sitt tak, och det ena
+        # stoppar inte det andra. Taket räknas och bokförs i en sats
+        # (reservera_rate_events), när hämtningen STARTAR: fem snabba klick
+        # blir aldrig tio, och två samtidiga anrop får aldrig samma plats.
+        if bara_adresser:
+            slag_av_tak, tak, antal = SIDA, SIDOR_PER_TIMME, len(adresser)
+            over = _fel(
+                429, "for_manga_sidor",
+                "För många sidor den senaste timmen. Försök igen senare.",
+                "Too many pages in the last hour. Try again later.", tak=SIDOR_PER_TIMME,
+            )
+        else:
+            slag_av_tak, tak, antal = SKANNING, SKANNINGAR_PER_TIMME, 1
+            over = _fel(
+                429, "for_manga_hamtningar",
+                "För många skanningar den senaste timmen. Försök igen senare.",
+                "Too many scans in the last hour. Try again later.", tak=SKANNINGAR_PER_TIMME,
+            )
+        try:
+            bokforda = await storage.reservera_rate_events(
+                scope_kind="tenant", scope_id=tenant_id, kind=slag_av_tak, count=antal, cap=tak,
+                since=datetime.now(timezone.utc) - rate_limit_db.WINDOW, hela=True,
+            )
+        except Exception:  # noqa: BLE001 — samma fail-open som rate_limit_db.enforce: takten, inte kostnaden
+            logger.warning("kb-skanning: timtaket gick inte att räkna, hämtningen släpps igenom")
+            bokforda = antal
+        if bokforda < antal:
+            raise over
 
-    tidigare = await storage.list_kb_skanningar(tenant_id, limit=50)
-    # Säljfakta läggs till direkt bara i onboardingens FÖRSTA hämtning. En
-    # kund som redan har en avslutad hämtning får förslag att godkänna, vem
-    # som än startade den här. Aldrig under ett kundbesök (`is_test`).
-    direkt = (
-        payload.spara
-        and payload.startad_av == "onboarding"
-        and not bara_adresser
-        and not payload.is_test
-        and not any(rad.get("status") == "klar" for rad in tidigare)
-    )
-    if not bara_adresser:
-        # En hel hämtning tar med sidorna kunden lagt till förut.
-        adresser = _tillagda_adresser(tidigare, webbplats)
+        tidigare = await storage.list_kb_skanningar(tenant_id, limit=50)
+        # Säljfakta läggs till direkt bara i onboardingens FÖRSTA hämtning
+        # (beslut 3.3): kunden har aldrig haft en hämtning med säljprofilen
+        # som kom igång, vad utfallet än blev, och saknar säljartiklar.
+        # `startad_av` kommer ur anropet och räcker inte ensamt. Flaggan
+        # (rättning 1.2) stänger det helt. Aldrig under ett kundbesök
+        # (`is_test`) och aldrig för demon.
+        direkt = (
+            direkt_tillagg_pa()
+            and payload.spara
+            and payload.startad_av == "onboarding"
+            and "salj" in profiler
+            and not bara_adresser
+            and not payload.is_test
+            and not demo
+            and not any(_kom_igang(rad) and "salj" in (rad.get("profiler") or []) for rad in tidigare)
+            and not any(
+                a.get("category") == KB_SALJ and not a.get("is_placeholder") for a in await storage.list_kb(tenant_id)
+            )
+        )
+        if not bara_adresser:
+            # En hel hämtning tar med sidorna kunden lagt till förut.
+            adresser = _tillagda_adresser(tidigare, webbplats)
 
-    skanning = None
-    if payload.spara:
-        skanning = await storage.skapa_kb_skanning(
-            tenant_id,
-            webbplats=webbplats,
-            startad_av=payload.startad_av,
-            profiler=list(profiler),
-            # Raden bär adresserna kunden LADE TILL. En omhämtning av en källa
-            # som redan finns lägger inte till den.
-            adresser=adresser if bara_adresser and not payload.hamta_om else None,
+        skanning = None
+        if payload.spara:
+            skanning = await storage.skapa_kb_skanning(
+                tenant_id,
+                webbplats=webbplats,
+                startad_av=payload.startad_av,
+                profiler=list(profiler),
+                # Raden bär adresserna kunden LADE TILL. En omhämtning av en källa
+                # som redan finns lägger inte till den.
+                adresser=adresser if bara_adresser and not payload.hamta_om else None,
+            )
+            if skanning is None:
+                # Lagret nekade: en annan process hann före (det unika indexet
+                # i migration 192). Försöket förbrukar ingenting av taket.
+                try:
+                    await storage.aterlamna_rate_events(
+                        scope_kind="tenant", scope_id=tenant_id, kind=slag_av_tak, count=antal
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.warning("kb-skanning: timtaket gick inte att lämna tillbaka")
+                _slapp(tenant_id, marke)
+                return await _svar_pagar(storage, tenant_id, webbplats)
+        job_id = await request.app.state.jobs.create(tenant_id=tenant_id, status="queued")
+        uppgift = asyncio.create_task(
+            _kor_skanning(
+                request.app.state,
+                job_id,
+                webbplats,
+                tenant.get("tenant_name") or "",
+                scopes,
+                tenant_id=tenant_id,
+                skanning_id=skanning["id"] if skanning else None,
+                profiler=profiler,
+                adresser=adresser,
+                bara_adresser=bara_adresser,
+                direkt=direkt,
+                marke=marke,
+                js_tillaten=not demo,
+            )
         )
-    job_id = await request.app.state.jobs.create(tenant_id=tenant_id, status="queued")
-    uppgift = asyncio.create_task(
-        _kor_skanning(
-            request.app.state,
-            job_id,
-            webbplats,
-            tenant.get("tenant_name") or "",
-            scopes,
-            tenant_id=tenant_id,
-            skanning_id=skanning["id"] if skanning else None,
-            profiler=profiler,
-            adresser=adresser,
-            bara_adresser=bara_adresser,
-            direkt=direkt,
-        )
-    )
+    except BaseException:
+        _slapp(tenant_id, marke)
+        raise
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)
+    uppgift.add_done_callback(lambda _uppgift: _slapp(tenant_id, marke))
     return {
         "job_id": job_id,
         "status": "queued",
@@ -627,16 +929,76 @@ async def skanna_webbplats(
         "skanning": skanning,
         "profiler": list(profiler),
         "adresser": adresser if bara_adresser else [],
+        "direkt": direkt,
     }
 
 
-async def _kundens_webbplats(storage, tenant_id: str) -> str | None:
-    """Webbplatsen i kundens senaste avslutade hämtning, annars den senaste."""
-    rader = await storage.list_kb_skanningar(tenant_id, limit=20)
-    for rad in rader:
-        if rad.get("status") == "klar" and rad.get("webbplats"):
-            return rad["webbplats"]
-    return next((rad["webbplats"] for rad in rader if rad.get("webbplats")), None)
+@router.post("/api/kb/skanna/startfel", status_code=201)
+async def spara_startforsok(
+    request: Request, payload: KbStartfelRequest, tenant: dict = Depends(require_tenant)
+) -> dict:
+    """Sparar ett startförsök som aldrig nådde fram (rättning 2.9).
+
+    Onboardingen startar hämtningen åt kunden (lib/snajp/webbplatsskanning.ts).
+    Föll det anropet (tjänsten svarade inte i tid, ett 5xx, ett tak) loggades
+    det bara, och kunden såg ingenting. Nu sparas försöket som en rad med
+    skälet, så att kunden ser att hämtningen inte startade och kan försöka
+    igen. Raden är ingen hämtning: den förbrukar inte onboardingens direkta
+    tillägg och gör ingen webbplats till kundens (STARTFORSOK_KODER).
+
+    Kom hämtningen igång ändå (anropet gick fram men svaret kom för sent)
+    sparas ingenting: svaret bär då den hämtningens rad.
+    """
+    from .. import kb_skanning
+    from ..config import DEFAULT_TENANT_ID
+
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    if payload.is_test:
+        raise _fel(
+            403, "kundbesok",
+            "Under ett kundbesök ändras inte kundens kunskapsbas.",
+            "The customer's knowledge base is not changed during a customer visit.",
+        )
+    if tenant_id == DEFAULT_TENANT_ID:
+        raise _fel(403, "demo", "Det här går inte att göra i demon.", "This cannot be done in the demo.")
+    senaste = await storage.senaste_kb_skanning(tenant_id)
+    if senaste:
+        try:
+            startad = datetime.fromisoformat(str(senaste["startad_at"]))
+            if startad.tzinfo is None:
+                startad = startad.replace(tzinfo=timezone.utc)
+        except (KeyError, ValueError):
+            startad = None
+        # En hämtning som kom igång alldeles nyss är det här försöket: anropet
+        # gick fram, fast svaret inte hann tillbaka. Ett nej som sparades nyss
+        # är det inte (då fick onboardingen sitt svar).
+        nyss = (
+            _kom_igang(senaste)
+            and startad is not None
+            and datetime.now(timezone.utc) - startad < timedelta(seconds=90)
+        )
+        if senaste.get("status") == "pagar" or nyss:
+            return {"skanning": senaste}
+    try:
+        fick = await storage.reservera_rate_events(
+            scope_kind="tenant", scope_id=tenant_id, kind=STARTFEL, count=1, cap=STARTFEL_PER_TIMME,
+            since=datetime.now(timezone.utc) - rate_limit_db.WINDOW, hela=True,
+        )
+    except Exception:  # noqa: BLE001 — takten, inte kostnaden
+        fick = 1
+    if not fick:
+        raise _fel(
+            429, "for_manga_hamtningar",
+            "För många skanningar den senaste timmen. Försök igen senare.",
+            "Too many scans in the last hour. Try again later.", tak=STARTFEL_PER_TIMME,
+        )
+    skanning = await storage.skapa_kb_skanning(
+        tenant_id, webbplats=_utan_inloggning(payload.webbplats or ""), startad_av=payload.startad_av,
+        status="fel", fel=FEL_START[1], fel_kod=FEL_START[0],
+        profiler=list(kb_skanning.normalisera_profiler(payload.profiler)),
+    )
+    return {"skanning": skanning}
 
 
 def _tillagda_adresser(skanningar: list[dict], webbplats: str | None) -> list[str]:
