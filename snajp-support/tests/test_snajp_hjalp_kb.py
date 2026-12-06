@@ -344,7 +344,9 @@ async def test_seedningen_ar_idempotent_och_ager_bara_sina_rubriker():
     forsta = await snajp_hjalp.seed_hjalp(storage)
     assert forsta == {"tillagda": len(snajp_hjalp.KB_ARTICLES), "bytta": 0, "borttagna": 0}
 
-    tenant = await storage.create_tenant(slug=get_settings().hjalp_tenant_slug, name="x")
+    # Slås upp utan create_tenant: ett omtag skriver namnet, i minneslagret som i
+    # Postgres-upserten, och då prövade raden om namnet bara sitt eget anrop.
+    tenant = next(t for t in storage.tenants.values() if t["slug"] == get_settings().hjalp_tenant_slug)
     assert tenant["kraver_avtal"] is False  # intern tenant: avtalsgrinden av
     assert tenant["name"] == snajp_hjalp.HJALP_TENANT_NAME
 

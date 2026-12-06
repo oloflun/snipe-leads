@@ -40,6 +40,7 @@ UNDANTAG = {
     "ss_api_keys.tenant_name": "Kundens (bolagets) namn.",
     "ss_tenants.name": "Kundens (bolagets) namn.",
     "ss_tenants.mejlval": "Kundens val av mejlväg (egen_doman, inkorg, snajp_adress): ett läge, ingen adress.",
+    "ss_tenants.namn_fran_kund": "Sant när kunden själv sparat företagsnamnet (migration 187): en flagga, inget namn.",
     "agent_skill_packs.playbook_name": "Playbookens namn.",
     "agent_skill_files.namespace": "Skillkatalogens namnrymd.",
     "offers.name": "Erbjudandets namn.",
