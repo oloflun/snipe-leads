@@ -1420,6 +1420,27 @@ class MemoryStorage:
                     return {"tenant_id": tenant_id, "avsandare_id": r["id"]}
         return None
 
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        text = str(adress or "").strip().lower()
+        if not text:
+            return False
+        prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
+        for trad in self.outreach_threads.get(tenant_id, {}).values():
+            p = prospekt.get(trad.get("prospect_id")) or {}
+            if text in {str(trad.get("svarsadress") or "").strip().lower(), str(p.get("contact_email") or "").strip().lower()}:
+                return True
+        return False
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan) -> int:
+        def tid(v):
+            return datetime.fromisoformat(v) if isinstance(v, str) else v
+
+        return sum(
+            1 for e in self.platform_events
+            if e.get("tenant_id") == tenant_id and e.get("source") == "svarsmottagning_vidare"
+            and tid(e.get("created_at")) >= sedan
+        )
+
     async def snajpadress_skickade(self, doman: str, fran) -> int:
         text = str(doman or "").strip().lower()
         if not text:

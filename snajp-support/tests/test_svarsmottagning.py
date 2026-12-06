@@ -233,7 +233,10 @@ async def test_mejl_till_snajpadressen_utan_kod_gar_vidare_till_kunden(hanterade
     pekar ut kunden; mejlet går vidare dit och sparas inte i någon tråd."""
     storage, sandare = MemoryStorage(), _Sandare()
     await _tva_kunder(storage)
-    utfall = await svarsmottagning.ta_emot(storage, _mejl([f"andra-bolaget@{DOMAN}"], text="Hej igen."), provider=sandare)
+    # Avsändaren är en adress kund B har mejlat (orkestratörens beslut 2026-12-05).
+    utfall = await svarsmottagning.ta_emot(
+        storage, _mejl([f"andra-bolaget@{DOMAN}"], fran="vd@bageriet.test", text="Hej igen."), provider=sandare
+    )
     assert utfall == {"slag": "vidare", "tenant_id": B, "thread_id": None, "vidare": True}
     assert [s["to"] for s in sandare.sent] == ["agare@andra.test"]
     assert storage.emails == {} and hanterade == []

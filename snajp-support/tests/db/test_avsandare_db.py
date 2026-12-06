@@ -170,3 +170,36 @@ async def test_avsandarna_ar_kundens_egna_och_lagren_svarar_lika():
         await pool.close()
         await _stada(agare, [a, b])
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_vidaresandningens_underlag_i_postgres():
+    """Svarsmottagningen skickar mejl till en Snajp-adress vidare bara när
+    avsändaren är en adress kunden har mejlat, och högst ett tak per dygn
+    (orkestratörens beslut 2026-12-05). Båda uppslagen är kundens egna."""
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    a, b = uuid.uuid4(), uuid.uuid4()
+    for tid in (a, b):
+        await agare.execute(
+            "insert into ss_tenants (id, slug, name) values ($1, $2, 'Avsändartest')", tid, f"avs-{tid.hex[:12]}"
+        )
+    await _trad(agare, a)
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=2)
+    try:
+        pg = PostgresStorage(pool)
+        assert await pg.kund_har_mejlat(str(a), f"VD@{a.hex[:10]}.test") is True
+        assert await pg.kund_har_mejlat(str(b), f"vd@{a.hex[:10]}.test") is False
+        assert await pg.kund_har_mejlat(str(a), "okand@annan.test") is False
+        assert await pg.kund_har_mejlat(str(a), "x\x00@annan.test") is False
+        nu = datetime.now(timezone.utc)
+        await pg.log_platform_event(level="info", source="svarsmottagning_vidare", message="vidare", tenant_id=str(a))
+        assert await pg.vidarebefordringar_sedan(str(a), nu - timedelta(minutes=5)) == 1
+        assert await pg.vidarebefordringar_sedan(str(a), nu + timedelta(minutes=5)) == 0
+        assert await pg.vidarebefordringar_sedan(str(b), nu - timedelta(minutes=5)) == 0
+    finally:
+        await pool.close()
+        await agare.execute("delete from platform_events where tenant_id = any($1::uuid[])", [a, b])
+        await _stada(agare, [a, b])
+        await agare.close()

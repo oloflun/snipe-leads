@@ -78,6 +78,12 @@ _KALLA = "svarsmottagning"
 _TIDSTAK_SEKUNDER = 10.0
 _STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
+#: Högst så många mejl om dygnet skickas vidare till en kund från dess
+#: Snajp-adress (orkestratörens beslut 2026-12-05). Räknas i händelser med
+#: källan `svarsmottagning_vidare`.
+VIDARE_DYGNSTAK = 50
+_KALLA_VIDARE = "svarsmottagning_vidare"
+
 #: Uppgifter som går efter varvet (mejlet om ett nytt ärende). Referenserna
 #: håller dem vid liv: asyncio.create_task är svag.
 _pagaende: set[asyncio.Task] = set()
@@ -126,7 +132,8 @@ def _utfall(slag: str, tenant_id: str | None = None, thread_id: str | None = Non
 async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> dict[str, Any]:
     """Tar emot ett mejl ur svarsbrevlådan. Returnerar
     `{slag, tenant_id, thread_id, vidare}` där `slag` är `svar`, `dublett`,
-    `vidare`, `ingen_vag`, `testlage` eller `okand`.
+    `vidare`, `ingen_vag`, `okand_avsandare`, `vidare_tak`, `testlage` eller
+    `okand`.
 
     Kastar när mejlet inte gick att spara hos kunden: då ska det stå kvar
     oläst i brevlådan och hämtas igen."""
@@ -182,6 +189,26 @@ async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str
 async def _till_kunden(
     storage: Any, mejl: InboundEmail, tenant_id: str, avsandare_id: object, provider: Any
 ) -> dict[str, Any]:
+    """Ett mejl till kundens Snajp-adress utan kod. Skickas vidare bara när
+    avsändaren är en adress kunden har mejlat, och högst VIDARE_DYGNSTAK gånger
+    per kund och dygn. Förut gick allt vidare: vem som helst kunde få Snajp att
+    skicka godtycklig text till den vidare-adress kontot angett (orkestratörens
+    beslut 2026-12-05, prov test_05 fall c). Ett nekat mejl sparas inte, skickas
+    inte vidare och räknas i en händelse utan avsändare och innehåll."""
+    fran = str(mejl.from_email or "").strip().lower()
+    if not fran or not await storage.kund_har_mejlat(tenant_id, fran):
+        await _handelse(
+            storage, "Mejl till en kunds Snajp-adress skickades inte vidare: avsändaren är ingen adress kunden har mejlat.",
+            tenant_id=tenant_id,
+        )
+        return _utfall("okand_avsandare", tenant_id)
+    midnatt = datetime.now(_STOCKHOLM).replace(hour=0, minute=0, second=0, microsecond=0)
+    if await storage.vidarebefordringar_sedan(tenant_id, midnatt) >= VIDARE_DYGNSTAK:
+        await _handelse(
+            storage, f"Mejl till en kunds Snajp-adress skickades inte vidare: dygnets tak ({VIDARE_DYGNSTAK}) är nått.",
+            tenant_id=tenant_id,
+        )
+        return _utfall("vidare_tak", tenant_id)
     till = await vidareadress(storage, tenant_id, avsandare_id=avsandare_id, med_inkorg=True)
     if not till:
         await _handelse(
@@ -190,6 +217,14 @@ async def _till_kunden(
         )
         return _utfall("ingen_vag", tenant_id)
     skickat = await _skicka_vidare(storage, tenant_id, mejl, provider, till=till)
+    if skickat:
+        try:
+            await storage.log_platform_event(
+                level="info", source=_KALLA_VIDARE, tenant_id=tenant_id,
+                message="Ett mejl till kundens Snajp-adress skickades vidare till kunden.",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Vidaresändningen gick inte att räkna")
     return _utfall("vidare" if skickat else "ingen_vag", tenant_id, None, skickat)
 
 
@@ -373,7 +408,7 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
     mejlen, error = await imap.fetch_new(host, user, losen, s.imap_folder, tillstand=tillstand)
     olasbara = [str(u) for u in tillstand.get("olasbara") or []]
     ut: dict[str, Any] = {
-        "pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "fel": 0,
+        "pa": True, "hamtade": len(mejlen), "svar": 0, "vidare": 0, "okanda": 0, "nekade": 0, "fel": 0,
         "olasbara": len(olasbara), "error": error,
     }
     if olasbara:
@@ -392,6 +427,8 @@ async def hamta(storage: Any, *, provider: Any = None) -> dict[str, Any]:
             ut["svar"] += 1
         elif utfall["slag"] == "vidare":
             ut["vidare"] += 1
+        elif utfall["slag"] in ("okand_avsandare", "vidare_tak"):
+            ut["nekade"] += 1
         elif utfall["slag"] == "okand":
             ut["okanda"] += 1
     markfel = await imap.mark_seen(host, user, losen, s.imap_folder, klara)

@@ -838,6 +838,17 @@ class Storage(Protocol):
         kunder: det gemensamma taket för Snajp-adresser."""
         ...
 
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        """Har kunden en tråd till just den adressen (trådens svarsadress eller
+        prospektets kontaktadress)? Svarsmottagningen skickar bara vidare mejl
+        från sådana adresser (orkestratörens beslut 2026-12-05)."""
+        ...
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan: Any) -> int:
+        """Antalet mejl svarsmottagningen skickat vidare till kunden sedan
+        `sedan` (händelser med källan `svarsmottagning_vidare`): dygnstaket."""
+        ...
+
     async def list_skickade(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         """Skickade leadsmejl (outbound, sent_at satt) över alla trådar, senast
         först, med bolag och mottagare — fliken Skickat i Iris-leads

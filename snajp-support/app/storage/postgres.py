@@ -2010,6 +2010,33 @@ class PostgresStorage:
             rad = await conn.fetchrow("select tenant_id, avsandare_id from ss_snajpadress_kund($1)", text)
         return {"tenant_id": str(rad["tenant_id"]), "avsandare_id": str(rad["avsandare_id"])} if rad else None
 
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        text = str(adress or "").strip().lower()
+        if not text or "\x00" in text or len(text) > 320:
+            return False
+        async with self._scoped(tenant_id) as conn:
+            return bool(await conn.fetchval(
+                """
+                select exists (
+                  select 1 from outreach_threads t
+                  left join prospects p on p.id = t.prospect_id
+                  where t.tenant_id = $1
+                    and (lower(btrim(t.svarsadress)) = $2 or lower(btrim(p.contact_email)) = $2)
+                )
+                """,
+                tenant_id, text,
+            ))
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan) -> int:
+        async with self.pool.acquire() as conn:
+            return int(await conn.fetchval(
+                """
+                select count(*) from platform_events
+                where tenant_id = $1 and source = 'svarsmottagning_vidare' and created_at >= $2
+                """,
+                tenant_id, sedan,
+            ) or 0)
+
     async def snajpadress_skickade(self, doman: str, fran) -> int:
         text = str(doman or "").strip().lower()
         if not text or "\x00" in text:
