@@ -105,10 +105,44 @@ def test_lokaldelen_tvattas(slug, vantat):
     assert avsandare.lokaldel(slug, KUND) == vantat
 
 
+@pytest.mark.parametrize(
+    "foretag,vantat",
+    [
+        ("Företaget AB", "foretaget"),
+        ("Åkeri & Söner Handelsbolag", "akeri-soner"),
+        ("Café Ängel i Göteborg AB (publ)", "cafe-angel-i-goteborg"),
+        ("Bygg-Nisse HB", "bygg-nisse"),
+        ("AB Volvo", "ab-volvo"),
+        ("  ", None),
+        ("AB", None),
+        ("Postmaster AB", None),
+    ],
+)
+def test_lokaldelen_ur_foretagsnamnet(foretag, vantat):
+    """Snajp-adressen bär företagets namn (Antons beställning 2026-12-07:
+    foretag@viasnajp.se), inte slugen: självbetjäningens slug är
+    kund-<8 tecken> och sade inget om vem som skrev."""
+    assert avsandare.lokaldel_ur_namn(foretag) == vantat
+
+
 @pytest.mark.anyio
-async def test_tva_kunder_med_samma_tvattade_slug_far_var_sin_adress(monkeypatch):
+async def test_snajp_adressen_ur_foretagsnamnet_och_slugen_som_reserv(monkeypatch):
+    _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN)
+    storage = _lager(slug="kund-ea08b974")
+    storage.tenants[KUND]["company_name"] = "Företaget i Åre AB"
+    rad = await avsandare.sakra_snajp_adress(storage, KUND)
+    assert rad["adress"] == f"foretaget-i-are@{DOMAN}" and rad["namn"] == "Företaget i Åre AB"
+    # Utan något namn: slugen som förut.
+    storage2 = _lager(slug="kund-ea08b974")
+    storage2.tenants[KUND]["name"] = ""
+    assert (await avsandare.sakra_snajp_adress(storage2, KUND))["adress"] == f"kund-ea08b974@{DOMAN}"
+
+
+@pytest.mark.anyio
+async def test_tva_kunder_med_samma_foretagsnamn_far_var_sin_adress(monkeypatch):
     _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN)
     storage = _lager(slug="andra")
+    storage.tenants[KUND]["name"] = "Andra AB"
     forsta = await avsandare.sakra_snajp_adress(storage, ANNAN)
     andra = await avsandare.sakra_snajp_adress(storage, KUND)
     assert forsta["adress"] == f"andra@{DOMAN}"

@@ -73,11 +73,11 @@ async def test_utskicket_bar_kundens_avsandare_och_aldrig_plattformens(monkeypat
     await storage.andra_avsandare(TENANT, rad["id"], {"vidare_till": "vd@testbolaget.test"})
     assert await scheduler.process_due_item(storage, TENANT, post, sandare, now=WITHIN_WINDOW_UTC) == "sent"
     (mejl,) = sandare.skickat
-    assert mejl["from_email"] == "kund-ab12cd34@utskick.test" and mejl["from_email"] != PLATTFORMEN
+    assert mejl["from_email"] == "testbolaget@utskick.test" and mejl["from_email"] != PLATTFORMEN
     assert mejl["from_name"] == "Testbolaget AB" and mejl["reply_to"] == "vd@testbolaget.test"
     # Avsändaren och leverantörens id sparas på meddelandet (spårbarheten, planens rad 9).
     sparat = next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)
-    assert sparat["fran_adress"] == "kund-ab12cd34@utskick.test" and sparat["fran_namn"] == "Testbolaget AB"
+    assert sparat["fran_adress"] == "testbolaget@utskick.test" and sparat["fran_namn"] == "Testbolaget AB"
     assert sparat["svar_till"] == "vd@testbolaget.test" and sparat["leverantor_id"] == "lev_1"
 
 

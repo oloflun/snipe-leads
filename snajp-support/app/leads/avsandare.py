@@ -21,7 +21,8 @@ Inställningar › Mejl läser alla `valj`.
 ## Tre slag
 
 * `egen`: kundens verifierade sändningsdomän (`ss_sending_domains`).
-* `snajp`: `<kundens slug>@<avsändardomänen>`. Skapas när domänen finns.
+* `snajp`: `<företagsnamnet>@<avsändardomänen>` (slugen när namnet inte går
+  att använda, `lokaldel_ur_namn`). Skapas när domänen finns.
 * `inkorg`: en kopplad inkorg. From är inkorgens adress bara när dess domän
   är kundens egen verifierade sändningsdomän. Annars går mejlet från
   Snajp-adressen med inkorgen som svarsadress. Sidan säger det i klartext.
@@ -49,6 +50,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from email.utils import parseaddr
 from typing import Any
@@ -214,9 +216,50 @@ def lokaldel(slug: object, tenant_id: str) -> str:
     return text or f"kund-{str(tenant_id).replace('-', '')[:8]}"
 
 
+#: Bolagsformer som skalas av sist i namnet: "Företaget AB" blir foretaget@.
+_BOLAGSFORMER = {
+    "ab", "hb", "kb", "aktiebolag", "handelsbolag", "kommanditbolag", "publ",
+    "ek", "for", "ekonomisk", "forening", "enskild", "firma", "ef", "ltd", "inc", "gmbh", "as", "aps", "oy",
+}
+
+#: Lokaldelar som aldrig blir en kunds: domänen tar emot mejl (svaren och
+#: vidaresändningen), och de här adresserna hör till domänen själv (RFC 2142)
+#: eller till Snajp.
+_RESERVERADE_LOKALDELAR = {
+    "postmaster", "abuse", "hostmaster", "webmaster", "security", "noc", "mailer-daemon",
+    "noreply", "no-reply", "dmarc", "bounce", "bounces", "admin", "root", "support",
+    "info", "kontakt", "hej", "svar", "snajp", "iris", "jev",
+}
+
+
+def lokaldel_ur_namn(namn: object) -> str | None:
+    """Snajp-adressens del före @ ur företagsnamnet (Antons beställning
+    2026-12-07: `foretag@<avsändardomänen>`), eller None när namnet inte ger
+    något som går att använda.
+
+    Å, ä och ö blir a, a och o (och andra accenter faller bort), allt som
+    inte är a–z eller 0–9 blir bindestreck, bolagsformen sist skalas av
+    ("Bygg-Nisse HB" blir bygg-nisse) och det hela klipps till 40 tecken.
+    En reserverad adress (postmaster, abuse …) ger None."""
+    text = unicodedata.normalize("NFKD", str(namn or "").lower())
+    text = "".join(t for t in text if not unicodedata.combining(t))
+    ord_ = [o for o in re.split(r"[^a-z0-9]+", text) if o]
+    while ord_ and ord_[-1] in _BOLAGSFORMER:
+        ord_.pop()
+    lokal = "-".join(ord_)[:40].strip("-")
+    if not lokal or lokal in _RESERVERADE_LOKALDELAR:
+        return None
+    return lokal
+
+
 async def sakra_snajp_adress(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> dict | None:
     """Kundens Snajp-adress på den nuvarande avsändardomänen. Skapas om den
-    saknas. None när domänen inte är satt: då finns ingen Snajp-adress."""
+    saknas. None när domänen inte är satt: då finns ingen Snajp-adress.
+
+    Adressen bär företagsnamnet (`lokaldel_ur_namn`). Utan namn, eller med
+    ett namn som bara ger en reserverad adress, tas slugen som förut. En
+    adress som redan finns byts aldrig: svar och vidaresända mejl kan vara
+    på väg till den."""
     doman = avsandardoman()
     if not doman:
         return None
@@ -226,7 +269,9 @@ async def sakra_snajp_adress(storage: Any, tenant_id: str, *, tenant: dict | Non
             return rad
     tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
     namn = _foretagsnamn(tenant)
-    bas = lokaldel(tenant.get("slug"), tenant_id)
+    bas = lokaldel_ur_namn(namn) or lokaldel(tenant.get("slug"), tenant_id)
+    if bas in _RESERVERADE_LOKALDELAR:
+        bas = f"kund-{str(tenant_id).replace('-', '')[:8]}"
     # Sluggen är unik per kund, men lokaldelen är tvättad och kan krocka.
     # Då får adressen ett stycke av kundens id efter sig.
     kandidater = [bas, f"{bas[:31]}-{str(tenant_id).replace('-', '')[:8]}"]

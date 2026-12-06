@@ -7,6 +7,27 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-07 — Snajp-adressen bär företagsnamnet: foretag@viasnajp.se (Sebbe och Anton)
+
+**Beslutet:** avsändardomänen är `viasnajp.se` (köpt av Anton 2026-12-07). Kundens Snajp-adress
+byggs av företagsnamnet, till exempel `foretag@viasnajp.se`, och mejlet visas med företagsnamnet
+som avsändarnamn: `Företaget AB <foretag@viasnajp.se>`.
+
+**Resonemanget (Sebbe):** adressen ska visa vem som skriver. Självbetjäningens slug är
+`kund-<8 tecken>`, så den gamla regeln (adressen ur slugen) hade gett
+`kund-ea08b974@viasnajp.se`, en adress som ser ut som skräppost och inte säger vilket bolag det
+är. Hjälpartikeln om Mejl lovade redan "en adress hos Snajp med ert företagsnamn".
+
+**Agentens val:** å, ä och ö blir a och o, bolagsformen sist skalas av ("Bygg-Nisse HB" blir
+`bygg-nisse@`), högst 40 tecken. Adresser som hör till domänen själv eller till Snajp
+(`postmaster`, `abuse`, `noreply`, `info`, `support`, `snajp`, `iris` …) blir aldrig en kunds,
+eftersom domänen tar emot mejl. Utan användbart namn används slugen som förut, och två bolag med
+samma namn får kundens id-början efter adressen. En adress som redan finns byts aldrig, eftersom
+svar kan vara på väg till den. Ett namnbyte senare ger alltså ingen ny adress.
+
+**I koden:** `snajp-support/app/leads/avsandare.py` (`lokaldel_ur_namn`, `sakra_snajp_adress`).
+Test: `tests/leads/test_avsandare.py`.
+
 ## 2026-12-07 — En testkund väljer hur den skickar (agenten, efter Antons fynd; väntar på Antons ja)
 
 **Fyndet (Anton 2026-12-06):** en ny kund som skapats via onboardingen kom in i dashboarden utan

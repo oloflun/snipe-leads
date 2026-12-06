@@ -37,11 +37,11 @@ async def test_outbox_bar_kundens_from_och_svarsadress(tmp_path):
     assert await scheduler.process_due_item(storage, TENANT, post, DryRunMailer(tmp_path), now=WITHIN_WINDOW_UTC) == "sent"
     (fil,) = list(tmp_path.glob("*.eml"))
     rader = fil.read_text(encoding="utf-8").splitlines()
-    assert "From: Testbolaget AB <kund-ab12cd34@utskick.test>" in rader
+    assert "From: Testbolaget AB <testbolaget@utskick.test>" in rader
     assert "Reply-To: vd@testbolaget.test" in rader
     assert "To: info@example.se" in rader
     sparat = next(m for m in storage.outreach_messages[TENANT] if m["id"] == message_id)
-    assert sparat["fran_adress"] == "kund-ab12cd34@utskick.test" and sparat["leverantor_id"] is None
+    assert sparat["fran_adress"] == "testbolaget@utskick.test" and sparat["leverantor_id"] is None
 
 
 async def test_outbox_med_mottagningen_pa_bar_tradens_kod_i_svarsadressen(tmp_path, monkeypatch):

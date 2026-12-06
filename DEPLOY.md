@@ -448,6 +448,14 @@ till kunden (svarsmottagning.py, fall 2), men bara när brevlådans server satt 
 (Gmail och Microsoft 365 gör det; en leverantör som inte gör det får aldrig något
 vidaresänt). SPF, DKIM och DMARC hos Resend gäller avsändningen och påverkar inte MX.
 
+**Adressen.** Snajp-adressen byggs av företagsnamnet när den skapas (`Företaget AB` blir
+`foretaget@<domänen>`, `avsandare.lokaldel_ur_namn`), med kontot eller vid första läsningen
+av sidan Mejl. En bestämd adress (Buddy 2026-12-07: `buddy@`) sätts i förväg med
+`python scripts/snajpadress.py --env <miljö> --kund <slug> --doman <domänen> --adress buddy`
+(torrkörning, sedan `--apply`; `--lista` visar alla). Tjänsten tar den raden när domänen slås
+på och skapar ingen ny. En adress som skickat mejl byts aldrig. Mejlvalet och vidare-adressen
+gör kunden själv under Inställningar › Mejl.
+
 **Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, och en
 dublett, raderas ur brevlådan samma varv. Allt annat Snajp läst (okänd kod, nekad avsändare,
 en kopia som inte gick ut, ett mejl som skickats vidare men aldrig sparas, Snajps egen kopia
