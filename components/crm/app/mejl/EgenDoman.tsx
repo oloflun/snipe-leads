@@ -9,7 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Prick, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
-import { dnsrader, domanfel, domanlage, rensadDoman, type Domanfalt, type Domankonfig, type Ton } from "@/lib/crm/mejl";
+import { dnsrader, domanfel, domanlage, kontrollutfall, rensadDoman, type Domanfalt, type Domankonfig, type Ton } from "@/lib/crm/mejl";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { mejlanrop } from "./kalla";
 
@@ -92,15 +92,16 @@ export function EgenDoman({
 
   async function kontrollera() {
     if (sparar || las) return;
-    await kor(
-      async () => {
-        await mejlanrop.kontrolleraDoman();
-        // Leverantören svarar ofta inom några sekunder: läget läses om direkt, och står annars som pågående.
-        setDoman(await mejlanrop.doman());
-        andrad();
-      },
-      { sv: "Kontrollen är startad. Läget uppdateras här när raderna hittats.", en: "The check has started. The status updates here once the records are found." }
-    );
+    let efter: Domankonfig | null = null;
+    const klar = await kor(async () => {
+      await mejlanrop.kontrolleraDoman();
+      // Leverantören svarar ofta inom några sekunder: läget och raderna läses om direkt.
+      efter = await mejlanrop.doman();
+      setDoman(efter);
+      andrad();
+    });
+    // Raden säger vad kontrollen gav, inte bara att den startade.
+    if (klar) setUtfall(kontrollutfall((efter as Domankonfig | null)?.status));
   }
 
   async function kopiera(varde: string) {

@@ -22,6 +22,7 @@ import {
   domanlage,
   farValjaMejlvag,
   franrad,
+  kontrollutfall,
   skickatFran,
   mejlsparr,
   rensadDoman,
@@ -300,4 +301,26 @@ test("Skickat från: avsändaren ett mejl gick med, och vart svaret går", () =>
   });
   const historik = readFileSync(new URL("../../components/crm/app/iris/LeadHistorik.tsx", import.meta.url), "utf8");
   assert.ok(historik.includes("skickatFran(h.fran)"), "leadets historik visar inte avsändaren");
+});
+
+// Granskningen av P2 2026-12-05, fynd 8: Kontrollera visade alltid "Kontrollen är startad"
+// oavsett vad leverantören svarade. Utfallet följer nu domänens status efter kontrollen.
+test("Kontrollera visar utfallet", () => {
+  assert.deepEqual(kontrollutfall("verified"), {
+    text: { sv: "Domänen är kontrollerad. Mejlen går från den.", en: "The domain is verified. The emails go from it." },
+    fel: false
+  });
+  for (const status of ["failed", "temporary_failure"]) {
+    const u = kontrollutfall(status);
+    assert.equal(u.fel, true, status);
+    assert.match(u.text.sv, /hittade inte raderna/);
+    assert.match(u.text.en, /did not find the records/);
+  }
+  for (const status of ["pending", "not_started", null]) {
+    const u = kontrollutfall(status);
+    assert.equal(u.fel, false);
+    assert.match(u.text.sv, /Kontrollen är startad/);
+  }
+  const vy = readFileSync(new URL("../../components/crm/app/mejl/EgenDoman.tsx", import.meta.url), "utf8");
+  assert.match(vy, /kontrollutfall\(/, "ytan visar utfallet");
 });

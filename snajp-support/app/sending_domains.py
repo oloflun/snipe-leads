@@ -52,11 +52,38 @@ async def create_domain(storage, tenant_id: str, *, domain: str, from_local_part
       "from_local_part":from_local_part,"from_name":from_name,"reply_to":reply_to,"status":result.get("status","not_started"),
       "dns_records":result.get("records",[])})
 
+#: Leverantörens besked att en domän inte längre gäller. Bara de tar en
+#: verifierad domän ur bruk.
+_GALLER_INTE = frozenset({"failed", "temporary_failure"})
+
+
 async def verify_domain(storage, tenant_id: str) -> dict:
+    """Ber leverantören kontrollera domänen igen och läser sedan domänen hos den.
+
+    En verifierad domän behåller sin status, och därmed kundens avsändare, tills
+    leverantören säger att den inte längre gäller (`failed`, `temporary_failure`).
+    Förut blev den alltid `pending`, och utskicken bytte från kundens domän till
+    Snajp-adressen vid varje Kontrollera (granskningen av P2 2026-12-05, fynd 8).
+    `pending` gäller bara en domän som aldrig varit verifierad. DNS-posterna
+    uppdateras ur svaret, så att ytan visar läget efter kontrollen."""
     cfg=await get_config(storage,tenant_id)
     if not cfg: raise ValueError("Ingen sänddomän är skapad.")
-    await _request("POST",f"/domains/{cfg['resend_domain_id']}/verify")
-    cfg=dict(cfg);cfg["status"]="pending";return await save_config(storage,tenant_id,cfg)
+    domain_id=cfg['resend_domain_id']
+    await _request("POST",f"/domains/{domain_id}/verify")
+    cfg=dict(cfg)
+    try:
+        las=await _request("GET",f"/domains/{domain_id}")
+    except Exception:  # noqa: BLE001 — kontrollen är begärd; läget kommer med webhooken
+        las={}
+    status=str((las or {}).get("status") or "").strip()
+    if isinstance((las or {}).get("records"),list):
+        cfg["dns_records"]=las["records"]
+    if cfg.get("status")=="verified":
+        if status in _GALLER_INTE:
+            cfg["status"]=status
+    else:
+        cfg["status"]=status if status and status!="not_started" else "pending"
+    return await save_config(storage,tenant_id,cfg)
 
 async def apply_domain_event(storage, payload: dict) -> bool:
     data=payload.get("data") or {}; domain_id=data.get("id") or data.get("domain_id")

@@ -355,6 +355,31 @@ export function domanlage(status: string | null | undefined): { ton: Ton; text: 
   return { ton: "vantar", text: { sv: "Väntar på att raderna läggs in", en: "Waiting for the records to be added" } };
 }
 
+/**
+ * Raden vid Kontrollera efter kontrollen, ur domänens status som den läses om
+ * (granskningen av P2 2026-12-05, fynd 8). Förut stod "Kontrollen är startad"
+ * oavsett vad leverantören svarade.
+ */
+export function kontrollutfall(status: string | null | undefined): { text: Localized; fel: boolean } {
+  const s = String(status ?? "").toLowerCase();
+  if (s === "verified") {
+    return { text: { sv: "Domänen är kontrollerad. Mejlen går från den.", en: "The domain is verified. The emails go from it." }, fel: false };
+  }
+  if (s === "failed" || s === "temporary_failure") {
+    return {
+      text: {
+        sv: "Leverantören hittade inte raderna. Kontrollera att de står exakt som här och försök igen.",
+        en: "The provider did not find the records. Check that they match exactly and try again."
+      },
+      fel: true
+    };
+  }
+  return {
+    text: { sv: "Kontrollen är startad. Läget uppdateras här när raderna hittats.", en: "The check has started. The status updates here once the records are found." },
+    fel: false
+  };
+}
+
 const DOMAN = /^[a-z0-9][a-z0-9.-]+\.[a-z]{2,}$/;
 const LOKALDEL = /^[a-z0-9._+-]+$/;
 
