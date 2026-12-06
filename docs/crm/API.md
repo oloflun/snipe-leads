@@ -725,7 +725,7 @@ engelska och `meddelande` på svenska.
 | 401 | (ingen kod) | nyckeln saknas eller är ogiltig |
 | 403 | `scope_missing` | nyckeln saknar omfånget, som står i `scope` |
 | 403 | `agreement_missing` | biträdesavtalet är inte registrerat |
-| 403 | `roll_saknar_ratt` | den inloggades roll får inte göra det här, till exempel häva `do_not_contact` på en post: det är ägarens och adminens (gäller bara appens egna anrop med en användare) |
+| 403 | `roll_saknar_ratt` | den inloggades roll får inte göra det här, till exempel häva `do_not_contact` på en post eller läsa webhooks: det är ägarens och adminens (gäller bara appens egna anrop med en användare) |
 | 403 | `addon_missing` | Snajp CRM är ett tillägg som inte är påslaget för arbetsytan, och provperioden är slut |
 | 403 | `utanfor_insyn` | bolaget har leads utanför den inloggades insyn (gäller bara appens egna anrop med en användare; en integrationsnyckel har ingen insyn) |
 | 404 | `not_found` | posten finns inte |

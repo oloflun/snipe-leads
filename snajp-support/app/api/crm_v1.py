@@ -84,6 +84,13 @@ def kraev(omfang: str):
         if not nycklar.tillater(tenant.get("omfang"), omfang):
             raise fel(403, "scope_missing", f"The key lacks the scope {omfang}.",
                       f"Nyckeln saknar omfånget {omfang}.", scope=omfang)
+        # crm:admin (webhooks och deras hemliga adresser, anslutningarnas skrivningar) är
+        # företagets för en inloggad användare, också att läsa (granskningen RS2). Rollen
+        # kommer ur rubrikerna med den fulla nyckeln; en integrationsnyckel har ingen.
+        anvandare = tenant.get("anvandaromfang")
+        if omfang == "crm:admin" and anvandare is not None and not anvandare.far("foretag"):
+            raise fel(403, "roll_saknar_ratt", "Your role does not allow this. Ask an owner or admin.",
+                      "Din roll får inte göra det här. Be en ägare eller admin.")
         # CRM:et är ett tillägg, fritt under provperioden (app/crm/tillgang.py).
         if not await tillgang.har_tillgang(request.app.state.storage, tenant["tenant_id"]):
             raise tillagg_saknas()
