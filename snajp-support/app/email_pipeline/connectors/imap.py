@@ -194,6 +194,7 @@ def _logga_in(client: imaplib.IMAP4_SSL, user: str, password: str, *,
         client.login(user, password)
 
 
+#: IMAP:s datumform kräver engelska månadsnamn, oberoende av systemets språk.
 _MANADER = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _FLAGGOR = re.compile(rb"FLAGS \(([^)]*)\)")
 
@@ -368,9 +369,6 @@ def _mark_seen_sync(
         except Exception:
             pass
 
-
-#: IMAP:s datumform kräver engelska månadsnamn, oberoende av systemets språk.
-_MANADER = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[str]) -> None:
