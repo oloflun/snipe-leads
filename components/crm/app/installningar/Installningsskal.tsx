@@ -64,6 +64,7 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
     return alla.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
   }, [products, addons, isPlatformAdmin, vy, testkund, bas]);
   const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
+  const kommerSnart = text({ sv: "Kommer snart", en: "Coming soon" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
   const menynamn = text({ sv: "Inställningar", en: "Settings" });
   const utloggning = (
@@ -81,7 +82,7 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   const byt = (nyckel: string) => {
     if (nyckel === aktiv) return;
     const vald = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
-    if (!vald) return;
+    if (!vald || vald.kommerSnart) return;
     const mal = menyvag(bas, vald);
     if (!mal) return;
     lamnaSidan(mal, () => router.push(mal));
@@ -99,7 +100,16 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               header={<span className="crm-installningsgrupp">{text(g.namn)}</span>}
             >
               {g.sektioner.map((s) =>
-                s.byggd ? (
+                s.kommerSnart ? (
+                  // Vilande: namnet med "Kommer snart" i dämpad text och ingen länk, som Kvitton i sidofältet.
+                  <ListItem
+                    key={s.nyckel}
+                    label={text(s.namn)}
+                    isDisabled
+                    startContent={<Icon icon={s.ikon} size="sm" color="secondary" />}
+                    endContent={<span className="crm-navsnart">{kommerSnart}</span>}
+                  />
+                ) : s.byggd ? (
                   <ListItem
                     key={s.nyckel}
                     label={text(s.namn)}
@@ -142,7 +152,10 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               options={grupper.map((g) => ({
                 type: "section" as const,
                 title: text(g.namn),
-                options: g.sektioner.map((s) => ({ value: s.nyckel, label: s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})` }))
+                options: g.sektioner.map((s) => ({
+                  value: s.nyckel,
+                  label: s.kommerSnart ? `${text(s.namn)} (${kommerSnart})` : s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})`
+                }))
               }))}
             />
           </div>

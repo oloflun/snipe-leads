@@ -47,6 +47,8 @@ export default async function Page({
   // Nycklarna är rena ASCII-ord: en adress med något annat matchar ingen och ger 404.
   const sektion = sektionForVag(delar);
   if (!sektion || !sektion.byggd) notFound();
+  // Vilande sektion (Kanaler, Antons ord 2026-12-07): står i menyn som Kommer snart och öppnas inte.
+  if (sektion.kommerSnart) redirect(sektionsvag(APPENS_BAS, forstaSektionen(await resolveDashboardState())));
 
   const state = await resolveDashboardState();
 

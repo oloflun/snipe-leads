@@ -164,7 +164,7 @@ export function sektionSynlig(sektion: Installningssektion, lage: Installningsla
  * För en sektion med `utanTvafaktorkrav` räcker serverns `adminUtanTvafaktorkrav`.
  */
 export function sektionTillaten(sektion: Installningssektion, lage: Installningslage): boolean {
-  if (!sektion.byggd) return false;
+  if (!sektion.byggd || sektion.kommerSnart) return false;
   const admin = lage.isPlatformAdmin || (sektion.utanTvafaktorkrav === true && lage.adminUtanTvafaktorkrav === true);
   // Plattformens sektioner: plattformsadmin OCH adminens egen vy, aldrig ett kundbesök,
   // demovyn eller läsrollen (steg 5.6, lib/crm/plattformen.ts). Samma villkor som sidan på servern.

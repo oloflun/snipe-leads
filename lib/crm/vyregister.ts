@@ -300,6 +300,11 @@ export type Sektionsdata = {
    * visar sektionen bara för `isPlatformAdmin`, räknat MED tvåfaktorkravet.
    */
   utanTvafaktorkrav?: boolean;
+  /**
+   * Står i menyn märkt "Kommer snart", utan länk, och går inte att öppna (Antons ord 2026-12-07 om
+   * Kanaler). Sektionen finns kvar i koden och slås på igen genom att ta bort flaggan.
+   */
+  kommerSnart?: boolean;
   /** Döljs i demovyn och i kundläge (IN-009): sidan listar arbetsytans riktiga medlemsadresser. */
   doldIDemo?: boolean;
   /**
@@ -402,7 +407,9 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     beskrivning: { sv: "WhatsApp, Messenger, Slack och Teams, där supportagenten svarar kunderna.", en: "WhatsApp, Messenger, Slack and Teams, where the support agent answers customers." },
     produkt: "support",
     // Steg 5.4: KanalerSektion.tsx (SU-105, SU-212). SU-106 (ta emot meddelandena) är backend, inte byggd här.
-    byggd: true
+    byggd: true,
+    // Antons ord 2026-12-07: "Gör även så att kanaler ligger som Kommer snart".
+    kommerSnart: true
   },
   {
     nyckel: "integrationer",

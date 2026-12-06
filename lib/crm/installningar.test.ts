@@ -59,3 +59,15 @@ test("sidan på servern prövar rollen, och skalet, paletten och vyn skickar den
   // En saknad roll är en läsare (granskningen S9): rollUr ger det, utan något förval.
   assert.match(las("lib/data/dashboard.ts"), /roll: rollUr\(context\.profile\.role\)/);
 });
+
+test("Kanaler står i menyn som Kommer snart och går inte att öppna (Anton 2026-12-07)", () => {
+  const kanaler = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === "kanaler");
+  assert.ok(kanaler);
+  assert.equal(kanaler.kommerSnart, true);
+  const support: Installningslage = { products: ["support"], addons: [], isPlatformAdmin: true, vy: "admin" };
+  assert.equal(sektionSynlig(kanaler, support), true);
+  assert.equal(sektionTillaten(kanaler, support), false);
+  const skal = readFileSync(new URL("../../components/crm/app/installningar/Installningsskal.tsx", import.meta.url), "utf8");
+  assert.match(skal, /s\.kommerSnart \?/);
+  assert.match(skal, /text\(\{ sv: "Kommer snart", en: "Coming soon" \}\)/);
+});
