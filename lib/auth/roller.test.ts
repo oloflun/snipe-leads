@@ -48,3 +48,20 @@ test("en saknad roll är en läsare i webben som i backenden, aldrig det äldre 
   for (const k of ["lib", "app", "components"]) gå(join(fileURLToPath(rot), k));
   assert.deepEqual(traffar, [], "rollUr(roll) ger läsaren för en saknad roll; skriv inte om den till member");
 });
+
+test("en saknad roll är läsare också i ytan: läsflaggan och rollen som visas (andra granskningen av P11)", async () => {
+  const { arLasare } = await import("./lasroll.ts");
+  for (const role of [null, undefined, "", "okand"]) {
+    assert.equal(arLasare({ profile: { role } }), true, String(role));
+  }
+  assert.equal(arLasare({ profile: { role: "viewer" } }), true);
+  for (const role of ["owner", "admin", "member", "saljare"]) {
+    assert.equal(arLasare({ profile: { role } }), false, role);
+  }
+  assert.equal(arLasare(null), false, "utan inloggning finns ingen roll att läsa");
+  // Sidans läsflagga (lib/data/dashboard.ts) går genom samma rolltabell.
+  const { readFileSync } = await import("node:fs");
+  const kalla = readFileSync(new URL("../data/dashboard.ts", import.meta.url), "utf8");
+  assert.match(kalla, /arLasare:\s*rollUr\(context\.profile\.role\)\s*===\s*"lasare"/);
+  assert.doesNotMatch(kalla, /arLasare:\s*\(context\.profile\.role \?\? ""\) === "viewer"/);
+});

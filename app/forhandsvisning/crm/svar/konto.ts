@@ -44,7 +44,10 @@ let team: Teammedlem[] = [
   { id: "m-2", label: "Robin Exempel", role: "admin", status: "member" },
   { id: "m-4", label: "Alex Exempel", role: "saljare", status: "member", insyn: { produkter: [VAXEL], tilldelade: true, korIris: true } },
   { id: "m-3", label: "Sam Exempel", role: "viewer", status: "member", insyn: null },
-  { id: "i-1", label: "ny.kollega@exempelbolaget.test", role: "saljare", status: "invited", insyn: { produkter: null, tilldelade: false, korIris: false } }
+  { id: "i-1", label: "ny.kollega@exempelbolaget.test", role: "saljare", status: "invited", insyn: { produkter: null, tilldelade: false, korIris: false } },
+  // En utgången inbjudan och en från före länkens token (andra granskningen av P11).
+  { id: "i-2", label: "gammal.kollega@exempelbolaget.test", role: "viewer", status: "invited", insyn: null, inbjudan: "utgangen" },
+  { id: "i-3", label: "tidig.kollega@exempelbolaget.test", role: "admin", status: "invited", inbjudan: "utan_token" }
 ];
 
 const ordnat = (lista: Teammedlem[]) =>
@@ -99,6 +102,13 @@ export const FORHANDS_TEAMKALLA: Teamkalla = {
   async produkter() {
     await vanta(200);
     return lage("team") === "utanprodukter" ? [] : TEAMPRODUKTER;
+  },
+  async skickaIgen(id) {
+    await vanta(450);
+    const rad = team.find((m) => m.id === id && m.status === "invited");
+    if (!rad) return { success: false, error: "Inbjudan finns inte.", kod: "finns_inte" };
+    team = team.map((m) => (m.id === id ? { ...m, id: `i-${lopnr++}`, inbjudan: null } : m));
+    return { success: true, message: `${rad.label} är inbjuden och har fått ett mejl med länken.`, kod: "mejlad" };
   }
 };
 

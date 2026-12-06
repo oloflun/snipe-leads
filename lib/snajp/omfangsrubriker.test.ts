@@ -154,3 +154,11 @@ test("proxyn tar inte längre ett bart användar-id", () => {
   assert.doesNotMatch(lib, /"X-Snajp-User":\s*userId/);
   assert.match(lib, /omfang\?: Omfangsrubriker/);
 });
+
+test("den inloggades insyn läses på användarens id, inte på adressen (granskningen av samlingsgrenen, S3)", () => {
+  const kalla = readFileSync(new URL("./tenant.ts", import.meta.url), "utf8");
+  const las = kalla.slice(kalla.indexOf("async function lasInsyn"), kalla.indexOf("export async function egenInsyn"));
+  assert.match(las, /from public\.medlemsinsyn where workspace_id = \$1 and anvandare = \$2/);
+  assert.match(las, /\[workspaceId, userId\]/);
+  assert.doesNotMatch(las, /email = /, "en bytt inloggningsmejl ska inte tappa insynen");
+});

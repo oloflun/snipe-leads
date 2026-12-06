@@ -108,6 +108,12 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^POST /api/leads/korningar/\{job_id\}/utkast/skriv$", "kora_iris"),
     (r"^POST /api/leads/korningar/\{job_id\}/\{atgard\}$", "kora_iris"),
     (r"^POST /api/leads/prospects/(processa-om|exempel)$", "kora_iris"),
+    # Det som lägger ett utkastjobb kräver körrätt, som processa-om
+    # (granskningen av samlingsgrenen, S2): efterkontrollens Gör till lead
+    # och Skapa utkast på ett bolag. Fångaren arbeta nedan är säljarens eget
+    # arbete och startar aldrig utkastkedjan.
+    (r"^POST /api/leads/prospects/\{[^/]+\}/gor-till-lead$", "kora_iris"),
+    (r"^POST /api/leads/outreach/draft$", "kora_iris"),
     (r"^POST /api/leads/import(/|$)", "kora_iris"),
     # Den skyddade kundlistan (P10, spår D) laddas upp som kundlistan ovan.
     # Frågan om ett bolag står på den ställs av den som får arbeta, inte av

@@ -33,6 +33,12 @@ export type TeamMember = {
   insyn?: Teaminsyn | null;
   /** Raden är den som tittar. */
   sjalv?: boolean;
+  /**
+   * En inbjudan som inte går att lösa in: `utgangen` efter 14 dagar
+   * (migration 196, punkt 8), `utan_token` från före länkens token
+   * (granskningen S3). Båda skickas igen med `skickaInbjudanIgen`.
+   */
+  inbjudan?: "utgangen" | "utan_token" | null;
 };
 
 /**
@@ -149,7 +155,7 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
          )
          insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
          select workspace_id, email, $5::uuid[], $6, $7, $4, now() from inbjudan
-         on conflict (workspace_id, email) do update
+         on conflict (workspace_id, email) where email is not null do update
             set produkter = excluded.produkter, bara_tilldelade = excluded.bara_tilldelade,
                 far_kora_iris = excluded.far_kora_iris, updated_by = excluded.updated_by, updated_at = now()`,
         [
@@ -181,13 +187,20 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
     return { success: false, error: (error as Error).message, kod: "databasfel" };
   }
 
+  return mejlaInbjudan(context, normalized, role as Inbjudningsroll, token);
+}
+
+type Teamkontext = NonNullable<Awaited<ReturnType<typeof getWorkspaceContext>>>;
+
+/** Mejlet med länken, efter att inbjudan sparats; kvittot säger om det gick. */
+async function mejlaInbjudan(context: Teamkontext, adress: string, roll: Inbjudningsroll, token: string): Promise<TeamActionResult> {
   const { appBasUrl, harMailvag, skickaTransaktionsmail } = await import("@/lib/mail");
   const utfall = await skickaInbjudan(
-    normalized,
+    adress,
     {
       arbetsyta: context.workspace.name ?? "",
       inbjudare: (context.profile as { full_name?: string | null }).full_name ?? null,
-      roll: role as Inbjudningsroll,
+      roll,
       bas: appBasUrl(),
       token
     },
@@ -197,13 +210,74 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
   glomInsyn();
   revalidatePath("/settings/team");
   return utfall === "skickad"
-    ? { success: true, message: `${normalized} är inbjuden och har fått ett mejl med länken.`, kod: "mejlad" }
+    ? { success: true, message: `${adress} är inbjuden och har fått ett mejl med länken.`, kod: "mejlad" }
     : {
         success: true,
         // Länken bär token och finns bara i mejlet: utan mejlet går inbjudan inte att lösa in.
-        message: `${normalized} är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.`,
+        message: `${adress} är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.`,
         kod: utfall
       };
+}
+
+/** Inbjudans roll som den kan sparas igen: det äldre `member` är admin i rolltabellen. */
+function inbjudningsroll(roll: string | null): Inbjudningsroll {
+  if (roll === "admin" || roll === "saljare" || roll === "viewer") return roll;
+  return roll === "member" ? "admin" : "viewer";
+}
+
+/**
+ * Skickar en inbjudan igen med en ny länk: när den gamla gått ut (14 dagar,
+ * migration 196 punkt 8) eller skickades före länkens token och inte går att
+ * lösa in (granskningen S3). Den gamla raden tas bort och en ny skapas med ny
+ * token, samma adress och roll; insynen står på adressen och följer med.
+ * Samma grindar och samma tak som `inviteMember`.
+ */
+export async function skickaInbjudanIgen(inviteId: string): Promise<TeamActionResult> {
+  if (!UUID.test(inviteId)) {
+    return { success: false, error: "Inbjudan finns inte.", kod: "finns_inte" };
+  }
+  const context = await getWorkspaceContext();
+  if (!context) {
+    return { success: false, error: "Du måste vara inloggad.", kod: "ej_inloggad" };
+  }
+  if ((await aktivVy()).vy !== "admin") {
+    return { success: false, error: "Går inte att bjuda in i demo- eller kundvy.", kod: "kundbesok" };
+  }
+  if (!hanterarTeam(context)) {
+    return { success: false, error: NEKAD_INBJUDAN, kod: "roll_saknar_ratt" };
+  }
+  const tak = await sqlAsUser<{ ok: boolean }>(
+    context.user.id,
+    "select public.rakna_inbjudningsmejl($1::int) as ok",
+    [INBJUDNINGSTAK]
+  );
+  if (tak[0]?.ok === false) {
+    return { success: false, error: OVER_TAKET, kod: "tak" };
+  }
+
+  const { token, hash } = nyInbjudningstoken();
+  let rad: { email: string; role: string | null } | undefined;
+  try {
+    rad = (
+      await sqlAsUser<{ email: string; role: string | null }>(
+        context.user.id,
+        `delete from public.workspace_invites
+          where id = $1 and workspace_id = $2 and accepted_at is null
+          returning email, role`,
+        [inviteId, context.workspace.id]
+      )
+    )[0];
+    if (!rad) return { success: false, error: "Inbjudan finns inte.", kod: "finns_inte" };
+    await sqlAsUser(
+      context.user.id,
+      `insert into public.workspace_invites (email, workspace_id, role, invited_by, token_hash)
+       values ($1, $2, $3, $4, $5)`,
+      [rad.email.toLowerCase(), context.workspace.id, inbjudningsroll(rad.role), context.user.id, hash]
+    );
+  } catch (error) {
+    return { success: false, error: (error as Error).message, kod: "databasfel" };
+  }
+  return mejlaInbjudan(context, rad.email.toLowerCase(), inbjudningsroll(rad.role), token);
 }
 
 type Rad = {
@@ -211,6 +285,7 @@ type Rad = {
   label: string;
   role: string;
   status: "member" | "invited";
+  inbjudan?: "utgangen" | "utan_token" | null;
   produkter?: string[] | null;
   bara_tilldelade?: boolean | null;
   far_kora_iris?: boolean | null;
@@ -264,11 +339,14 @@ export async function listTeam(): Promise<TeamMember[]> {
       context.user.id,
       `select id, coalesce(nullif(full_name, ''), 'Namnlös medlem') as label,
               coalesce(role, 'viewer') as role, 'member' as status, 0 as sort,
-              null::text[] as produkter, null::boolean as bara_tilldelade, null::boolean as far_kora_iris
+              null::text[] as produkter, null::boolean as bara_tilldelade, null::boolean as far_kora_iris,
+              null::text as inbjudan
          from public.profiles where workspace_id = $1
        union all
        select w.id, w.email as label, coalesce(w.role, 'viewer') as role, 'invited' as status, 1 as sort,
-              i.produkter::text[], i.bara_tilldelade, i.far_kora_iris
+              i.produkter::text[], i.bara_tilldelade, i.far_kora_iris,
+              case when w.token_hash is null then 'utan_token'
+                   when w.created_at <= now() - interval '14 days' then 'utgangen' end as inbjudan
          from public.workspace_invites w
          left join public.medlemsinsyn i on i.workspace_id = w.workspace_id and i.email = lower(w.email)
         where w.workspace_id = $1 and w.accepted_at is null
@@ -310,11 +388,12 @@ export async function listTeam(): Promise<TeamMember[]> {
     }
   }
 
-  return rows.map(({ id, label, role, status, ...rest }) => ({
+  return rows.map(({ id, label, role, status, inbjudan, ...rest }) => ({
     id,
     label,
     role,
     status,
+    inbjudan: status === "invited" ? (inbjudan ?? null) : null,
     insyn: harInsyn(role) ? (status === "member" ? (medlemsinsyn.get(id) ?? null) : radensInsyn(rest)) : null,
     sjalv: status === "member" && id === context.user.id
   }));
@@ -397,7 +476,7 @@ export async function andraMedlem(
         await client.query(
           `insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
            values ($1, lower($2), $3::uuid[], $4, $5, $6, now())
-           on conflict (workspace_id, email) do update
+           on conflict (workspace_id, email) where email is not null do update
               set produkter = excluded.produkter, bara_tilldelade = excluded.bara_tilldelade,
                   far_kora_iris = excluded.far_kora_iris, updated_by = excluded.updated_by, updated_at = now()`,
           [context.workspace.id, rad.email, insyn.produkter, insyn.tilldelade, rad.role === "saljare" && insyn.korIris, context.user.id]

@@ -13,6 +13,10 @@ import { appBasUrl } from "@/lib/mail";
  *
  * Adressen dit byggs ur `appBasUrl()`, aldrig ur requesten: bakom Railways
  * proxy är request.nextUrl.origin den interna adressen.
+ *
+ * Vägen loggar ingenting, och adressen dit bär inte token. Den första
+ * begäran kan ändå stå i värdens åtkomstlogg; länken är en engångslänk som
+ * går ut efter 14 dagar (AUTH.md, lib/inbjudningslank.test.ts).
  */
 const HUVUDEN = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 

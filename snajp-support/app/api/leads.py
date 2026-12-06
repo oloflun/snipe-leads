@@ -2456,16 +2456,24 @@ async def starta_korningens_utskick(
     if await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id) is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
     await kraev_redo_att_skicka(request.app.state.storage, tenant)
+    # Urvalet görs HÄR, med anroparens omfång, och jobbet skickar bara det
+    # (granskningen av samlingsgrenen, M1): en säljare skickar aldrig utkasten
+    # till leads hon inte ser, hur jobbet än körs.
+    _, leads = await _korningens_leads(request, tenant, job_id)
+    urval = frozenset(str(lead["queue_item_id"]) for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"])
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"korningens-utskick:{job_id}",
-        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp),
+        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp, urval=urval),
     )
     return {"job_id": jobb, "pagar": pagar}
 
 
 async def _skicka_korningens_utkast(
-    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None
+    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None,
+    urval: frozenset[str] | None = None,
 ) -> dict:
+    """`urval` är köposterna begäran valde med anroparens omfång (jobbets väg);
+    utan det gäller begärans eget omfång (den synkrona vägen)."""
     from datetime import datetime, timezone
 
     from ..leads.scheduler import skicka_godkant
@@ -2474,7 +2482,11 @@ async def _skicka_korningens_utkast(
     _, leads = await _korningens_leads(request, tenant, job_id)
     provider = get_send_provider()
     utfall: list[dict] = []
-    vantande = [lead for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"]]
+    vantande = [
+        lead for lead in leads
+        if lead["status"] == "vantar" and lead["queue_item_id"]
+        and (urval is None or str(lead["queue_item_id"]) in urval)
+    ]
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for lead in vantande:
@@ -3119,11 +3131,20 @@ async def _samla_korningens_prospekt(
     storage,
     tenant: dict,
     payload: LeadsBatchRequest,
-) -> list[dict]:
-    """Prospekten DEN HÄR körningen ska researcha — inte registret i stort.
+    insyn: omfang.Omfang | None = None,
+) -> tuple[list[dict], int]:
+    """Prospekten DEN HÄR körningen ska researcha — inte registret i stort,
+    och hur många egna namn som lämnades för att de redan är ett lead utanför
+    startarens insyn.
 
     Egna namn är opt-in. Resten hittas mot ICP:t. Gamla rader (E2E-fixturer,
     förra testet) blandas inte in.
+
+    `insyn` är startarens omfång ur körningens post (`omfang.till_post`).
+    Körningen går utan begärans filter (dubblettskyddet ser hela kunden), så
+    ett eget namn som redan är ett lead utanför insynen prövas här: det tas
+    inte med, rörs inte och nämns inte, bara räknas (andra granskningen av
+    P11, punkt 8).
     """
     tenant_id = tenant["tenant_id"]
     origin_namn = "test" if payload.is_test else "manual"
@@ -3140,6 +3161,7 @@ async def _samla_korningens_prospekt(
 
     namn = [n.strip() for n in payload.company_names if n and n.strip()]
     skapade: list[dict] = []
+    utanfor_insyn = 0
     geo = (icp.get("geography") or [None])[0]
 
     for bolagsnamn in namn[: payload.limit]:
@@ -3148,6 +3170,9 @@ async def _samla_korningens_prospekt(
             company_name=bolagsnamn,
             origin=origin_namn,
         )
+        if prospect.get("fanns_redan") and not omfang.syns_prospekt_for(prospect, insyn):
+            utanfor_insyn += 1
+            continue
         webb = await sla_upp_webbplats(bolagsnamn, geografi=geo)
         # Uppslaget är modellens svar. Bär sajten inte bolagets namn hör den
         # till någon annan, och researchen hade då läst fel bolags sidor.
@@ -3165,13 +3190,15 @@ async def _samla_korningens_prospekt(
             await _registrera_webb(storage, tenant_id, prospect["id"], webb)
         skapade.append(prospect)
 
-    saknas = payload.limit - len(skapade)
+    # Ett namn utanför insynen räknas som taget: körningen fyller inte på med
+    # en sökning i dess ställe, som den inte gjorde när bolaget togs med.
+    saknas = payload.limit - len(skapade) - utanfor_insyn
     if saknas > 0 and tenant_id == DEFAULT_TENANT_ID:
         # /demo: exempelbolag som redan laddats. Inte en sökväg för riktiga konton.
         befintliga = await storage.list_prospects(tenant_id, limit=payload.limit * 2)
         exempel = [p for p in befintliga if p.get("origin") == "example"][:saknas]
         skapade.extend(exempel)
-        saknas = payload.limit - len(skapade)
+        saknas = payload.limit - len(skapade) - utanfor_insyn
 
     if saknas > 0:
         # Profilen ersätter kravet på en ifylld målgrupp (Alunix 2026-09-29:
@@ -3198,9 +3225,9 @@ async def _samla_korningens_prospekt(
                 continue
             skapade.append(await _skapa_prospekt_ur_kandidat(storage, tenant_id, bolag, origin_fynd))
 
-    if not skapade:
+    if not skapade and not utanfor_insyn:
         raise HTTPException(status_code=422, detail=_FEL_INGA_TRAFFAR)
-    return skapade
+    return skapade, utanfor_insyn
 
 
 async def _validera_batch_kan_starta(storage, tenant: dict, payload: LeadsBatchRequest) -> None:
@@ -4564,7 +4591,9 @@ async def _run_batch_inre(app_state, payload: dict) -> None:
             await _spara_korning(app_state, tenant["tenant_id"], job_id, k)
             await _fyll_pa(app_state, tenant, job_id)
             return
-        prospects = await _samla_korningens_prospekt(app_state.storage, tenant, req)
+        prospects, fanns_redan = await _samla_korningens_prospekt(
+            app_state.storage, tenant, req, insyn=omfang.ur_post(payload.get("insyn"))
+        )
         if req.scope == "sok":
             # Snabbsökningen stannar EFTER sökningen: bolagen är hittade och
             # sparade i registret, men inga researchjobb köas. Kundkravet
@@ -4606,6 +4635,8 @@ async def _run_batch_inre(app_state, payload: dict) -> None:
                     ],
                     "count": len(med_kontakt),
                     "utan_kontakt": len(prospects) - len(med_kontakt),
+                    # Egna namn som redan är ett lead utanför insynen: bara antalet.
+                    "fanns_redan": fanns_redan,
                 },
             )
             await app_state.storage.set_leads_job_status(
@@ -4625,7 +4656,7 @@ async def _run_batch_inre(app_state, payload: dict) -> None:
         )
         await app_state.jobs.complete(
             job_id,
-            {"fase": "research", "jobs": barn, "count": len(barn)},
+            {"fase": "research", "jobs": barn, "count": len(barn), "fanns_redan": fanns_redan},
         )
         await app_state.storage.set_leads_job_status(
             tenant["tenant_id"], job_id=job_id, status="completed", scope="batch"
@@ -4743,6 +4774,9 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
             "struktur": payload.struktur,
             "produkt_id": payload.produkt_id,
             "startad_av": omfang.skapare(),
+            # Startarens insyn (None för ägare, admin och en nyckel utan
+            # användare): körningen går utan filter men prövar egna namn mot den.
+            "insyn": omfang.till_post(omfang.begaran()),
         }
         leadsstrom = getattr(request.app.state, "leadsstrom", None)
         if leadsstrom is not None:

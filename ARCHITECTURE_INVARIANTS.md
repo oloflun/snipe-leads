@@ -1526,20 +1526,26 @@ morgon ska inte kunna glömma det.
 Test: snajp-support/tests/invariants/test_inv_sec_019.py
 Införd: 2026-12-06 · Upphävs endast genom waiver
 
-### INV-SEC-020 — Varje skrivväg har en handling i rolltabellen, och jobben bär inte begärans filter
+### INV-SEC-020 — Varje skrivväg har en handling i rolltabellen, och varje jobb säger vilket omfång det har
 Varje skrivande kundväg (POST, PUT, PATCH, DELETE under `require_tenant`
 eller `require_crm_nyckel`, alltså också CRM-API:t, granskningen M1) hör till
 en handling i `app/roller.py:SKRIVHANDLINGAR`. En läsare får 403
 `lasroll` på varje skrivning, en roll utan handlingen 403 `roll_saknar_ratt`,
 och ett id utanför insynen 404 `finns_inte` (samma svar som ett id som inte
 finns). Varje `create_task`/`ensure_future` i `app/` lindar jobbet i
-`omfang.bakgrund(...)` eller står i `omfang.BAKGRUND_REGISTER` med skäl.
+`omfang.bakgrund(...)` (motorns arbete, utan begärans filter men med dess
+skapare) eller `omfang.med_omfang(...)` (arbete på begärans data, med dess
+roll och insyn; `jobs/bakgrund.starta` går den vägen), eller står i
+`omfang.BAKGRUND_REGISTER` med skäl. Filtret slås av bara i
+`with omfang.utan_filter():`, aldrig direkt.
 Rolltabellen står i både `app/roller.py` och `lib/auth/roller.ts`, och
 `tests/test_roller.py` kräver att de är lika.
 Varför: planen P11. Rollen ska tvingas i backenden, inte i menyn: ett anrop
 förbi gränssnittet får inte göra mer än knappen. Ett jobb som ärver begärans
 filter hade sett bara säljarens leads, och dubblettskyddet hade släppt igenom
-bolag som redan är leads hos en kollega.
+bolag som redan är leads hos en kollega. Ett jobb som verkställer något
+åt användaren (ett utskick) och går utan filter hade däremot rört det
+användaren inte ser (andra granskningen, RM1).
 Test: snajp-support/tests/invariants/test_inv_sec_020.py
 Införd: 2026-12-06 · Upphävs endast genom waiver
 
@@ -1559,7 +1565,9 @@ Införd: 2026-12-06 · Upphävs endast genom waiver
 ### INV-SEC-022 — Varje serveråtgärd och skrivande route handler prövar rollen
 Varje exporterad åtgärd i en `"use server"`-fil under `lib/actions/` och varje
 POST, PUT, PATCH och DELETE i `app/**/route.ts` prövar rollen, själv eller
-genom en funktion i samma fil: rolltabellen (`farHandling` ur
+genom en funktion i samma fil, med en kontroll som avgör: prövningen står i
+ett villkor som avbryter med `return` eller `throw` (andra granskningen; ett
+namn som bara loggas räknas inte). Kontrollerna är rolltabellen (`farHandling` ur
 `lib/auth/lasroll.ts`, `far`, `rollUr`), plattformsadmin (`getPlatformAdmin`),
 eller ett anrop till backenden med användarens omfång (`proxyAsTenant`,
 `omfangsrubriker`), där INV-SEC-020 gäller. Annars står den i testets register

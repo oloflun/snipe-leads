@@ -22,12 +22,19 @@ det (`storage/postgres.py`, `storage/memory.py`, registret i
 `storage/omfangsregister.py`). Då täcks varje väg och varje hjälpmodul utan
 att anropsplatserna ändras, också en väg som läggs till i morgon.
 
-Ett jobb som en begäran startar ärver kontextvariabeln. Motorn ska se hela
-kundens data (dubblettskyddet), så jobbet startas genom `bakgrund(...)`,
-som tar bort filtret men behåller skaparen: prospekten jobbet skapar får den
-som startade körningen som ansvarig (`ansvarig_anvandare`).
+Ett jobb som en begäran startar ärver kontextvariabeln, och varje jobb säger
+uttryckligen vilket omfång det har:
+
+- `bakgrund(...)`: motorns eget arbete (en Iris-körning), som ska se hela
+  kundens data (dubblettskyddet). Filtret tas bort men skaparen behålls:
+  prospekten jobbet skapar får den som startade körningen som ansvarig.
+- `med_omfang(...)`: arbete som verkställer något på begärans data (ett
+  utskick, ett svar i en tråd). Det behåller begärans roll och insyn, så att
+  jobbet bara rör det användaren ser (granskningen RM1). `jobs/bakgrund.starta`
+  går den vägen.
+
 `tests/invariants/test_inv_sec_020.py` fäller ett `create_task` i `app/` som
-inte går den vägen eller står i `BAKGRUND_REGISTER` med skäl.
+inte går någon av vägarna eller står i `BAKGRUND_REGISTER` med skäl.
 """
 
 from __future__ import annotations
@@ -171,10 +178,24 @@ def som_skapare(anvandare: Any) -> Iterator[None]:
         _skapare.reset(token)
 
 
-async def _utan_filter(coro: Awaitable[T]) -> T:
-    # Uppgiften har en egen kopia av kontexten: att nolla här rör inte begäran.
-    _omfang.set(None)
-    return await coro
+@contextlib.contextmanager
+def utan_filter() -> Iterator[None]:
+    """Läser hela kunden inom blocket och slår på insynen igen efteråt
+    (granskningen RS1). För en kontroll som måste se det användaren inte ser,
+    till exempel om ett bolag har leads utanför insynen. Svaret får aldrig
+    bära det som lästes, bara slutsatsen."""
+    token = _omfang.set(None)
+    try:
+        yield
+    finally:
+        _omfang.reset(token)
+
+
+async def _bakgrund_utan_filter(coro: Awaitable[T]) -> T:
+    # Bara för `bakgrund`: jobbets uppgift har en egen kopia av kontexten, och
+    # blocket återställer ändå när jobbet är klart.
+    with utan_filter():
+        return await coro
 
 
 #: Filer i app/ vars `create_task` inte går genom `bakgrund`, med skäl.
@@ -186,19 +207,68 @@ BAKGRUND_REGISTER: dict[str, str] = {
 
 
 def bakgrund(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
-    """Ett jobb som en begäran startar: utan begärans filter, med dess skapare.
+    """Motorns jobb som en begäran startar: utan begärans filter, med dess skapare.
 
     Används som `asyncio.create_task(omfang.bakgrund(jobb(...)))`."""
-    return _utan_filter(coro)
+    return _bakgrund_utan_filter(coro)
+
+
+async def _behall(coro: Awaitable[T]) -> T:
+    # Uppgiften får en kopia av begärans kontext: roll, insyn och skapare följer med.
+    return await coro
+
+
+def med_omfang(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
+    """Ett jobb som verkställer något på begärans data: med begärans roll och
+    insyn (granskningen RM1). Läsningarna i jobbet filtreras som i begäran.
+
+    Används som `asyncio.create_task(omfang.med_omfang(jobb(...)))`."""
+    return _behall(coro)
+
+
+def till_post(o: Omfang | None) -> dict[str, Any] | None:
+    """Omfånget som en jobbpost kan bära (JSON), eller None när det inte
+    filtrerar. För ett motorjobb som går utan begärans filter men ändå ska
+    pröva en enskild rad mot den som startade det (andra granskningen)."""
+    if o is None or not o.filtrerar:
+        return None
+    return {
+        "anvandare": o.anvandare,
+        "roll": o.roll,
+        "produkter": sorted(o.produkter) if o.produkter is not None else None,
+        "tilldelade": o.bara_tilldelade,
+        "kor_iris": o.kor_iris,
+    }
+
+
+def ur_post(d: Any) -> Omfang | None:
+    """Tillbaka ur `till_post`. Ett trasigt värde är en läsare utan insyn:
+    ingenting, inte allt."""
+    if d is None:
+        return None
+    if not isinstance(d, dict) or not d.get("anvandare"):
+        return Omfang(anvandare="okand", roll="lasare", produkter=frozenset())
+    produkter = d.get("produkter")
+    return Omfang(
+        anvandare=str(d["anvandare"]),
+        roll=str(d.get("roll") or "lasare"),
+        produkter=None if produkter is None else frozenset(str(p) for p in produkter if p),
+        bara_tilldelade=d.get("tilldelade") is True,
+        kor_iris=d.get("kor_iris") is True,
+    )
 
 
 def syns_prospekt(rad: dict[str, Any] | None) -> bool:
     """Ligger prospektet inom det aktiva omfånget? För minneslagret och
     adressens id; Postgres filtrerar i frågan."""
+    return syns_prospekt_for(rad, aktivt())
+
+
+def syns_prospekt_for(rad: dict[str, Any] | None, o: Omfang | None) -> bool:
+    """Ligger prospektet inom omfånget `o`? None ser allt."""
     if rad is None:
         return False
-    o = aktivt()
-    if o is None:
+    if o is None or not o.filtrerar:
         return True
     if o.produkter is not None:
         produkt = rad.get("produkt_id")

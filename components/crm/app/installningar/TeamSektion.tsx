@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CircleDot, Eye, Lock, Pencil, RefreshCw, Shield, Trash2, UserPlus, Users } from "lucide-react";
+import { CircleDot, Eye, Lock, Pencil, RefreshCw, Send, Shield, Trash2, UserPlus, Users } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -35,6 +35,7 @@ import {
   provaInbjudan,
   provaInsyn,
   rollAv,
+  teamlage,
   teamrakning,
   teamratt,
   type Roll,
@@ -108,6 +109,7 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
   const [andras, setAndras] = useState<Teammedlem | null>(null);
   const [produkter, setProdukter] = useState<Teamprodukt[] | null>(null);
   const [tarBort, setTarBort] = useState(false);
+  const [skickarIgen, setSkickarIgen] = useState<string | null>(null);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
 
   const hamta = useCallback(async () => {
@@ -176,18 +178,45 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
     }
   }
 
+  /** En utgången inbjudan, eller en från före länkens token, får en ny länk (andra granskningen av P11). */
+  async function skickaIgen(m: Teammedlem) {
+    if (!kalla.skickaIgen || !r.far) return;
+    setSkickarIgen(m.id);
+    try {
+      const svar = await kalla.skickaIgen(m.id);
+      if (!svar.success) {
+        const f = kontobesked(svar.error ?? "");
+        setBesked({
+          text: { sv: `Inbjudan till ${m.label} skickades inte igen: ${f.sv}`, en: `The invite to ${m.label} was not sent again: ${f.en}` },
+          fel: true
+        });
+        return;
+      }
+      setBesked({ text: kontobesked(svar.message ?? ""), fel: svar.kod !== "mejlad" });
+      void hamta();
+    } catch (orsak) {
+      const f = orsak instanceof Error && orsak.message ? kontobesked(orsak.message) : { sv: "Det gick inte.", en: "It did not work." };
+      setBesked({ text: { sv: `Inbjudan till ${m.label} skickades inte igen: ${f.sv}`, en: `The invite to ${m.label} was not sent again: ${f.en}` }, fel: true });
+    } finally {
+      setSkickarIgen(null);
+    }
+  }
+
   const rollcell = (m: Teammedlem) => <span className="whitespace-nowrap text-[0.8125rem] text-ink2">{text(ROLLNAMN[rollAv(m.role)])}</span>;
 
   const insyncell = (m: Teammedlem) => (
     <span className="text-[0.8125rem] leading-5 text-ink2">{text(insynstext(rollAv(m.role), m.insyn, produkter ?? []))}</span>
   );
 
-  const lagecell = (m: Teammedlem) => (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap text-[0.8125rem] text-ink2">
-      <Prick ton={m.status === "invited" ? "ockra" : "mossa"} />
-      {m.status === "invited" ? text({ sv: "Inbjuden, väntar", en: "Invited, waiting" }) : text({ sv: "Aktiv", en: "Active" })}
-    </span>
-  );
+  const lagecell = (m: Teammedlem) => {
+    const l = teamlage(m);
+    return (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap text-[0.8125rem] text-ink2">
+        <Prick ton={l.ton} />
+        {text(l.text)}
+      </span>
+    );
+  };
 
   const namncell = (m: Teammedlem) => (
     <span className="flex min-w-0 items-center gap-2.5 py-1">
@@ -226,11 +255,28 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
       />
     ) : null;
 
+  const skickaIgenKnapp = (m: Teammedlem) =>
+    kalla.skickaIgen && teamlage(m).skickaIgen ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        isIconOnly
+        label={text({ sv: `Skicka inbjudan till ${m.label} igen med en ny länk`, en: `Send the invite to ${m.label} again with a new link` })}
+        icon={<Icon icon={Send} size="sm" />}
+        isLoading={skickarIgen === m.id}
+        isDisabled={!r.far}
+        tooltip={skal ?? text({ sv: "Skicka igen", en: "Send again" })}
+        onClick={() => void skickaIgen(m)}
+      />
+    ) : null;
+
   const atgardscell = (m: Teammedlem) => {
+    const igen = skickaIgenKnapp(m);
     const andra = andraKnapp(m);
     const bort = taBortKnapp(m);
-    return andra || bort ? (
+    return igen || andra || bort ? (
       <span className="inline-flex items-center gap-1">
+        {igen}
         {andra}
         {bort}
       </span>
@@ -238,11 +284,11 @@ export function TeamSektion({ kalla = TEAMKALLA }: Readonly<{ kalla?: Teamkalla 
   };
 
   const kolumner: TableColumn<Teammedlem>[] = [
-    { key: "label", header: <Kolumnrubrik ikon={Users}>{text({ sv: "Person", en: "Person" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 240 }), renderCell: namncell },
-    { key: "role", header: <Kolumnrubrik ikon={Shield}>{text({ sv: "Roll", en: "Role" })}</Kolumnrubrik>, width: pixel(130), renderCell: rollcell },
-    { key: "insyn", header: <Kolumnrubrik ikon={Eye}>{text({ sv: "Insyn", en: "Access" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 200 }), renderCell: insyncell },
-    { key: "status", header: <Kolumnrubrik ikon={CircleDot}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(170), renderCell: lagecell },
-    { key: "id", header: <span className="sr-only">{text({ sv: "Åtgärder", en: "Actions" })}</span>, width: pixel(88), renderCell: atgardscell }
+    { key: "label", header: <Kolumnrubrik ikon={Users}>{text({ sv: "Person", en: "Person" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 200 }), renderCell: namncell },
+    { key: "role", header: <Kolumnrubrik ikon={Shield}>{text({ sv: "Roll", en: "Role" })}</Kolumnrubrik>, width: pixel(120), renderCell: rollcell },
+    { key: "insyn", header: <Kolumnrubrik ikon={Eye}>{text({ sv: "Insyn", en: "Access" })}</Kolumnrubrik>, width: proportional(1, { minWidth: 180 }), renderCell: insyncell },
+    { key: "status", header: <Kolumnrubrik ikon={CircleDot}>{text({ sv: "Läge", en: "Status" })}</Kolumnrubrik>, width: pixel(180), renderCell: lagecell },
+    { key: "id", header: <span className="sr-only">{text({ sv: "Åtgärder", en: "Actions" })}</span>, width: pixel(140), renderCell: atgardscell }
   ];
 
   const rakning = teamrakning(lista ?? []);

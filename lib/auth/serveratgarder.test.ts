@@ -12,8 +12,9 @@
  * säljare hade nått företagets inställningar (granskningen M4).
  *
  * Grinden läser källan: varje exporterad åtgärd i lib/actions och varje
- * POST, PUT, PATCH och DELETE i app/**\/route.ts ska bära en kontroll, själv
- * eller genom en funktion i samma fil som den anropar. Annars står den i
+ * POST, PUT, PATCH och DELETE i app/**\/route.ts ska bära en kontroll som
+ * avgör (se `KONTROLL`), själv eller genom en funktion i samma fil som den
+ * anropar. Annars står den i
  * REGISTER med skälet (läsningar, egna inställningar, publika vägar).
  */
 import assert from "node:assert/strict";
@@ -24,8 +25,20 @@ import { fileURLToPath } from "node:url";
 
 const ROT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
 
+/**
+ * En kontroll som AVGÖR (andra granskningen): prövningen står i ett villkor som
+ * avbryter med `return` eller `throw`, eller så går anropet till backenden med
+ * användarens omfång, där backenden prövar rollen (`proxyAsTenant`,
+ * `omfangsrubriker`, `vidarebefordraBilaga`). Ett namn som bara står i kroppen
+ * (`console.info(rollUr(...))`) räknas inte. Formerna:
+ *
+ * - `if (!farHandling(...)) return`, `if (!(await getPlatformAdmin())) return`,
+ *   `if (skriv && !farHandling(...)) return`, `if (!hanterarTeam(context)) {`
+ * - `if (rollUr(profile.role) !== "agare") {` och `if (!profile || profile.role !== "owner") return`
+ * - `const admin = await getPlatformAdmin(); if (!admin) return`
+ */
 const KONTROLL =
-  /\b(farHandling|far|rollUr|hanterarTeam|getPlatformAdmin|getPlatformAdminUtanTvafaktorkrav|proxyAsTenant|omfangsrubriker|vidarebefordraBilaga)\(|profile\.role\s*!==\s*"owner"/;
+  /\bif\s*\(\s*(?:\w+\s*&&\s*)?!\s*\(?\s*(?:await\s+)?(?:farHandling|far|hanterarTeam|getPlatformAdmin|getPlatformAdminUtanTvafaktorkrav)\((?:[^()]|\([^()]*\))*\)\s*\)?\s*\)\s*\{?\s*(?:return|throw)\b|\bif\s*\(\s*rollUr\([^()]*\)\s*!==\s*"\w+"\s*\)\s*\{?\s*(?:return|throw)\b|\bif\s*\([^()]*profile\.role\s*!==\s*"owner"\s*\)\s*\{?\s*(?:return|throw)\b|\bconst\s+(\w+)\s*=\s*await\s+(?:getPlatformAdmin|getPlatformAdminUtanTvafaktorkrav)\(\);?\s*if\s*\(\s*!\s*\1\s*\)\s*\{?\s*(?:return|throw)\b|\b(?:proxyAsTenant|omfangsrubriker|vidarebefordraBilaga)\(/;
 
 /** "fil:funktion" -> skäl. Varje post måste vara levande och sakna kontroll. */
 const REGISTER: Record<string, string> = {
@@ -166,6 +179,23 @@ test("INV-SEC-022: varje serveråtgärd och skrivande route handler prövar roll
     "Pröva rollen i funktionen (farHandling(context, handling) ur lib/auth/lasroll, eller getPlatformAdmin), " +
       "eller skriv den i REGISTER med skälet om den inte skriver något som är rollens."
   );
+});
+
+test("INV-SEC-022: ett namn som inte avgör något räknas inte som en kontroll", () => {
+  const bara = (kropp: string) => KONTROLL.test(kropp);
+  // Loggar rollen och skriver sedan (andra granskningen): ingen kontroll.
+  assert.equal(bara('console.info("byter namn som", rollUr(context.profile.role));\nawait sqlAsUser(a, b, c);'), false);
+  assert.equal(bara("const ok = farHandling(context, \"foretag\");\nawait spara();"), false);
+  assert.equal(bara("if (!farHandling(context, \"foretag\")) console.warn(\"nej\");"), false);
+  assert.equal(bara("await getPlatformAdmin();"), false);
+  // Avgörande former.
+  assert.equal(bara('if (!farHandling(context, "foretag")) {\n    return { success: false };'), true);
+  assert.equal(bara('if (!(await getPlatformAdmin())) {\n    return { error: "x" };'), true);
+  assert.equal(bara('if (skriv && !farHandling(context, "arbeta")) return { ok: false };'), true);
+  assert.equal(bara('if (rollUr(profile.role) !== "agare") {\n      return x;'), true);
+  assert.equal(bara('if (!profile || profile.role !== "owner") return fel(FEL.agare);'), true);
+  assert.equal(bara("const admin = await getPlatformAdmin();\n  if (!admin) return { error: \"x\" };"), true);
+  assert.equal(bara("return proxyAsTenant(request, path);"), true);
 });
 
 test("INV-SEC-022: registret bär bara levande poster med skäl", () => {

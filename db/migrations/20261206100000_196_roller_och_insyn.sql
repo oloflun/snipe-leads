@@ -12,9 +12,13 @@
 --    ändras av ägare och admin. En säljare med "bara tilldelade" ser bara sina.
 --    Ingen främmande nyckel mot auth.users: en medlem som lämnar ska inte ta
 --    leadet med sig eller stoppa en radering.
--- 2. medlemsinsyn: en säljares och läsares insyn, per arbetsyta och adress, så
---    att den gäller både en inbjudan och en medlem. `produkter` null betyder
---    alla produkter. Saknas raden har användaren ingen insyn: insynen faller
+-- 2. medlemsinsyn: en säljares och läsares insyn i en arbetsyta. En medlems
+--    rad står på användarens id, en inbjudans på adressen (inget konto finns
+--    ännu), och raden flyttas till id:t när inbjudan löses in (punkt 8). Så
+--    överlever insynen att plattformsadmin byter medlemmens inloggningsmejl
+--    (185), och en ny person med den gamla adressen ärver den inte
+--    (granskningen av samlingsgrenen, S3). `produkter` null betyder alla
+--    produkter. Saknas raden har användaren ingen insyn: insynen faller
 --    stängd (granskningen S1), och ägaren eller en admin väljer den under Team.
 -- 3. current_user_kan_hantera_team(): ägare och admin (och 'member').
 -- 4. Inbjudningarna: ägare och admin får bjuda in och ta bort en obrukad
@@ -23,8 +27,8 @@
 --    arbetsytan. Webbens roll har ingen update-rätt på profiles, så bytet går
 --    genom funktionen, som prövar villkoren i databasen.
 -- 6. satt_medlemsinsyn(medlem, ...) och medlemmarnas_insyn(): insynen för en
---    medlem, nyckad på medlemmens id. Adressen läses i databasen och lämnar
---    aldrig auth-schemat: teamlistan visar namnet, inte adressen.
+--    medlem, nycklad på medlemmens id. Adressen behövs inte och lämnar aldrig
+--    auth-schemat: teamlistan visar namnet, inte adressen.
 -- 7. set_workspace_products och set_workspace_name prövar rollen
 --    (granskningen M4). Onboardingen anropar dem med den inloggades id, och
 --    rollen prövas här och inte bara i serveråtgärden: paketen är
@@ -35,7 +39,10 @@
 --    länkens token, och ensure_workspace_for_user löser in en inbjudan bara
 --    när kontot bär samma hash (raw_user_meta_data->>'inbjudan', satt av
 --    webben ur kakan som länken lade). Bland flera öppna vinner den nyaste.
---    En äldre inbjudan utan hash löses inte in: bjud in igen.
+--    En äldre inbjudan utan hash löses inte in: bjud in igen. En inbjudan
+--    gäller i 14 dagar (andra granskningen): en länk i en gammal eller
+--    vidarebefordrad inkorg ska inte gälla för alltid. Team visar den som
+--    utgången och skickar den igen med en ny länk.
 -- 9. rakna_inbjudningsmejl(tak): högst `tak` inbjudningsmejl per arbetsyta
 --    och dygn (granskningen S3), räknat i platform_rate_events (019).
 --
@@ -65,16 +72,24 @@ revoke execute on function public.current_user_kan_hantera_team() from public;
 
 -- 2. Insynen.
 create table if not exists public.medlemsinsyn (
+  id               uuid primary key default gen_random_uuid(),
   workspace_id     uuid not null references public.workspaces(id) on delete cascade,
-  email            text not null check (email = lower(btrim(email)) and length(email) between 3 and 320),
+  -- Medlemmens rad: användarens id. Inbjudans rad: adressen. Aldrig båda.
+  anvandare        uuid references auth.users(id) on delete cascade,
+  email            text check (email is null or (email = lower(btrim(email)) and length(email) between 3 and 320)),
   produkter        uuid[],
   bara_tilldelade  boolean not null default false,
   far_kora_iris    boolean not null default false,
   updated_by       uuid,
   updated_at       timestamptz not null default now(),
-  primary key (workspace_id, email),
+  constraint medlemsinsyn_en_nyckel check ((anvandare is null) <> (email is null)),
   constraint medlemsinsyn_produkter_max check (produkter is null or cardinality(produkter) <= 200)
 );
+
+create unique index if not exists medlemsinsyn_medlem_key
+  on public.medlemsinsyn (workspace_id, anvandare) where anvandare is not null;
+create unique index if not exists medlemsinsyn_inbjudan_key
+  on public.medlemsinsyn (workspace_id, email) where email is not null;
 
 alter table public.medlemsinsyn enable row level security;
 alter table public.medlemsinsyn force row level security;
@@ -88,10 +103,7 @@ create policy medlemsinsyn_las on public.medlemsinsyn
     workspace_id = public.current_workspace_id()
     and (
       public.current_user_kan_hantera_team()
-      or email = (
-        select lower(u.email) from auth.users u
-         where u.id = nullif(current_setting('app.user_id', true), '')::uuid
-      )
+      or anvandare = nullif(current_setting('app.user_id', true), '')::uuid
     )
   );
 
@@ -178,24 +190,23 @@ declare
   anropare uuid := nullif(current_setting('app.user_id', true), '')::uuid;
   arbetsyta uuid;
   medlemsroll text;
-  adress text;
 begin
   if anropare is null or not public.current_user_kan_hantera_team() then
     return 'nekad';
   end if;
   select workspace_id into arbetsyta from public.profiles where id = anropare;
-  select p.role, lower(btrim(u.email)) into medlemsroll, adress
-    from public.profiles p join auth.users u on u.id = p.id
+  select p.role into medlemsroll
+    from public.profiles p
    where p.id = medlem and p.workspace_id = arbetsyta;
-  if not found or adress is null or adress = '' then
+  if not found then
     return 'finns_inte';
   end if;
   if medlemsroll in ('owner', 'admin', 'member') then
     return 'ser_allt';
   end if;
-  insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
-  values (arbetsyta, adress, ny_produkter, coalesce(ny_bara_tilldelade, false), coalesce(ny_far_kora_iris, false), anropare, now())
-  on conflict (workspace_id, email) do update
+  insert into public.medlemsinsyn (workspace_id, anvandare, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
+  values (arbetsyta, medlem, ny_produkter, coalesce(ny_bara_tilldelade, false), coalesce(ny_far_kora_iris, false), anropare, now())
+  on conflict (workspace_id, anvandare) where anvandare is not null do update
      set produkter = excluded.produkter,
          bara_tilldelade = excluded.bara_tilldelade,
          far_kora_iris = excluded.far_kora_iris,
@@ -218,9 +229,8 @@ set search_path = public, pg_temp
 as $$
   select p.id, i.produkter, i.bara_tilldelade, i.far_kora_iris
     from public.profiles p
-    join auth.users u on u.id = p.id
     join public.medlemsinsyn i
-      on i.workspace_id = p.workspace_id and i.email = lower(btrim(u.email))
+      on i.workspace_id = p.workspace_id and i.anvandare = p.id
    where public.current_user_kan_hantera_team()
      and p.workspace_id = (
        select workspace_id from public.profiles
@@ -388,6 +398,7 @@ begin
     from public.workspace_invites
     where lower(email) = lower(user_email) and accepted_at is null
       and token_hash is not null and token_hash = inbjudan_hash
+      and created_at > now() - interval '14 days'
     order by created_at desc
     limit 1;
   end if;
@@ -396,6 +407,15 @@ begin
     existing_workspace := invite.workspace_id;
     update public.workspace_invites
       set accepted_at = now() where id = invite.id;
+    -- Inbjudans insyn blir medlemmens: från adressen till id:t (S3), så att
+    -- den gäller också efter ett byte av inloggningsmejl.
+    update public.medlemsinsyn
+       set anvandare = target_user, email = null, updated_at = now()
+     where workspace_id = invite.workspace_id and email = lower(user_email)
+       and not exists (
+         select 1 from public.medlemsinsyn m
+          where m.workspace_id = invite.workspace_id and m.anvandare = target_user
+       );
   else
     insert into public.workspaces (name)
     values (resolved_name || ' workspace')

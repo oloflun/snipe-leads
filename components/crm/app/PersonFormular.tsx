@@ -10,7 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Krocklank, useSkrivratt } from "@/components/crm/app/kit";
+import { Krocklank, useRollenSer, useSkrivratt } from "@/components/crm/app/kit";
 import { CrmFel, crmAnrop } from "@/lib/crm/api";
 import { FALTKODER, kodtext } from "@/lib/crm/felkoder";
 import { GRUNDER, KALLTYPER, personnamn, type Kalltyp, type Personpost, type RattsligGrund } from "@/lib/crm/person";
@@ -92,6 +92,9 @@ export function PersonFormular({
   const { text } = useLocale();
   // Läsrollen och kundbesöket sparar inget: formuläret går att läsa, men inte skicka (SK-039).
   const skriv = useSkrivratt();
+  // Kontakta inte hävs bara av ägaren och admin (granskningen RM2); servern nekar samma sak.
+  const farHava = useRollenSer("foretag");
+  const lastSparr = person?.do_not_contact === true && !farHava;
   const [v, setV] = useState<Varden>(() => varden(person));
   const [falt, setFalt] = useState<Partial<Record<Personfalt, Localized>>>({});
   const [allmant, setAllmant] = useState<Localized | null>(null);
@@ -354,6 +357,8 @@ export function PersonFormular({
                         en: "The person is left out of mailings and lists."
                       })}
                       value={v.do_not_contact}
+                      isDisabled={lastSparr}
+                      disabledMessage={lastSparr ? text({ sv: "Kontakta inte hävs av ägaren och admin.", en: "The owner and admins lift do not contact." }) : undefined}
                       onChange={(x) => satt("do_not_contact", x)}
                     />
                   )}
