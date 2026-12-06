@@ -1710,6 +1710,10 @@ export type Forhandslage = {
   besok: boolean;
   /** `?roll=lasare`: en kund med läsroll. */
   lasare: boolean;
+  /** `?roll=agare|admin|saljare|lasare`: kundens roll i rolltabellen (planen P11). Kundens nivå, inte plattformsadmin. */
+  roll?: "agare" | "admin" | "saljare" | "lasare" | null;
+  /** `&korIris=1`: säljaren får köra Iris. */
+  korIris?: boolean;
   /** `?demo=1`: adminens demovy. `?demo=yta`: en demoarbetsyta. */
   demo: "vy" | "yta" | null;
   /** `?produkter=support`: arbetsytans produkter (kommaseparerade). Standard: leads och support. */
@@ -1728,7 +1732,7 @@ export type Forhandslage = {
 function lage(l: Forhandslage): DashboardState {
   // Den publika demon: dess konstant, och i en produkts demo (`/demo/bara-leads`) bara de produkterna (lib/demo/produkt.ts).
   if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
-  const admin = !l.kund && !l.lasare && l.demo !== "yta";
+  const admin = !l.kund && !l.lasare && !l.roll && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
     products: produkter,
@@ -1741,6 +1745,9 @@ function lage(l: Forhandslage): DashboardState {
     vy: l.besok ? "kund" : l.demo === "vy" ? "demo" : "admin",
     impersonation: l.besok ? { slug: "exempelbolaget", namn: "Exempelbolaget AB" } : null,
     arLasare: l.lasare,
+    arAgare: l.roll === "agare" ? true : undefined,
+    roll: l.roll ?? undefined,
+    insyn: l.roll === "saljare" || l.roll === "lasare" ? { produkter: null, tilldelade: false, korIris: l.roll === "saljare" && l.korIris === true } : null,
     initialScope: "both"
   };
 }

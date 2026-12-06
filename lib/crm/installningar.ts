@@ -210,5 +210,15 @@ export function sektionForVag(delar: readonly string[]): Installningssektion | u
 /** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */
 export const FORSTA_SEKTION = "foretaget";
 
+/**
+ * Den första sektionen den som tittar får öppna: Företaget, eller för en säljare
+ * och läsare (som inte ser Företaget, planen P11) den första synliga, som Notiser.
+ */
+export function forstaSektionen(lage: Installningslage): string {
+  const forsta = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === FORSTA_SEKTION);
+  if (forsta && sektionTillaten(forsta, lage)) return FORSTA_SEKTION;
+  return synligaSektioner(lage).find((s) => sektionTillaten(s, lage))?.nyckel ?? FORSTA_SEKTION;
+}
+
 /** Adressen till en sektion under roten (`/dashboard` eller förhandsvisningens). */
 export const sektionsvag = (bas: string, nyckel: string) => `${bas}/installningar/${nyckel}`;

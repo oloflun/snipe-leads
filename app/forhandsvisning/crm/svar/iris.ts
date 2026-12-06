@@ -6,6 +6,8 @@
  * - `PATCH  /leads/prospects/{id}` → `{ prospect }`
  * - `POST   /leads/prospects/arkivera` `{ ids, arkivera }`, `/radera` `{ ids }`, `/processa-om`
  * - `POST   /leads/prospects/{id}/befordra`, `/degradera`, `/samtal`, `/anteckningar`, `/uppgifter`
+ * - `PUT    /leads/prospects/{id}/ansvarig` `{ ansvarig_anvandare }` → `{ prospect }` (planen P11)
+ * - `GET    /leads/medlemmar` → `{ medlemmar }` (webbens väg app/api/snajp-support/leads/medlemmar)
  * - `PATCH  /leads/uppgifter/{id}`, `GET /leads/uppgifter?oppna=1`, `GET|POST|DELETE /leads/vyer`
  * - `PUT    /leads/queue/{id}`, `POST /leads/queue/{id}/approve`, `/reject`
  * - `POST   /leads/uppfoljningar/skapa`, `PUT /leads/config`
@@ -57,6 +59,8 @@ export type Rad = {
   skickat_at: string | null;
   amne: string | null;
   brodtext: string | null;
+  /** Leadets ansvariga (planen P11): en av MEDLEMMAR nedan, eller ingen. */
+  ansvarig_anvandare?: string | null;
   /** När ett pågående jobb (research eller utkast) blir klart, i ms sedan epoken. */
   klart_vid: number | null;
   jobb: "research" | "utkast" | null;
@@ -282,6 +286,14 @@ const synlig = (r: Rad, bortvalda: boolean, arkiverade: boolean) => {
 export const aktivaRader = (): Rad[] => RADER.filter((r) => synlig(r, false, false));
 
 /** Svarar på Iris-vägarna, och `null` för allt annat. */
+/** Arbetsytans medlemmar, samma personer som teamet i inställningarna (svar/konto.ts). */
+const MEDLEMMAR = [
+  { id: "m-4", label: "Alex Exempel", role: "saljare" },
+  { id: "m-1", label: "Kim Exempel", role: "owner", sjalv: true },
+  { id: "m-2", label: "Robin Exempel", role: "admin" },
+  { id: "m-3", label: "Sam Exempel", role: "viewer" }
+];
+
 export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | null {
   const vag = url.pathname;
   if (!vag.startsWith("/api/snajp-support/leads/")) return null;
@@ -423,6 +435,22 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
         return json({ id: ko[1], status: "cancelled" });
       });
     }
+  }
+
+  if (v === "/medlemmar" && metod === "GET") return vanta(() => json({ medlemmar: MEDLEMMAR }));
+
+  const ansvarig = v.match(/^\/prospects\/([^/]+)\/ansvarig$/);
+  if (ansvarig && metod === "PUT") {
+    const r = hitta(ansvarig[1]);
+    if (!r) return vanta(saknas);
+    return vanta(() => {
+      const ny = typeof kropp.ansvarig_anvandare === "string" ? kropp.ansvarig_anvandare : null;
+      if (ny && !MEDLEMMAR.some((m) => m.id === ny)) {
+        return json({ detail: { code: "okand_medlem", message: "The member is not in the workspace.", meddelande: "Medlemmen finns inte i arbetsytan." } }, 422);
+      }
+      r.ansvarig_anvandare = ny;
+      return json({ prospect: heltProspekt(r) });
+    });
   }
 
   const post = v.match(/^\/prospects\/([^/]+)(?:\/(utkast|tidslinje|befordra|degradera|samtal|anteckningar|uppgifter))?$/);

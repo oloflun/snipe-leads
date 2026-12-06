@@ -204,6 +204,14 @@ async function lasInsyn(userId: string, workspaceId: string, epost: string | nul
   });
 }
 
+/**
+ * Den inloggades insyn i den egna arbetsytan, för gränssnittet (menyn och
+ * knapparna, `DashboardState.insyn`). Samma läsning och cache som proxyn.
+ */
+export async function egenInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {
+  return lasInsyn(userId, workspaceId, epost);
+}
+
 /** Insynen i processens minne i 30 sekunder; Team-sektionen tömmer den vid en ändring. */
 const INSYN_TTL_MS = 30_000;
 const insyncache = new Map<string, { insyn: Omfang["insyn"]; giltigTill: number }>();

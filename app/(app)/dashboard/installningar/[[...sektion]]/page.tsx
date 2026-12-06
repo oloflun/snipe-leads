@@ -3,7 +3,7 @@ import { InstallningarVy } from "@/components/crm/app/installningar/Installninga
 import { getPlatformAdmin, getPlatformAdminUtanTvafaktorkrav } from "@/lib/auth/admin";
 import { far } from "@/lib/auth/roller";
 import { APPENS_BAS } from "@/lib/crm/adress";
-import { FORSTA_SEKTION, sektionForVag, sektionsvag } from "@/lib/crm/installningar";
+import { forstaSektionen, sektionForVag, sektionsvag } from "@/lib/crm/installningar";
 import { plattformsvy } from "@/lib/crm/plattformen";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 
@@ -24,8 +24,9 @@ export const dynamic = "force-dynamic";
  */
 export default async function Page({ params }: Readonly<{ params: Promise<{ sektion?: string[] }> }>) {
   const { sektion: delar = [] } = await params;
-  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde.
-  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, FORSTA_SEKTION));
+  // `/dashboard/installningar` öppnar Företaget, som `/settings` gjorde; en säljare och en
+  // läsare, som inte ser Företaget (planen P11), den första sektion de får öppna.
+  if (delar.length === 0) redirect(sektionsvag(APPENS_BAS, forstaSektionen(await resolveDashboardState())));
 
   // Nycklarna är rena ASCII-ord: en adress med något annat matchar ingen och ger 404.
   const sektion = sektionForVag(delar);

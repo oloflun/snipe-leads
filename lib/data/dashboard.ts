@@ -7,7 +7,8 @@ import { isAddonKey, type AddonKey } from "@/lib/addons";
 import { hamtaTillagg } from "@/lib/actions/tillagg";
 import { listTenants, unwrap } from "@/lib/data/admin";
 import { DEMO_ARBETSYTA, aktivVy, type Vy } from "@/lib/vy";
-import { snajpIdentitet } from "@/lib/snajp/tenant";
+import { egenInsyn, snajpIdentitet } from "@/lib/snajp/tenant";
+import type { Insyn } from "@/lib/snajp/omfangsrubriker";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -85,6 +86,8 @@ export type DashboardState = {
    * (kundbesöket, demon, förhandsvisningen) gäller lägets egna regler.
    */
   roll?: Roll;
+  /** Säljarens och läsarens insyn (`medlemsinsyn`); null för ägare och admin. Säljarens körrätt står här. */
+  insyn?: Insyn | null;
   /**
    * Arbetsytan skapades som testkund (sluggen `testkund-…`, eller den delade `testkund`),
    * läst ur samma arbetsyterad, utan något eget anrop. Testläget (steg 7) låser bara en
@@ -321,6 +324,7 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     arLasare: (context.profile.role ?? "") === "viewer",
     arAgare: context.profile.role === "owner",
     roll: rollUr(context.profile.role ?? "member"),
+    insyn: await insynForRollen(rollUr(context.profile.role ?? "member"), context.user.id, context.workspace.id, context.user.email),
     arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };
@@ -344,3 +348,17 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
  * saknas underlaget står det överst. En sida som döljer siffrorna för att de är
  * noll döljer också att de är noll.
  */
+
+/**
+ * Säljarens och läsarens insyn till gränssnittet. Ett fel ger ingen insyn
+ * (null): knapparna faller då tillbaka på rollen ensam, och backenden tvingar
+ * ändå den riktiga insynen på varje anrop.
+ */
+async function insynForRollen(roll: Roll, userId: string, workspaceId: string, epost: string | null | undefined): Promise<Insyn | null> {
+  if (roll !== "saljare" && roll !== "lasare") return null;
+  try {
+    return await egenInsyn(userId, workspaceId, epost ?? null);
+  } catch {
+    return null;
+  }
+}

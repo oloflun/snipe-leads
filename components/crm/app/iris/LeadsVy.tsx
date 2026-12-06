@@ -47,7 +47,7 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Signalruta } from "@/components/crm/app/iris/Signalruta";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
-import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
@@ -142,6 +142,8 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt("test");
   const register = useSkrivratt("stangt");
   const koratt = useSkrivratt("skicka");
+  // Kör Iris i tomläget: rolltabellens kora_iris (planen P11).
+  const korIrisRatt = useRollratt("kora_iris", "test");
   const forRader = (rader: Lead[]): Skrivratt => (rader.length > 0 && rader.every((p) => p.origin === "test") ? skriv : register);
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -1006,9 +1008,9 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         <Button
           label={text({ sv: "Kör Iris", en: "Run Iris" })}
           variant="secondary"
-          href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
-          isDisabled={!skriv.far}
-          tooltip={skriv.skal ?? undefined}
+          href={korIrisRatt.far ? `${bas}/leads/korningar?ny=1` : undefined}
+          isDisabled={!korIrisRatt.far}
+          tooltip={korIrisRatt.skal ?? undefined}
         />
       }
     />

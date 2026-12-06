@@ -10,7 +10,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Objektikon, Panelkort, useSkrivratt } from "@/components/crm/app/kit";
+import { Nyckeltalskort, Objektikon, Panelkort, useRollratt, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
@@ -93,8 +93,9 @@ const KORNINGSLAG: Pagarslag[] = ["korning"];
 export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const { text } = useLocale();
   const tal = useTal();
-  // Körningar och utkast går under ett kundbesök som test (useSkrivratt "test"); läsrollen kör inget.
-  const skriv = useSkrivratt("test");
+  // Körningar och utkast går under ett kundbesök som test (useSkrivratt "test"); läsrollen kör inget,
+  // och en säljare bara med körrätt (rolltabellens kora_iris, planen P11).
+  const skriv = useRollratt("kora_iris", "test");
   // Kör Iris öppnar samma dialog som i Körningar (`?ny=1`), där förloppet sedan följs.
   const korIris = (
     <Button

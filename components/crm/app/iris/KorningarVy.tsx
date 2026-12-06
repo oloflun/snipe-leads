@@ -17,7 +17,7 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { useToast } from "@astryxdesign/core/Toast";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KorIris } from "@/components/crm/app/iris/KorIris";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
@@ -101,7 +101,8 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const router = useRouter();
   const { identitet } = useDashboard();
   // Agenternas körningar: under ett kundbesök märks de som test, läsrollen startar inget.
-  const skriv = useSkrivratt("test");
+  // Kör Iris: rolltabellens kora_iris (planen P11) ovanpå läsrollen och kundbesöket.
+  const skriv = useRollratt("kora_iris", "test");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   const vag = (id: string) => `${bas}/leads/korningar/${encodeURIComponent(id)}`;
