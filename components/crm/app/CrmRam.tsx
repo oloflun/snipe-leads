@@ -4,6 +4,7 @@
 // överst i app/globals.css, som rotlayouten laddar före den här filen.
 import { AutopilotForslag } from "@/components/crm/app/iris/AutopilotForslag";
 import { ValjMejlvag } from "@/components/crm/app/mejl/ValjMejlvag";
+import type { Mejlrutelage } from "@/lib/crm/mejl";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
@@ -376,6 +377,8 @@ function Ram({
   const [hopfalld, setHopfalld] = useState(false);
   const [hjalpOppen, setHjalpOppen] = useState(false);
   const [dialog, setDialog] = useState<Skaldialog>(null);
+  // Rutan Välj hur ni skickar går före frågan om autopiloten (ValjMejlvag: onLage).
+  const [mejlruta, setMejlruta] = useState<Mejlrutelage>("okand");
   // Ärenden som väntar på kunden (ett svar, eller att prova en rättning) syns som ett tal på raden.
   const { vantar } = useHjalpArenden(hjalp, false);
   const hjalpVantar = hjalp ? vantar : 0;
@@ -599,10 +602,11 @@ function Ram({
                 bytKund={isPlatformAdmin ? oppnaBytKund : undefined}
               />
               <Skaldialoger dialog={dialog} stang={() => setDialog(null)} />
-              {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon. */}
-              {publikDemo ? null : <AutopilotForslag bas={bas} />}
+              {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon,
+                  och först när rutan Välj hur ni skickar är stängd: valet går före (granskningen av P2, fynd 17). */}
+              {publikDemo ? null : mejlruta === "stangd" ? <AutopilotForslag bas={bas} /> : null}
               {/* Rutan Välj hur ni skickar, för ägaren som inte valt än (tillägg A 2026-12-04). Aldrig i den publika demon. */}
-              {publikDemo ? null : <ValjMejlvag bas={bas} />}
+              {publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}
               {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
             </TestlageKalla>

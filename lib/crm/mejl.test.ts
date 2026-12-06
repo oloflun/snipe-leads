@@ -268,8 +268,8 @@ test("kravens länk till Mejl finns med Leads eller Support", () => {
 
 test("rutan Välj hur ni skickar: i ramen, aldrig i den publika demon, och utan väg att stänga den", () => {
   const ruta = readFileSync(new URL("../../components/crm/app/mejl/ValjMejlvag.tsx", import.meta.url), "utf8");
-  // Den visas bara av `visaMejlrutan`, och den som inte får välja läser inte ens översikten.
-  assert.ok(ruta.includes("visaMejlrutan(lage, oversikt)"));
+  // Den visas bara av `visaMejlrutan` (genom `mejlrutansLage`), och den som inte får välja läser inte ens översikten.
+  assert.ok(ruta.includes("mejlrutansLage(lage, oversikt)"));
   assert.ok(ruta.includes("useMejloversikt(far)"));
   // Ingen stängning: dialogen är obligatorisk, huvudet har ingen stängknapp och ingen annan knapp stänger.
   assert.ok(ruta.includes('purpose="required"'));
@@ -279,7 +279,7 @@ test("rutan Välj hur ni skickar: i ramen, aldrig i den publika demon, och utan 
   // Samma val som på sidan, så att texterna aldrig går isär.
   assert.ok(ruta.includes("<Mejlval"));
   const ram = readFileSync(new URL("../../components/crm/app/CrmRam.tsx", import.meta.url), "utf8");
-  assert.ok(ram.includes("{publikDemo ? null : <ValjMejlvag bas={bas} />}"));
+  assert.ok(ram.includes("{publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}"));
 });
 
 test("Skickat från: avsändaren ett mejl gick med, och vart svaret går", () => {
@@ -357,4 +357,27 @@ test("bara synliga fält räknas som ändrade, och ett dolt fält ger aldrig ett
   const sektion = readFileSync(new URL("../../components/crm/app/installningar/MejlSektion.tsx", import.meta.url), "utf8");
   assert.match(sektion, /avsandarandring\(/);
   assert.match(sektion, /const andrad = Object\.keys\(falt\)\.length > 0/);
+});
+
+// Granskningen av P2 2026-12-05, fynd 17: ett fel på GET /mejl gjorde att
+// rutan aldrig visades den sessionen, och rutan och frågan om autopiloten
+// kunde vara öppna samtidigt.
+test("rutan prövar igen efter ett fel, och autopilotfrågan väntar tills valet är känt och gjort", async () => {
+  const { mejlrutansLage, MEJLRUTAN_OMFORSOK_MS } = await import("./mejl.ts");
+  const agare: Parameters<typeof mejlrutansLage>[0] = { signedIn: true, arLasare: false, arAgare: true, isDemo: false, vy: "kund", products: ["leads"] };
+  const utanVal = { mejlval: null } as unknown as Parameters<typeof mejlrutansLage>[1];
+  const medVal = { mejlval: "snajp_adress" } as unknown as Parameters<typeof mejlrutansLage>[1];
+  assert.equal(mejlrutansLage(agare, null), "okand");
+  assert.equal(mejlrutansLage(agare, utanVal), "oppen");
+  assert.equal(mejlrutansLage(agare, medVal), "stangd");
+  const utanLeads = { ...agare, products: ["support"] } as typeof agare;
+  assert.equal(mejlrutansLage(utanLeads, null), "stangd", "den som inte får välja läser aldrig och väntar aldrig");
+  assert.ok(MEJLRUTAN_OMFORSOK_MS >= 10_000 && MEJLRUTAN_OMFORSOK_MS <= 60_000);
+
+  const ruta = readFileSync(new URL("../../components/crm/app/mejl/ValjMejlvag.tsx", import.meta.url), "utf8");
+  assert.match(ruta, /MEJLRUTAN_OMFORSOK_MS/);
+  assert.match(ruta, /usePathname\(\)/);
+  assert.match(ruta, /onLage/);
+  const ram = readFileSync(new URL("../../components/crm/app/CrmRam.tsx", import.meta.url), "utf8");
+  assert.match(ram, /mejlruta === "stangd" \? <AutopilotForslag/);
 });

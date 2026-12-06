@@ -63,7 +63,8 @@ test("potten säger vad den är, hur mycket som finns och när den börjar om", 
 test("dialogen ställs aldrig till den som inte får ändra, och aldrig i den publika demon", () => {
   const dialog = las("components/crm/app/iris/AutopilotForslag.tsx");
   assert.match(dialog, /const farFragan = signedIn && products\.includes\("leads"\) && !arLasare && !impersonation && !isDemo && vy !== "demo";/);
-  assert.match(las("components/crm/app/CrmRam.tsx"), /\{publikDemo \? null : <AutopilotForslag bas=\{bas\} \/>\}/);
+  // Och först när rutan Välj hur ni skickar är stängd (granskningen av P2 2026-12-05, fynd 17).
+  assert.match(las("components/crm/app/CrmRam.tsx"), /\{publikDemo \? null : mejlruta === "stangd" \? <AutopilotForslag bas=\{bas\} \/> : null\}/);
   // Reglaget börjar på kundens egen nivå: ett snabbt klick på Starta autopiloten höjer den aldrig.
   assert.match(dialog, /setNiva\(nivaindex\(s\.niva\)\);/);
   assert.ok(!/Math\.max\(nivaindex/.test(dialog));

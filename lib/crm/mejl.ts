@@ -485,6 +485,24 @@ export function visaMejlrutan(l: Valjarlage, o: Mejloversikt | null): boolean {
   return o != null && o.mejlval == null && l.products.includes("leads") && farValjaMejlvag(l);
 }
 
+/**
+ * Rutans läge för ramen: `okand` medan översikten inte är läst (eller läsningen
+ * föll), `oppen` när rutan visas och `stangd` när den inte ska visas. Frågan om
+ * autopiloten ritas bara vid `stangd`, så att de två aldrig är öppna samtidigt
+ * och valet går före (granskningen av P2 2026-12-05, fynd 17). Den som inte får
+ * välja läser aldrig översikten och väntar därför aldrig.
+ */
+export type Mejlrutelage = "okand" | "oppen" | "stangd";
+
+export function mejlrutansLage(l: Valjarlage, o: Mejloversikt | null): Mejlrutelage {
+  if (!(l.products.includes("leads") && farValjaMejlvag(l))) return "stangd";
+  if (o == null) return "okand";
+  return visaMejlrutan(l, o) ? "oppen" : "stangd";
+}
+
+/** Hur länge rutan väntar innan den läser översikten igen efter ett fel. */
+export const MEJLRUTAN_OMFORSOK_MS = 30_000;
+
 /** Samma mening som kravet på Godkänn bär för den som inte får välja (lib/crm/beredskap.ts). */
 export const BARA_AGARE_TEXT: Localized = ADMIN_VALJER;
 

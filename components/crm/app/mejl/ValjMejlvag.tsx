@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -9,7 +10,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { useSkaletsAtgarder } from "@/components/crm/app/Skalet";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { sektionsvag } from "@/lib/crm/installningar";
-import { farValjaMejlvag, visaMejlrutan, type Mejloversikt } from "@/lib/crm/mejl";
+import { MEJLRUTAN_OMFORSOK_MS, farValjaMejlvag, mejlrutansLage, type Mejloversikt, type Mejlrutelage } from "@/lib/crm/mejl";
 import { useLocale } from "@/lib/i18n";
 import { Mejlval, useMejlval } from "./Mejlval";
 import { useMejloversikt } from "./kalla";
@@ -34,12 +35,37 @@ import { useMejloversikt } from "./kalla";
  * domän eller en inkorg är klar går mejlen från kundens Snajp-adress, och valet
  * säger det. Den som valt inkorg eller egen domän förs till sidan Mejl, där
  * nästa steg står.
+ *
+ * Föll läsningen av översikten prövar rutan igen efter en stund och vid varje
+ * sidbyte; förut visades den aldrig den sessionen. Läget går till ramen
+ * (`onLage`), som ritar frågan om autopiloten först när rutan är stängd
+ * (granskningen av P2 2026-12-05, fynd 17).
  */
-export function ValjMejlvag({ bas }: Readonly<{ bas: string }>) {
+export function ValjMejlvag({ bas, onLage }: Readonly<{ bas: string; onLage?: (l: Mejlrutelage) => void }>) {
   const lage = useDashboard();
   const far = lage.products.includes("leads") && farValjaMejlvag(lage);
-  const { oversikt, satt } = useMejloversikt(far);
-  if (!oversikt || !visaMejlrutan(lage, oversikt)) return null;
+  const { oversikt, fel, hamta, satt } = useMejloversikt(far);
+  const sidan = usePathname();
+  const rutelage = mejlrutansLage(lage, oversikt);
+
+  useEffect(() => {
+    onLage?.(rutelage);
+  }, [rutelage, onLage]);
+
+  // Efter ett fel: en ny läsning efter en stund. Sidbytet nedan läser också om.
+  useEffect(() => {
+    if (!fel || oversikt) return;
+    const t = window.setTimeout(() => void hamta(), MEJLRUTAN_OMFORSOK_MS);
+    return () => window.clearTimeout(t);
+  }, [fel, oversikt, hamta]);
+
+  useEffect(() => {
+    if (fel && !oversikt) void hamta();
+    // Bara sidbytet ska trigga: felet och läsningen har sin egen effekt ovan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidan]);
+
+  if (rutelage !== "oppen" || !oversikt) return null;
   return <Ruta o={oversikt} satt={satt} bas={bas} />;
 }
 
