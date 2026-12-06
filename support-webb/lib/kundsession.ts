@@ -32,7 +32,49 @@ export type Kundsession = {
   namn: string;
   /** Epoch-ms när sessionen utfärdades — proxyn fäller för gamla kakor. */
   utfardad: number;
+  /**
+   * Kundbesök (planen P10): plattformsadminen tittar som kunden. Proxyn läser
+   * då bara och prövar supportåtkomsten vid varje anrop (lib/proxynyckel.ts).
+   */
+  besok?: true;
+  /** Besökets slut i epoch-ms, högst supportåtkomstens. Krävs för ett besök. */
+  till?: number;
 };
+
+/** Biljetten från Snajp-webben (lib/bokforing/sso.ts i roten). */
+export type Biljett = {
+  k: string; // tenantens API-nyckel
+  b: string; // backend-URL
+  s: string; // slug
+  n: string; // arbetsytans namn
+  v?: boolean; // kundbesök
+  t?: number; // besökets slut, epoch-ms
+  exp: number; // epoch-ms
+};
+
+/**
+ * Sessionen och kakans livslängd i sekunder ur en biljett som redan prövats
+ * (signatur, tid, backend). `null` för en besöksbiljett utan giltigt slut: ett
+ * kundbesök utan slut hade levt i tolv timmar, också efter att kunden stängt
+ * supportåtkomsten (granskningen av P10 2026-12-06, fynd 1b).
+ */
+export function sessionUrBiljett(
+  biljett: Biljett,
+  backend: string,
+  nu: number
+): { session: Kundsession; maxAgeS: number } | null {
+  const session: Kundsession = {
+    apiKey: biljett.k,
+    backendUrl: backend,
+    slug: String(biljett.s ?? ""),
+    namn: String(biljett.n ?? biljett.s ?? ""),
+    utfardad: nu
+  };
+  if (biljett.v !== true) return { session, maxAgeS: KUNDSESSION_MAX_MS / 1000 };
+  if (typeof biljett.t !== "number" || !Number.isFinite(biljett.t) || biljett.t <= nu) return null;
+  const till = Math.min(biljett.t, nu + KUNDSESSION_MAX_MS);
+  return { session: { ...session, besok: true, till }, maxAgeS: Math.max(1, Math.floor((till - nu) / 1000)) };
+}
 
 function base64urlTillBytes(text: string): Uint8Array {
   const b64 = text.replace(/-/g, "+").replace(/_/g, "/");

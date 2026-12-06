@@ -6,7 +6,7 @@ import {
   tillatnaBackends,
   type Kundsession
 } from "@/lib/kundsession";
-import { valjNyckel, type Nyckelval } from "@/lib/proxynyckel";
+import { besoksbeslut, valjNyckel, type Nyckelval } from "@/lib/proxynyckel";
 
 /**
  * Proxyn mot snajp-support-backenden — GENERISK spegel under /api/ag.
@@ -70,6 +70,33 @@ async function nyckelval(request: NextRequest): Promise<Nyckelval> {
   });
 }
 
+/**
+ * Kundens supportåtkomst, med kundens egen nyckel, i högst 30 sekunder i
+ * processens minne: varje anrop under ett besök hade annars gjort två rundturer.
+ * `null` när svaret inte går att läsa (besöket stängs då).
+ */
+const ATKOMST_CACHE_MS = 30_000;
+const atkomstcache = new Map<string, { nar: number; svar: { kravs?: boolean; aktiv?: boolean } | null }>();
+
+async function besoketsAtkomst(bas: string, nyckel: string): Promise<{ kravs?: boolean; aktiv?: boolean } | null> {
+  const nyckelnamn = `${bas}\n${nyckel}`;
+  const sparad = atkomstcache.get(nyckelnamn);
+  if (sparad && Date.now() - sparad.nar < ATKOMST_CACHE_MS) return sparad.svar;
+  let svar: { kravs?: boolean; aktiv?: boolean } | null = null;
+  try {
+    const r = await fetch(`${bas}/api/sakerhet/supportatkomst`, {
+      headers: { "X-API-Key": nyckel },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000)
+    });
+    svar = r.ok ? ((await r.json()) as { kravs?: boolean; aktiv?: boolean }) : null;
+  } catch {
+    svar = null;
+  }
+  atkomstcache.set(nyckelnamn, { nar: Date.now(), svar });
+  return svar;
+}
+
 async function vidare(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
@@ -93,6 +120,35 @@ async function vidare(
     return svar;
   }
   const { nyckel, bas } = val.slag === "kund" ? val : { nyckel: NYCKEL, bas: MAL };
+
+  // Kundbesöket (planen P10; granskningen 2026-12-06, fynd 1b): plattformsadminen
+  // tittar som kunden. Portalen läser då bara, och supportåtkomsten prövas vid
+  // varje anrop, så att besöket stängs när kunden stänger åtkomsten.
+  if (val.slag === "kund" && val.besok) {
+    const beslut = besoksbeslut({ metod: request.method, atkomst: await besoketsAtkomst(bas, nyckel) });
+    if (beslut === "las") {
+      return Response.json(
+        {
+          code: "kundbesok_las",
+          error:
+            "Du tittar som kunden. I portalen ändras ingenting i det läget. / You are viewing as the customer. Nothing is changed in the portal in that mode."
+        },
+        { status: 403 }
+      );
+    }
+    if (beslut === "stangd") {
+      const svar = Response.json(
+        {
+          code: "supportatkomst_stangd",
+          error:
+            "Kunden har stängt supportåtkomsten. / The customer has closed the support access."
+        },
+        { status: 401 }
+      );
+      svar.headers.append("Set-Cookie", `${KUND_KAKA}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+      return svar;
+    }
+  }
   const mal = `${bas}/api/${path.join("/")}${inUrl.search}`;
 
   const headers = new Headers({ "X-API-Key": nyckel });
