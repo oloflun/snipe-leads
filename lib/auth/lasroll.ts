@@ -50,8 +50,10 @@ export function farHandling(
   return far(rollUr(context?.profile?.role), handling);
 }
 
+/** Läsare enligt rolltabellen: `viewer`, en saknad roll och ett okänt värde (andra granskningen av P11). */
 export function arLasare(
   context: { profile: { role?: string | null } } | null | undefined
 ): boolean {
-  return (context?.profile?.role ?? "") === LASROLL;
+  if (!context?.profile) return false;
+  return rollUr(context.profile.role) === "lasare";
 }

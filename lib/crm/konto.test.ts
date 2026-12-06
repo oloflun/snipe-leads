@@ -54,14 +54,17 @@ test("adressen skickas som servern sparar den", () => {
   assert.equal(normaliseraEpost("  Kim@Exempelbolaget.TEST "), "kim@exempelbolaget.test");
 });
 
-test("rollerna: säljare först (standard), medlem är admin och ett okänt värde läsare (rolltabellen)", () => {
+test("rollerna: säljare först (standard), medlem är admin och en saknad roll eller ett okänt värde läsare (rolltabellen)", () => {
   assert.deepEqual([...ROLLER], ["saljare", "admin", "viewer"]);
   assert.equal(rollAv("owner"), "owner");
   assert.equal(rollAv("viewer"), "viewer");
   assert.equal(rollAv("saljare"), "saljare");
   assert.equal(rollAv("admin"), "admin");
   assert.equal(rollAv("member"), "admin");
-  assert.equal(rollAv(null), "admin");
+  // En saknad roll är läsare, som i rolltabellen och backenden (andra granskningen av P11).
+  assert.equal(rollAv(null), "viewer");
+  assert.equal(rollAv(undefined), "viewer");
+  assert.equal(rollAv(""), "viewer");
   assert.equal(rollAv("något annat"), "viewer");
 });
 

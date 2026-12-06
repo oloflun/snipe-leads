@@ -53,10 +53,14 @@ export const ROLLFORKLARING: Record<Roll, Text> = {
   }
 };
 
-/** Rollen som den visas. `member` och en saknad roll är admin (rolltabellen), ett okänt värde läsare. */
+/**
+ * Rollen som den visas. `member` är admin (rolltabellen); en saknad roll och
+ * ett okänt värde är läsare, som i rolltabellen och backenden (andra
+ * granskningen av P11).
+ */
 export function rollAv(varde: string | null | undefined): Roll {
   if (varde === "owner" || varde === "admin" || varde === "saljare" || varde === "viewer") return varde;
-  if (varde == null || varde === "member") return "admin";
+  if (varde === "member") return "admin";
   return "viewer";
 }
 

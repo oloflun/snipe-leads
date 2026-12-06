@@ -321,7 +321,8 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     isPlatformAdmin: arAdmin,
     vy,
     impersonation: null,
-    arLasare: (context.profile.role ?? "") === "viewer",
+    // En saknad roll är läsare, som i rolltabellen (andra granskningen av P11).
+    arLasare: rollUr(context.profile.role) === "lasare",
     arAgare: context.profile.role === "owner",
     roll: rollUr(context.profile.role),
     insyn: await insynForRollen(rollUr(context.profile.role), context.user.id, context.workspace.id, context.user.email),
