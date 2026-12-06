@@ -561,7 +561,9 @@ async def _anmal_stopp(
     if par is None:
         return {}
     marke = stoppat_utskick.markning(now, par.krav)
-    if (item.get("gate_checks") or {}).get("stopp_anmalt") != marke:
+    # _grindar och inte item["gate_checks"]: Postgres ger jsonb som text, och en
+    # anropare med en rad direkt ur kön hade fått AttributeError (granskningen 2026-12-06).
+    if _grindar(item).get("stopp_anmalt") != marke:
         await stoppat_utskick.anmal(storage, tenant_id, regel, orsak, now=now)
     return {"stopp_anmalt": marke}
 
@@ -1197,6 +1199,15 @@ async def _behandla_post(
             tenant_id, message["id"], now, avsandare=avsandaren.sparas(leverantorens_id)
         )
         await satt_status(status="sent", gate_checks={"decision": decision.reason}, behall_sandfel=False)
+        # Ett utskick som gått ut visar att kraven som stoppar alla utskick är
+        # uppfyllda (och policylänken vid en personlig adress): kundens öppna
+        # ärenden om stoppade utskick för dem stängs (P4, granskningen 2026-12-06 A3).
+        from . import stoppat_utskick
+
+        await stoppat_utskick.stang_uppfyllda(
+            storage, tenant_id,
+            [k for k in stoppat_utskick.STOPPKRAV if k != "policylank" or _ar_personlig(svarsadress.mottagare(thread))],
+        )
         # Våra tidsförslag sparas och en bekräftelse gör mötet bekräftat först
         # när mejlet gått ut (del E steg 7 och 8). Kastar aldrig.
         if moten.ar_motesutskick(message):

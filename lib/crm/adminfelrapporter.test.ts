@@ -19,7 +19,7 @@ import {
   forstaRader,
   lageston,
   ordnaDemo,
-  stoppetsKrav,
+  stoppetsRad,
   summaEskalerade
 } from "./adminfelrapporter.ts";
 import type { Arendestatus } from "../admin/plattformsarenden.ts";
@@ -128,9 +128,32 @@ test("stoppade utskick är en egen lista och räknas inte bland felrapporterna (
   assert.equal(oppnaStoppade(alla), 1);
 });
 
-test("kravet ur ärendets rad: nyckeln och dagen, utan något annat (P4)", () => {
-  assert.deepEqual(stoppetsKrav("Utskicken stoppas av kravet mejlval (2026-12-06)."), { krav: "mejlval", dag: "2026-12-06" });
-  assert.deepEqual(stoppetsKrav("något annat"), { krav: null, dag: null });
+test("stoppets rad: kravets rubrik ur backendens beredskap och räknarna, utan något annat (granskningen 2026-12-06)", () => {
+  // Ett ärende per kund och krav: backenden (adminvy) skickar rubriken ur beredskap.KRAV och räknarna.
+  const rubrik = { sv: "Hur ni skickar mejl", en: "How you send email" };
+  const stopp = { krav: "mejlval", rubrik, antal: 14, dygn: 3, forst: "2026-12-04", senast: "2026-12-06" };
+  assert.deepEqual(stoppetsRad({ gjorde: "Utskicken stoppas av kravet mejlval.", stopp }), {
+    krav: "mejlval", rubrik, antal: 14, dygn: 3, senast: "2026-12-06"
+  });
+  // Ett äldre ärende (ett per dygn, före rättningen) utan räknare: kravet och dagen ur raden.
+  assert.deepEqual(stoppetsRad({ gjorde: "Utskicken stoppas av kravet policylank (2026-12-05)." }), {
+    krav: "policylank", rubrik: null, antal: 1, dygn: 1, senast: "2026-12-05"
+  });
+  assert.deepEqual(stoppetsRad({ gjorde: "något annat" }), { krav: null, rubrik: null, antal: 1, dygn: 1, senast: null });
+});
+
+test("rubriken i listan räknar de öppna stoppade utskicken, översikten visar dem, kravnamnen kommer ur backenden", async () => {
+  const { readFileSync } = await import("node:fs");
+  const las = (v: string) => readFileSync(new URL(v, import.meta.url), "utf8");
+  const listor = las("../../components/crm/app/admin/Felrapportlistor.tsx");
+  assert.doesNotMatch(listor, /KRAVNAMN/);
+  assert.doesNotMatch(listor, /antal=\{rapporter\.data \? tal\(stoppade\.length\)/);
+  assert.match(listor, /oppnaStoppade\(stoppade\)/);
+  assert.match(listor, /stoppetsRad\(x\)/);
+  assert.match(listor, /sv: `\$\{tal\(rad\.dygn\)\} dygn/);
+  assert.match(las("../../components/crm/app/admin/AdminOversiktVy.tsx"), /oppnaStoppade\(rapporter\.data\)/);
+  // Den gamla adminvyn erbjuder bara Undersöks och Stäng utan meddelande, som för en demoförfrågan.
+  assert.match(las("../../components/admin/Felrapporter.tsx"), /atgarderFor\(arende\.status, arende\.demoforfragan === true \|\| arende\.stoppat_utskick === true\)/);
 });
 
 test("Felrapportlistor visar Stoppade utskick som en egen lista, på båda språken (P4)", async () => {

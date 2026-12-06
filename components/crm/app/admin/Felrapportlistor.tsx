@@ -49,12 +49,13 @@ import {
   forstaRader,
   lageston,
   ordnaDemo,
-  stoppetsKrav
+  stoppetsRad
 } from "@/lib/crm/adminfelrapporter";
+import { oppnaStoppade } from "@/lib/crm/admin";
 import { lasFelrapporter } from "@/lib/crm/adminfelrapportanrop";
 import { adress } from "@/lib/crm/adress";
 import type { TenantRow } from "@/lib/data/admin";
-import { useLocale, type Localized } from "@/lib/i18n";
+import { useLocale } from "@/lib/i18n";
 
 /**
  * Felrapportlistan, hämtad en gång för hela översikten: talet Felrapporter, öppna, raden
@@ -138,20 +139,6 @@ function kaRadText(x: AdminArende, locale: Parameters<typeof a>[1]): string | nu
   const lage = nyckel in ADMIN ? a(nyckel, locale) : rad.lage;
   return `${a("frKa", locale)} v${rad.varv} · ${lage}`;
 }
-
-/**
- * Kraven ett stoppat utskick kan bero på (snajp-support/app/leads/beredskap.py, KRAV:
- * samma rubriker som kunden ser i beredskapen). Ett okänt krav visas med sin nyckel.
- */
-const KRAVNAMN: Record<string, Localized> = {
-  foretagsnamn: { sv: "Företagsnamnet i utskicken", en: "The company name in the emails" },
-  policylank: { sv: "Länk till integritetspolicyn", en: "Link to the privacy policy" },
-  testlage: { sv: "Testläget", en: "Test mode" },
-  fot: { sv: "Den lagstadgade foten", en: "The legal footer" },
-  mejlval: { sv: "Hur kunden skickar mejl", en: "How the customer sends email" },
-  avsandare: { sv: "Avsändaren", en: "The sender" },
-  svarsvag: { sv: "Vart svaren går", en: "Where replies go" }
-};
 
 /** Första raden i en text, för radens rubrik. Hela texten står i panelen. */
 const forstaRaden = (s: string) => s.split("\n").find((r) => r.trim())?.trim() ?? "";
@@ -348,9 +335,10 @@ export function Felrapportlistor({
         )}
       </section>
 
-      {/* Stoppade utskick (P4): systemets anmälan att en kund fastnat på ett krav. En rad per kund, krav och dygn. */}
+      {/* Stoppade utskick (P4): systemets anmälan att en kund fastnat på ett krav. Ett ärende per kund och krav,
+          som räknar stoppen och dygnen och stängs av sig självt när kravet är uppfyllt (granskningen 2026-12-06). */}
       <section id={ANKARE.stoppade} aria-labelledby="admin-stoppade-utskick" className="flex scroll-mt-24 flex-col gap-2 border-t border-ink/[0.08] pt-3">
-        <Delrubrik id="admin-stoppade-utskick" antal={rapporter.data ? tal(stoppade.length) : null}>
+        <Delrubrik id="admin-stoppade-utskick" antal={rapporter.data ? tal(oppnaStoppade(stoppade)) : null}>
           {text({ sv: "Stoppade utskick", en: "Stopped emails" })}
         </Delrubrik>
         {rapportfel ? null : !rapporter.data ? (
@@ -363,8 +351,13 @@ export function Felrapportlistor({
           <>
             <ul className="-mx-2 flex flex-col">
               {listaStoppade.map((x) => {
-                const { krav, dag } = stoppetsKrav(x.gjorde);
-                const namn = krav ? (KRAVNAMN[krav] ? text(KRAVNAMN[krav]) : krav) : forstaRaden(x.gjorde);
+                const rad = stoppetsRad(x);
+                // Rubriken ur beredskapen (backendens `stopp`), annars kravets nyckel.
+                const namn = rad.rubrik ? text(rad.rubrik) : (rad.krav ?? forstaRaden(x.gjorde));
+                const rakning = text({
+                  sv: `${tal(rad.dygn)} dygn · ${tal(rad.antal)} stopp`,
+                  en: `${tal(rad.dygn)} ${rad.dygn === 1 ? "day" : "days"} · ${tal(rad.antal)} ${rad.antal === 1 ? "stop" : "stops"}`
+                });
                 return (
                   <Postrad
                     key={x.id}
@@ -374,8 +367,8 @@ export function Felrapportlistor({
                     rubrik={`${x.nummer} · ${namn}`}
                     under={
                       <>
-                        {x.kund_tenant_slug}
-                        {dag ? ` · ${dag}` : null} · {tid(x.updated_at || x.created_at)}
+                        {x.kund_tenant_slug} · {rakning}
+                        {rad.senast ? ` · ${text({ sv: "senast", en: "last" })} ${rad.senast}` : null} · {tid(x.updated_at || x.created_at)}
                       </>
                     }
                     slut={<Lagesetikett status={x.status} />}

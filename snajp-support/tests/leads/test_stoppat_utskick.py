@@ -73,23 +73,192 @@ async def test_samma_kopost_raknar_inte_upp_arendet_varje_varv(monkeypatch):
     assert storage.send_queue[TENANT][-1]["gate_checks"]["stopp_anmalt"].endswith(":mejlval")
 
 
-async def test_nasta_dygn_blir_ett_nytt_arende(monkeypatch):
+async def test_nasta_dygn_raknar_upp_samma_arende(monkeypatch):
+    """Granskningen 2026-12-06 (M2, A3): ett öppet ärende per kund och krav, inte ett
+    per dygn. Nästa dygn räknas dygnet upp, med en händelse för det nya dygnet."""
     storage, provider, item_id, thread_id = await _med_arbetsyta(monkeypatch, autonomy="first_contact")
     post = {"id": item_id, "thread_id": thread_id}
     await scheduler.process_due_item(storage, TENANT, post, provider, now=WITHIN_WINDOW_UTC)
     await scheduler.process_due_item(storage, TENANT, post, provider, now=WITHIN_WINDOW_UTC + timedelta(days=1))
-    assert len(await _arenden(storage)) == 2
+    [arende] = await _arenden(storage)
+    assert arende["lage"]["stopp_dygn"] == 2 and arende["lage"]["stopp_antal"] == 2
+    assert [h["typ"] for h in arende["handelser"]] == ["skapad", "stoppat_utskick"]
 
 
-async def test_andra_stoppet_samma_dygn_raknar_upp_samma_arende(monkeypatch):
+async def test_andra_stoppet_samma_dygn_raknas_utan_ny_handelse(monkeypatch):
     storage, _provider, _item, _trad = await _med_arbetsyta(monkeypatch)
     await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC)
     await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC + timedelta(hours=1))
     arenden = await _arenden(storage)
     assert len(arenden) == 1
     arende = await storage.hamta_plattformsarende(arenden[0]["id"])
-    assert [h["typ"] for h in arende["handelser"]] == ["skapad", "stoppat_utskick"]
+    assert [h["typ"] for h in arende["handelser"]] == ["skapad"]
+    assert arende["lage"]["stopp_antal"] == 2 and arende["lage"]["stopp_dygn"] == 1
     assert all(h["synlig_for_kund"] is False for h in arende["handelser"])
+
+
+async def test_ett_arende_over_manga_dygn_med_hogst_en_handelse_per_dygn(monkeypatch):
+    storage, _provider, _item, _trad = await _med_arbetsyta(monkeypatch)
+    for dag in range(10):
+        for timme in range(3):
+            await stoppat_utskick.anmal(
+                storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC + timedelta(days=dag, hours=timme)
+            )
+    [arende] = await _arenden(storage)
+    assert arende["lage"]["stopp_antal"] == 30 and arende["lage"]["stopp_dygn"] == 10
+    assert arende["lage"]["stopp_forst"] == "2026-08-12" and arende["lage"]["stopp_senast"] == "2026-08-21"
+    assert [h["typ"] for h in arende["handelser"]] == ["skapad"] + ["stoppat_utskick"] * 9
+    assert "mejlval" in arende["gjorde"] and "2026" not in arende["gjorde"]
+
+
+async def test_varje_nekat_klick_raknas_men_blir_ingen_egen_handelse(monkeypatch):
+    """S3: Godkänn och skicka anmäler vid varje nekat klick. Klicken räknas i ärendet,
+    men händelserna är högst en per dygn, så adminlistan växer inte med klicken."""
+    storage, provider, item_id, _ = await _med_arbetsyta(monkeypatch)
+    for _ in range(60):
+        await scheduler.skicka_godkant(storage, TENANT, item_id, provider, now=WITHIN_WINDOW_UTC)
+    [a] = await _arenden(storage)
+    arende = await storage.hamta_plattformsarende(a["id"])
+    assert [h["typ"] for h in arende["handelser"]] == ["skapad"]
+    assert arende["lage"]["stopp_antal"] == 60
+
+
+async def test_samtidiga_stopp_ger_ett_arende(monkeypatch):
+    """Kapplöpningen (sändaren och ett klick samtidigt) gav två ärenden."""
+    import asyncio
+
+    storage, _p, _i, _t = await _med_arbetsyta(monkeypatch)
+    riktig = storage.hitta_oppet_plattformsarende
+
+    async def _langsam(**k):
+        svar = await riktig(**k)
+        await asyncio.sleep(0.01)
+        return svar
+
+    monkeypatch.setattr(storage, "hitta_oppet_plattformsarende", _langsam)
+    await asyncio.gather(*(stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC) for _ in range(3)))
+    [arende] = await _arenden(storage)
+    assert arende["lage"]["stopp_antal"] == 3
+
+
+async def test_ett_arende_som_ar_ute_i_main_raknas_inte_upp(monkeypatch):
+    """`hitta_oppet_plattformsarende` räknar i_main och kund_godkand som öppna. Ett
+    stoppat utskick i de lägena visas som avslutat: ett nytt stopp blir ett nytt ärende."""
+    storage, _p, _i, _t = await _med_arbetsyta(monkeypatch)
+    forsta = await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC)
+    await storage.andra_plattformsarende(
+        forsta["id"], status="i_main", handelse={"typ": "status", "aktor": "plattformsadmin", "synlig_for_kund": False}
+    )
+    await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC)
+    assert len(await _arenden(storage)) == 2
+    assert (await storage.hamta_plattformsarende(forsta["id"]))["lage"]["stopp_antal"] == 1
+
+
+async def test_anteckningarna_avkodas_som_postgres_ger_dem(monkeypatch):
+    """`_anmal_stopp` läste gate_checks rått; Postgres ger jsonb som text."""
+    import json
+
+    storage, _p, _i, _t = await _med_arbetsyta(monkeypatch)
+    marke = stoppat_utskick.markning(WITHIN_WINDOW_UTC, "mejlval")
+    post = {"id": "x", "gate_checks": json.dumps({"stopp_anmalt": marke})}
+    assert await scheduler._anmal_stopp(storage, TENANT, post, "mejlval", None, WITHIN_WINDOW_UTC) == {"stopp_anmalt": marke}
+    assert await _arenden(storage) == []  # samma post, samma dygn: inte anmält igen
+
+
+async def test_arendet_stangs_nar_beredskapen_lases_och_kravet_ar_uppfyllt(monkeypatch):
+    """A3: ärendet stängs av sig självt när beredskapen säger att kravet är uppfyllt."""
+    from app.leads.beredskap import utskicksberedskap
+
+    storage, _p, _i, _t = await _med_arbetsyta(monkeypatch)
+    arende = await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC)
+    await utskicksberedskap(storage, TENANT)
+    assert (await storage.hamta_plattformsarende(arende["id"]))["status"] != "stangd"  # valet är inte gjort
+
+    storage.tenants[TENANT]["mejlval"] = "snajp_adress"
+    await utskicksberedskap(storage, TENANT)
+    stangt = await storage.hamta_plattformsarende(arende["id"])
+    assert stangt["status"] == "stangd"
+    sista = stangt["handelser"][-1]
+    assert sista["aktor"] == "system" and sista["synlig_for_kund"] is False and "uppfyllt" in sista["meddelande"]
+    # Ett nytt stopp efter det blir ett nytt ärende.
+    await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC + timedelta(days=1))
+    assert len(await _arenden(storage)) == 2
+
+
+async def test_arendet_stangs_nar_ett_utskick_gar_ut(monkeypatch):
+    """Nästa varv: kunden har åtgärdat kravet, och sändarens nästa utskick stänger ärendet."""
+    from app.storage.memory import MemoryStorage
+    from tests.leads.test_scheduler import _FakeSendProvider, _seed
+
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    storage.tenants[TENANT]["slug"] = "kund-ab12cd34"
+    storage.__dict__.setdefault("_crm_arbetsytor", {})[TENANT] = WS
+    arende = await stoppat_utskick.anmal(storage, TENANT, "1_avsandaridentifikation", "foretagsnamn", now=WITHIN_WINDOW_UTC)
+    assert arende is not None
+    utfall = await scheduler.process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, _FakeSendProvider(), now=WITHIN_WINDOW_UTC
+    )
+    assert utfall == "sent"
+    assert (await storage.hamta_plattformsarende(arende["id"]))["status"] == "stangd"
+
+
+async def test_adminvyn_bar_raknarna_och_kravets_rubrik_ur_beredskapen(monkeypatch):
+    """Småsaken om kravnamnen: rubriken kommer ur beredskap.KRAV, inte ur en kopia i ytan.
+    Räknarna står i `stopp`, och `lage` (kundens lägesbild) är tom för ett stoppat utskick."""
+    from app.api.plattformsarenden import adminvy
+    from app.leads.beredskap import KRAV
+
+    storage, _p, _i, _t = await _med_arbetsyta(monkeypatch)
+    arende = await stoppat_utskick.anmal(storage, TENANT, "mejlval", None, now=WITHIN_WINDOW_UTC)
+    vy = adminvy(await storage.hamta_plattformsarende(arende["id"]))
+    assert vy["stopp"] == {
+        "krav": "mejlval", "rubrik": {"sv": KRAV["mejlval"].rubrik[0], "en": KRAV["mejlval"].rubrik[1]},
+        "antal": 1, "dygn": 1, "forst": "2026-08-12", "senast": "2026-08-12",
+    }
+    assert vy["lage"] is None
+
+
+async def test_kundens_felrapport_syns_och_tas_trots_manga_stoppade_utskick(monkeypatch):
+    """M2: adminlistan och den kodande agentens runda läser kundernas felrapporter för sig.
+    Förut läste båda de 200 senaste ärendena, och stoppade utskick trängde ut rapporten."""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.api.schemas import PlattformsarendeRequest
+    from app.config import get_settings
+    from app.main import app
+    from tests.ka.test_dirigent import FALT, Prov
+
+    master = {"X-API-Key": get_settings().snajp_master_api_key}
+    async with app.router.lifespan_context(app):
+        s = app.state.storage
+        rapport = await s.skapa_plattformsarende(dict(FALT), aktor="kund")
+        for i in range(230):
+            falt = PlattformsarendeRequest(
+                rapportor_user_id=stoppat_utskick.STOPPRAPPORTOR, rapportor_namn=stoppat_utskick.STOPPRAPPORTOR_NAMN,
+                kund_workspace_id=WS, kund_tenant_slug=f"kund-{i:04d}", vy=stoppat_utskick.VY, roll="system",
+                sida="/dashboard/installningar/mejl", gjorde="Utskicken stoppas av kravet mejlval.",
+                hande="Ett utskick hos kunden stoppades.",
+            ).model_dump()
+            await s.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
+        async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as c:
+            svar = await c.get("/api/admin/plattformsarenden", headers=master)
+    assert svar.status_code == 200, svar.text
+    ider = [a["id"] for a in svar.json()["arenden"]]
+    assert rapport["id"] in ider
+    assert sum(1 for a in svar.json()["arenden"] if a["stoppat_utskick"]) >= 200
+
+    # Den kodande agentens runda tar rapporten trots 230 nyare stoppade utskick.
+    p = Prov()
+    tagen = await p.s.skapa_plattformsarende(dict(FALT), aktor="kund")
+    for i in range(230):
+        await p.s.skapa_plattformsarende(
+            {**FALT, "rapportor_user_id": stoppat_utskick.STOPPRAPPORTOR, "kund_tenant_slug": f"kund-{i:04d}",
+             "vy": stoppat_utskick.VY, "roll": "system", "gjorde": "Utskicken stoppas av kravet mejlval."},
+            aktor="system", synlig_for_kund=False,
+        )
+    await p.kor()
+    assert await p.varv(tagen["id"]), "dirigenten tog inte kundens rapport"
 
 
 async def test_ett_annat_krav_ger_ett_eget_arende(monkeypatch):

@@ -7267,8 +7267,40 @@ class PostgresStorage:
                 "select a.bild from plattformsarenden a where a.id = $1::uuid", str(arende_id)
             )
 
+    async def rakna_upp_stopp(self, arende_id: str, *, dag: str) -> dict[str, Any] | None:
+        # En enda update: i READ COMMITTED läser en väntande sats om raden efter
+        # låset, så två samtidiga stopp räknas båda. `lage` är räknarna för ett
+        # stoppat utskick (objekt med tal och dagar, inom 4000 byte, migration 180).
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            lage = await conn.fetchval(
+                """
+                update plattformsarenden a
+                   set lage = jsonb_build_object(
+                         'stopp_antal', coalesce((a.lage->>'stopp_antal')::int, 0) + 1,
+                         'stopp_dygn', coalesce((a.lage->>'stopp_dygn')::int, 0)
+                                       + case when a.lage->>'stopp_senast' = $2::text then 0 else 1 end,
+                         'stopp_idag', case when a.lage->>'stopp_senast' = $2::text
+                                            then coalesce((a.lage->>'stopp_idag')::int, 0) + 1 else 1 end,
+                         'stopp_forst', coalesce(a.lage->>'stopp_forst', $2::text),
+                         'stopp_senast', $2::text),
+                       updated_at = now()
+                 where a.id = $1::uuid and a.status <> 'stangd'
+                returning a.lage
+                """,
+                str(arende_id),
+                str(dag),
+            )
+        if lage is None:
+            return None
+        return json.loads(lage) if isinstance(lage, str) else dict(lage)
+
     async def list_plattformsarenden(
-        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
+        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200,
+        kalla: str | None = None, oppna: bool = False,
     ) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:
             rader = await conn.fetch(
@@ -7276,12 +7308,16 @@ class PostgresStorage:
                 select {self._ARENDE_KOLUMNER} from plattformsarenden a
                  where ($1::uuid is null or a.rapportor_user_id = $1::uuid)
                    and ($2::text is null or a.status = $2)
+                   and ($4::text is null or a.kalla = $4)
+                   and (not $5::boolean or a.status <> 'stangd')
                  order by a.created_at desc, a.id
                  limit $3
                 """,
                 rapportor_user_id,
                 status,
                 limit,
+                kalla,
+                bool(oppna),
             )
             return await self._plattformsarenden_med_handelser(conn, list(rader))
 

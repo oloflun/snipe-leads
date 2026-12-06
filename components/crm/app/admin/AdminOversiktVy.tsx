@@ -52,6 +52,7 @@ import {
   kraverAtgard,
   nyaDemoforfragningar,
   oppnaFelrapporter,
+  oppnaStoppade,
   ordnaPortfolj,
   sammanfattaFel,
   topplista,
@@ -147,6 +148,8 @@ export function AdminOversiktVy({
   const oppna = rapporter.data ? oppnaFelrapporter(rapporter.data) : null;
   // Demoförfrågningarna från /boka-demo ligger i samma lista men räknas för sig, inte som felrapporter.
   const nyaDemo = rapporter.data ? nyaDemoforfragningar(rapporter.data) : null;
+  // De stoppade utskicken (P4): öppna ärenden om kunder som fastnat på ett krav, länkade till listan.
+  const stoppadeOppna = rapporter.data ? oppnaStoppade(rapporter.data) : null;
   const tom = rader != null && rader.length === 0;
 
   // Demolänken läser kundens arbetsyta: den kund admin valt i Byt kund, annars adminens egen.
@@ -436,6 +439,15 @@ export function AdminOversiktVy({
                     {nyaDemo === 1
                       ? text({ sv: "Demoförfrågningar, 1 ny", en: "Demo requests, 1 new" })
                       : text({ sv: `Demoförfrågningar, ${tal(nyaDemo)} nya`, en: `Demo requests, ${tal(nyaDemo)} new` })}
+                  </a>
+                </p>
+              ) : null}
+              {stoppadeOppna ? (
+                <p className="text-[0.875rem] text-ink-muted">
+                  <a href={`#${ANKARE.stoppade}`} className="text-ink-muted underline decoration-ink/30 underline-offset-4 hover:text-ink">
+                    {stoppadeOppna === 1
+                      ? text({ sv: "Stoppade utskick, 1 kund och krav", en: "Stopped emails, 1 customer and requirement" })
+                      : text({ sv: `Stoppade utskick, ${tal(stoppadeOppna)} kunder och krav`, en: `Stopped emails, ${tal(stoppadeOppna)} customers and requirements` })}
                   </a>
                 </p>
               ) : null}

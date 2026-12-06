@@ -469,7 +469,8 @@ function Lagesbyte({ arende, uppdatera }: Readonly<{ arende: AdminArende; uppdat
       <fieldset className="min-w-0">
         <legend className={etikett}>{a("frValjLage", locale)}</legend>
         <div className={cn(chiplista, "mt-1.5")}>
-          {atgarderFor(arende.status, arende.demoforfragan === true).map((x) => (
+          {/* Ett stoppat utskick (P4) har som en demoförfrågan ingen kund som läser ett meddelande. */}
+          {atgarderFor(arende.status, arende.demoforfragan === true || arende.stoppat_utskick === true).map((x) => (
             <button
               key={x.id}
               type="button"

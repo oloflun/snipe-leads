@@ -55,8 +55,14 @@ BILDHUVUDEN = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 async def lista_plattformsarenden(
     request: Request, status: PlattformsarendeStatus | None = None
 ) -> dict:
-    arenden = await request.app.state.storage.list_plattformsarenden(status=status)
-    varv = await varv_per_arende(request.app.state.storage, arenden)
+    # Kundernas felrapporter och systemets ärenden (stoppade utskick, demoförfrågningar,
+    # synkens rapporter) läses var för sig, med var sitt tak: systemets ärenden får
+    # aldrig tränga ut en kunds rapport ur listan (granskningen 2026-12-06, M2).
+    storage = request.app.state.storage
+    kund = await storage.list_plattformsarenden(status=status, kalla="kund")
+    system = await storage.list_plattformsarenden(status=status, kalla="system")
+    arenden = sorted([*kund, *system], key=lambda a: (str(a.get("created_at")), str(a["id"])), reverse=True)
+    varv = await varv_per_arende(storage, arenden)
     return {"arenden": [adminvy(a, varv.get(a["id"])) for a in arenden]}
 
 

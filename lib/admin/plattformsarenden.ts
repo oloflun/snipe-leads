@@ -60,11 +60,26 @@ export type AdminArende = {
   demoforfragan?: boolean;
   /** Systemets anmälan att en kunds utskick stoppades av ett krav (P4), inte en felrapport. */
   stoppat_utskick?: boolean;
+  /** Ett stoppat utskick: kravet med beredskapens rubrik och räknarna (backendens `adminvy`, `stopp`). */
+  stopp?: Stoppvy | null;
   /** Vem som skapade ärendet (migration 183): kunden i hjälprutan, eller systemet. */
   kalla?: "kund" | "system";
   /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
   ka_varv?: KaVarv[];
   handelser: AdminHandelse[];
+};
+
+/**
+ * Ett stoppat utskick i adminens lista (snajp-support/app/leads/stoppat_utskick.py: stoppvy).
+ * Ett öppet ärende per kund och krav, som räknar stoppen och dygnen (granskningen 2026-12-06).
+ */
+export type Stoppvy = {
+  krav: string | null;
+  rubrik: { sv: string; en: string } | null;
+  antal: number;
+  dygn: number;
+  forst: string | null;
+  senast: string | null;
 };
 
 /** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 183. */

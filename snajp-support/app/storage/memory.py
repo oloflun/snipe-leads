@@ -5277,13 +5277,34 @@ class MemoryStorage:
         rad = self._plattformsarenden().get(str(arende_id))
         return rad.get("bild") if rad else None
 
+    async def rakna_upp_stopp(self, arende_id: str, *, dag: str) -> dict[str, Any] | None:
+        # Ingen await mellan läsningen och skrivningen: atomiskt i en händelseloop,
+        # som den enda update-satsen i Postgres.
+        rad = self._plattformsarenden().get(str(arende_id))
+        if rad is None or rad["status"] == "stangd":
+            return None
+        fore = dict(rad.get("lage") or {})
+        samma = fore.get("stopp_senast") == dag
+        rad["lage"] = {
+            "stopp_antal": int(fore.get("stopp_antal") or 0) + 1,
+            "stopp_dygn": int(fore.get("stopp_dygn") or 0) + (0 if samma else 1),
+            "stopp_idag": (int(fore.get("stopp_idag") or 0) + 1) if samma else 1,
+            "stopp_forst": fore.get("stopp_forst") or dag,
+            "stopp_senast": dag,
+        }
+        rad["updated_at"] = _now()
+        return dict(rad["lage"])
+
     async def list_plattformsarenden(
-        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
+        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200,
+        kalla: str | None = None, oppna: bool = False,
     ) -> list[dict[str, Any]]:
         rader = [
             rad for rad in self._plattformsarenden().values()
             if (rapportor_user_id is None or rad["rapportor_user_id"] == str(rapportor_user_id))
             and (status is None or rad["status"] == status)
+            and (kalla is None or rad.get("kalla") == kalla)
+            and (not oppna or rad["status"] != "stangd")
         ]
         rader.sort(key=lambda r: (r["created_at"], r["_ordning"]), reverse=True)
         return [self._plattformsarende_ut(r) for r in rader[:limit]]
