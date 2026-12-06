@@ -157,7 +157,11 @@ export type Upplagg = {
   arkiverad: boolean;
   /** Null för A och B: de byggs av de låsta funktionerna. */
   falt: Falt | null;
-  ordtak: number;
+  /**
+   * Brödtextens tak för ett eget upplägg. Null för A och B (`upplagg.for_kunden`): deras tak
+   * följer erbjudandets form och sätts av Snajp. Läs det genom `langdtext`, aldrig direkt.
+   */
+  ordtak: number | null;
   exempel: Exempel | null;
   created_at: string | null;
   updated_at: string | null;
@@ -203,6 +207,17 @@ const LASTA: Record<"a" | "b", Localized> = {
 export function upplaggsnamn(u: Pick<Upplagg, "bas" | "last" | "namn">): Localized {
   if (u.last && (u.bas === "a" || u.bas === "b")) return LASTA[u.bas];
   return { sv: u.namn, en: u.namn };
+}
+
+/**
+ * Uppläggets längd i ord. A och B har inget tak i svaret (ordtak null): deras längd sätts av
+ * Snajp. Ett `null` lästes förut som ett tal och fällde fliken Mejl för varje produkt med de
+ * låsta uppläggen (felrutan "Vyn kunde inte visas", 2026-12-06).
+ */
+export function langdtext(u: Pick<Upplagg, "ordtak">, tal: (n: number) => string): Localized {
+  return typeof u.ordtak === "number" && Number.isFinite(u.ordtak)
+    ? { sv: `Högst ${tal(u.ordtak)} ord`, en: `At most ${tal(u.ordtak)} words` }
+    : { sv: "Längden sätts av Snajp", en: "Length set by Snajp" };
 }
 
 export const BASNAMN: Record<Bas, Localized> = {

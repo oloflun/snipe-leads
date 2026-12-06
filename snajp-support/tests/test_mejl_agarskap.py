@@ -128,6 +128,21 @@ async def test_demoarbetsytan_skriver_aldrig(app):
     assert {s.json()["detail"]["code"] for s in svar} == {"demo"}
 
 
+async def test_testkunden_valjer_trots_demomarkeringen(app):
+    """En testkund (`testkund-<…>`) bär X-Snajp-Demo tills provperioden startar (migration
+    040 och 172). Före rättningen nekades valet med 403 `demo`, och rutan Välj hur ni
+    skickar visades aldrig för en ny kund som valt Testkund i onboardingen (Antons fynd
+    i development 2026-12-06). Demoarbetsytan ovan nekas som förut."""
+    storage = app.state.storage
+    tenant = await storage.create_tenant(slug="testkund-ab12cd34", name="Testbolaget AB", kraver_avtal=False)
+    tid, nyckel = await _kund(app, tenant["id"])
+    await _snajprad(app, tid)
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Demo": "true"}) as k:
+        svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": "svar@exempel.test"})
+    assert svar.status_code == 200, svar.text
+    assert storage.tenants[tid]["mejlval"] == "snajp_adress"
+
+
 @pytest.mark.parametrize("anvandare", [SALJARE, LASARE, None, "inte-ett-id", str(uuid.uuid4())])
 async def test_saljare_lasare_och_okanda_skriver_aldrig(app, anvandare):
     tid, nyckel = await _kund(app)

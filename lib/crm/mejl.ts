@@ -505,20 +505,40 @@ export type Valjarlage = {
   roll?: Roll;
   impersonation?: unknown;
   isDemo: boolean;
+  /**
+   * Testkunden (`testkund-<…>`, DashboardState.arTestkund) bär `isDemo` tills provperioden
+   * startar (migration 040 och 172), men är en riktig kund som ska välja vid inloggningen.
+   */
+  arTestkund?: boolean;
   vy: "admin" | "demo" | "kund";
   products: readonly string[];
 };
 
+/** Sluggen för en testkund, samma regel som DashboardState.arTestkund och backendens `testlage.ar_testkund_slug`. */
+export function arTestkundSlug(slug: string | null | undefined): boolean {
+  return slug === "testkund" || Boolean(slug?.startsWith("testkund-"));
+}
+
+/**
+ * Är arbetsytan en demo i mejlvalets mening? Demokontot och demovyn, men inte en testkund:
+ * en testkund som valde Testkund i onboardingen bär `isDemo` tills provperioden startar,
+ * och fick därför aldrig rutan Välj hur ni skickar (Antons fynd i development 2026-12-06).
+ * I testläget skickas ändå ingenting (docs/crm/TESTLAGE.md § 1.2); valet gäller när läget lyfts.
+ */
+export function arMejldemo(l: Pick<Valjarlage, "isDemo" | "arTestkund" | "vy">): boolean {
+  return (l.isDemo && !l.arTestkund) || l.vy === "demo";
+}
+
 /**
  * Får den som tittar välja hur kunden skickar (tillägg A punkt 2)? Rolltabellens
  * handling `mejl`: ägare och admin (P11; orkestratörens beslut 2026-12-06,
- * docs/BESLUT.md). Aldrig läsrollen, en säljare, ett kundbesök eller en demo.
+ * docs/BESLUT.md). Aldrig läsrollen, en säljare, ett kundbesök eller en demo (en testkund är ingen demo här).
  * Hövlighet i gränssnittet: spärren sitter i proxyn
  * (app/api/snajp-support/mejl/[[...path]]/route.ts, `mejlsparr` nedan) och i backenden.
  */
 export function farValjaMejlvag(l: Valjarlage): boolean {
   const rollen = l.roll === undefined || far(l.roll, "mejl");
-  return l.signedIn && !l.arLasare && rollen && !l.impersonation && !l.isDemo && l.vy !== "demo";
+  return l.signedIn && !l.arLasare && rollen && !l.impersonation && !arMejldemo(l);
 }
 
 /** Ska rutan Välj hur ni skickar visas? Bara för den som får välja, med Leads, och bara när valet är tomt. */
@@ -558,12 +578,13 @@ export type Mejlsparr = { status: 403; kropp: Record<string, unknown> } | null;
  * kundbesöket släpps vidare härifrån: kundproxyn svarar läsrollen 403 `lasroll`,
  * och backenden svarar kundbesöket 403 `kundbesok`, med sina egna texter.
  */
-export function mejlsparr(metod: string, vem: { roll: string; impersonerar: boolean; demo?: boolean }): Mejlsparr {
+export function mejlsparr(metod: string, vem: { roll: string; impersonerar: boolean; demo?: boolean; testkund?: boolean }): Mejlsparr {
   const m = metod.toUpperCase();
   if (m === "GET" || m === "HEAD") return null;
   if (vem.impersonerar || vem.roll === "viewer") return null;
-  // En demo eller en testarbetsyta väljer ingen riktig avsändare: gränssnittet visar valen låsta.
-  if (vem.demo) {
+  // En demo väljer ingen riktig avsändare: gränssnittet visar valen låsta. En testkund väljer
+  // (Antons fynd 2026-12-06): i testläget skickas ändå ingenting, och valet gäller när läget lyfts.
+  if (vem.demo && !vem.testkund) {
     return {
       status: 403,
       kropp: {

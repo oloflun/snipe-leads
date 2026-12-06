@@ -123,17 +123,27 @@ def dolj(rad: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in rad.items() if k not in DOLDA_FALT}
 
 
+#: Poängsättningen under huven: förbedömningens (Jevs) triage och klassning, med
+#: förbedömningen 0-3, sannolikheten för ett bra lead, prioriteten och stödraden.
+#: Antons ord 2026-12-06: poängsättningen ska aldrig visas för kunden. Bara
+#: plattformsadmin (adminbeviset, `drift`) får den.
+POANGFALT = ("jev",)
+
+
 def for_kund(rad: Any, far_se_webb: bool, drift: bool = False) -> Any:
     """Prospektraden så som kunden får se den: utan bedömningen när kunden
     inte får se den, och spåret alltid utan driftens kostnad och, för den
     som inte får se bedömningen, utan koderna som härleds ur den
     (efterkontroll.spar_for_kund). Varje väg som svarar med en prospektrad
     går hit eller genom `listrad_for_kund`. `drift` (adminbeviset,
-    app/api/adminbevis.py) behåller spårets kostnad, inget annat."""
+    app/api/adminbevis.py) behåller spårets kostnad och poängsättningen
+    (`POANGFALT`), inget annat."""
     if not isinstance(rad, dict):
         return rad
     if not far_se_webb:
         rad = dolj(rad)
+    if not drift:
+        rad = {k: v for k, v in rad.items() if k not in POANGFALT}
     if "kontaktspar" in rad:
         from .efterkontroll import spar_for_kund
 

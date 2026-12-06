@@ -20,6 +20,7 @@ import {
   korningensUpplagg,
   kvarTillUtslag,
   landning,
+  langdtext,
   produktvag,
   testlage,
   upplaggUtanErbjudande,
@@ -160,4 +161,18 @@ test("provets fynd och fel visas på användarens språk", () => {
   assert.equal(exempelfel("tidsgrans").en, "The model did not answer in time.");
   assert.deepEqual(exempelfel("RuntimeError"), exempelfel("okant"));
   assert.deepEqual(exempelfel(null), exempelfel("okant"));
+});
+
+test("de låsta uppläggen har inget ordtak, och fliken Mejl läser längden genom langdtext", () => {
+  // Backenden svarar ordtak null för A och B (upplagg.for_kunden). Ett null som lästes som tal
+  // fällde fliken Mejl för en ny kund med "Vyn kunde inte visas" (2026-12-06).
+  const tal = (n: number) => n.toLocaleString("sv-SE");
+  assert.doesNotThrow(() => langdtext({ ordtak: null }, tal));
+  assert.equal(langdtext({ ordtak: null }, tal).sv, "Längden sätts av Snajp");
+  assert.equal(langdtext({ ordtak: 130 }, tal).sv, "Högst 130 ord");
+  assert.equal(langdtext({ ordtak: 130 }, tal).en, "At most 130 words");
+  const vy = readFileSync(join(ROT, "components", "crm", "app", "iris", "ProduktMejl.tsx"), "utf8");
+  assert.doesNotMatch(vy, /tal\((u|upplagg)\.ordtak\)/, "ProduktMejl ska läsa uppläggets längd genom langdtext");
+  const forhand = readFileSync(join(ROT, "app", "forhandsvisning", "crm", "svar", "produkter.ts"), "utf8");
+  assert.match(forhand, /LANGDTAK\[u\.falt\.langd\] : null/, "förhandsvisningen ska svara som backenden: ordtak null för A och B");
 });

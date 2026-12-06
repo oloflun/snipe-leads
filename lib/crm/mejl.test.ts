@@ -479,3 +479,28 @@ test("en vidare-adress på Snajps egna domäner får backendens text vid fältet
     assert.match(kalla, /orsak\.kod === "vidare_reserverad"[^\n]*orsak\.text/, fil);
   }
 });
+
+// Antons fynd i development 2026-12-06: en ny kund som valt Testkund i onboardingen bär
+// `isDemo` tills provperioden startar (migration 040 och 172), och rutan Välj hur ni skickar
+// visades därför aldrig. Valet nekades dessutom i proxyn och i backenden (403 `demo`).
+test("en testkund möts av rutan och får välja, demon gör det inte", async () => {
+  const { mejlrutansLage, farValjaMejlvag, arTestkundSlug } = await import("./mejl.ts");
+  const testkund: Parameters<typeof mejlrutansLage>[0] = { signedIn: true, arLasare: false, roll: "agare", isDemo: true, arTestkund: true, vy: "admin", products: ["leads"] };
+  const utanVal = { mejlval: null } as unknown as Parameters<typeof mejlrutansLage>[1];
+  assert.equal(farValjaMejlvag(testkund), true);
+  assert.equal(mejlrutansLage(testkund, utanVal), "oppen");
+  // Demokontot och adminens demovy får fortfarande inte välja.
+  assert.equal(mejlrutansLage({ ...testkund, arTestkund: false }, utanVal), "stangd");
+  assert.equal(mejlrutansLage({ ...testkund, vy: "demo" }, utanVal), "stangd");
+  // Proxyns spärr: testkunden skriver, demon gör det inte.
+  assert.equal(mejlsparr("PUT", { roll: "owner", impersonerar: false, demo: true, testkund: true }), null);
+  assert.equal(mejlsparr("PUT", { roll: "owner", impersonerar: false, demo: true })?.status, 403);
+  assert.equal(arTestkundSlug("testkund-ab12cd34"), true);
+  assert.equal(arTestkundSlug("testkund"), true);
+  assert.equal(arTestkundSlug("kund-ab12cd34"), false);
+  assert.equal(arTestkundSlug(null), false);
+  const proxy = readFileSync(new URL("../../app/api/snajp-support/mejl/[[...path]]/route.ts", import.meta.url), "utf8");
+  assert.match(proxy, /testkund: arTestkundSlug\(tenant\.slug\)/);
+  const kalla = readFileSync(new URL("../../components/crm/app/mejl/kalla.tsx", import.meta.url), "utf8");
+  assert.match(kalla, /if \(arMejldemo\(lage\)\)/);
+});

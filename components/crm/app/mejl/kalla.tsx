@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { meddelaBeredskapAndrad } from "@/components/crm/app/beredskap";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
-import { BARA_AGAREN_ANDRAR, MEJL_ANDRAT, Svarsordning, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
+import { BARA_AGAREN_ANDRAR, MEJL_ANDRAT, Svarsordning, arMejldemo, farValjaMejlvag, type Domankonfig, type Mejloversikt, type Mejlval } from "@/lib/crm/mejl";
 import { useLocale } from "@/lib/i18n";
 import { useSkrivratt, type Skrivratt } from "@/components/crm/app/kit";
 
@@ -101,7 +101,7 @@ export function useMejlratt(): Skrivratt {
   const lage = useDashboard();
   const skriv = useSkrivratt("stangt");
   if (!skriv.far) return skriv;
-  if (lage.isDemo || lage.vy === "demo") return { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) };
+  if (arMejldemo(lage)) return { far: false, skal: text({ sv: "I demon ändras ingenting.", en: "Nothing is changed in the demo." }) };
   if (!farValjaMejlvag(lage)) {
     return {
       far: false,

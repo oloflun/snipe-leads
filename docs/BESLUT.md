@@ -7,6 +7,28 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-07 — En testkund väljer hur den skickar (agenten, efter Antons fynd; väntar på Antons ja)
+
+**Fyndet (Anton 2026-12-06):** en ny kund som skapats via onboardingen kom in i dashboarden utan
+rutan Välj hur ni skickar, fast tillägg A säger att kunden ska promptas vid nästa inloggning.
+
+**Orsaken:** en kund som väljer Testkund i onboardingen får `workspaces.is_demo = true`
+(`link_test_tenant`, migration 040) tills provperioden startar (172). Rutan, proxyn och backenden
+behandlade det som demokontot: `farValjaMejlvag` släppte inte fram rutan, `mejlsparr` och
+`require_mejlratt` svarade 403 `demo` på valet. Byggarnas kommentar sa "en demo eller en
+testarbetsyta väljer ingen riktig avsändare", alltså ett medvetet val som krockar med Antons beställning.
+
+**Agentens val och varför:** en testkund (`testkund-<…>`, `testlage.ar_testkund_slug`) är ingen demo i
+mejlvalets mening. Den möts av rutan och får spara valet; demokontot, adminens demovy och kundbesöket
+nekas som förut. I testläget skickas ändå ingenting (docs/crm/TESTLAGE.md § 1.2), och egen domän
+spärras fortfarande av `testlage.sparr`. Valet gäller när läget lyfts. Ändras om Anton hellre vill
+att rutan kommer först när provperioden startar.
+
+**I koden:** `lib/crm/mejl.ts` (`arMejldemo`, `arTestkundSlug`, `mejlsparr` med `testkund`),
+`components/crm/app/mejl/kalla.tsx`, `app/api/snajp-support/mejl/[[...path]]/route.ts`,
+`snajp-support/app/api/deps.py` (`_ar_testkund`). Test: `lib/crm/mejl.test.ts`,
+`snajp-support/tests/test_mejl_agarskap.py`.
+
 ## 2026-12-07 — Development följer main i allt, och ändringar där är tillfälliga (Anton)
 
 **Beslutet:** development-databasen ska alltid visa samma kunder, inställningar, siffror och leads
