@@ -18,13 +18,13 @@ kundens ger 404, som ett som inte finns.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..config import get_settings
-from ..leads import produkter, upplagg
+from ..leads import produkter, upplagg, upplaggstest
 from .deps import kraev_uuid, require_tenant
 from .schemas import SegmentRequest
 
@@ -391,3 +391,114 @@ async def valj_standardupplagg(
     if sparad is None:
         raise _fel(*_UPPLAGG_FINNS_INTE)
     return upplagg.for_kunden(sparad)
+
+
+# -- Testet: två till fyra armar (planen P6 steg 5) -------------------------
+
+
+class ArmRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    upplagg_id: str = Field(min_length=1, max_length=64)
+    erbjudande: str | None = Field(default=None, max_length=80)
+    vikt: int = Field(default=1, ge=upplaggstest.MIN_VIKT, le=upplaggstest.MAX_VIKT)
+
+
+class TestSkapaRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    armar: list[ArmRequest] = Field(min_length=upplaggstest.MIN_ARMAR, max_length=upplaggstest.MAX_ARMAR)
+
+
+class TestStatusRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    status: Literal["aktivt", "pausat", "avslutat"]
+
+
+_TEST_FINNS_INTE = (404, "finns_inte", "Testet finns inte.", "The test does not exist.")
+_TEST_FINNS = (
+    409, "test_finns",
+    "Produkten har redan ett test som inte är avslutat. Avsluta det innan du startar ett nytt.",
+    "The product already has a test that has not ended. End it before starting a new one.",
+)
+_TEST_AVSLUTAT = (
+    409, "avslutat",
+    "Testet är avslutat och startas inte om. Starta ett nytt test i stället.",
+    "The test has ended and is not restarted. Start a new test instead.",
+)
+
+#: Så många avslutade test visas under det pågående.
+_TIDIGARE_TEST = 5
+
+
+def _testfel(fel: upplaggstest.Testfel) -> HTTPException:
+    return _fel(fel.status, fel.kod, fel.sv, fel.en)
+
+
+@router.get("/api/leads/produkter/{produkt_id}/test")
+async def produktens_test(request: Request, produkt_id: str, tenant: dict = Depends(require_tenant)) -> dict:
+    """Produktens pågående eller pausade test med räkningen per arm, de senast
+    avslutade, och det som går att välja till en arm."""
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    produkt = await _kundens_produkt(storage, tid, produkt_id)
+    alla = await storage.lista_tester(tid, produkt_id)
+    oavslutat = next((t for t in alla if t["status"] != "avslutat"), None)
+    return {
+        "test": await upplaggstest.for_kunden(storage, tid, oavslutat) if oavslutat else None,
+        "tidigare": [
+            await upplaggstest.for_kunden(storage, tid, t)
+            for t in [t for t in alla if t["status"] == "avslutat"][:_TIDIGARE_TEST]
+        ],
+        "erbjudanden": await upplaggstest.valbara_erbjudanden(storage, tid, produkt["namn"]),
+        "min_armar": upplaggstest.MIN_ARMAR,
+        "max_armar": upplaggstest.MAX_ARMAR,
+        "min_skickade": upplaggstest.erbjudanden.MIN_SKICKADE,
+    }
+
+
+@router.post("/api/leads/produkter/{produkt_id}/test", status_code=201)
+async def starta_test(
+    request: Request, produkt_id: str, payload: TestSkapaRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    """Startar ett test. Nya leads för produkten lottas mellan armarna från nu."""
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    produkt = await _kundens_produkt(storage, tid, produkt_id)
+    if produkt["arkiverad"]:
+        raise _fel(*_FINNS_INTE)
+    try:
+        armar = await upplaggstest.validera_armar(
+            storage, tid, produkt, [arm.model_dump() for arm in payload.armar]
+        )
+    except upplaggstest.Testfel as fel:
+        raise _testfel(fel) from fel
+    try:
+        test = await storage.skapa_test(tid, produkt_id=produkt_id, armar=armar)
+    except ValueError as fel:
+        if str(fel) == "test_finns":
+            raise _fel(*_TEST_FINNS) from fel
+        raise _fel(*_FINNS_INTE) from fel
+    return await upplaggstest.for_kunden(storage, tid, test)
+
+
+@router.put("/api/leads/tester/{test_id}")
+async def andra_teststatus(
+    request: Request, test_id: str, payload: TestStatusRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    """Pausar, återupptar eller avslutar testet. Ett avslutat test väcks inte."""
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    kraev_uuid(test_id, "Testet")
+    test = await storage.hamta_test(tid, test_id)
+    if test is None:
+        raise _fel(*_TEST_FINNS_INTE)
+    if test["status"] == "avslutat":
+        raise _fel(*_TEST_AVSLUTAT)
+    andrat = await storage.satt_teststatus(tid, test_id, payload.status)
+    if andrat is None:
+        raise _fel(*_TEST_AVSLUTAT)
+    return await upplaggstest.for_kunden(storage, tid, andrat)
