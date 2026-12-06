@@ -78,6 +78,8 @@ const REGISTER: Record<string, string> = {
     "Standardinnehållet när arbetsytan skapas (provisionering och onboarding): ett maskinanrop åt kunden, före första inloggningen i vyn.",
   "lib/snajp/webbplatsskanning.ts":
     "Webbplatsskanningen som onboardingen startar åt kunden: ett maskinanrop, ingen användares läsning.",
+  "lib/snajp/policylank.ts":
+    "Sökningen efter policylänken (P1) som onboardingen och provperiodens start gör åt kunden: ett maskinanrop, som webbplatsskanningen.",
   "lib/demo/forfragan.ts":
     "Demoförfrågan från den publika sidan går med master-nyckeln, som beroende. Ingen användare finns.",
   "lib/snajp/testtenant.ts":

@@ -128,13 +128,10 @@ async function vidarebefordra(path: string, init: RequestInit) {
       }
     }
 
-    if (
-      !arSkrivning &&
-      (tenant.impersonerar || tenant.roll === LASROLL) &&
-      LASNING_UTAN_FLYTT.test(backendPath) &&
-      !backendPath.includes("is_test=")
-    ) {
-      backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
+    if (!arSkrivning && (tenant.impersonerar || tenant.roll === LASROLL) && LASNING_UTAN_FLYTT.test(backendPath)) {
+      // Samma hjälpare som skrivningarna: en befintlig `is_test`, hur den än stavas,
+      // ersätts (lib/crm/testflagga.ts), så att `?is_test=false` aldrig låter läsningen flytta.
+      backendPath = medTestflagga(backendPath);
     }
 
     return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, omfangsrubriker(tenant), tenant.isDemo);
