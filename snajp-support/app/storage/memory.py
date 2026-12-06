@@ -226,6 +226,8 @@ class MemoryStorage:
         self.agent_runs: dict[str, list[dict[str, Any]]] = {}
         #: Åtkomstloggen (audit_logs, migration 123): en post per master-anrop.
         self.adminlogg: list[dict[str, Any]] = []
+        #: Supportåtkomsten per kund (migration 201).
+        self.supportatkomster: dict[str, dict[str, Any]] = {}
         #: prompt_lager (migration 101): {hash: text}, global som tabellen.
         self.prompt_lager: dict[str, str] = {}
         # Leads-jobbens liggare (INV-JOB-002, migration 059). Nycklad på
@@ -4654,6 +4656,40 @@ class MemoryStorage:
                 "created_at": _now(),
             }
         )
+
+    # -- Supportåtkomsten (migration 201) -----------------------------------
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        rad = self.supportatkomster.get(tenant_id)
+        return dict(rad) if rad else None
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        rad = {"tillaten_till": tillaten_till, "satt_av": satt_av, "updated_at": _now()}
+        self.supportatkomster[tenant_id] = rad
+        return dict(rad)
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        # Samma regler som databasfunktionerna (201): åtgärden ur kanal och
+        # metod, aktören utan id. Minneslagret känner inga plattformsadmins,
+        # så en rad med admin-id räknas som en person hos Snajp.
+        ut = []
+        for rad in reversed(self.adminlogg):
+            if rad.get("tenant_id") != tenant_id:
+                continue
+            metod = (rad.get("metod") or "").upper()
+            atgard = (
+                "oppna" if rad["kanal"] == "kundbesok" and not metod
+                else "las" if metod in ("GET", "HEAD", "OPTIONS") else "andra"
+            )
+            ut.append({
+                "nar": rad["created_at"], "kanal": rad["kanal"], "atgard": atgard, "resurs": rad["resurs"],
+                "aktor": "support" if rad.get("admin_user_id") else "system",
+            })
+            if len(ut) >= max(1, min(limit, 500)):
+                break
+        return ut
 
     # -- Åtkomstloggen (migration 123) --------------------------------------
     #

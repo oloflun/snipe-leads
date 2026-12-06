@@ -3,6 +3,8 @@ import { sqlAsUser } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { getTenant } from "@/lib/tenants";
 import { DEMO_TENANT_SLUG, aktivVy } from "@/lib/vy";
+import { SUPPORTATKOMST_SAKNAS } from "@/lib/snajp/supportatkomst";
+import { kundbesokFarOppnas } from "@/lib/snajp/supportatkomstDb";
 
 /**
  * Vem svaret gäller: en opak hash av användaren, vyn och tenantens slug.
@@ -110,7 +112,12 @@ export type SnajpTenantKod =
   /** Kopplad, men nyckeln saknas i miljön. Ett driftfel, inte ett kundläge. */
   | "nyckel_saknas"
   /** Ingen session. */
-  | "ej_inloggad";
+  | "ej_inloggad"
+  /**
+   * Kundbesök hos en kund som inte har tillåtit supportåtkomst (planen P10,
+   * migration 201). Bara med flaggan SUPPORTATKOMST_KRAVS på.
+   */
+  | "supportatkomst_saknas";
 
 export class SnajpTenantError extends Error {
   constructor(
@@ -130,6 +137,7 @@ export class SnajpTenantError extends Error {
    */
   get kundbesked(): string {
     if (this.kod === "ej_inloggad") return this.message;
+    if (this.kod === "supportatkomst_saknas") return SUPPORTATKOMST_SAKNAS.sv;
     if (this.kod === "ej_aktiverad") {
       return "Arbetsytan håller på att läggas upp. Det brukar ta någon minut. Ladda om sidan om en stund.";
     }
@@ -227,6 +235,22 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
    */
   if (lage.vy === "kund") {
     const tenant = getTenant(lage.slug);
+
+    /**
+     * Supportåtkomsten (planen P10, migration 201): med flaggan
+     * SUPPORTATKOMST_KRAVS på öppnas kundens arbetsyta bara när kunden själv
+     * har tillåtit åtkomst och tiden inte gått ut. Frågan ställs vid varje
+     * anrop, före nyckeln, så att en åtkomst som stängs eller går ut mitt i
+     * ett besök stänger besöket. Flaggan av: ingen fråga (DEPLOY.md,
+     * Isoleringens flaggor). Demokontot berörs inte.
+     */
+    if (!(await kundbesokFarOppnas(user.id, lage.slug))) {
+      throw new SnajpTenantError(
+        403,
+        `Kundbesök hos "${lage.slug}" nekat: kunden har inte tillåtit supportåtkomst.`,
+        "supportatkomst_saknas"
+      );
+    }
 
     /**
      * Demokontot först.

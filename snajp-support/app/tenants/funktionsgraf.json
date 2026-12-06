@@ -1584,6 +1584,20 @@
       "vem": "alla"
     },
     {
+      "id": "kod:supportatkomst_saknas",
+      "slag": "kod",
+      "namn": {
+        "sv": "supportatkomst_saknas",
+        "en": "supportatkomst_saknas"
+      },
+      "grupp": "atkomst",
+      "text": {
+        "sv": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
+        "en": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."
+      },
+      "vem": "alla"
+    },
+    {
       "id": "kod:tom_full_synk",
       "slag": "kod",
       "namn": {

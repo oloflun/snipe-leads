@@ -20,9 +20,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import get_settings
-from .deps import kraev_uuid, require_master_key
+from .deps import kraev_supportatkomst, kraev_uuid, require_master_key
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key)])
+
+#: Vägarna som läser en kunds innehåll. Med flaggan SUPPORTATKOMST_KRAVS på
+#: kräver de att kunden har tillåtit supportåtkomst (deps.kraev_supportatkomst).
+#: Drift (kundlistan, förbrukning, händelser, sändvägen) berörs inte.
+KUNDINNEHALL = [Depends(kraev_supportatkomst)]
 
 
 @router.get("/tenants")
@@ -140,7 +145,7 @@ async def skill_fil(skill: str, fil: str) -> dict:
         raise HTTPException(status_code=404, detail=str(fel)) from fel
 
 
-@router.post("/tenants/{tenant_id}/insyn/kb-prov")
+@router.post("/tenants/{tenant_id}/insyn/kb-prov", dependencies=KUNDINNEHALL)
 async def kb_prov(request: Request, tenant_id: str, payload: dict) -> dict:
     """Vilka kunskapsartiklar en fråga hade hämtat. POST bara för att frågan
     kan vara lång och inte hör hemma i en url eller en åtkomstlogg; anropet
@@ -154,7 +159,7 @@ async def kb_prov(request: Request, tenant_id: str, payload: dict) -> dict:
     return {"prov": await insyn.kb_prov(request.app.state.storage, tenant_id, fraga)}
 
 
-@router.get("/prospects/{prospect_id}/kedja")
+@router.get("/prospects/{prospect_id}/kedja", dependencies=KUNDINNEHALL)
 async def prospect_kedja(request: Request, prospect_id: str, tenant_id: str) -> dict:
     """En körnings flöde för ett bolag: utfall per nod, in- och utdata,
     grindarnas utslag och var kedjan stannade. `tenant_id` krävs: prospekten
@@ -181,7 +186,7 @@ async def list_events(
     return {"events": events}
 
 
-@router.get("/tenants/{tenant_id}/inbox")
+@router.get("/tenants/{tenant_id}/inbox", dependencies=KUNDINNEHALL)
 async def tenant_inbox(request: Request, tenant_id: str, limit: int = 50) -> dict:
     return {
         "emails": await request.app.state.storage.list_emails(
@@ -190,7 +195,7 @@ async def tenant_inbox(request: Request, tenant_id: str, limit: int = 50) -> dic
     }
 
 
-@router.get("/tenants/{tenant_id}/leads-underlag")
+@router.get("/tenants/{tenant_id}/leads-underlag", dependencies=KUNDINNEHALL)
 async def tenant_leads_underlag(request: Request, tenant_id: str, limit: int = 200) -> dict:
     """Vad varje lead faktiskt vilar på: källor, hämtat material och bedömning.
 
@@ -230,7 +235,7 @@ async def tenant_leads_underlag(request: Request, tenant_id: str, limit: int = 2
     return {"leads": ut}
 
 
-@router.get("/tenants/{tenant_id}/drafts")
+@router.get("/tenants/{tenant_id}/drafts", dependencies=KUNDINNEHALL)
 async def tenant_drafts(request: Request, tenant_id: str, limit: int = 50) -> dict:
     """Kundens utkast. Går via samma granskningskö som kunden själv ser —
     admin har ingen egen, andra sanning om vad som väntar."""

@@ -2477,6 +2477,22 @@ class Storage(Protocol):
         detail: dict[str, Any] | None = None,
     ) -> None: ...
 
+    # -- Supportåtkomsten (migration 201, app/api/sakerhet.py) --------------
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        """Kundens rad: `{tillaten_till, satt_av, updated_at}`, eller None när
+        kunden aldrig har satt något (eller tabellen saknas)."""
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        """Sätter till när Snajps personal får öppna arbetsytan. None stänger.
+        Anropas bara i kundens eget namn (aldrig under ett kundbesök)."""
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Kundens rader ur åtkomstloggen, nyast först: `{nar, kanal, atgard,
+        resurs, aktor}`. `aktor` är `support` eller `system`, aldrig ett id."""
+
     # -- Åtkomstloggen (migration 123, app/api/adminlogg.py) ----------------
 
     async def logga_adminatkomst(

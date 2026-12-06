@@ -133,6 +133,31 @@ async def require_master_key(
     return tenant
 
 
+async def kraev_supportatkomst(request: Request) -> None:
+    """Adminvägarna som läser en kunds INNEHÅLL (inkorgen, utkasten,
+    leadsunderlaget, bolagets kedja, kunskapsbasprovet): med flaggan
+    SUPPORTATKOMST_KRAVS på nekas de tills kunden själv har tillåtit åtkomst
+    (app/api/sakerhet.py, migration 201). Av som standard: då gör beroendet
+    ingenting.
+
+    Läggs på vägen EFTER routerns `require_master_key`, så att också ett
+    nekat försök står i åtkomstloggen (INV-SEC-013)."""
+    if not get_settings().supportatkomst_kravs:
+        return
+    from .. import supportatkomst
+    from .adminlogg import _uuid
+
+    tenant_id = _uuid((request.path_params or {}).get("tenant_id")) or _uuid(request.query_params.get("tenant_id"))
+    if tenant_id and await supportatkomst.galler(request.app.state.storage, tenant_id):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail={"code": "supportatkomst_saknas",
+                "meddelande": "Kunden har inte tillåtit supportåtkomst. Be kunden slå på den under Inställningar, Säkerhet.",
+                "message": "The customer has not allowed support access. Ask the customer to turn it on under Settings, Security."},
+    )
+
+
 async def require_bookkeeping_tenant(
     request: Request, x_api_key: str | None = Header(default=None)
 ) -> dict:

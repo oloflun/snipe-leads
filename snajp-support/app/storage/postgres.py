@@ -6343,6 +6343,49 @@ class PostgresStorage:
                 run_id,
             )
 
+    # -- Supportåtkomsten (migration 201) -----------------------------------
+    #
+    # I kundens omfång: radnivåskyddet på ss_supportatkomst släpper bara
+    # kundens egen rad, och kundens_atkomstlogg kräver samma omfång.
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                record = await conn.fetchrow(
+                    "select tillaten_till, satt_av, updated_at from ss_supportatkomst where tenant_id = $1", tenant_id
+                )
+        except asyncpg.UndefinedTableError:
+            return None
+        return _row(record) if record else None
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                """insert into ss_supportatkomst (tenant_id, tillaten_till, satt_av, updated_at)
+                   values ($1, $2, $3, now())
+                   on conflict (tenant_id) do update
+                     set tillaten_till = excluded.tillaten_till, satt_av = excluded.satt_av, updated_at = now()
+                   returning tillaten_till, satt_av, updated_at""",
+                tenant_id,
+                tillaten_till,
+                satt_av,
+            )
+        return _row(record)
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        try:
+            async with self._scoped(tenant_id) as conn:
+                rader = await conn.fetch(
+                    "select nar, kanal, atgard, resurs, aktor from public.kundens_atkomstlogg($1::uuid, $2)",
+                    tenant_id,
+                    limit,
+                )
+        except asyncpg.UndefinedFunctionError:
+            return []
+        return [_row(r) for r in rader]
+
     # -- Åtkomstloggen (migration 123) --------------------------------------
     #
     # Oskopad anslutning: master-anropen har ingen tenant-kontext, och

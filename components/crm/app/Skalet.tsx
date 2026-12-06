@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { loggaUtOchOppna, oppnaEfterIdentitetsbyte } from "@/components/dashboard/DashboardContext";
-import { bytVy } from "@/lib/actions/vy";
+import { bytVy, supportatkomstFor } from "@/lib/actions/vy";
 
 /**
  * Skalets åtgärder som byter vem eller vad man tittar som: vyväxeln Admin och
@@ -19,6 +19,11 @@ import { bytVy } from "@/lib/actions/vy";
 export type Skalatgarder = {
   /** `admin`, `demo` eller `kund:<slug>`. Svarar falskt om inget byttes (inte plattformsadmin, ogiltig slug). */
   bytVy: (varde: string) => Promise<boolean>;
+  /**
+   * Har kunden tillåtit supportåtkomst (planen P10)? Frågas av Öppna och Byt kund före
+   * kundbesöket, så att ett nej kan förklaras. Flaggan SUPPORTATKOMST_KRAVS av: alltid ja.
+   */
+  kanBesoka: (slug: string) => Promise<boolean>;
   loggaUt: () => Promise<void>;
 };
 
@@ -46,7 +51,7 @@ async function bytVyICrm(varde: string): Promise<boolean> {
   return true;
 }
 
-const SKARPA: Skalatgarder = { bytVy: bytVyICrm, loggaUt: loggaUtOchOppna };
+const SKARPA: Skalatgarder = { bytVy: bytVyICrm, kanBesoka: supportatkomstFor, loggaUt: loggaUtOchOppna };
 
 const Kontext = createContext<Skalvarde>({ ...SKARPA, vybyte: null, bytVyMedBesked: () => {}, glomVybyte: () => {} });
 

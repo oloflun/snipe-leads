@@ -514,6 +514,13 @@ class Settings(BaseSettings):
     # bara tabellerna synken inte för över (migration 133); de synkade får
     # main:s raderingar genom synken.
     gallring_aktiv: bool = False
+    # Supportåtkomsten (planen P10, migration 201, app/api/sakerhet.py). AV som
+    # standard: med flaggan på nekas adminvägarna som läser en kunds innehåll
+    # tills kunden själv har tillåtit åtkomst, och Snajps personal kan då inte
+    # felsöka hos en kund som inte slagit på den. Slås på av ägaren, samtidigt
+    # i `api` och `web` (samma namn), när kunderna har fått veta. Se DEPLOY.md,
+    # avsnittet Isoleringens flaggor.
+    supportatkomst_kravs: bool = False
     # Högst så här många rader ändras hos EN kund per körning. Är urvalet
     # större görs ingenting hos kunden och plattformsadmin larmas; ett
     # felaktigt policyvärde ska ge ett larm, inte en tom kund.
