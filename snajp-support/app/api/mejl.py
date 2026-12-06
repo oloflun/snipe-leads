@@ -21,6 +21,7 @@ aldrig. Ett kundbesök hade varit plattformsadminens val i kundens utskick.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -98,11 +99,24 @@ class AvsandareRequest(BaseModel):
     is_test: bool = False
 
 
+#: En mejladress som lagringen och sändarna tar: lokaldelen utan blanktecken,
+#: styrtecken och <>, och en domän av etiketter utan tom del, utan punkt sist
+#: och utan bindestreck i kanten. Bokstäver utanför a–z (åkeri.se) godtas i
+#: domänen. Förut släpptes NUL, punkt sist och tom domändel igenom till
+#: lagringen, som svarade med ett ValueError och kunden fick 500 (granskningen
+#: av P2 2026-12-05, fynd 10).
+_ETIKETT = r"[^\W_](?:[\w-]*[^\W_])?"
+_ADRESS = re.compile(rf"[a-z0-9.!#$%&'*+/=?^_`{{|}}~-]+@{_ETIKETT}(?:\.{_ETIKETT})+")
+
+
 def _svarsadress(varde: str) -> str:
     """En mejladress dit svar kan gå, eller felet `vidare_till`. Aldrig en
     adress på Snajps egna domäner: svaret hade gått runt i en ring."""
-    adress = avsandarval._adress_eller_inget(varde)
-    if not adress or " " in adress or len(adress) > 320:
+    text = str(varde or "").strip().lower()
+    if len(text) > 320 or not _ADRESS.fullmatch(text) or "_" in text.rsplit("@", 1)[-1]:
+        raise _fel("vidare_till")
+    adress = avsandarval._adress_eller_inget(text)
+    if not adress:
         raise _fel("vidare_till")
     doman = adress.rsplit("@", 1)[1]
     if doman in {d for d in (avsandarval.avsandardoman(), avsandarval.svarsdoman()) if d}:
@@ -139,7 +153,11 @@ async def valj(
         if not inkorgar and not (vidare or snajp.get("vidare_till")):
             raise _fel("vidare_till")
         if vidare:
-            await storage.andra_avsandare(tid, snajp["id"], {"vidare_till": vidare})
+            try:
+                await storage.andra_avsandare(tid, snajp["id"], {"vidare_till": vidare})
+            except ValueError:
+                # Lagringens nej blir felkoden, aldrig 500.
+                raise _fel("vidare_till") from None
     await storage.satt_mejlval(tid, payload.mejlval)
     await storage.log_platform_event(
         level="info", source="mejlval", message=f"Kunden valde hur den skickar: {payload.mejlval}.", tenant_id=tid,
