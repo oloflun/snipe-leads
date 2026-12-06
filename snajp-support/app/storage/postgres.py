@@ -5661,6 +5661,7 @@ class PostgresStorage:
         item_id: str | None = None,
         spar: dict[str, Any],
         falt: dict[str, Any] | None = None,
+        kontrollerad: datetime | None = None,
     ) -> None:
         if (prospect_id is None) == (item_id is None):
             raise ValueError("Ange exakt ett av prospect_id och item_id.")
@@ -5679,15 +5680,17 @@ class PostgresStorage:
         # ringprospektets nummer skrivs aldrig över av svepet.
         satt = "".join(
             f", {f} = ${i}" if f == "website" else f", {f} = coalesce(nullif(btrim({f}), ''), ${i})"
-            for i, f in enumerate(valda, start=4)
+            for i, f in enumerate(valda, start=5)
         )
         async with self._scoped(tenant_id) as conn:
             await conn.execute(
-                f"""update {tabell} set kontaktspar = $3::jsonb, efterkontroll_at = now(){satt}
+                f"""update {tabell} set kontaktspar = $3::jsonb,
+                       efterkontroll_at = coalesce($4::timestamptz, now()){satt}
                      where tenant_id = $1 and id = $2::uuid""",
                 tenant_id,
                 str(rad_id),
                 _spar_json(spar),
+                kontrollerad,
                 *valda.values(),
             )
 

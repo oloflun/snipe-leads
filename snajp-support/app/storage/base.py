@@ -1872,9 +1872,11 @@ class Storage(Protocol):
         item_id: str | None = None,
         spar: dict[str, Any],
         falt: dict[str, Any] | None = None,
+        kontrollerad: datetime | None = None,
     ) -> None:
         """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
-        av id:na), `efterkontroll_at = now()`, och de kontaktfält kontrollen
+        av id:na), `efterkontroll_at = now()` (eller `kontrollerad`, som flytten
+        till main tar med från development), och de kontaktfält kontrollen
         hittat. `website` skrivs när ett värde finns (kontrollen prövar
         radens sajt först och ersätter bara en som fallit); `contact_email`
         och `contact_phone` fyller bara ett tomt fält, ett befintligt skrivs

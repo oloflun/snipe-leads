@@ -4222,6 +4222,7 @@ class MemoryStorage:
         item_id: str | None = None,
         spar: dict[str, Any],
         falt: dict[str, Any] | None = None,
+        kontrollerad: datetime | None = None,
     ) -> None:
         if (prospect_id is None) == (item_id is None):
             raise ValueError("Ange exakt ett av prospect_id och item_id.")
@@ -4232,7 +4233,7 @@ class MemoryStorage:
         for rad in rader:
             # JSON-rundan som Postgres: spåret lagras, inte anroparens objekt.
             rad["kontaktspar"] = json.loads(json.dumps(spar, default=str))
-            rad["efterkontroll_at"] = _now()
+            rad["efterkontroll_at"] = kontrollerad.isoformat() if kontrollerad else _now()
             for f, v in (falt or {}).items():
                 if f in ("website", "contact_email", "contact_phone") and v not in (None, "") and str(v).strip():
                     if f != "website" and str(rad.get(f) or "").strip():
