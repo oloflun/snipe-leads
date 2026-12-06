@@ -10,6 +10,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   agentUr,
+  autopilotcell,
+  autopilotsummering,
   andradeKunduppgifter,
   bladdring,
   flikUr,
@@ -200,4 +202,41 @@ test("steg 7: testläget läses ur fältet testlage, och en lyft testkund är en
   assert.equal(kundtal([lyft, kvar], IDAG).iTrial, 1);
   assert.equal(kontolage({ slug: "testkund-lyft", status: "aktiv", testlage: false }), "aktiv");
   assert.equal(kontolage({ slug: "testkund-kvar", status: "aktiv", testlage: true }), "testyta");
+});
+
+test("tillägg E: autopilotens kolumn säger samma sak som backendens läge, på båda språken", () => {
+  const pa = autopilotcell({ lage: "pa", leads_per_dag: 7 });
+  assert.equal(pa.ton, "pa");
+  assert.deepEqual(pa.text, { sv: "På", en: "On" });
+  assert.deepEqual(pa.under, { sv: "7 per dag", en: "7 a day" });
+  const avstangd = autopilotcell({ lage: "avstangd", leads_per_dag: 10 });
+  assert.equal(avstangd.ton, "vantar");
+  assert.deepEqual(avstangd.text, { sv: "Väntar", en: "Waiting" });
+  assert.deepEqual(avstangd.under, { sv: "av globalt", en: "off globally" });
+  assert.equal(autopilotcell({ lage: "testlage", leads_per_dag: 10 }).ton, "av");
+  assert.deepEqual(autopilotcell({ lage: "testlage", leads_per_dag: 10 }).text, { sv: "Testläge", en: "Test mode" });
+  assert.deepEqual(autopilotcell({ lage: "av", leads_per_dag: 10 }), { ton: "av", text: { sv: "Av", en: "Off" }, under: null });
+  assert.equal(autopilotcell({ lage: "pa" }).under, null);
+  // Ett äldre svar utan fältet, eller ett läsfel i backenden: okänt, aldrig "av".
+  for (const okant of [undefined, null, { lage: "okant" as const }]) {
+    assert.deepEqual(autopilotcell(okant), { ton: "okant", text: { sv: "Okänt", en: "Unknown" }, under: null });
+  }
+  // Varje text är tvåspråkig och skild mellan språken där orden skiljer sig.
+  for (const lage of ["pa", "avstangd", "testlage", "av", "okant"] as const) {
+    const c = autopilotcell({ lage, leads_per_dag: 3 });
+    assert.ok(c.text.sv && c.text.en);
+  }
+});
+
+test("tillägg E: summeringen räknar vem som får körningar nu och vem som får dem när låset slås på", () => {
+  const rader = [
+    { autopilot: { lage: "pa" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "avstangd" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "avstangd" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "testlage" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "av" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "okant" as const } },
+    {}
+  ];
+  assert.deepEqual(autopilotsummering(rader), { nu: 1, narLasetSlasPa: 3, okanda: 2 });
 });

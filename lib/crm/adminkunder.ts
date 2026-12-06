@@ -13,7 +13,7 @@
  * (`app/(app)/admin/layout.tsx`: getPlatformAdmin), i adminproxyn och i varje server
  * action. Inget här visar eller räknar webbplatsbedömningen.
  */
-import type { TenantRow } from "../data/admin.ts";
+import type { Autopilotrad, TenantRow } from "../data/admin.ts";
 import { arTestyta } from "../admin/statistik.ts";
 
 /**
@@ -337,4 +337,53 @@ export function sedan(min: number): { enhet: "min" | "timmar" | "dagar"; antal: 
 /** Raderna som redan flyttats (`kandidater.flyttade`, resultat ok), per id, så att markeringen står kvar efter en omladdning. */
 export function redanFlyttade(flyttade: readonly { ref_id: string; resultat: string }[]): Set<string> {
   return new Set(flyttade.filter((f) => f.resultat === "ok").map((f) => f.ref_id));
+}
+
+// ---------------------------------------------------------------------------
+// Autopiloten per kund (tillägg E i docs/plan-buddy/00-INSTRUKTION.md)
+// ---------------------------------------------------------------------------
+
+type Tvasprakig = { sv: string; en: string };
+
+/** `pa` får körningar nu, `vantar` får dem när miljöns lås slås på, `av` får inga, `okant` gick inte att läsa. */
+export type Autopilotton = "pa" | "vantar" | "av" | "okant";
+
+/**
+ * Kolumnen Autopilot i Admin › Kunder: backendens läge (`autopilot.adminlage`) i ord. Ingen
+ * regel avgörs här; ett svar utan fältet är okänt, aldrig av, så att listan inte säger att
+ * en kund saknar körningar när den inte vet det.
+ */
+export function autopilotcell(ap: Autopilotrad | null | undefined): { ton: Autopilotton; text: Tvasprakig; under: Tvasprakig | null } {
+  const n = ap?.leads_per_dag;
+  const perDag: Tvasprakig | null = n == null ? null : { sv: `${n} per dag`, en: `${n} a day` };
+  switch (ap?.lage) {
+    case "pa":
+      return { ton: "pa", text: { sv: "På", en: "On" }, under: perDag };
+    case "avstangd":
+      // Kort nog för tabellens kolumn: kunden har den på och väntar på miljöns lås.
+      return { ton: "vantar", text: { sv: "Väntar", en: "Waiting" }, under: { sv: "av globalt", en: "off globally" } };
+    case "testlage":
+      return { ton: "av", text: { sv: "Testläge", en: "Test mode" }, under: { sv: "startar inget", en: "starts nothing" } };
+    case "av":
+      return { ton: "av", text: { sv: "Av", en: "Off" }, under: null };
+    default:
+      return { ton: "okant", text: { sv: "Okänt", en: "Unknown" }, under: null };
+  }
+}
+
+/**
+ * Hur många kunder får körningar nu, och hur många när `LEADS_AUTOPILOT` är på (de som får
+ * nu och de som väntar på låset). Okända räknas för sig.
+ */
+export function autopilotsummering(rader: readonly { autopilot?: Autopilotrad | null }[]): { nu: number; narLasetSlasPa: number; okanda: number } {
+  let nu = 0;
+  let vantar = 0;
+  let okanda = 0;
+  for (const r of rader) {
+    const ton = autopilotcell(r.autopilot).ton;
+    if (ton === "pa") nu += 1;
+    else if (ton === "vantar") vantar += 1;
+    else if (ton === "okant") okanda += 1;
+  }
+  return { nu, narLasetSlasPa: nu + vantar, okanda };
 }

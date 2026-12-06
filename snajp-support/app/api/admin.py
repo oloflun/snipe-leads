@@ -76,11 +76,18 @@ async def list_tenants(request: Request) -> dict:
     `testlage` (app/testlage.py): sant för en kund i testläge. En `testkund-`
     vars läge lyfts (provperiod eller undantag) har falskt, fast sluggen står
     kvar; adminytan ska läsa fältet och inte prefixet. Bara `testkund-`-rader
-    slås upp."""
+    slås upp.
+
+    `autopilot` (tillägg E): `{lage, leads_per_dag}` ur `autopilot.adminlage`,
+    samma lås som autopiloten själv (kundens val, testläget, `LEADS_AUTOPILOT`),
+    så att det syns vem som får körningar innan miljöns lås ändras. Går
+    kundens inställningar inte att läsa blir läget `okant`, och listan står."""
     from .. import testlage
+    from ..leads import automation, autopilot
 
     storage = request.app.state.storage
     rader = await storage.list_tenants_with_stats()
+    miljon = autopilot.aktiv()
     for rad in rader:
         if testlage.ar_testkund_slug(rad.get("slug")):
             try:
@@ -89,6 +96,13 @@ async def list_tenants(request: Request) -> dict:
                 rad["testlage"] = True
         else:
             rad["testlage"] = False
+        try:
+            regler = automation.normalisera(
+                (await storage.get_agent_settings(str(rad.get("id")), agent_type="leads")).get("automation")
+            )
+            rad["autopilot"] = autopilot.adminlage(regler, aktiv=miljon, testlage=bool(rad["testlage"]))
+        except Exception:  # noqa: BLE001 — en kund som inte går att läsa fäller inte listan
+            rad["autopilot"] = {"lage": "okant"}
     return {"tenants": rader}
 
 

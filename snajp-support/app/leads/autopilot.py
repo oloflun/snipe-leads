@@ -169,6 +169,25 @@ def _logga_en_gang(skal: str, tid: str, nu: datetime, antal: int, kvar: int) -> 
     )
 
 
+def adminlage(regler: dict[str, Any], *, aktiv: bool, testlage: bool) -> dict[str, Any]:
+    """Ren funktion: autopilotens läge för Admin › Kunder (tillägg E i
+    docs/plan-buddy/00-INSTRUKTION.md), så att det syns vem som får körningar
+    innan `LEADS_AUTOPILOT` ändras. Samma lås och samma ordning som `lage()`,
+    utan dagens detaljer:
+
+      av        kundens autopilot är av
+      testlage  kunden är i testläge: ingen körning, inte heller när låset slås på
+      avstangd  på hos kunden, men miljöns lås är av: startar när LEADS_AUTOPILOT=1
+      pa        på hos kunden och i miljön: kunden får dagens körning
+    """
+    per_dag = regler["autopilot"]["leads_per_dag"]
+    if not regler["autopilot"]["pa"]:
+        return {"lage": "av", "leads_per_dag": per_dag}
+    if testlage:
+        return {"lage": "testlage", "leads_per_dag": per_dag}
+    return {"lage": "pa" if aktiv else "avstangd", "leads_per_dag": per_dag}
+
+
 async def lage(
     storage: Any, tenant_id: str, *, nu: datetime | None = None, slug: str | None = None
 ) -> dict[str, Any]:

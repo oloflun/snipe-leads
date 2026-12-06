@@ -7,6 +7,30 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Autopiloten i Admin › Kunder (tillägg E, agenten)
+
+**Beställningen** (instruktionen 2026-12-04, tillägg E): Admin › Kunder får en kolumn som
+visar vilka kunder som har autopiloten på, så att det syns vem som får körningar innan
+`LEADS_AUTOPILOT` ändras.
+
+**Agentens val, som Anton kan ändra:**
+- **Samma sanning som autopiloten.** Läget räknas i backenden (`autopilot.adminlage`) ur
+  samma tre lås som svepet: kundens val, testläget och miljöns `LEADS_AUTOPILOT`, i samma
+  ordning som `autopilot.lage`. Webben avgör ingen regel, den sätter ord på läget.
+- **Fyra lägen och ett okänt.** På (får körningar), Väntar (på hos kunden men av globalt:
+  startar när låset slås på), Testläge (startar inget, inte heller när låset slås på) och
+  Av. Går kundens inställningar inte att läsa blir läget Okänt, aldrig Av: listan ska inte
+  säga att en kund saknar körningar när den inte vet det.
+- **En mening över tabellen** räknar hur många som får körningar nu och hur många som har
+  den på men väntar på låset. Det är frågan beställningen ställde.
+- Ingen dagsdetalj (startad i dag, dagstak, uppföljningar) i listan: den står där
+  körningarna visas, hos kunden.
+
+**I koden:** `snajp-support/app/leads/autopilot.py:adminlage`, `app/api/admin.py:list_tenants`
+(fältet `autopilot`), `lib/crm/adminkunder.ts:autopilotcell/autopilotsummering`,
+`components/crm/app/admin/kunder/KunderVy.tsx`. Test:
+`tests/api/test_admin_autopilot.py`, `lib/crm/adminkunder.test.ts`.
+
 ## 2026-12-06 — P10 efter granskningen: kundbesöket, domänerna och gallringen (orkestratören och agenten)
 
 Granskningen av P10 (isoleringen som går att visa, gren `buddy/p10`) hittade att
