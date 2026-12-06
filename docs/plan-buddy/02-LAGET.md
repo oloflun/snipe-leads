@@ -4,8 +4,8 @@ Uppdateras när ett paket är klart. Nyaste raderna sist.
 
 | Paket | Läge |
 |---|---|
-| P1 Redo att skicka | byggt i buddy/spar-a 2026-12-05, åtta steg; väntar på granskning och merge till development |
-| P2 Avsändare, svar, mejlval | byggt i buddy/spar-a 2026-12-05, tio steg med tillägg A (`p2.md`); väntar på granskning och merge till development. Migration 186 är inte körd i någon miljö. Får inte nå main innan avsändardomänen är köpt, verifierad och `SNAJP_AVSANDARDOMAN` satt (`DEPLOY.md`: Kundernas avsändare). Inget sett inloggat mot en riktig miljö, inget riktigt mejl skickat eller mottaget |
+| P1 Redo att skicka | byggt i buddy/spar-a 2026-12-05, åtta steg. Granskningens fynd och orkestratörens bildfynd rättade 2026-12-06 (`p1.md`), med bilder i 1440 och 390, ljust och mörkt, svenska och engelska. Rättningarna ligger som en commitserie utanför git (beads-hooken stoppar varje commit) och väntar på Sebbes ja; därefter granskning och merge till development |
+| P2 Avsändare, svar, mejlval | byggt i buddy/spar-a 2026-12-05, tio steg med tillägg A (`p2.md`). Granskningens fynd 1–20, småsakerna och bildfynden B1–B9 rättade 2026-12-06, ett steg per fynd med test först, och sju frågor till Anton överst i `p2.md`. Rättningarna ligger i samma commitserie som P1 och väntar på Sebbes ja; därefter granskning och merge till development. Migration 186 är inte körd i någon miljö. Får inte nå main innan avsändardomänen är köpt, verifierad och `SNAJP_AVSANDARDOMAN` satt (`DEPLOY.md`: Kundernas avsändare). Inget sett inloggat mot en riktig miljö, inget riktigt mejl skickat eller mottaget |
 | P3 Avregistrering | väntar |
 | P4 Hinder når Snajp | väntar |
 | P5 Autopiloten | Antons hand (variabeln i main). Kolumnen i Admin (tillägg E): väntar |

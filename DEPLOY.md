@@ -410,6 +410,39 @@ utan dem stannar varje kund som saknar egen verifierad domän.
 | `SNAJP_SVARSDOMAN` | Valfri. Domänen i svarsadresserna `<kod>@<domänen>`. Tom: `svar.<avsändardomänen>` |
 | `SNAJP_SVAR_IMAP_HOST`, `SNAJP_SVAR_IMAP_USER`, `SNAJP_SVAR_IMAP_PASSWORD` | Valfria, alla tre eller ingen. Brevlådan som tar emot allt på svarsdomänen (MX och en catch-all). Saknas någon är mottagningen av: svaren går då till kundens inkorg eller vidare-adress och syns inte i Snajp, och ingen svarsadress med kod sätts |
 | `SNAJP_ADRESS_DAGSTAK` | Gemensamt tak per svensk kalenderdag för alla kunders utskick från Snajp-adresser. Standard 50. Håll det lågt de första veckorna. 0 stoppar alla utskick från Snajp-adresser |
+| `INBOX_POLL_SECONDS` | Måste vara större än 0 för att mottagningen ska vara på. Bara inkorgspollern läser svarsbrevlådan (minst var 30:e sekund); med 0 räknas mottagningen som av även när brevlådans tre variabler finns, och ingen svarsadress med kod sätts (`avsandare.mottagning_pa`) |
+
+**DNS för svaren.** Svarsdomänen (`svar.<avsändardomänen>` om inget annat är satt)
+behöver en MX-post till brevlådans leverantör och en catch-all, så att varje
+`<kod>@<svarsdomänen>` landar i samma brevlåda. **Avsändardomänens rot behöver också
+en MX-post till samma brevlåda:** en mottagare som svarar till From i stället för
+Reply-To, eller skriver till en kunds Snajp-adress, skriver till
+`<kund>@<avsändardomänen>`. Utan MX på roten studsar de mejlen. Med MX skickas de vidare
+till kunden (svarsmottagning.py, fall 2). SPF, DKIM och DMARC hos Resend gäller
+avsändningen och påverkar inte MX.
+
+**Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, ett
+mejl som skickats vidare och en dublett raderas ur brevlådan samma varv. Allt annat
+(okänd kod, nekad avsändare, en kopia som inte gick ut) raderas efter 30 dagar
+(`svarsmottagning.GALLRING_DAGAR`). Gallringen körs bara efter ett varv där hämtningen
+gick igenom. Brevlådan är alltså inget arkiv: svaret självt står i databasen, som har
+sin egen gallring (`docs/compliance/datamangder.md` § 4).
+
+**När variablerna tas bort:**
+
+- `SNAJP_AVSANDARDOMAN` tom: valet Snajp-adress försvinner ur ytan, och varje kund som
+  valt det får kravet Avsändare saknas. Deras utskick står kvar i kön, inget skickas
+  från någon annan adress, och Kom igång och Godkänn visar kravet. Kunder med egen
+  domän eller kopplad inkorg påverkas inte.
+- `SNAJP_SVAR_IMAP_*` eller `INBOX_POLL_SECONDS` borttagna: mottagningen är av. Nya
+  utskick får ingen svarsadress med kod; svaren går till kundens inkorg eller
+  vidare-adress. Svar på mejl som redan gått ut med kod landar fortfarande i
+  brevlådan (MX står kvar) men läses inte och gallras inte förrän mottagningen är på
+  igen. De står då olästa och hämtas vid nästa varv.
+- `SNAJP_SVARSDOMAN` bytt: svarsadresserna på redan skickade mejl pekar på den gamla
+  domänen. Låt dess MX stå kvar till samma brevlåda tills de trådarna svalnat.
+- `SNAJP_ADRESS_DAGSTAK=0`: alla utskick från Snajp-adresser stannar i kön med skälet
+  dagstaket, och går ut när taket höjs.
 
 Befintliga kunder med en verifierad domän eller en aktiv inkorg får sitt val ifyllt av
 migrationen. Övriga får rutan Välj hur ni skickar vid nästa inloggning, och deras

@@ -7,6 +7,47 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P2 rättningsrunda: orkestratörens beslut och agentens val i rättningarna
+
+Granskningen av P2 (2026-12-05) och orkestratörens bildfynd B1–B9 rättades i en runda, ett
+fynd per steg med test först. Listan står i `docs/plan-buddy/p2.md`. Det här är besluten som
+inte följer av fynden själva.
+
+**Orkestratörens beslut:**
+
+- **Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, ett mejl
+  som skickats vidare och en dublett raderas ur brevlådan samma varv. Det som inte kunde knytas
+  raderas efter 30 dagar. Skäl: databasen har gallring, och brevlådan ska inte bli ett andra
+  arkiv utan gallring. Står i registerförteckningen (A2), `datamangder.md` § 4 och
+  `gdpr_radera.KOPIOR_SOM_INTE_NAS`.
+- **Sju frågor går till Anton och ändras inte i kod** (överst i `p2.md`): ifyllnaden av
+  mejlvalet för befintliga kunder, svar utan kod med aktiv inkorg, säljaren som kopplar en
+  inkorg, supportsvarens reservadress, dagstakets andel per kund, rutan utan annan utväg än
+  Logga ut, och kalenderinbjudans arrangör.
+
+**Agentens val:**
+
+- **Slingskydd före allt annat.** Ett mejl i svarsbrevlådan som kommer från Snajp självt (en
+  notis, eller från avsändar- eller svarsdomänen) tas inte emot. Skäl: en studs eller ett
+  autosvar på en kopia skulle annars kunna gå runt mellan brevlådan och kunden.
+- **Domäner med å, ä och ö skickas som punycode.** Skäl: DNS och leverantören läser den formen,
+  och kunden fick förut beskedet "utan https och utan @", som inte var felet.
+- **Avsändarnamnet tvättas och står inom citattecken hos Resend.** Skäl: ett namn som
+  `Vd <vd@banken.test>` gav en From med två adresser.
+- **Förhandsvisningens Kontrollera ger alltid "väntar".** Skäl: förut blev domänen verifierad
+  på andra trycket, och bilderna visade ett läge som aldrig uppstår så snabbt.
+- **Dialogernas bakgrund är mörk i mörkt läge** (`snajpTema.ts: DIALOGBAKGRUND`). Gäller
+  alla Astryx-dialoger i CRM:et, inte bara rutan. Den byggda `snajp.css` ändrades på en rad
+  för hand: en ny `astryx theme build` skulle skriva över skelettfärgen (22 %), som är
+  handredigerad i den byggda filen men inte finns i källan. Den glidningen fanns före P2.
+- **En roll i texterna, ägaren.** Säljarens texter sa både "en admin" och "ägaren". Rollerna
+  kommer i P11; tills dess står bara den som gäller i dag.
+- **Backenden säger när en inkorg behöver kopplas om** (`behover_kopplas_om`, när
+  mejlservern nekade inloggningen). Skäl: läget ska inte gissas ur felets text i ytan, och ett
+  nätfel är inget omkopplingsfall.
+- **Ett stopp visas där användaren startade det.** Kampanjens stopp står i panelen när den är
+  öppen, och körningens stopp sägs en gång (raden, ingen toast).
+
 ## 2026-12-05 — P1 Redo att skicka: valen i bygget och rättningarna efter granskningen (agentens val, Antons plan)
 
 Planen 2026-12-04 (P1) säger målet: en kund med bara Leads går från onboarding till första
