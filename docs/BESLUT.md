@@ -7,6 +7,25 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Rättningen efter granskningen av tillägg E och P12 (orkestratörens beslut)
+
+**Beslutet:** granskningen hittade att autopilotens kolumn sa "På" om kunder som svepet
+aldrig ser, och att kontaktens källa kunde tappas eller sägas fel. Orkestratören beslutade
+rättningen; Anton kan ändra den (frågorna överst i `docs/plan-buddy/p12.md`).
+
+**Resonemanget:** kolumnen finns för att det ska synas vem som får körningar innan
+`LEADS_AUTOPILOT` ändras. Då måste den ta samma lås som svepet, annars säger den något som
+inte händer. Och foten är det mottagaren läser: säger den fel källa är det samma fel som att
+inte säga någon.
+
+**I koden:**
+- `autopilot.adminlage` tar kundens status och spegeln: en inaktiv kund visas som Av
+  (inaktiv), och i development som "Kör inte här" med en mening om att main kör.
+- Flytten till main bär kontaktens källa; main utan migration 203 svarar 409.
+- En kontakt med källa får alltid den långa foten med källmeningen.
+- `kaspr.tolka` godtar bara personliga jobbadresser på bolagets egen domän.
+- Källan följer adressen: en ny adress utan ny källa nollar källan, i lagret och i synken.
+
 ## 2026-12-06 — Kaspr byggt men avslaget (P12, tillägg C; agenten inom Antons ram)
 
 **Antons beslut 2026-12-04:** "Bygg ut infrastrukturen och förbered raderna i

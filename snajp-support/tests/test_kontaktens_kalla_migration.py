@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROT = Path(__file__).resolve().parents[2]
 MIGRATIONER = ROT / "db" / "migrations"
-FIL = MIGRATIONER / "20261206100000_203_kontaktens_kalla.sql"
+FIL = MIGRATIONER / "20261206200000_203_kontaktens_kalla.sql"
 
 
 def _sql() -> str:
@@ -59,3 +59,21 @@ def test_gallringen_raderar_prospektet_hela_raden():
     senaste = definitioner[-1]
     assert senaste.name < FIL.name, "en senare gallring måste prövas mot de nya kolumnerna"
     assert "delete from public.prospects where id = any(v_prospekt);" in senaste.read_text(encoding="utf-8")
+
+
+def test_checkarna_laggs_utan_langt_las_och_valideras_sedan():
+    """Granskningen 2026-12-06: `add constraint … check` validerar hela prospects under
+    ACCESS EXCLUSIVE. `not valid` följt av `validate constraint` håller bara det korta
+    låset när checken läggs."""
+    sql = _sql().lower()
+    for namn in re.findall(r"add constraint (\w+)", sql):
+        lagg = re.search(rf"add constraint {namn}\s+check\s*\((.*?)\)\s*not valid;", sql, re.S)
+        assert lagg, f"{namn} läggs utan not valid"
+        assert f"alter table public.prospects validate constraint {namn};" in sql
+
+
+def test_migrationens_tidsstampel_ar_ensam():
+    """Prefixet krockade med p7:s 191 (20261206100000). Railway läser hela filnamnet,
+    men ett verktyg som läser bara prefixet ser en dubblett."""
+    prefix = [f.name.split("_", 1)[0] for f in MIGRATIONER.glob("*.sql")]
+    assert prefix.count(FIL.name.split("_", 1)[0]) == 1

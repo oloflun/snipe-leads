@@ -41,7 +41,10 @@ def test_inv_sec_008_inga_personuppgifter_i_poolen():
     """Kandidatens kontaktfält når aldrig poolraden, och tabellen har inga
     kolumner för dem eller för vilken kund som hittade bolaget."""
     kandidat = {"company_name": "X AB", "website": "https://x.se", "contact_name": "Anna", "contact_email": "a@x.se",
-                "contact_phone": "070", "vd_namn": "Anna", "tenant_id": "t1"}
+                "contact_phone": "070", "vd_namn": "Anna", "tenant_id": "t1",
+                "kontakt_profil_url": "https://www.linkedin.com/in/anna"}
+    # Profiladressen (migration 203) är en personuppgift (granskningen 2026-12-06).
+    assert "kontakt_profil_url" in webbpool.PERSONFALT
     rad = webbpool.bolagsrad(kandidat, "korning")
     assert set(rad) <= {"doman", *webbpool.POOLFALT}
     sql = MIGRATION.read_text(encoding="utf-8")

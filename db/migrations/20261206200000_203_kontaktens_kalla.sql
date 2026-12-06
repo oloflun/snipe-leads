@@ -41,15 +41,22 @@ alter table public.prospects add column if not exists kontakt_profil_url text;
 -- Bara kända källor. Ett nytt värde kräver en ny migration och en ny mening i
 -- foten (app/leads/utskicksfot.py: KALLOR), så att källan aldrig skrivs utan att
 -- den kan sägas.
+--
+-- Checkarna läggs `not valid` och valideras sedan för sig: en vanlig `add
+-- constraint … check` går igenom hela prospects under ACCESS EXCLUSIVE, medan
+-- `validate constraint` bara tar SHARE UPDATE EXCLUSIVE (läsning och skrivning
+-- går under tiden). Alla befintliga rader har null och klarar båda.
 alter table public.prospects drop constraint if exists prospects_kontakt_kalla_check;
 alter table public.prospects add constraint prospects_kontakt_kalla_check
-  check (kontakt_kalla is null or kontakt_kalla in ('kaspr'));
+  check (kontakt_kalla is null or kontakt_kalla in ('kaspr')) not valid;
+alter table public.prospects validate constraint prospects_kontakt_kalla_check;
 
 -- En Kaspr-kontakt bär alltid sitt datum och sin profil, så att källan går att
 -- redovisa.
 alter table public.prospects drop constraint if exists prospects_kontakt_kaspr_spar;
 alter table public.prospects add constraint prospects_kontakt_kaspr_spar
-  check (kontakt_kalla is distinct from 'kaspr' or (kontakt_hamtad_at is not null and kontakt_profil_url is not null));
+  check (kontakt_kalla is distinct from 'kaspr' or (kontakt_hamtad_at is not null and kontakt_profil_url is not null)) not valid;
+alter table public.prospects validate constraint prospects_kontakt_kaspr_spar;
 
 comment on column public.prospects.kontakt_kalla is
   'Varifrån kontaktpersonen kom när det inte är bolagets egen sajt eller registret: kaspr. Null = som förut. Migration 203, planen P12.';

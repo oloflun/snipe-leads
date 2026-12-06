@@ -28,7 +28,10 @@ alter table public.prospects add column if not exists handelser jsonb;
 
 alter table public.prospects drop constraint if exists prospects_handelser_lista;
 alter table public.prospects add constraint prospects_handelser_lista
-  check (handelser is null or (jsonb_typeof(handelser) = 'array' and jsonb_array_length(handelser) <= 5));
+  check (handelser is null or (jsonb_typeof(handelser) = 'array' and jsonb_array_length(handelser) <= 5)) not valid;
+-- Som 203: not valid och sedan validate, så att checken inte låser prospects
+-- under hela genomgången. Kolumnen är ny, alla rader har null.
+alter table public.prospects validate constraint prospects_handelser_lista;
 
 comment on column public.prospects.handelser is
   'Bolagets händelser med källa (typ, rubrik, datum, adress, kalla), högst fem, nyast först. Migration 204, planen P9.';

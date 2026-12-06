@@ -212,11 +212,23 @@ async def berika(
 ) -> dict[str, Any] | None:
     """Frågar Kaspr om leadets kontakt och sparar den med källan. None när inget frågades
     eller inget användbart kom tillbaka; då är prospektet orört."""
+    from ... import testlage
+    from ..forfilter import ar_enskild_firma
+
     prospekt = await storage.get_prospect(tenant_id, prospect_id)
     if not prospekt or prospekt.get("contact_email"):
         return None  # bolagets egen sajt (eller registret) har företräde
+    # Varje fråga kostar en kredit, och ett lead som inte får kontaktas ska inte
+    # frågas om (granskningen 2026-12-06): testleads och exempel, spärrade leads
+    # och enskilda firmor (marknadsföringslagen 19 §, forfilter.ar_enskild_firma).
+    if prospekt.get("origin") in ("test", "example") or prospekt.get("is_test"):
+        return None
+    if prospekt.get("status") == "suppressed" or ar_enskild_firma(prospekt.get("orgnr")):
+        return None
     if await saknas(storage, tenant_id):
         return None
+    if await testlage.ar_testlage(storage, tenant_id):
+        return None  # testläget (app/testlage.py) startar inget som kostar
     url, huvuden, kropp = anrop(profil_url, namn, nyckel=nyckel())
     status, svar = await (klient or _natet)(url, huvuden, kropp)
     if status != 200:
@@ -226,6 +238,8 @@ async def berika(
     kontakt = tolka(svar, webb=prospekt.get("website"))
     if kontakt is None:
         return None
+    if kontakt.epost.casefold() in await storage.list_suppressions(tenant_id):
+        return None  # adressen har avregistrerat sig hos kunden: sparas inte
     return await storage.update_prospect(
         tenant_id,
         prospect_id,

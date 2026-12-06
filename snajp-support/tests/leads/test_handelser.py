@@ -257,7 +257,7 @@ def test_migration_204_lägger_listan_på_prospekten():
     from pathlib import Path
 
     rot = Path(__file__).resolve().parents[3]
-    fil = rot / "db" / "migrations" / "20261206110000_204_handelser.sql"
+    fil = rot / "db" / "migrations" / "20261206201000_204_handelser.sql"
     sql = "\n".join(r for r in fil.read_text(encoding="utf-8").splitlines() if not r.lstrip().startswith("--")).lower()
     assert "alter table public.prospects add column if not exists handelser jsonb;" in sql
     assert "jsonb_typeof(handelser) = 'array'" in sql

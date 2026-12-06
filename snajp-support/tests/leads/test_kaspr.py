@@ -475,3 +475,55 @@ def test_postgres_nollar_kallan_i_samma_sats():
     assert '("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")' in kropp
     assert '"contact_email" in fields and "kontakt_kalla" not in fields' in kropp
     assert "UndefinedColumnError" in kropp
+
+
+# -- Kontrollerna före frågan (granskningen, småsak) --------------------------
+#
+# Varje fråga kostar en kredit. Ett testlead, en kund i testläge, en enskild firma
+# och ett spärrat lead frågas aldrig; en adress på spärrlistan sparas inte.
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fall", ["test", "example", "enskild", "spärrad"])
+async def test_berika_fragar_inte_for_ett_lead_som_inte_far_kontaktas(monkeypatch, fall):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage)
+    if fall in ("test", "example"):
+        await storage.update_prospect(tid, pid, origin=fall)
+    elif fall == "enskild":
+        await storage.update_prospect(tid, pid, orgnr="7501011234")  # personnummer: enskild firma
+    else:
+        await storage.update_prospect(tid, pid, status="suppressed")
+    klient = Klient()
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    assert klient.anrop == []
+
+
+@pytest.mark.anyio
+async def test_berika_fragar_inte_hos_en_kund_i_testlage(monkeypatch):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage)
+
+    async def i_testlage(*_a, **_k):
+        return True
+
+    from app import testlage
+
+    monkeypatch.setattr(testlage, "ar_testlage", i_testlage)
+    klient = Klient()
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    assert klient.anrop == []
+
+
+@pytest.mark.anyio
+async def test_en_sparrad_adress_ur_svaret_sparas_inte(monkeypatch):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage)
+    await storage.add_suppression(tid, email="kim.exempel@exempelbolaget.test", reason="unsubscribe")
+    klient = Klient()
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    p = await storage.get_prospect(tid, pid)
+    assert not p.get("contact_email") and not p.get("kontakt_kalla")
