@@ -325,7 +325,7 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     arLasare: rollUr(context.profile.role) === "lasare",
     arAgare: context.profile.role === "owner",
     roll: rollUr(context.profile.role),
-    insyn: await insynForRollen(rollUr(context.profile.role), context.user.id, context.workspace.id, context.user.email),
+    insyn: await insynForRollen(rollUr(context.profile.role), context.user.id, context.workspace.id),
     arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };
@@ -355,10 +355,10 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
  * (null): knapparna faller då tillbaka på rollen ensam, och backenden tvingar
  * ändå den riktiga insynen på varje anrop.
  */
-async function insynForRollen(roll: Roll, userId: string, workspaceId: string, epost: string | null | undefined): Promise<Insyn | null> {
+async function insynForRollen(roll: Roll, userId: string, workspaceId: string): Promise<Insyn | null> {
   if (roll !== "saljare" && roll !== "lasare") return null;
   try {
-    return await egenInsyn(userId, workspaceId, epost ?? null);
+    return await egenInsyn(userId, workspaceId);
   } catch {
     return null;
   }

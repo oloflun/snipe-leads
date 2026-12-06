@@ -79,7 +79,31 @@ def test_medlemmens_insyn_gar_genom_funktioner_som_provar_teamratten():
         assert re.search(rf"revoke execute on function public\.{namn}\(", sql), namn
         assert re.search(rf"grant execute on function public\.{namn}\([^)]*\) to snajp_web", sql), namn
     satt = re.search(r"function public\.satt_medlemsinsyn\(.*?\$\$;", sql, re.S).group(0)
-    assert "'ser_allt'" in satt and "on conflict (workspace_id, email) do update" in satt
+    assert "'ser_allt'" in satt and "on conflict (workspace_id, anvandare) where anvandare is not null do update" in satt
+
+
+def test_medlemmens_insyn_nycklas_pa_id_och_overlever_ett_byte_av_adress():
+    """Granskningen av samlingsgrenen, S3: 185 låter plattformsadmin byta en
+    medlems inloggningsmejl. Insynen står därför på medlemmens id; bara en
+    inbjudan (som ännu inget konto har) står på adressen, och raden flyttas
+    till id:t när inbjudan löses in."""
+    sql = _sql()
+    tabell = re.search(r"create table if not exists public\.medlemsinsyn \((.*?)\n\);", sql, re.S).group(1)
+    assert re.search(r"anvandare\s+uuid\s+references auth\.users\(id\) on delete cascade", tabell)
+    assert re.search(r"check \(\(anvandare is null\) <> \(email is null\)\)", tabell), "en nyckel per rad"
+    assert "primary key (workspace_id, email)" not in tabell
+    assert re.search(r"create unique index if not exists medlemsinsyn_medlem_key\s+on public\.medlemsinsyn \(workspace_id, anvandare\) where anvandare is not null", sql)
+    assert re.search(r"create unique index if not exists medlemsinsyn_inbjudan_key\s+on public\.medlemsinsyn \(workspace_id, email\) where email is not null", sql)
+    las = re.search(r"create policy medlemsinsyn_las.*?;", sql, re.S).group(0)
+    assert "anvandare = nullif(current_setting('app.user_id', true), '')::uuid" in las
+    assert "auth.users" not in las, "den egna raden hittas på id, inte på adressen"
+    for namn in ("satt_medlemsinsyn", "medlemmarnas_insyn"):
+        funktion = re.search(rf"function public\.{namn}\(.*?\$\$;", sql, re.S).group(0)
+        assert "auth.users" not in funktion, namn
+    assert "i.anvandare = p.id" in re.search(r"function public\.medlemmarnas_insyn\(.*?\$\$;", sql, re.S).group(0)
+    inlosen = re.search(r"function public\.ensure_workspace_for_user\(.*?\$\$;", sql, re.S).group(0)
+    flytt = re.search(r"update public\.medlemsinsyn\s+set anvandare = target_user, email = null(.*?);", inlosen, re.S)
+    assert flytt and "email = lower(user_email)" in flytt.group(1) and "invite.workspace_id" in flytt.group(1)
 
 
 def test_medlemsinsyn_synkas_inte_och_raderas_med_personen():
@@ -91,7 +115,10 @@ def test_medlemsinsyn_synkas_inte_och_raderas_med_personen():
     spec = importlib.util.spec_from_file_location("gdpr_radera", ROT / "scripts" / "gdpr_radera.py")
     gdpr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gdpr)
-    assert ("medlemsinsyn", "email") in {(t, k) for t, k, _ in gdpr.TABELLER}
+    villkor = {t: k for t, k, _ in gdpr.TABELLER}["medlemsinsyn"]
+    # Inbjudans rad på adressen, medlemmens på id:t (auth.users kaskaderar den också).
+    assert "lower(email) = lower(%s)" in villkor
+    assert "anvandare in (select id from auth.users where lower(email) = lower(%s))" in villkor
 
 
 def _roller():

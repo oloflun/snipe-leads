@@ -181,21 +181,22 @@ export type SnajpTenant = {
 };
 
 /**
- * Säljarens och läsarens insyn ur `medlemsinsyn` (migration 196), per adress.
- * Radnivåskyddet släpper bara igenom den egna raden. Saknas raden, adressen
- * eller tabellen (migrationen inte körd) är insynen ingenting, aldrig allt
- * (granskningen S1): ägaren eller en admin väljer insyn under Team.
- * Ett annat fel kastar: hellre ett fel som syns än en gissad insyn.
+ * Säljarens och läsarens insyn ur `medlemsinsyn` (migration 196), på
+ * användarens id: en bytt inloggningsmejl (185) tappar inte insynen
+ * (granskningen av samlingsgrenen, S3). Radnivåskyddet släpper bara igenom
+ * den egna raden. Saknas raden eller tabellen (migrationen inte körd) är
+ * insynen ingenting, aldrig allt (granskningen S1): ägaren eller en admin
+ * väljer insyn under Team. Ett annat fel kastar: hellre ett fel som syns än
+ * en gissad insyn.
  */
-async function lasInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {
-  if (!epost) return insynUr(null);
+async function lasInsyn(userId: string, workspaceId: string): Promise<Omfang["insyn"]> {
   return medInsyncache(`${userId}:${workspaceId}`, async () => {
     try {
       const rader = await sqlAsUser<{ produkter: string[] | null; bara_tilldelade: boolean; far_kora_iris: boolean }>(
         userId,
         `select produkter::text[] as produkter, bara_tilldelade, far_kora_iris
-           from public.medlemsinsyn where workspace_id = $1 and email = $2`,
-        [workspaceId, epost.trim().toLowerCase()]
+           from public.medlemsinsyn where workspace_id = $1 and anvandare = $2`,
+        [workspaceId, userId]
       );
       return insynUr(rader[0]);
     } catch (fel) {
@@ -209,8 +210,8 @@ async function lasInsyn(userId: string, workspaceId: string, epost: string | nul
  * Den inloggades insyn i den egna arbetsytan, för gränssnittet (menyn och
  * knapparna, `DashboardState.insyn`). Samma läsning och cache som proxyn.
  */
-export async function egenInsyn(userId: string, workspaceId: string, epost: string | null): Promise<Omfang["insyn"]> {
-  return lasInsyn(userId, workspaceId, epost);
+export async function egenInsyn(userId: string, workspaceId: string): Promise<Omfang["insyn"]> {
+  return lasInsyn(userId, workspaceId);
 }
 
 /** Insynen i processens minne i 30 sekunder; Team-sektionen tömmer den vid en ändring. */
@@ -244,7 +245,7 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
   // Ägare och admin ser allt; säljarens och läsarens insyn läses bara när den behövs.
   const egetOmfang = async (): Promise<Omfang> => ({
     roll: tabellroll,
-    insyn: tabellroll === "saljare" || tabellroll === "lasare" ? await lasInsyn(user.id, workspace.id, user.email) : null
+    insyn: tabellroll === "saljare" || tabellroll === "lasare" ? await lasInsyn(user.id, workspace.id) : null
   });
 
   /**

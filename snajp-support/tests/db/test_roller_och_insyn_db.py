@@ -127,27 +127,27 @@ async def test_insynen_lases_av_medlemmen_och_skrivs_av_den_som_hanterar_teamet(
     ids: list[str] = []
     try:
         agare_id, arbetsyta = await _agare(admin)
-        saljare_id, saljare_adress = await _medlem(admin, arbetsyta, "saljare")
+        saljare_id, _ = await _medlem(admin, arbetsyta, "saljare")
         ids.append(saljare_id)
-        annan_id, annan_adress = await _medlem(admin, arbetsyta, "saljare")
+        annan_id, _ = await _medlem(admin, arbetsyta, "saljare")
         ids.append(annan_id)
         tx = web.transaction()
         await tx.start()
         try:
             await web.execute("select set_config('app.user_id', $1, true)", agare_id)
-            for adress in (saljare_adress, annan_adress):
+            for medlem in (saljare_id, annan_id):
                 await web.execute(
-                    "insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade) values ($1, $2, $3, true)",
-                    arbetsyta, adress, [str(uuid.uuid4())],
+                    "insert into public.medlemsinsyn (workspace_id, anvandare, produkter, bara_tilldelade) values ($1, $2, $3, true)",
+                    arbetsyta, medlem, [str(uuid.uuid4())],
                 )
             await web.execute("select set_config('app.user_id', $1, true)", saljare_id)
             # Den egna raden syns, den andras inte.
-            synliga = await web.fetch("select email from public.medlemsinsyn where workspace_id = $1", arbetsyta)
-            assert [r["email"] for r in synliga] == [saljare_adress]
+            synliga = await web.fetch("select anvandare from public.medlemsinsyn where workspace_id = $1", arbetsyta)
+            assert [str(r["anvandare"]) for r in synliga] == [saljare_id]
             # Säljaren skriver inte sin egen insyn. RLS ger noll rader, inte ett fel.
             status = await web.execute(
-                "update public.medlemsinsyn set produkter = null where workspace_id = $1 and email = $2",
-                arbetsyta, saljare_adress,
+                "update public.medlemsinsyn set produkter = null where workspace_id = $1 and anvandare = $2",
+                arbetsyta, saljare_id,
             )
             assert status.endswith(" 0"), status
         finally:
@@ -165,7 +165,7 @@ async def test_medlemmens_insyn_satts_pa_id_och_adressen_stannar_i_databasen():
     ids: list[str] = []
     try:
         agare_id, arbetsyta = await _agare(admin)
-        saljare_id, saljare_adress = await _medlem(admin, arbetsyta, "saljare")
+        saljare_id, _ = await _medlem(admin, arbetsyta, "saljare")
         ids.append(saljare_id)
         admin_id, _ = await _medlem(admin, arbetsyta, "admin")
         ids.append(admin_id)
@@ -194,11 +194,12 @@ async def test_medlemmens_insyn_satts_pa_id_och_adressen_stannar_i_databasen():
             assert len(rader) == 1 and [str(p) for p in rader[0]["produkter"]] == [produkt]
             assert rader[0]["bara_tilldelade"] is True and rader[0]["far_kora_iris"] is True
             assert "email" not in rader[0].keys()
-            # Positivkontrollen: raden står på medlemmens adress.
-            assert await web.fetchval(
-                "select bara_tilldelade from public.medlemsinsyn where workspace_id = $1 and email = $2",
-                arbetsyta, saljare_adress,
-            ) is True
+            # Positivkontrollen: raden står på medlemmens id, inte på adressen.
+            rad = await web.fetchrow(
+                "select bara_tilldelade, email from public.medlemsinsyn where workspace_id = $1 and anvandare = $2",
+                arbetsyta, saljare_id,
+            )
+            assert rad["bara_tilldelade"] is True and rad["email"] is None
         finally:
             await tx.rollback()
     finally:
@@ -249,4 +250,74 @@ async def test_inbjudan_loses_in_bara_med_lankens_token():
         for a in arbetsytor:
             await admin.execute("delete from public.workspaces where id = $1", a)
         await admin.execute("delete from public.workspace_invites where email like 'utan-%@exempelbolaget.test' or email like 'med-%@exempelbolaget.test'")
+        await admin.close()
+
+
+@pytest.mark.anyio
+async def test_insynen_foljer_med_nar_inbjudan_loses_in_och_overlever_ett_byte_av_adress():
+    """Granskningen av samlingsgrenen, S3: inbjudans insyn står på adressen
+    tills inbjudan löses in, sedan på medlemmens id. Byter plattformsadmin
+    medlemmens inloggningsmejl (185) har medlemmen samma insyn, och en ny
+    person med den gamla adressen ärver den inte."""
+    import hashlib
+
+    admin = await asyncpg.connect(ADMIN_URL)
+    web = await asyncpg.connect(WEB_URL)
+    ids: list[str] = []
+    gammal = f"insyn-{uuid.uuid4().hex[:8]}@exempelbolaget.test"
+    try:
+        agare_id, arbetsyta = await _agare(admin)
+        produkt = str(uuid.uuid4())
+        hash_ = hashlib.sha256(b"token-for-insynen").hexdigest()
+        await admin.execute(
+            "insert into public.workspace_invites (email, workspace_id, role, token_hash) values ($1, $2, 'saljare', $3)",
+            gammal, arbetsyta, hash_,
+        )
+        await admin.execute(
+            "insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris) "
+            "values ($1, $2, $3, true, true)",
+            arbetsyta, gammal, [produkt],
+        )
+        medlem = str(uuid.uuid4())
+        ids.append(medlem)
+        await admin.execute(
+            "insert into auth.users (id, email, raw_user_meta_data) "
+            "values ($1, $2, jsonb_build_object('full_name', 'Kim Exempel', 'inbjudan', $3::text))",
+            medlem, gammal, hash_,
+        )
+        rad = await admin.fetchrow(
+            "select anvandare, email from public.medlemsinsyn where workspace_id = $1 and (anvandare = $2 or email = $3)",
+            arbetsyta, medlem, gammal,
+        )
+        assert str(rad["anvandare"]) == medlem and rad["email"] is None, "raden flyttades inte till id:t"
+
+        # Plattformsadmin byter adressen (185 gör samma update).
+        ny = f"bytt-{uuid.uuid4().hex[:8]}@exempelbolaget.test"
+        await admin.execute("update auth.users set email = $2 where id = $1", medlem, ny)
+
+        tx = web.transaction()
+        await tx.start()
+        try:
+            await web.execute("select set_config('app.user_id', $1, true)", medlem)
+            egen = await web.fetch(
+                "select produkter, bara_tilldelade, far_kora_iris from public.medlemsinsyn "
+                "where workspace_id = $1 and anvandare = $2",
+                arbetsyta, medlem,
+            )
+            assert len(egen) == 1 and [str(p) for p in egen[0]["produkter"]] == [produkt]
+            assert egen[0]["bara_tilldelade"] is True and egen[0]["far_kora_iris"] is True
+            await web.execute("select set_config('app.user_id', $1, true)", agare_id)
+            listan = await web.fetch("select medlem from public.medlemmarnas_insyn() where medlem = $1", medlem)
+            assert len(listan) == 1
+        finally:
+            await tx.rollback()
+        # Den gamla adressen bär ingen insyn längre.
+        assert await admin.fetchval(
+            "select count(*) from public.medlemsinsyn where workspace_id = $1 and email = $2", arbetsyta, gammal
+        ) == 0
+    finally:
+        await _bort(admin, *ids)
+        await admin.execute("delete from public.workspace_invites where email = $1", gammal)
+        await admin.execute("delete from public.medlemsinsyn where email = $1", gammal)
+        await web.close()
         await admin.close()

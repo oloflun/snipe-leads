@@ -155,7 +155,7 @@ export async function inviteMember(email: string, role: string, insyn?: Teaminsy
          )
          insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
          select workspace_id, email, $5::uuid[], $6, $7, $4, now() from inbjudan
-         on conflict (workspace_id, email) do update
+         on conflict (workspace_id, email) where email is not null do update
             set produkter = excluded.produkter, bara_tilldelade = excluded.bara_tilldelade,
                 far_kora_iris = excluded.far_kora_iris, updated_by = excluded.updated_by, updated_at = now()`,
         [
@@ -476,7 +476,7 @@ export async function andraMedlem(
         await client.query(
           `insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade, far_kora_iris, updated_by, updated_at)
            values ($1, lower($2), $3::uuid[], $4, $5, $6, now())
-           on conflict (workspace_id, email) do update
+           on conflict (workspace_id, email) where email is not null do update
               set produkter = excluded.produkter, bara_tilldelade = excluded.bara_tilldelade,
                   far_kora_iris = excluded.far_kora_iris, updated_by = excluded.updated_by, updated_at = now()`,
           [context.workspace.id, rad.email, insyn.produkter, insyn.tilldelade, rad.role === "saljare" && insyn.korIris, context.user.id]

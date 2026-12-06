@@ -240,6 +240,15 @@ test("en inbjudans roll byts inte, men insynen gör det", async () => {
   assert.equal(svar.success, true);
   const skriv = (g.__fragor ?? []).find((f) => /insert into public\.medlemsinsyn/.test(f.text));
   assert.deepEqual(skriv?.params, [ARBETSYTA, "ny@exempelbolaget.test", null, true, false, AGARE]);
+  // En inbjudans rad står på adressen; medlemmens på id:t (granskningen av samlingsgrenen, S3).
+  assert.match(skriv?.text ?? "", /on conflict \(workspace_id, email\) where email is not null do update/);
+});
+
+test("inbjudans insyn skrivs på adressen med samma konflikt som databasens index (S3)", async () => {
+  som("admin");
+  await team.inviteMember("ny@exempelbolaget.test", "saljare", { produkter: [VAXEL], tilldelade: false, korIris: false });
+  const [f] = inbjudningsfraga();
+  assert.match(f.text, /on conflict \(workspace_id, email\) where email is not null do update/);
 });
 
 test("listan bär säljarens insyn och markerar den egna raden", async () => {

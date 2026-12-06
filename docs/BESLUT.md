@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Medlemmens insyn står på användarens id, inte på adressen (orkestratören och agenten)
+
+Granskningen av samlingsgrenen (S3) visade att `medlemsinsyn` nycklades på
+e-postadressen medan resten av P11 (omfånget, ansvarig för ett lead) går på
+användarens id. Sedan 185 kan plattformsadmin byta en kunds inloggningsmejl,
+och då tappade medlemmen sin insyn (insynen faller stängd: inga leads), och en
+ny person som fick den gamla adressen hade ärvt den. Orkestratören beslutade:
+nyckla på id:t.
+
+Agentens utformning och skäl: en inbjudan har ännu inget konto, så dess rad
+står kvar på adressen; en rad har alltid precis en av nycklarna. Triggern som
+löser in inbjudan (196 punkt 8) flyttar raden till det nya kontots id i samma
+transaktion. Raden raderas med användaren (`on delete cascade` mot
+`auth.users`). Alternativet, att flytta raden när adressen byts, hade krävt
+att varje väg som byter adress kommer ihåg det; id:t byts aldrig.
+
+Kod: migration 196 (punkt 2, 6 och 8), `lib/snajp/tenant.ts:lasInsyn`,
+`lib/actions/team.ts`, `scripts/gdpr_radera.py`. Test:
+`tests/test_migration_196.py`, `snajp-support/tests/db/test_roller_och_insyn_db.py`.
+
 ## 2026-12-06 — Kontakta inte på en CRM-post: bara ägaren och admin häver den, och spärren överlever raderingen (orkestratören och agenten)
 
 Orkestratören beslutade efter den andra granskningen av P11 (RM2) att det är ägarens och
