@@ -125,10 +125,16 @@ def svarsdoman() -> str | None:
 
 
 def mottagning_pa() -> bool:
-    """Tar Snajp emot svar på svarsdomänen? Kräver domänen och brevlådans
-    uppgifter. Utan dem sätts aldrig en svarsadress med kod."""
+    """Tar Snajp emot svar på svarsdomänen? Kräver domänen, brevlådans
+    uppgifter och att inkorgspollern går (`INBOX_POLL_SECONDS` > 0, samma villkor
+    som startar den i main.py): bara pollern läser svarsbrevlådan. Utan något av
+    dem sätts aldrig en svarsadress med kod (granskningen av P2 2026-12-05,
+    fynd 7)."""
     s = get_settings()
-    return bool(svarsdoman() and s.snajp_svar_imap_host and s.snajp_svar_imap_user and s.snajp_svar_imap_password)
+    return bool(
+        svarsdoman() and s.snajp_svar_imap_host and s.snajp_svar_imap_user and s.snajp_svar_imap_password
+        and s.inbox_poll_seconds > 0
+    )
 
 
 def dagstak() -> int:

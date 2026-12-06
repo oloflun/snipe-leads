@@ -46,7 +46,7 @@ async def test_outbox_bar_kundens_from_och_svarsadress(tmp_path):
 
 async def test_outbox_med_mottagningen_pa_bar_tradens_kod_i_svarsadressen(tmp_path, monkeypatch):
     for namn, varde in (("SNAJP_SVAR_IMAP_HOST", "imap.svar.test"), ("SNAJP_SVAR_IMAP_USER", "svar"),
-                        ("SNAJP_SVAR_IMAP_PASSWORD", "x")):
+                        ("SNAJP_SVAR_IMAP_PASSWORD", "x"), ("INBOX_POLL_SECONDS", "60")):
         monkeypatch.setenv(namn, varde)
     get_settings.cache_clear()
     storage = MemoryStorage()

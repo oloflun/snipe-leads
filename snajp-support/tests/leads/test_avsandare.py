@@ -29,6 +29,8 @@ def _miljo(monkeypatch):
                  "SNAJP_SVAR_IMAP_PASSWORD", "SMTP_FROM", "SMTP_USER"):
         monkeypatch.delenv(namn, raising=False)
     monkeypatch.setenv("SMTP_FROM", "plattformen@plattform.test")
+    # Pollern går: mottagningen avgörs av brevlådans uppgifter i testerna.
+    monkeypatch.setenv("INBOX_POLL_SECONDS", "60")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -252,3 +254,15 @@ async def test_en_kund_far_aldrig_en_annan_kunds_avsandare(monkeypatch):
     _doman(storage)  # KUND:s domän
     val = await avsandare.valj(storage, ANNAN)
     assert val.fran_adress == f"andra@{DOMAN}" and "exempel" not in (val.fran_adress or "")
+
+
+def test_mottagningen_ar_pa_bara_nar_pollern_laser_brevladan(monkeypatch):
+    """Svarsbrevlådan läses bara av inkorgspollern, som bara startar med
+    INBOX_POLL_SECONDS > 0 (main.py). Med brevlådans uppgifter satta och pollern
+    av sattes förut svarsadresser med kod, och ingen läste svaren
+    (granskningen av P2 2026-12-05, fynd 7, prov test_05 fall f)."""
+    _satt(monkeypatch, SNAJP_AVSANDARDOMAN=DOMAN, SNAJP_SVAR_IMAP_HOST="imap.test", SNAJP_SVAR_IMAP_USER="svar",
+          SNAJP_SVAR_IMAP_PASSWORD="x", INBOX_POLL_SECONDS="0")
+    assert avsandare.mottagning_pa() is False
+    _satt(monkeypatch, INBOX_POLL_SECONDS="60")
+    assert avsandare.mottagning_pa() is True

@@ -276,7 +276,7 @@ async def test_svarslaget_styr_om_svaren_gar_via_snajp(app, monkeypatch):
         fore = (await k.get("/api/mejl")).json()
         assert fore["mottagning"] is False and fore["idag"]["svarsvag"] == "vidare"
         for namn, varde in (("SNAJP_SVAR_IMAP_HOST", "imap.svar.test"), ("SNAJP_SVAR_IMAP_USER", "svar"),
-                            ("SNAJP_SVAR_IMAP_PASSWORD", "x")):
+                            ("SNAJP_SVAR_IMAP_PASSWORD", "x"), ("INBOX_POLL_SECONDS", "60")):
             monkeypatch.setenv(namn, varde)
         get_settings.cache_clear()
         pa = (await k.get("/api/mejl")).json()

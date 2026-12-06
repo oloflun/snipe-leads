@@ -32,7 +32,7 @@ def anyio_backend():
 def _mottagningen_pa(monkeypatch):
     for namn, varde in (
         ("SNAJP_AVSANDARDOMAN", DOMAN), ("SNAJP_SVAR_IMAP_HOST", "imap.svar.test"),
-        ("SNAJP_SVAR_IMAP_USER", "svar"), ("SNAJP_SVAR_IMAP_PASSWORD", "x"),
+        ("SNAJP_SVAR_IMAP_USER", "svar"), ("SNAJP_SVAR_IMAP_PASSWORD", "x"), ("INBOX_POLL_SECONDS", "60"),
     ):
         monkeypatch.setenv(namn, varde)
     get_settings.cache_clear()
