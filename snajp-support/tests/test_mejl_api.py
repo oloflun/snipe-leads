@@ -53,7 +53,7 @@ async def _kund(app: FastAPI, slug: str = "exempelbolaget", namn: str = "Exempel
 
 def _klient(app: FastAPI, nyckel: str) -> AsyncClient:
     return AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel, "X-Snajp-User": AGARE}
+        transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel, "X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}
     )
 
 

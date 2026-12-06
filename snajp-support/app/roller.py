@@ -79,6 +79,8 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     # Mejlvägen: inkorgen, avsändardomänen (P2:s regel, ägare och admin).
     (r"^\w+ /api/inbox/mailboxes(/|$)", "mejl"),
     (r"^\w+ /api/sending-domain(/|$)", "mejl"),
+    # Mejlvalet och avsändarna (P2): ägare och admin, som inkorgen och domänen.
+    (r"^\w+ /api/mejl(/|$)", "mejl"),
     # Företagets inställningar, kopplingar, nycklar och bokföring.
     (r"^\w+ /api/(kanaler|integrationer|crm/nycklar)(/|$)", "foretag"),
     (r"^\w+ /api/(support/config|rules)$", "foretag"),

@@ -37,7 +37,7 @@ def anyio_backend():
 @pytest.mark.parametrize("adress", OGILTIGA)
 async def test_mejlvalet_nekar_en_ogiltig_svarsadress_med_422(app, adress):
     _, nyckel = await _kund(app)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}) as k:
         svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": adress})
     assert svar.status_code == 422, (repr(adress), svar.status_code, svar.text)
     assert svar.json()["detail"]["code"] == "vidare_till"
@@ -49,7 +49,7 @@ async def test_avsandaren_nekar_en_ogiltig_svarsadress_med_422(app, adress):
 
     tid, nyckel = await _kund(app)
     rad = await avsandare.sakra_snajp_adress(app.state.storage, tid)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}) as k:
         svar = await k.put(f"/api/mejl/avsandare/{rad['id']}", json={"vidare_till": adress})
     assert svar.status_code == 422, (repr(adress), svar.status_code, svar.text)
 
@@ -57,7 +57,7 @@ async def test_avsandaren_nekar_en_ogiltig_svarsadress_med_422(app, adress):
 @pytest.mark.parametrize("adress", ["svar@bolaget.se", "Anna.Berg+svar@Bolaget.SE", "svar@sub.bolaget.co.uk", "svar@åkeri.se"])
 async def test_giltiga_svarsadresser_gar_igenom(app, adress):
     _, nyckel = await _kund(app)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}) as k:
         svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": adress})
     assert svar.status_code == 200, (adress, svar.text)
 
@@ -69,7 +69,7 @@ async def test_lagringens_nej_blir_422_och_aldrig_500(app, monkeypatch):
         raise ValueError("vidare_till bryter mot kolumnens villkor")
 
     monkeypatch.setattr(MemoryStorage, "andra_avsandare", nej)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}) as k:
         svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": "svar@bolaget.se"})
     assert svar.status_code == 422 and svar.json()["detail"]["code"] == "vidare_till"
 
@@ -93,7 +93,7 @@ async def test_vidare_adressen_far_aldrig_vara_snajps_egen(app, monkeypatch, adr
     get_settings.cache_clear()
     tid, nyckel = await _kund(app)
     rad = await avsandare.sakra_snajp_adress(app.state.storage, tid)
-    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE}) as k:
+    async with _klient(app, nyckel, **{"X-Snajp-User": AGARE, "X-Snajp-Roll": "agare"}) as k:
         if vag == "val":
             svar = await k.put("/api/mejl/val", json={"mejlval": "snajp_adress", "vidare_till": adress})
         else:

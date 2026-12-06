@@ -70,7 +70,15 @@ async def _kund(app: FastAPI, tenant_id: str | None = None) -> tuple[str, str]:
     return tenant_id, nyckel
 
 
+#: Rollen Next-proxyn skickar för personen (omfangsrubriker, planen P11): det lagrade
+#: värdet genom app.roller.roll_ur, så `member` är admin. Ett okänt id får ingen roll.
+PROXYNS_ROLL = {AGARE: "agare", SALJARE: "admin", LASARE: "lasare"}
+
+
 def _klient(app: FastAPI, nyckel: str, **huvuden: str) -> AsyncClient:
+    roll = PROXYNS_ROLL.get(huvuden.get("X-Snajp-User") or "")
+    if roll and "X-Snajp-Roll" not in huvuden:
+        huvuden = {**huvuden, "X-Snajp-Roll": roll}
     return AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test", headers={"X-API-Key": nyckel, **huvuden}
     )
@@ -123,7 +131,11 @@ async def test_bara_agaren_skriver(app, anvandare):
         svar = await _skrivningar(k, rad)
     assert [s.status_code for s in svar] == [403] * 4, [s.text for s in svar]
     detalj = svar[0].json()["detail"]
-    assert detalj["code"] == "bara_agare" and detalj["meddelande"] and detalj["message_en"]
+    # Läsaren och en person utan roll stoppas redan av rolltabellen (P11, `lasroll`);
+    # en admin som inte är ägare når ägarkontrollen (`bara_agare`).
+    assert detalj["code"] in ("bara_agare", "lasroll") and detalj["meddelande"]
+    if detalj["code"] == "bara_agare":
+        assert detalj["message_en"]
     assert app.state.storage.tenants[tid]["mejlval"] is None
     assert getattr(app.state.storage, "_sending_domains", {}).get(tid) is None
 
