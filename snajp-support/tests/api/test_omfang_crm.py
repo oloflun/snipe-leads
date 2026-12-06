@@ -103,7 +103,7 @@ async def test_saljaren_skriver_inte_utanfor_roll_och_insyn():
             assert krok.status_code == 403, krok.text
             # Utfall på ett bolag vars lead ligger utanför insynen nekas, och leadet står orört.
             utfall = await client.post(f"{V1}/companies/{bolag['b']}/outcome", headers=saljare, json={"outcome": "not_interested"})
-            assert utfall.status_code == 403 and utfall.json()["detail"]["code"] == "utanfor_insyn", utfall.text
+            assert utfall.status_code == 404 and utfall.json()["detail"]["code"] == "not_found", utfall.text
             assert (await app.state.storage.get_prospect(tid, ids["b"]["prospekt"]))["status"] == "won"
             # Inom insynen är utfallet säljarens arbete.
             eget = await client.post(f"{V1}/companies/{bolag['a_kim']}/outcome", headers=saljare,
