@@ -224,6 +224,14 @@ def test_hemligheter_kopplingar_och_den_skyddade_listan_speglas_aldrig():
     assert "skyddad" in synk.SPEGLAS["lead_lists"]
 
 
+def test_medlemsinsyn_speglas_inte_eftersom_den_saknar_tenant_id():
+    """Migration 196: medlemsinsyn har workspace_id, inte tenant_id. I KONFIG
+    fällde den synken med 'x.tenant_id does not exist' så snart tabellen
+    fanns i båda miljöerna (2026-12-06)."""
+    assert "medlemsinsyn" not in synk.SPEGLAS and "medlemsinsyn" in synk.EJ_SPEGLAS
+    assert "medlemsinsyn" not in synk.TENANTKOLUMN
+
+
 def test_kunden_sjalv_speglas_med_sin_nyckelkolumn():
     assert "ss_tenants" in synk.KONFIG and synk.TENANTKOLUMN["ss_tenants"] == "id"
 

@@ -195,7 +195,8 @@ KONFIG: dict[str, str] = {t: "false" for t in (
     "bk_underlag", "bk_verifikat", "bk_verifikat_rad",
     # Tabeller från planen 2026-12-04 (migration 186–205). De finns i main
     # först efter releasen; till dess hoppas de över (tabellen saknas i main).
-    "ss_avsandare", "leads_produkter", "leads_upplagg", "leads_tester", "medlemsinsyn",
+    # medlemsinsyn (migration 196) står i EJ_SPEGLAS: den saknar tenant_id.
+    "ss_avsandare", "leads_produkter", "leads_upplagg", "leads_tester",
 )}
 
 #: Kundens nyckelkolumn, där den inte heter tenant_id.
@@ -225,6 +226,11 @@ EJ_SPEGLAS: dict[str, str] = {
     # Den skyddade kundlistan (P10) och dess summor speglas aldrig.
     "uteslutning_summor": "skyddad lista", "uteslutning_salt": "skyddad lista",
     "ss_supportatkomst": "kundens eget beslut om Snajps åtkomst",
+    # Medlemmarnas insyn hänger på workspace_id och auth.users, inte på
+    # tenant_id. Arbetsytor och användare speglas inte, så raderna hade pekat
+    # på medlemmar som inte finns i development. Den stod i KONFIG och fällde
+    # synken (x.tenant_id saknas) när migration 196 kördes i main 2026-12-06.
+    "medlemsinsyn": "medlemmarnas insyn, hör till arbetsytan och dess användare",
 }
 
 #: Allt som speglas efter första synken.
