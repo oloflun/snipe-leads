@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..config import get_settings
-from ..leads import produkter, upplagg, upplaggstest
+from ..leads import produkter, upplagg, upplaggsexempel, upplaggstest
 from .deps import kraev_uuid, require_tenant
 from .schemas import SegmentRequest
 
@@ -280,6 +280,12 @@ _VAL = {
 }
 
 
+def _upplagget(rad: dict[str, Any]) -> dict[str, Any]:
+    """Upplägget som vägarna lämnar det, med provutkastet i kundens form
+    (ett prov som stått som pågående i över fem minuter är avbrutet)."""
+    return {**upplagg.for_kunden(rad), "exempel": upplaggsexempel.for_kunden(rad.get("exempel"))}
+
+
 async def _kundens_upplagg(storage, tenant_id: str, upplagg_id: str) -> dict[str, Any]:
     kraev_uuid(upplagg_id, "Upplägget")
     rad = await storage.hamta_upplagg(tenant_id, upplagg_id)
@@ -303,7 +309,7 @@ async def lista_upplagg(request: Request, produkt_id: str, tenant: dict = Depend
     await _kundens_produkt(storage, tenant["tenant_id"], produkt_id)
     rader = await storage.lista_upplagg(tenant["tenant_id"], produkt_id)
     return {
-        "upplagg": [upplagg.for_kunden(r) for r in rader],
+        "upplagg": [_upplagget(r) for r in rader],
         "max_egna": upplagg.MAX_EGNA,
         "val": _VAL,
     }
@@ -331,13 +337,13 @@ async def skapa_upplagg(
             f"A product has at most {upplagg.MAX_EGNA} formats of its own. Archive one to add a new one.",
         )
     rad = await storage.skapa_upplagg(tenant["tenant_id"], produkt_id=produkt_id, namn=namn, falt=falt)
-    return upplagg.for_kunden(rad)
+    return _upplagget(rad)
 
 
 @router.get("/api/leads/upplagg/{upplagg_id}")
 async def hamta_upplagg(request: Request, upplagg_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     rad = await _kundens_upplagg(request.app.state.storage, tenant["tenant_id"], upplagg_id)
-    return upplagg.for_kunden(rad)
+    return _upplagget(rad)
 
 
 @router.put("/api/leads/upplagg/{upplagg_id}")
@@ -356,10 +362,14 @@ async def andra_upplagg(
             nytt["namn"] = upplagg.validera_namn(payload.namn)
         if payload.falt is not None:
             nytt["falt"] = upplagg.validera_falt(payload.falt)
+            # Provutkastet visade de gamla fälten. Ett prov som pågår sparar
+            # inte sitt utfall över det här (upplaggsexempel.kor).
+            if nytt["falt"] != upplagg.normalisera_falt(rad.get("falt")):
+                nytt["exempel"] = None
     except produkter.Produktfel as fel:
         raise _produktfel(fel) from None
     sparad = await storage.uppdatera_upplagg(tenant["tenant_id"], upplagg_id, **nytt)
-    return upplagg.for_kunden(sparad or rad)
+    return _upplagget(sparad or rad)
 
 
 @router.delete("/api/leads/upplagg/{upplagg_id}")
@@ -377,7 +387,7 @@ async def arkivera_upplagg(
             "This is the product's default format. Choose another one as default first.",
         )
     sparad = await storage.uppdatera_upplagg(tenant["tenant_id"], upplagg_id, arkiverad=True)
-    return upplagg.for_kunden(sparad or rad)
+    return _upplagget(sparad or rad)
 
 
 @router.put("/api/leads/upplagg/{upplagg_id}/standard")
@@ -390,7 +400,63 @@ async def valj_standardupplagg(
     sparad = await storage.satt_standardupplagg(tenant["tenant_id"], rad["produkt_id"], upplagg_id)
     if sparad is None:
         raise _fel(*_UPPLAGG_FINNS_INTE)
-    return upplagg.for_kunden(sparad)
+    return _upplagget(sparad)
+
+
+# -- Visa exempel (planen P6 steg 6) ------------------------------------------
+
+
+async def _skriv_provutkast(storage, tenant_id: str, **kw: Any) -> dict[str, Any]:
+    """Utkastkedjan i provläge. En egen funktion så att testerna kan byta den."""
+    from ..agent.leads_research_v2 import run_outreach_draft_v2
+
+    return await run_outreach_draft_v2(storage, tenant_id, **kw)
+
+
+_PROV_PAGAR = (
+    409, "pagar",
+    "Ett provutkast skrivs redan för upplägget. Det tar oftast under en minut.",
+    "A sample draft is already being written for this format. It usually takes less than a minute.",
+)
+_INGEN_KORNING = (
+    409, "ingen_korning",
+    "Det finns inget bolag att skriva provet mot än. Kör Iris en gång, så skrivs provet mot ett av bolagen.",
+    "There is no company to write the sample for yet. Run Iris once, and the sample is written for one of the companies.",
+)
+
+
+@router.post("/api/leads/upplagg/{upplagg_id}/exempel", status_code=202)
+async def visa_exempel(
+    request: Request, upplagg_id: str, tenant: dict = Depends(require_skrivande_tenant)
+) -> dict:
+    """Startar ett provutkast i det SPARADE upplägget mot ett bolag ur kundens
+    senaste körningar. Samma kedja som ett riktigt utkast, men inget köas,
+    ingen tråd skapas och inget skickas. Förlopp och utfall står på upplägget
+    (GET /api/leads/upplagg/{id}, fältet `exempel`) och finns kvar efter en
+    omladdning. Kostar två till sex modellanrop."""
+    from .leads import _kraev_leads_budget, _require_live_llm
+
+    storage = request.app.state.storage
+    tid = tenant["tenant_id"]
+    rad = await _kundens_upplagg(storage, tid, upplagg_id)
+    if rad["arkiverad"]:
+        raise _fel(*_UPPLAGG_FINNS_INTE)
+    if upplaggsexempel.pagar(rad.get("exempel")):
+        raise _fel(*_PROV_PAGAR)
+    funnet = await upplaggsexempel.valj_bolag(storage, tid, rad["produkt_id"])
+    if funnet is None:
+        raise _fel(*_INGEN_KORNING)
+    _require_live_llm()
+    await _kraev_leads_budget(storage, tid)
+    prospekt, sparad = funnet
+    exempel = await upplaggsexempel.markera_start(storage, tid, upplagg_id, prospekt.get("company_name") or "")
+    upplaggsexempel.starta_i_bakgrunden(
+        upplaggsexempel.kor(
+            storage, tenant, rad, prospekt, sparad,
+            startad_at=exempel["startad_at"], skriv_utkast=_skriv_provutkast,
+        )
+    )
+    return {**_upplagget({**rad, "exempel": exempel})}
 
 
 # -- Testet: två till fyra armar (planen P6 steg 5) -------------------------
