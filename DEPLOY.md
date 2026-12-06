@@ -418,8 +418,10 @@ behöver en MX-post till brevlådans leverantör och en catch-all, så att varje
 en MX-post till samma brevlåda:** en mottagare som svarar till From i stället för
 Reply-To, eller skriver till en kunds Snajp-adress, skriver till
 `<kund>@<avsändardomänen>`. Utan MX på roten studsar de mejlen. Med MX skickas de vidare
-till kunden (svarsmottagning.py, fall 2). SPF, DKIM och DMARC hos Resend gäller
-avsändningen och påverkar inte MX.
+till kunden (svarsmottagning.py, fall 2), men bara när brevlådans server satt ett
+`Authentication-Results` överst med `dmarc=pass` eller `spf=pass` för avsändarens domän
+(Gmail och Microsoft 365 gör det; en leverantör som inte gör det får aldrig något
+vidaresänt). SPF, DKIM och DMARC hos Resend gäller avsändningen och påverkar inte MX.
 
 **Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, och en
 dublett, raderas ur brevlådan samma varv. Allt annat Snajp läst (okänd kod, nekad avsändare,

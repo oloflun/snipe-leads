@@ -7,6 +7,45 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P2 andra rättningsrundan: orkestratörens beslut och agentens val
+
+Granskningen av P2-rättningen (`fynd-rattning.md`) godkände allt under Måste rättas men hittade
+fem saker och sex småsaker. Orkestratören beslutade (`ratta-p2-runda2.md`); ett steg per punkt,
+test först, en commit per steg.
+
+**Orkestratörens beslut:**
+
+- **Dagstaket gäller varje sändväg.** Reservationen ligger i den gemensamma vägen
+  (`scheduler._process_due_item`), så godkänn-och-skicka och sändaren tar aldrig samma sista
+  plats. Skäl: ett tak som en väg kan gå förbi är inget tak.
+- **Adresser normaliseras före varje kontroll** (punkt sist bort, gemener, IDNA). Skäl:
+  `info@snajp.se.` är samma adress som `info@snajp.se` för en mejlserver men inte för en
+  strängjämförelse.
+- **Webhooken sänker aldrig en verifierad domän** utan ett uttryckligt fel
+  (`failed`, `temporary_failure`, `partially_failed`, `deleted`); `pending` och `not_started` lämnar den verifierad.
+  Skäl: Resend skickar mellanlägen vid omkontroll, och kunden ska inte se ett fel som inte finns.
+- **Gallringen tar bara mejl Snajp läst eller hanterat.** Olästa mejl raderas aldrig;
+  vidaresänt raderas först när det sparats. Skäl: brevlådan är reserven när databasen inte fick
+  med något.
+- **Vidarebefordran kräver godkänd DMARC eller SPF för From-domänen** i `Authentication-Results`;
+  annars skickas inget vidare, inget sparas och skälet loggas. Om det räcker är fråga 8 till
+  Anton i `docs/plan-buddy/p2.md`.
+- **Småsakerna:** varje sant `is_test` nekas och proxyn skriver alltid över parametern;
+  `message` är alltid engelska och `meddelande` svenska, också i 409; en köpost som väntar på
+  avsändaren stoppas efter 24 timmar; slingskyddet känner igen Snajps kopior på Snajps eget
+  huvud eller Message-ID, aldrig på From; vidare-adressen kan aldrig vara plattformens eller en
+  avsändardomäns (422 `vidare_reserverad`).
+
+**Agentens val:**
+
+- Bara det översta `Authentication-Results` läses, och det måste bära ett authserv-id: ett
+  huvud längre ned kan avsändaren ha skrivit själv.
+- `deleted` och `partially_failed` räknas som uttryckliga fel för en domän; `partially_verified` lämnar en verifierad domän verifierad.
+- Snajps kopior märks med `Message-ID: <snajp-kopia-…@svarsdomän>`, och ett svar på en kopia
+  känns igen på märket i `In-Reply-To`/`References`.
+- 24-timmarsgränsen räknas från första gången avsändaren inte gick att läsa
+  (`gate_checks.avsandare_okand_sedan`).
+
 ## 2026-12-06 — P2 rättningsrunda: orkestratörens beslut och agentens val i rättningarna
 
 Granskningen av P2 (2026-12-05) och orkestratörens bildfynd B1–B9 rättades i en runda, ett
