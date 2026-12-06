@@ -7,6 +7,43 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Kaspr byggt men avslaget (P12, tillägg C; agenten inom Antons ram)
+
+**Antons beslut 2026-12-04:** "Bygg ut infrastrukturen och förbered raderna i
+integritetspolicyn, men vänta med att lägga till Kaspr som källa tills det är driftsatt och
+provat i development." Instruktionen: brytare per kund, av som standard, som inte går att
+slå på i gränssnittet; bara jobbadresser; källan, datumet och profilen på prospektet;
+foten och leadpanelen säger källan; policytexterna som utkast; inget anrop till Kaspr.
+
+**Agentens val, som Anton kan ändra:**
+- **Bara jobbadressen begärs** (`dataToGet: ["workEmail"]`), inte telefon. Kasprs `phones`
+  skiljer inte på växel och privat mobil, så ett nummer går inte att styrka som
+  yrkesuppgift, och planens regel är "bara jobbadress, aldrig privat". Telefon är fråga 4 i
+  `docs/plan-buddy/p12.md`.
+- **En adress godtas bara på bolagets egen domän** (`discovery.ar_arbetsmejl`), också när
+  Kaspr kallar den professionell. Kasprs eget exempel har en jobbadress hos ett annat bolag.
+- **Bolagets sajt och registret går före:** Kaspr frågas bara när leadet saknar adress.
+- **Brytaren är en riktad inställning** (`RIKTADE_INSTALLNINGAR`, samma mekanism som
+  testläget): kundens sparning kan inte slå på den, och ingen kod sätter den. Brytaren kräver
+  också nyckeln och att kundens policy är bekräftad (det nya kravet i beredskapen).
+- **Foten byter källa, inte mening:** "hämtad ur Kaspr, en leverantör av yrkesmässiga
+  kontaktuppgifter," i stället för planens omformulerade mening, så att sändspärrens regel 4
+  och fotens test gäller oförändrade.
+- **Policyutkastet stryker telefon och Kasprs källor** mot planens text (skälen i
+  `docs/plan-buddy/p12-policyutkast.md`): vi begär ingen telefon, och CNIL:s beslut i mars
+  2026 säger att Kaspr slutat samla från LinkedIn, så vi skriver inte Kasprs källor åt dem.
+- **Sajten ändras inte nu:** "köper inga listor" är sant så länge brytaren är av.
+
+**Det som kan stoppa bygget:** Kasprs villkor 14.2 förbjuder att lämna datan till tredje
+part, vilket Snajps kunder är. Det kräver ett avtal med Kaspr eller en nyckel per kund
+(fråga 1 i p12.md). Ingen KASPR-nyckel finns i `.env.deploy`.
+
+**I koden:** `snajp-support/app/leads/sources/kaspr.py`, migration 203,
+`app/leads/utskicksfot.py:fotkalla`, `app/agent/leads_tools.py:lagstadgad_fot`,
+`lib/crm/iris/kontaktkalla.ts`, `components/crm/app/iris/LeadPanel.tsx`. Test:
+`tests/leads/test_kaspr.py`, `tests/test_kontaktens_kalla_migration.py`,
+`lib/crm/iris/kontaktkalla.test.ts`.
+
 ## 2026-12-06 — Autopiloten i Admin › Kunder (tillägg E, agenten)
 
 **Beställningen** (instruktionen 2026-12-04, tillägg E): Admin › Kunder får en kolumn som

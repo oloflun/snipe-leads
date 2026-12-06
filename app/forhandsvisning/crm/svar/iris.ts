@@ -21,6 +21,7 @@
 
 import type { Mote } from "@/lib/leads/mote";
 import { FORHANDSTILLAGG } from "./forhandstillagg";
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import { BOLAG, exempelutkast, type Exempelutkast } from "./iris-utkast";
 import { webbesokFor } from "./webblank";
 
@@ -262,7 +263,26 @@ function heltProspekt(r: Rad): Record<string, unknown> {
         ]
       : [],
     jev: r.niva ? { triage: { fit: r.niva === "A" ? 2.6 : 1.8, skulle_falla: r.niva === "C", fall_skal: r.niva === "C" ? ["för litet"] : [], stodrad: "Vi växer och söker fler kollegor." }, klassning: { sannolikhet: r.niva === "A" ? 0.71 : 0.44, trafikniva: r.niva === "A" ? "hog" : "medel" } } : null,
-    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {})
+    ...(FORHANDSTILLAGG.prospekt?.(r.id) ?? {}),
+    ...kaspr(r)
+  };
+}
+
+/**
+ * Kontaktens källa (P12, migration 203). Kaspr är byggt men avstängt, så ingen exempelrad
+ * bär källan som standard: `?kontaktkalla=kaspr` visar den på första bolaget med en
+ * namngiven kontakt, så att panelens rader går att se.
+ */
+function kaspr(r: Rad): Record<string, unknown> {
+  // Aldrig i den publika demon (lib/crm/publikdemo.test.ts): adressens testlägen gäller bara förhandsvisningen.
+  const pa =
+    typeof window !== "undefined" && !arPublikDemo(window.location.pathname) && new URLSearchParams(window.location.search).get("kontaktkalla") === "kaspr";
+  const forsta = RADER.find((x) => x.contact_name && x.contact_email && x.website && x.status !== "researching");
+  if (!pa || !forsta || r.id !== forsta.id) return {};
+  return {
+    kontakt_kalla: "kaspr",
+    kontakt_hamtad_at: iso(26),
+    kontakt_profil_url: `https://www.linkedin.com/in/${ascii(String(r.contact_name)).slice(0, 12)}-exempel`
   };
 }
 
