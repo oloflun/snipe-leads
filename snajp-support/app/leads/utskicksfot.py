@@ -62,8 +62,15 @@ AVREGISTRERA_EN = "Don't want more emails from us? Click here"
 
 
 def avregistreringsrad(lank: str, sprak: str = "sv") -> str:
-    """Fotens sista rad: frågan och länken."""
-    return f"{AVREGISTRERA_EN if sprak == 'en' else AVREGISTRERA}: {lank}"
+    """Fotens sista rad: frågan och länken.
+
+    På engelska bär länken språket (`?l=en`), så att sidan `/a/<kod>` möter en
+    engelsk mottagare på engelska (granskningen 2026-12-06, S5). Mönstren som
+    känner igen länken (send_guard, utskicksfot, signatur) tillåter
+    frågesträngen efter koden."""
+    if sprak == "en":
+        return f"{AVREGISTRERA_EN}: {lank}?l=en"
+    return f"{AVREGISTRERA}: {lank}"
 
 
 def avregistreringslank(bas_url: str, token: str) -> str:

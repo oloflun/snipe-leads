@@ -38,3 +38,20 @@ test("provlänken /a/prov avregistrerar aldrig och säger att det är ett prov, 
   assert.match(sida, /en: "This is a test, no one is unsubscribed\."/);
   assert.match(sida, /robots: \{ index: false, follow: false \}/);
 });
+
+test("den engelska raden leder till en engelsk sida: språket bärs i länken (?l=en)", () => {
+  // Granskningen 2026-12-06, S5: /a/<kod> renderade alltid svenska först. Foten skriver
+  // ?l=en efter koden i ett engelskt utkast (utskicksfot.avregistreringsrad), sidan läser
+  // det, svaret efter knappen behåller det, och titeln följer språket (småsaken om titeln).
+  const sida = las("../app/a/[kod]/page.tsx");
+  assert.match(sida, /export async function generateMetadata/);
+  assert.match(sida, /l === "en"/);
+  assert.match(sida, /sprak=\{sprak\}/);
+  assert.match(sida, /name="l"|formData\.get\("l"\)/);
+  assert.match(sida, /title: \{ sv: "Avregistrera dig från utskick", en: "Unsubscribe from mailings" \}|en: "Unsubscribe from mailings"/);
+  const komponent = las("../app/avregistrera/[token]/Avregistrering.tsx");
+  assert.match(komponent, /sprak\?: Locale/);
+  assert.match(komponent, /lang=\{/);
+  // Den gamla adressen /avregistrera/<kod> (mejl som redan gått ut) får titeln på båda språken.
+  assert.match(las("../app/avregistrera/[token]/page.tsx"), /title: "Avregistrera dig \/ Unsubscribe"/);
+});

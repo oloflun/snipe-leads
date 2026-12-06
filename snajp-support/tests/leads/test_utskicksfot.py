@@ -178,7 +178,8 @@ def test_engelska_raden_nar_utkastet_ar_pa_engelska():
         foretagsnamn=AVSANDARE.foretagsnamn, orgnr=AVSANDARE.orgnr, postadress=AVSANDARE.postadress,
         lank=NY_LANK, policy_url="https://livrustning.example/integritetspolicy", sprak="en",
     )
-    assert fot.splitlines()[-1] == f"Don't want more emails from us? Click here: {NY_LANK}"
+    # Språket står i länken (granskningen 2026-12-06, S5): sidan /a/<kod>?l=en är engelsk.
+    assert fot.splitlines()[-1] == f"Don't want more emails from us? Click here: {NY_LANK}?l=en"
     # Resten av foten är svensk: regel 4 läser de svenska nyckelorden.
     assert "personuppgiftsansvarig" in fot
     assert _dom("Hi,\n\nA short offer.\n\n" + fot, personlig=True).atgard == SKICKA
@@ -255,7 +256,9 @@ async def test_lagstadgad_fot_ger_raden_pa_utkastets_sprak(monkeypatch, sprak, r
     fot = await lagstadgad_fot(storage, "t1", "info@exempel.se", "Hej,\n\nEn rad.", sprak=sprak)
     sista = fot.splitlines()[-1]
     assert sista.startswith(rad + "https://snajp.test/a/")
-    assert len(sista.rsplit("/a/", 1)[1]) == 16
+    kod, _, fraga = sista.rsplit("/a/", 1)[1].partition("?")
+    assert len(kod) == 16
+    assert fraga == ("l=en" if sprak == "en" else "")
 
 
 def test_varje_vag_som_lagger_pa_foten_lamnar_utkastets_sprak():
@@ -269,3 +272,18 @@ def test_varje_vag_som_lagger_pa_foten_lamnar_utkastets_sprak():
     assert "await _med_lagstadgad_fot(outreach, finalized_body, sprak=sprak)" in verktyg
     schemalaggare = (rot / "leads" / "scheduler.py").read_text(encoding="utf-8")
     assert "lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny, sprak=sprak_h)" in schemalaggare
+
+
+def test_engelska_lanken_kanns_igen_av_guarden_foten_och_signaturen():
+    """S5: `?l=en` efter koden. Guarden, foten (har_fot, byt_fot) och signaturens
+    fotmönster känner igen länken som förut, och HTML-delen länkar bara orden."""
+    from app.leads import send_guard, signatur
+
+    rad = f"Don't want more emails from us? Click here: {NY_LANK}?l=en"
+    text = f"Hi\n\n--\nBolaget AB\n{rad}"
+    assert send_guard._OPT_OUT_MONSTER.search(text)
+    assert har_fot(text)
+    assert byt_fot(text, fot=FOT).endswith(FOT) and "?l=en" not in byt_fot(text, fot=FOT)
+    assert signatur._SER_UT_SOM_FOT.search(rad)
+    html = signatur._fot_html(f"--\n{rad}")
+    assert f'href="{NY_LANK}?l=en"' in html and ">Click here</a>" in html
