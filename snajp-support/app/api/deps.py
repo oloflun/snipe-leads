@@ -254,12 +254,24 @@ async def kraev_supportatkomst(request: Request) -> None:
     raise HTTPException(status_code=403, detail=supportatkomst.SAKNAS)
 
 
+#: Det FastAPI läser som falskt i en bool-parameter. Allt annat som står i
+#: `is_test` räknas som kundbesök (andra rättningsrundan av P2 2026-12-06):
+#: FastAPI läser yes, on, t och y som sant, och ägarkontrollen godtog förut
+#: bara true och 1, så en annan stavning nådde ägarkontrollen.
+_FALSKT = frozenset({"0", "off", "f", "false", "n", "no"})
+
+
 def ar_kundbesok(request: Request) -> bool:
     """Bär anropet kundbesökets märke i frågesträngen? Proxyn
     (app/api/snajp-support/_auth.ts) lägger `is_test=true` på varje skrivning
     under ett kundbesök, och ersätter då ett `is_test` som klienten själv skrivit.
-    Varje värde prövas: `?is_test=false&is_test=true` är ett kundbesök."""
-    return any(str(v).strip().lower() in ("1", "true") for v in request.query_params.getlist("is_test"))
+    Varje värde prövas: `?is_test=false&is_test=true` är ett kundbesök, och
+    varje värde som inte är uttryckligen falskt (`_FALSKT`) räknas.
+
+    En definition: spår D och spår A hade var sin, och den senare skuggade den
+    förra (granskningen av samlat, småsak 1). Den som gällde, A:s strängare,
+    står kvar."""
+    return any(str(v).strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
 
 
 def neka_kundbesok(meddelande: str, message: str):
@@ -325,18 +337,6 @@ def _agarfel(kod: str) -> HTTPException:
     return HTTPException(
         status_code=403, detail={"kod": kod, "code": kod, "message": en, "message_en": en, "meddelande": sv}
     )
-
-
-#: Det FastAPI läser som falskt i en bool-parameter. Allt annat som står i
-#: `is_test` räknas som kundbesök (andra rättningsrundan av P2 2026-12-06):
-#: FastAPI läser yes, on, t och y som sant, och ägarkontrollen godtog förut
-#: bara true och 1, så en annan stavning nådde ägarkontrollen.
-_FALSKT = frozenset({"0", "off", "f", "false", "n", "no"})
-
-
-def ar_kundbesok(request: Request) -> bool:
-    """Bär anropet `is_test` med ett värde som inte är uttryckligen falskt?"""
-    return any(v.strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
 
 
 async def require_mejlratt(
