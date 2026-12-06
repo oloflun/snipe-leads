@@ -16,3 +16,5 @@ Uppdateras när ett paket är klart. Nyaste raderna sist.
 | P10 Isolering | väntar |
 | P11 Roller och insyn | väntar |
 | P12 Kaspr, avstängt | väntar |
+
+**2026-12-06 kväll:** samtliga paket P1–P12 och tilläggen A–E är inslagna i `development` via PR #140 (`c41c5030`); migrationerna 186–205 körda i development, inga i main. Genomklickning i förhandsvisningen utan fel; inloggat, riktiga mejl och DKIM osedda. Frågorna till Anton samlade i `03-OVERLAMNING-TILL-ANTON-2026-12-06.md`. Release till main väntar på Antons ord.
