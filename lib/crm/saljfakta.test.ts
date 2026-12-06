@@ -20,7 +20,12 @@ import {
   nyaOchAndrade,
   kodtext,
   slagnamn,
-  startadeInte
+  startadeInte,
+  kraverNyAdress,
+  lastMedJs,
+  orsakText,
+  perSlagText,
+  sidhamtningUtfall
 } from "./saljfakta.ts";
 
 const SPEC = readFileSync(new URL("../../docs/plan-buddy/p7.md", import.meta.url), "utf8");
@@ -104,7 +109,7 @@ test("gammalt bredvid nytt jämförs på citaten, inte på ordningen", () => {
   assert.deepEqual(j.oforandrade.map((x) => x.text), ["B"]);
   assert.deepEqual(j.borta.map((x) => x.text), ["A"]);
   assert.deepEqual(j.nya.map((x) => x.text), ["C"]);
-  assert.deepEqual(jamforBelagg(null, null), { oforandrade: [], borta: [], nya: [] });
+  assert.deepEqual(jamforBelagg(null, null), { oforandrade: [], andrade: [], borta: [], nya: [] });
 });
 
 test("adresserna ur fältet: en per rad, utan dubbletter, högst tio", () => {
@@ -134,4 +139,80 @@ test("kunden ser aldrig driftens läge för JavaScript-läsningen, bara taket; p
   assert.deepEqual(jsLagetext("kredit_slut"), JS_DRIFT_KUND);
   assert.equal(jsLagetext(null, false), null);
   assert.doesNotMatch(JS_DRIFT_KUND.sv, /kredit|nyckel/i);
+});
+
+// ---- Granskningen av gränssnitten 2026-12-06 ---------------------------------------------------
+
+test("S7: samma citat med omskriven mening är en ändring, med den gamla meningen; samma mening är oförändrad", () => {
+  const gammal = { text: "Kunden sparade 35 procent.", citat: "Telefonikostnaden sjönk med 35 procent", source_url: null };
+  const omskriven = { ...gammal, text: "Kunden halverade kostnaden." };
+  const j = jamforBelagg([omskriven], [gammal]);
+  assert.deepEqual(j.oforandrade, []);
+  assert.deepEqual(j.andrade, [{ nytt: omskriven, gammal }]);
+  assert.deepEqual(j.nya, []);
+  assert.deepEqual(j.borta, []);
+  // Bara mellanrum skiljer: oförändrad.
+  const j2 = jamforBelagg([{ ...gammal, text: "Kunden  sparade 35 procent. " }], [gammal]);
+  assert.equal(j2.oforandrade.length, 1);
+  assert.deepEqual(j2.andrade, []);
+});
+
+test("småsak: webbplats_saknas är ett startförsök som inte kom igång, som i backenden (kb.py STARTFORSOK_KODER)", () => {
+  assert.equal(startadeInte("webbplats_saknas"), true);
+});
+
+test("småsak: demons nej på flytten talar inte om att hämta sidor", () => {
+  const t = kodtext("demo");
+  assert.doesNotMatch(t.sv, /hämta|sidor/i);
+  assert.doesNotMatch(t.en, /fetch|pages/i);
+});
+
+test("S2 i P7: backenden skriver via js; js och javascript räknas båda som lästa med JavaScript", () => {
+  assert.equal(lastMedJs("js"), true);
+  assert.equal(lastMedJs("javascript"), true);
+  assert.equal(lastMedJs("direkt"), false);
+  assert.equal(lastMedJs(undefined), false);
+});
+
+test("S5: sidans orsak har en tvåspråkig text ur koden; en gammal rad utan kod får sin svenska och en engelsk reserv", () => {
+  assert.deepEqual(orsakText({ url: "u", orsak: "HTTP 404", orsak_kod: "http", http_status: 404 }), { sv: "svarade med HTTP 404", en: "answered with HTTP 404" });
+  assert.match(orsakText({ url: "u", orsak: "x", orsak_kod: "omdirigerad", till: "annan.test" }).en, /redirected outside the website \(annan\.test\)/);
+  for (const kod of ["inte_html", "utanfor_sajten", "adress_olaslig", "natfel", "tog_for_lang_tid", "inte_publik", "for_manga_omdirigeringar"]) {
+    const t = orsakText({ url: "u", orsak: "x", orsak_kod: kod });
+    assert.notEqual(t.sv, t.en, kod);
+    assert.doesNotMatch(t.en, /[åäö]/i, kod);
+  }
+  const gammal = orsakText({ url: "u", orsak: "adressen ligger inte på er webbplats" });
+  assert.equal(gammal.sv, "adressen ligger inte på er webbplats");
+  assert.doesNotMatch(gammal.en, /[åäö]/i);
+  // En okänd kod faller tillbaka som en gammal rad.
+  assert.doesNotMatch(orsakText({ url: "u", orsak: "något nytt", orsak_kod: "nytt" }).en, /[åäö]/i);
+});
+
+test("M3: utfallet av en hämtning av enskilda sidor, klar med antal och fel med skäl; inget för en hel hämtning eller under förloppet", () => {
+  const bas = { id: "s1", webbplats: "https://exempel.test", startad_av: "kund" as const, sidor: 1, lasbara_sidor: 1, forslag: 0, redan_fanns: 0, fel: null, startad_at: "2026-12-06T10:00:00Z", klar_at: "2026-12-06T10:01:00Z", adresser: ["https://exempel.test/priser"] };
+  const klar = sidhamtningUtfall({ ...bas, status: "klar", forslag: 1, utfall: { salj: { fakta: 2, per_slag: { pris: 2 } }, sidor: { lasta: [{ url: "https://exempel.test/priser" }] } } });
+  assert.equal(klar?.fel, false);
+  assert.match(klar!.text.sv, /Hämtningen av sidan är klar/);
+  assert.match(klar!.text.sv, /1 nytt förslag under Förslag, 2 säljfakta\./);
+  assert.match(klar!.text.en, /2 sales facts/);
+  const fel = sidhamtningUtfall({ ...bas, status: "fel", fel: "Hämtningen tog för lång tid och avbröts.", fel_kod: "tiden_ute" });
+  assert.equal(fel?.fel, true);
+  assert.match(fel!.text.en, /took too long/);
+  const tva = sidhamtningUtfall({ ...bas, status: "klar", adresser: ["a", "b"], utfall: { sidor: { lasta: [{ url: "a" }], fel: [{ url: "b", orsak: "HTTP 404", orsak_kod: "http", http_status: 404 }] } } });
+  assert.match(tva!.text.sv, /Hämtningen av 2 sidor är klar/);
+  assert.match(tva!.text.sv, /1 sida gav ingen text/);
+  assert.equal(sidhamtningUtfall({ ...bas, status: "pagar" }), null);
+  assert.equal(sidhamtningUtfall({ ...bas, status: "klar", adresser: [] }), null);
+  assert.equal(sidhamtningUtfall(null), null);
+});
+
+test("S4: efter ett sparat nej om adressen kräver knappen en annan adress; start_fel och tiden_ute får försöka igen", () => {
+  for (const kod of ["annan_webbplats", "inte_egen_webbplats", "adress_olaslig", "webbplats_hittades_inte"]) assert.equal(kraverNyAdress(kod), true, kod);
+  for (const kod of ["start_fel", "tiden_ute", null]) assert.equal(kraverNyAdress(kod), false, String(kod));
+});
+
+test("perSlagText ligger i lib och räknar bara slag med något", () => {
+  assert.equal(perSlagText({ pris: 2, bevis: 0 }, (v) => v.sv), "2 pris och villkor");
+  assert.equal(perSlagText(undefined, (v) => v.sv), "");
 });

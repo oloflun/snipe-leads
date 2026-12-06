@@ -78,7 +78,15 @@ class Hamtare(Protocol):
 
 
 class HamtningsFel(RuntimeError):
-    """Nätverksfel eller timeout. Skiljt från ett HTTP-svar med felkod."""
+    """Nätverksfel eller timeout. Skiljt från ett HTTP-svar med felkod.
+
+    `kod` är den stabila koden ytan skriver texten ur (granskningen av gränssnitten
+    2026-12-06, S5): `natfel`, `tog_for_lang_tid`, `inte_publik`,
+    `for_manga_omdirigeringar` eller `adress_olaslig`. Meningen är för loggen."""
+
+    def __init__(self, meddelande: str, *, kod: str = "natfel") -> None:
+        super().__init__(meddelande)
+        self.kod = kod
 
 
 class TidenUte(HamtningsFel):
@@ -130,7 +138,7 @@ def _las_svar(svar, *, slut: float | None = None, url: str | None = None) -> Sva
         if storlek >= MAX_SVARSBYTES:
             break
         if slut is not None and time.monotonic() >= slut:
-            raise HamtningsFel("sidan tog för lång tid att hämta")
+            raise HamtningsFel("sidan tog för lång tid att hämta", kod="tog_for_lang_tid")
     rått = b"".join(delar)[:MAX_SVARSBYTES]
     kodning = svar.encoding or "utf-8"
     return Svar(
@@ -251,15 +259,15 @@ class PublikHamtare(HttpxHamtare):
             delar = urlparse(url)
             vard = delar.hostname
             if delar.scheme not in ("http", "https") or not vard:
-                raise HamtningsFel("adressen är inte publik")
+                raise HamtningsFel("adressen är inte publik", kod="inte_publik")
             adresser = vardens_adresser(vard)
             if not adresser or not all(self._far_anslutas(a) for a in adresser):
-                raise HamtningsFel("adressen är inte publik")
+                raise HamtningsFel("adressen är inte publik", kod="inte_publik")
             utfall = self._hamta_steg(url, delar, vard, adresser, sidslut)
             if isinstance(utfall, Svar):
                 return utfall
             url = utfall
-        raise HamtningsFel("för många omdirigeringar")
+        raise HamtningsFel("för många omdirigeringar", kod="for_manga_omdirigeringar")
 
     def _hamta_steg(self, url: str, delar, vard: str, adresser: list[str], sidslut: float) -> Svar | str:
         """Ett steg: svaret, eller adressen en omdirigering pekar på."""
@@ -268,12 +276,12 @@ class PublikHamtare(HttpxHamtare):
         try:
             port = delar.port
         except ValueError as fel:
-            raise HamtningsFel("adressen går inte att läsa") from fel
+            raise HamtningsFel("adressen går inte att läsa", kod="adress_olaslig") from fel
         ar_namn = _ip_adress(vard) is None
         try:
             vardnamn = vard.encode("idna").decode("ascii") if ar_namn else vard
         except UnicodeError as fel:
-            raise HamtningsFel("adressen går inte att läsa") from fel
+            raise HamtningsFel("adressen går inte att läsa", kod="adress_olaslig") from fel
         vardhuvud = (f"[{vard}]" if ":" in vard else vardnamn) + (f":{port}" if port else "")
         extensions = {"sni_hostname": vardnamn} if delar.scheme == "https" and ar_namn else {}
         # IPv4 först: det är den väg som alltid finns ut från tjänsten.
@@ -282,7 +290,7 @@ class PublikHamtare(HttpxHamtare):
         for adress in ordnade:
             kvar = sidslut - time.monotonic()
             if kvar <= 0:
-                raise HamtningsFel("sidan tog för lång tid att hämta")
+                raise HamtningsFel("sidan tog för lång tid att hämta", kod="tog_for_lang_tid")
             natplats = (f"[{adress}]" if ":" in adress else adress) + (f":{port}" if port else "")
             mal = urlunparse((delar.scheme, natplats, delar.path or "/", delar.params, delar.query, ""))
             try:
@@ -1084,15 +1092,15 @@ def genomsok(
             resultat.avbruten = "tid"
             break
         except HamtningsFel as fel:
-            resultat.fel.append({"url": url, "orsak": str(fel)})
+            resultat.fel.append({"url": url, "orsak": str(fel), "orsak_kod": fel.kod})
             continue
         if svar.status >= 400:
-            resultat.fel.append({"url": url, "orsak": f"HTTP {svar.status}"})
+            resultat.fel.append({"url": url, "orsak": f"HTTP {svar.status}", "orsak_kod": "http", "http_status": svar.status})
             continue
         # En omdirigering ut ur domänen följs inte: då hade robots.txt och
         # samma-domän-regeln gällt fel sajt.
         if not samma_doman(svar.url, start):
-            resultat.fel.append({"url": url, "orsak": f"omdirigerad utanför domänen ({_vard(svar.url)})"})
+            resultat.fel.append({"url": url, "orsak": f"omdirigerad utanför domänen ({_vard(svar.url)})", "orsak_kod": "omdirigerad", "till": _vard(svar.url)})
             continue
         if "html" not in svar.content_type.lower():
             continue
@@ -2130,10 +2138,10 @@ def hamta_adresser(
         try:
             url = normalisera_adress(adress)
         except ValueError as fel:
-            resultat.fel.append({"url": str(adress)[:300], "orsak": str(fel)})
+            resultat.fel.append({"url": str(adress)[:300], "orsak": str(fel), "orsak_kod": "adress_olaslig"})
             continue
         if not samma_sajt(url, resultat.webbplats):
-            resultat.fel.append({"url": url, "orsak": "adressen ligger inte på er webbplats"})
+            resultat.fel.append({"url": url, "orsak": "adressen ligger inte på er webbplats", "orsak_kod": "utanfor_sajten"})
             continue
         if url in sedda:
             continue
@@ -2158,16 +2166,16 @@ def hamta_adresser(
             resultat.ej_hamtade.append(url)
             continue
         except HamtningsFel as fel:
-            resultat.fel.append({"url": url, "orsak": str(fel)})
+            resultat.fel.append({"url": url, "orsak": str(fel), "orsak_kod": fel.kod})
             continue
         if svar.status >= 400:
-            resultat.fel.append({"url": url, "orsak": f"HTTP {svar.status}"})
+            resultat.fel.append({"url": url, "orsak": f"HTTP {svar.status}", "orsak_kod": "http", "http_status": svar.status})
             continue
         if not samma_sajt(svar.url, resultat.webbplats):
-            resultat.fel.append({"url": url, "orsak": f"omdirigerad utanför webbplatsen ({_vard(svar.url)})"})
+            resultat.fel.append({"url": url, "orsak": f"omdirigerad utanför webbplatsen ({_vard(svar.url)})", "orsak_kod": "omdirigerad", "till": _vard(svar.url)})
             continue
         if "html" not in svar.content_type.lower():
-            resultat.fel.append({"url": url, "orsak": "inte en HTML-sida"})
+            resultat.fel.append({"url": url, "orsak": "inte en HTML-sida", "orsak_kod": "inte_html"})
             continue
         sida = html_till_text(svar.text, url)
         sida.tunn = ar_tunn(svar.text, sida.text)

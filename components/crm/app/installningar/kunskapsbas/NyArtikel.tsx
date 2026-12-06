@@ -60,9 +60,12 @@ export function NyArtikel({
   const [allmant, setAllmant] = useState<Localized | null>(null);
   const [sparar, setSparar] = useState(false);
 
+  // Rubriken luckan föreslår: "Mobil växel: Pris och villkor". Följer slaget så länge kunden inte skrivit en egen.
+  const forslagstitel = (s: Slag) => (salj ? `${salj.produkt ?? text({ sv: "Företaget", en: "The company" })}: ${text(SLAGNAMN[s])}` : "");
+
   useEffect(() => {
     if (!oppen) return;
-    setTitel(salj ? `${salj.produkt ?? text({ sv: "Företaget", en: "The company" })}: ${text(SLAGNAMN[salj.slag])}` : "");
+    setTitel(salj ? forslagstitel(salj.slag) : "");
     setInnehall("");
     setKategori(salj ? "salj" : "ovrigt");
     if (salj) setSlag(salj.slag);
@@ -152,7 +155,12 @@ export function NyArtikel({
                   <Selector
                     label={text({ sv: "Slag", en: "Kind" })}
                     value={slag}
-                    onChange={(v) => v && setSlag(v as Slag)}
+                    onChange={(v) => {
+                      if (!v) return;
+                      const nytt = v as Slag;
+                      if (salj && titel === forslagstitel(slag)) setTitel(forslagstitel(nytt));
+                      setSlag(nytt);
+                    }}
                     options={SLAGEN.map((s) => ({ value: s, label: text(SLAGNAMN[s]) }))}
                     width="100%"
                     isDisabled={!skriv.far || sparar}

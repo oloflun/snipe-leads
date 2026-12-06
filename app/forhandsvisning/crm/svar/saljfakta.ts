@@ -62,11 +62,15 @@ export function saljartiklar(): Artikel[] {
   ];
 }
 
-/** Säljförslag ur en senare hämtning: ett nytt, och ett som ändrar artikeln Mobil växel: Bevis. */
+/**
+ * Säljförslag ur en senare hämtning: ett nytt, och ett som ändrar artikeln Mobil växel: Bevis. Ändringen
+ * har ett nytt citat (30 blev 35 procent), ett som är borta, och en omskriven mening med samma citat
+ * (granskningen S7: den visas som ändrad, med den gamla meningen).
+ */
 export function saljforslag(artiklar: Artikel[]): Forslag[] {
   const gammal = artiklar.find((a) => a.slag === "bevis" && a.produkt === "Mobil växel") ?? null;
   const nyttBevis = [
-    BEVIS_VAXEL[1],
+    { ...BEVIS_VAXEL[1], text: "Exempel: Norrbygg gick från tre växlar till en, och den som är ledig svarar." },
     b("Exempel: Norrbyggs telefonikostnad sjönk med 35 procent första året.", "Telefonikostnaden sjönk med 35 procent första året", "/kundcase/norrbygg")
   ];
   return [
@@ -129,12 +133,12 @@ export function utfallKlar(js: "oppet" | "kredit_slut" = "kredit_slut"): Hamtutf
         { url: `${SAJT}/tjanster`, via: "direkt", lasbar: true },
         { url: `${SAJT}/tjanster/vaxel`, via: "direkt", lasbar: true },
         { url: `${SAJT}/priser`, via: "direkt", lasbar: true },
-        { url: `${SAJT}/kundcase/norrbygg`, via: js === "oppet" ? "javascript" : "direkt", lasbar: true },
+        { url: `${SAJT}/kundcase/norrbygg`, via: js === "oppet" ? "js" : "direkt", lasbar: true },
         { url: `${SAJT}/om-oss`, via: "direkt", lasbar: true },
         { url: `${SAJT}/kundcase`, via: "direkt", lasbar: false }
       ],
       blockerade: [`${SAJT}/kundportal`],
-      fel: [{ url: `${SAJT}/integritetspolicy`, orsak: "HTTP 404" }],
+      fel: [{ url: `${SAJT}/integritetspolicy`, orsak: "HTTP 404", orsak_kod: "http", http_status: 404 }],
       over_sidtaket: [],
       tiden_ute: [],
       over_anropstaket: []

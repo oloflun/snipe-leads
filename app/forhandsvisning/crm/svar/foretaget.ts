@@ -19,7 +19,8 @@
  * ett säljförslag och en ändring. Fler lägen:
  * - `?skanning=startfel` (onboardingens start föll, `fel_kod: start_fel`), `?skanning=senare`
  *   (en senare hämtning med förslag och ett faktum som inte står kvar), `?skanning=fel` bär
- *   `fel_kod: tiden_ute`, och `?skanning=pagar` visar förloppet steg för steg.
+ *   `fel_kod: tiden_ute`, `?skanning=sidfel` är en hämtning av en tillagd sida som föll (utfallet i
+ *   källkortet på Säljfakta), och `?skanning=pagar` visar förloppet steg för steg.
  * - `?js=oppet` (JavaScript-läsningen kördes; standard är `kredit_slut`).
  * - `?skanna=pagar` (starten svarar 202 med `kod: pagar`) och `?skanna=demo` (demonyckelns 403).
  * - `/kb/salj/luckor`, `/kb/kallor` och `POST /kb/salj/produkt` räknas ur samma data.
@@ -254,6 +255,14 @@ function forsta() {
   }
   if (l === "fel") {
     skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.", startad_at: iso(2), klar_at: iso(1.8), profiler, adresser: [], fel_kod: "tiden_ute" };
+    return;
+  }
+  if (l === "sidfel") {
+    // En hämtning av en tillagd sida som föll (granskningen M3: utfallet står i källkortet på Säljfakta).
+    const adresser = ["https://exempelbolaget.test/kundcase/norrbygg"];
+    tillagda = [...adresser];
+    skanning = { id: nyttId("s1000000"), webbplats: "https://exempelbolaget.test", status: "fel", startad_av: "kund", sidor: null, lasbara_sidor: null, forslag: 0, redan_fanns: 0, fel: "Hämtningen tog för lång tid och avbröts. Försök igen om en stund.", startad_at: iso(0.3), klar_at: iso(0.25), profiler, adresser, fel_kod: "tiden_ute" };
+    forslag = [...FORSLAG_EXEMPEL.map((f) => ({ ...f }))];
     return;
   }
   if (l === "startfel") {

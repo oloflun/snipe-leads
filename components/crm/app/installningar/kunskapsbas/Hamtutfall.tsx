@@ -5,10 +5,9 @@ import { ArrowRight } from "lucide-react";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Kallank, kallrad } from "@/components/crm/app/installningar/kunskapsbas/Belagg";
-import { perSlagText } from "@/components/crm/app/installningar/kunskapsbas/Saljfakta";
 import type { Hamtutfall as Utfall } from "@/lib/crm/foretaget";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { jsLagetext, kasseradText, nyaOchAndrade, slagnamn } from "@/lib/crm/saljfakta";
+import { jsLagetext, kasseradText, lastMedJs, nyaOchAndrade, orsakText, perSlagText, slagnamn } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -39,7 +38,7 @@ export function Hamtutfall({ utfall, visaArtiklar }: Readonly<{ utfall: Utfall; 
   const produktvag = `${(vag ?? "").replace(/\/kunskapsbas$/, "/iris")}?flik=saljer`;
   const sidor = utfall.sidor ?? null;
   const lasta = sidor?.lasta ?? [];
-  const medJs = lasta.filter((s) => s.via === "javascript").length;
+  const medJs = lasta.filter((s) => lastMedJs(s.via)).length;
   const olasbara = lasta.filter((s) => s.lasbar === false);
   const fallna = sidor?.fel ?? [];
   const ejLasta = [...(sidor?.blockerade ?? []), ...(sidor?.over_sidtaket ?? []), ...(sidor?.tiden_ute ?? []), ...(sidor?.over_anropstaket ?? [])];
@@ -94,7 +93,7 @@ export function Hamtutfall({ utfall, visaArtiklar }: Readonly<{ utfall: Utfall; 
             {fallna.map((s) => (
               <li key={`f-${s.url}`}>
                 {kallrad(s.url)}
-                {s.orsak ? `: ${s.orsak}` : ""}
+                {`: ${text(orsakText(s))}`}
               </li>
             ))}
             {olasbara.map((s) => (

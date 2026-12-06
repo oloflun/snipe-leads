@@ -41,9 +41,13 @@ type Artikel = {
   created_at?: string;
   /** Exempelbasen i en testarbetsyta. Försvinner när eget innehåll läggs till. */
   is_placeholder?: boolean;
+  /** `webbplats`: säljfakta som hämtningen lade till direkt, ogranskade (P7, KB_SALJ_DIREKT_TILLAGG). */
+  ursprung?: string | null;
 };
 
 const EXEMPEL: Localized = { sv: "Exempel", en: "Example" };
+// Samma märke som det nya gränssnittet (KunskapsbasSektion): också bakom nödbromsen GAMLA_GRANSSNITTET=1.
+const FRAN_WEBBPLATSEN: Localized = { sv: "Från webbplatsen", en: "From the website" };
 
 /**
  * Kategorin som etikett i artikellistan och förslagslistan. Definitionen bor i
@@ -420,11 +424,12 @@ export function KunskapsbasPanel() {
               <Rad key={artikel.id ?? `${artikel.title}-${index}`}>
                 <p className="text-[15px] font-medium">
                   {artikel.title}
-                  {(artikel.category && KATEGORI[artikel.category]) || artikel.is_placeholder ? (
+                  {(artikel.category && KATEGORI[artikel.category]) || artikel.is_placeholder || artikel.ursprung === "webbplats" ? (
                     <span className="ml-2 text-[13px] font-normal text-ink-subtle">
                       {[
                         artikel.category && KATEGORI[artikel.category] ? loc.text(KATEGORI[artikel.category]) : null,
-                        artikel.is_placeholder ? loc.text(EXEMPEL) : null
+                        artikel.is_placeholder ? loc.text(EXEMPEL) : null,
+                        artikel.ursprung === "webbplats" ? loc.text(FRAN_WEBBPLATSEN) : null
                       ]
                         .filter(Boolean)
                         .join(" · ")}

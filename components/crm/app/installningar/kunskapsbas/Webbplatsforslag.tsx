@@ -19,7 +19,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KATEGORI, klartext, skanningsfel, vard, varning } from "@/components/settings/WebbplatsForslag";
 import { CrmFel } from "@/lib/crm/api";
 import { SKANNING_POLL_MS, kb, kbFeltext, type Forslag, type Forslagslage } from "@/lib/crm/foretaget";
-import { feltextForKod, forloppstext, startadeInte } from "@/lib/crm/saljfakta";
+import { feltextForKod, forloppstext, kraverNyAdress, startadeInte } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -271,6 +271,20 @@ export function Webbplatsforslag({
 
   // Ett startförsök som aldrig kom igång (onboardingens, eller ett nej som sparades) är inte en hämtning som föll.
   const startadeEj = skanning?.status === "fel" && startadeInte(skanning.fel_kod);
+  // Ett nej som gällde adressen (granskningen S4): samma adress får samma nej, så knappen kräver en annan.
+  const nyAdress = skanning?.status === "fel" && kraverNyAdress(skanning.fel_kod);
+  function medNyAdress() {
+    const ny = adress.trim();
+    if (!ny || (skanning && vard(ny) === vard(skanning.webbplats))) {
+      setAdressfel({
+        sv: "Samma adress får samma svar. Skriv en annan adress i fältet, till exempel er egen webbplats.",
+        en: "The same address gets the same answer. Enter another address in the field, for example your own website."
+      });
+      document.querySelector<HTMLInputElement>("#kb-webbplats-form input")?.focus();
+      return;
+    }
+    void skanna(ny);
+  }
   const forlopp = forloppstext(skanning?.forlopp);
   const felmening = skanning ? feltextForKod(skanning.fel_kod, skanning.fel ? skanningsfel(skanning.fel) : null) : null;
   const statusmarke = skanning ? (
@@ -348,18 +362,28 @@ export function Webbplatsforslag({
             <span id="kb-webbplats-knapp" className="contents">
               <Button
                 variant={skanning.status === "fel" ? "primary" : "secondary"}
-                label={startadeEj ? text({ sv: "Starta hämtningen", en: "Start the fetch" }) : skanning.status === "fel" ? text({ sv: "Försök igen", en: "Try again" }) : text({ sv: "Läs in igen", en: "Read again" })}
+                label={
+                  nyAdress
+                    ? text({ sv: "Starta med en annan adress", en: "Start with another address" })
+                    : startadeEj
+                      ? text({ sv: "Starta hämtningen", en: "Start the fetch" })
+                      : skanning.status === "fel"
+                        ? text({ sv: "Försök igen", en: "Try again" })
+                        : text({ sv: "Läs in igen", en: "Read again" })
+                }
                 icon={<Icon icon={RotateCcw} size="sm" />}
                 isLoading={startar}
                 isDisabled={!skriv.far}
                 tooltip={
                   skriv.skal ??
-                  text({
-                    sv: "Läser webbplatsen på nytt. Förslag som redan finns eller har avvisats föreslås inte igen.",
-                    en: "Reads the website again. Suggestions that already exist or were dismissed are not suggested again."
-                  })
+                  (nyAdress
+                    ? text({ sv: "Adressen fick ett nej. Skriv en annan adress i fältet och starta med den.", en: "The address was refused. Enter another address in the field and start with it." })
+                    : text({
+                        sv: "Läser webbplatsen på nytt. Förslag som redan finns eller har avvisats föreslås inte igen.",
+                        en: "Reads the website again. Suggestions that already exist or were dismissed are not suggested again."
+                      }))
                 }
-                onClick={() => void skanna(skanning.webbplats)}
+                onClick={() => (nyAdress ? medNyAdress() : void skanna(skanning.webbplats))}
               />
             </span>
           ) : null}

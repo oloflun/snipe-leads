@@ -547,7 +547,13 @@ function Innehall() {
           {artikelvy}
         </>
       ) : flik === "salj" ? (
-        <Saljfakta skanning={skanning?.skanning ?? null} laddaOmSkanning={laddaSkanning} skriv={skriv} artiklarAndrade={() => void hamta()} />
+        <Saljfakta
+          skanning={skanning?.skanning ?? null}
+          laddaOmSkanning={laddaSkanning}
+          skriv={skriv}
+          artiklarAndrade={() => void hamta()}
+          visaArtiklar={() => satt({ flik: null, urval: "webbplats", artikel: null })}
+        />
       ) : (
         <Webbplatsforslag
           skanning={skanning}

@@ -14,12 +14,13 @@ import { Panelkort, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
 import { Kallank } from "@/components/crm/app/installningar/kunskapsbas/Belagg";
+import { Hamtutfall } from "@/components/crm/app/installningar/kunskapsbas/Hamtutfall";
 import { LaggTillSida, startbesked } from "@/components/crm/app/installningar/kunskapsbas/LaggTillSida";
 import { NyArtikel } from "@/components/crm/app/installningar/kunskapsbas/NyArtikel";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { vard } from "@/components/settings/WebbplatsForslag";
+import { skanningsfel, vard } from "@/components/settings/WebbplatsForslag";
 import { kb, kbFeltext, type Kallor, type Lucka, type Luckor, type Skanning, type Sparsvar, type Startsvar } from "@/lib/crm/foretaget";
-import { KROCK, SLAGEN, SLAGNAMN, forloppstext, slagnamn, type Slag } from "@/lib/crm/saljfakta";
+import { KROCK, SLAGEN, SLAGNAMN, forloppstext, lastMedJs, sidhamtningUtfall, type Slag } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -34,7 +35,8 @@ import { useLocale, type Localized } from "@/lib/i18n";
  *   (`fakta_utan_produkt`) kan flyttas till en produkt eller till hela företaget.
  * - **Källorna**: sidorna faktan kommer ifrån, med Hämta om per källa och Lägg
  *   till sida. Hämtningen som pågår står överst i kortet med sitt förlopp, och
- *   utfallet står kvar efter en omladdning (backenden sparar hämtningen).
+ *   när den är klar eller har fallit står dess utfall där, läst ur hämtningens
+ *   rad hos servern, så att det står kvar efter en omladdning (granskningen M3).
  *
  * Planen lägger luckorna på produktens flik Översikt (P6). Den finns inte på
  * den här grenen; `Luckkort` är byggt så att P6 kan lyfta in det som det är.
@@ -43,13 +45,16 @@ export function Saljfakta({
   skanning,
   laddaOmSkanning,
   skriv,
-  artiklarAndrade
+  artiklarAndrade,
+  visaArtiklar
 }: Readonly<{
   skanning: Skanning | null;
   laddaOmSkanning: () => Promise<void>;
   skriv: Skrivratt;
   /** En artikel skrevs eller flyttades: artikellistan hämtas om. */
   artiklarAndrade: () => void;
+  /** Till artiklarna från webbplatsen (utfallets länk, som under Förslag). */
+  visaArtiklar: () => void;
 }>) {
   const { text } = useLocale();
   const [luckor, setLuckor] = useState<Luckor | null>(null);
@@ -58,16 +63,22 @@ export function Saljfakta({
   const [sida, setSida] = useState<{ lucka: Localized | null } | null>(null);
   const [skrivSjalv, setSkrivSjalv] = useState<{ produkt: string | null; slag: Slag } | null>(null);
   const [utfall, setUtfall] = useState<{ text: Localized; fel: boolean } | null>(null);
-  const [kallutfall, setKallutfall] = useState<{ text: Localized; fel: boolean } | null>(null);
+  // Startbeskedet, med hämtningen som var den senaste när det gavs: när servern har en nyare (eller
+  // samma har slutat) står hämtningens utfall i stället (granskningen M3).
+  const [kallutfall, setKallutfall] = useState<{ text: Localized; fel: boolean; fore: string | null } | null>(null);
 
+  // Svar i fel ordning: bara det senaste anropets svar (och fel) räknas (granskningen, småsak).
+  const anrop = useRef(0);
   const hamta = useCallback(async () => {
+    const nr = ++anrop.current;
     try {
       const [l, k] = await Promise.all([kb.luckor(), kb.kallor()]);
+      if (nr !== anrop.current) return;
       setLuckor(l);
       setKallor(k);
       setFel(null);
     } catch (orsak) {
-      setFel(orsak);
+      if (nr === anrop.current) setFel(orsak);
     }
   }, []);
 
@@ -86,9 +97,11 @@ export function Saljfakta({
   const webbvard = kallor?.webbplats ? vard(kallor.webbplats) : skanning ? vard(skanning.webbplats) : null;
 
   function efterStart(svar: Startsvar, antal: number | null) {
-    setKallutfall(startbesked(svar, antal));
+    setKallutfall({ ...startbesked(svar, antal), fore: skanning?.id ?? null });
     void laddaOmSkanning();
   }
+  // Startbeskedet gäller tills servern visar den nya hämtningen som pågående eller slutad. Ett nej står kvar.
+  const visatBesked = kallutfall && (kallutfall.fel || skanning?.status === "pagar" || (skanning?.id ?? null) === kallutfall.fore) ? kallutfall : null;
 
   if (!luckor && fel) {
     return (
@@ -108,8 +121,10 @@ export function Saljfakta({
 
   return (
     <div className="flex flex-col gap-4 pt-2">
+      {fel ? <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} /> : null}
       <Luckkort
         luckor={luckor}
+        kallor={kallor}
         skriv={skriv}
         utfall={utfall}
         laggTillSida={(lucka) => setSida({ lucka })}
@@ -126,10 +141,11 @@ export function Saljfakta({
         kallor={kallor}
         skanning={skanning}
         skriv={skriv}
-        utfall={kallutfall}
+        utfall={visatBesked}
+        visaArtiklar={visaArtiklar}
         laggTillSida={() => setSida({ lucka: null })}
         startad={efterStart}
-        fel={(t) => setKallutfall({ text: t, fel: true })}
+        fel={(t) => setKallutfall({ text: t, fel: true, fore: skanning?.id ?? null })}
       />
       <LaggTillSida oppen={sida != null} lucka={sida?.lucka} vard={webbvard} skriv={skriv} stang={() => setSida(null)} startad={(svar, n) => efterStart(svar, n)} />
       <NyArtikel
@@ -165,6 +181,7 @@ function Slagmarke({ lucka, slag }: Readonly<{ lucka: Lucka; slag: Slag }>) {
  */
 export function Luckkort({
   luckor,
+  kallor,
   skriv,
   utfall,
   laggTillSida,
@@ -172,6 +189,8 @@ export function Luckkort({
   flyttad
 }: Readonly<{
   luckor: Luckor;
+  /** Källorna, för taket på egna sidor (Lägg till sida stängs vid taket, som i källkortet). */
+  kallor?: Pick<Kallor, "tillagda" | "tillagda_tak"> | null;
   skriv: Skrivratt;
   utfall: { text: Localized; fel: boolean } | null;
   laggTillSida: (lucka: Localized) => void;
@@ -185,6 +204,10 @@ export function Luckkort({
   const rader: Lucka[] = [luckor.foretaget, ...luckor.produkter];
   const egna = luckor.produkter.filter((p) => p.kand).map((p) => p.produkt as string);
   const luckorTotalt = rader.filter((r) => r.kand).reduce((s, r) => s + r.saknas.length, 0);
+  const vidTaket: Localized | null =
+    kallor && kallor.tillagda >= kallor.tillagda_tak
+      ? { sv: `Ni har lagt till ${kallor.tillagda_tak} sidor, som är taket.`, en: `You have added ${kallor.tillagda_tak} pages, which is the limit.` }
+      : null;
 
   return (
     <Panelkort
@@ -209,7 +232,7 @@ export function Luckkort({
         <Utfallsrad utfall={utfall} />
         <ul className="flex flex-col" aria-labelledby="kb-luckor-rubrik">
           {rader.map((r) => (
-            <Luckrad key={r.produkt ?? ""} r={r} skriv={skriv} laggTillSida={laggTillSida} skrivSjalv={skrivSjalv} produktvag={produktvag} />
+            <Luckrad key={r.produkt ?? ""} r={r} skriv={skriv} vidTaket={vidTaket} laggTillSida={laggTillSida} skrivSjalv={skrivSjalv} produktvag={produktvag} />
           ))}
         </ul>
         {luckor.fakta_utan_produkt.length > 0 ? (
@@ -238,12 +261,14 @@ export function Luckkort({
 function Luckrad({
   r,
   skriv,
+  vidTaket,
   laggTillSida,
   skrivSjalv,
   produktvag
 }: Readonly<{
   r: Lucka;
   skriv: Skrivratt;
+  vidTaket: Localized | null;
   laggTillSida: (lucka: Localized) => void;
   skrivSjalv: (produkt: string | null, slag: Slag) => void;
   produktvag: string;
@@ -288,8 +313,8 @@ function Luckrad({
             label={text({ sv: "Lägg till sida", en: "Add page" })}
             aria-label={text({ sv: `Lägg till sida för ${namn}`, en: `Add page for ${namn}` })}
             icon={<Icon icon={FilePlus2} size="sm" />}
-            isDisabled={!skriv.far}
-            tooltip={skriv.skal ?? undefined}
+            isDisabled={!skriv.far || vidTaket != null}
+            tooltip={skriv.skal ?? (vidTaket ? text(vidTaket) : undefined)}
             onClick={() => laggTillSida(luckText)}
           />
           <Button
@@ -329,7 +354,10 @@ function Flyttrad({
   flyttad: (text: Localized, fel: boolean) => void;
 }>) {
   const { text } = useLocale();
-  const [till, setTill] = useState<string>(egna[0] ?? HELA);
+  const [valt, setTill] = useState<string>(egna[0] ?? HELA);
+  // Produktlistan kan ändras medan raden står (en produkt döps om eller tas bort): ett mål som inte
+  // längre finns byts mot det första som finns, så att flytten aldrig går till ett försvunnet namn.
+  const till = valt === HELA || egna.includes(valt) ? valt : (egna[0] ?? HELA);
   const [flyttar, setFlyttar] = useState(false);
   const antal = [
     artiklar === 1 ? text({ sv: "1 artikel", en: "1 article" }) : artiklar ? text({ sv: `${artiklar} artiklar`, en: `${artiklar} articles` }) : null,
@@ -415,6 +443,7 @@ function Kallkort({
   skanning,
   skriv,
   utfall,
+  visaArtiklar,
   laggTillSida,
   startad,
   fel
@@ -423,6 +452,7 @@ function Kallkort({
   skanning: Skanning | null;
   skriv: Skrivratt;
   utfall: { text: Localized; fel: boolean } | null;
+  visaArtiklar: () => void;
   laggTillSida: () => void;
   startad: (svar: Startsvar, antal: number | null) => void;
   fel: (t: Localized) => void;
@@ -434,6 +464,8 @@ function Kallkort({
   const pagar = skanning?.status === "pagar";
   const iHamtning = new Set(pagar ? (skanning?.adresser ?? []) : []);
   const f = forloppstext(skanning?.forlopp);
+  // Den senaste hämtningen av enskilda sidor, klar eller fallen: dess utfall ur serverns rad (M3).
+  const sidutfall = sidhamtningUtfall(skanning, skanning?.fel ? skanningsfel(skanning.fel) : null);
 
   async function hamtaOm(url: string) {
     if (!skriv.far || hamtar) return;
@@ -485,6 +517,17 @@ function Kallkort({
           </div>
         ) : null}
         <Utfallsrad utfall={utfall} />
+        {sidutfall && skanning && !utfall ? (
+          <div className="flex flex-col gap-2" role="status">
+            <p className={`max-w-[75ch] text-[0.875rem] leading-6 ${sidutfall.fel ? "text-danger" : "text-ink2"}`}>
+              {text(sidutfall.text)}{" "}
+              <span className="text-[0.8125rem] text-ink-muted">
+                <Timestamp value={skanning.klar_at ?? skanning.startad_at} format="relative" />
+              </span>
+            </p>
+            {skanning.status === "klar" && skanning.utfall ? <Hamtutfall utfall={skanning.utfall} visaArtiklar={visaArtiklar} /> : null}
+          </div>
+        ) : null}
         {kallor.kallor.length === 0 ? (
           <p className="text-[0.875rem] text-ink-muted">{text({ sv: "Ingen källa ännu. Läs in webbplatsen under Förslag, eller lägg till en sida.", en: "No source yet. Read the website under Suggestions, or add a page." })}</p>
         ) : (
@@ -503,7 +546,7 @@ function Kallkort({
                     <span className="flex min-w-0 flex-wrap items-center gap-2">
                       <Kallank url={k.url} prefix={false} />
                       {k.tillagd_av_kund ? <Badge variant="blue" label={text({ sv: "Tillagd av er", en: "Added by you" })} /> : null}
-                      {k.via === "javascript" ? <Badge variant="neutral" label={text({ sv: "Läst med JavaScript", en: "Read with JavaScript" })} /> : null}
+                      {lastMedJs(k.via) ? <Badge variant="neutral" label={text({ sv: "Läst med JavaScript", en: "Read with JavaScript" })} /> : null}
                       {k.lasbar === false ? <Badge variant="red" label={text({ sv: "Ingen läsbar text", en: "No readable text" })} /> : null}
                     </span>
                     <span className="text-[0.8125rem] text-ink-muted">
@@ -525,7 +568,7 @@ function Kallkort({
                       size="sm"
                       variant="ghost"
                       label={text({ sv: "Hämta om", en: "Fetch again" })}
-                      aria-label={text({ sv: `Hämta om ${k.url}`, en: `Fetch ${k.url} again` })}
+                      aria-label={text({ sv: `Hämta om: ${k.url}`, en: `Fetch again: ${k.url}` })}
                       icon={<Icon icon={RotateCcw} size="sm" />}
                       isLoading={hamtar === k.url}
                       isDisabled={!skriv.far || pagar || (hamtar != null && hamtar !== k.url)}
@@ -547,13 +590,4 @@ function Kallkort({
       </div>
     </Panelkort>
   );
-}
-
-/** Antalet säljfakta per slag i en rad, för utfallet ("4 vad ni säljer, 2 för vem"). */
-export function perSlagText(perSlag: Record<string, number> | undefined, text: (v: Localized) => string): string {
-  if (!perSlag) return "";
-  return Object.entries(perSlag)
-    .filter(([, n]) => n > 0)
-    .map(([s, n]) => `${n} ${text(slagnamn(s) ?? { sv: s, en: s }).toLocaleLowerCase()}`)
-    .join(", ");
 }
