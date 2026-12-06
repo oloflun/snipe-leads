@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, CalendarClock, CalendarX2, Clock, ExternalLink, Globe, Tag, Trash2, type LucideIcon } from "lucide-react";
+import { BookOpen, Boxes, CalendarClock, CalendarX2, Clock, ExternalLink, Globe, Layers, Tag, Trash2, type LucideIcon } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
@@ -12,7 +12,9 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Objektikon, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { KATEGORI, vard } from "@/components/settings/WebbplatsForslag";
 import { dagtext, idagLokalt } from "@/lib/crm/api";
-import type { Artikel } from "@/lib/crm/foretaget";
+import { Belagglista } from "@/components/crm/app/installningar/kunskapsbas/Belagg";
+import { arOgranskad, type Artikel } from "@/lib/crm/foretaget";
+import { slagnamn } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 const ETIKETT_BRED = { position: "start" as const, width: 150 };
@@ -30,6 +32,12 @@ export const harGattUt = (a: Pick<Artikel, "giltig_till">) => a.giltig_till != n
  *
  * Ingen Ändra: backenden har ingen väg att ändra en artikel (bara lägga till och
  * ta bort), så en ändring är en ny artikel och den gamla borttagen.
+ *
+ * Säljfakta (P7) bär också slag, produkt och belägg: varje faktum med sitt
+ * citat ur sidan. En artikel med märket "från webbplatsen" (`ursprung:
+ * webbplats`) lades till direkt ur onboardingens hämtning utan att kunden
+ * granskat den; panelen säger det och Ta bort står i foten (p7.md, kravet för
+ * att `KB_SALJ_DIREKT_TILLAGG` får stå på).
  */
 export function ArtikelPanel({
   artikel,
@@ -42,6 +50,9 @@ export function ArtikelPanel({
   const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
   const kategori = artikel?.category ? KATEGORI[artikel.category] : undefined;
   const utgangen = artikel ? harGattUt(artikel) : false;
+  const ogranskad = artikel ? arOgranskad(artikel) : false;
+  const slag = slagnamn(artikel?.slag);
+  const belagg = artikel?.belagg ?? [];
   const tecken = (artikel?.content.length ?? 0).toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
@@ -63,6 +74,7 @@ export function ArtikelPanel({
                 <span className="mt-1 inline-flex flex-wrap items-center gap-2">
                   {kategori ? <Badge variant="neutral" label={text(kategori)} /> : null}
                   {artikel.is_placeholder ? <Badge variant="yellow" label={text({ sv: "Exempel", en: "Example" })} /> : null}
+                  {ogranskad ? <Badge variant="blue" label={text({ sv: "Från webbplatsen", en: "From the website" })} /> : null}
                   {utgangen ? <Badge variant="red" label={text({ sv: "Har slutat gälla", en: "No longer valid" })} /> : null}
                 </span>
               ) : undefined
@@ -78,6 +90,8 @@ export function ArtikelPanel({
                   <div className="flex flex-col gap-6">
                     <MetadataList title={text({ sv: "Artikel", en: "Article" })} label={ETIKETT}>
                       {rad({ sv: "Kategori", en: "Category" }, Tag, kategori ? text(kategori) : (artikel.category ?? null))}
+                      {slag ? rad({ sv: "Slag", en: "Kind" }, Layers, text(slag)) : null}
+                      {slag ? rad({ sv: "Gäller", en: "Applies to" }, Boxes, artikel.produkt ?? text({ sv: "Hela företaget", en: "The whole company" })) : null}
                       {rad(
                         { sv: "Källa", en: "Source" },
                         Globe,
@@ -112,6 +126,26 @@ export function ArtikelPanel({
                       )}
                       {artikel.created_at ? rad({ sv: "Tillagd", en: "Added" }, Clock, <Timestamp value={artikel.created_at} format="relative" />) : null}
                     </MetadataList>
+                    {ogranskad ? (
+                      <p className="text-[0.875rem] leading-6 text-ink2">
+                        {text({
+                          sv: "Lades till direkt ur er webbplats när ni kom igång, utan att någon granskat den. Iris får den märkt som ogranskad, och supportagenten söker inte i den. Stämmer något inte: ta bort artikeln. Godkänner ni senare en ändring av den räknas den som granskad.",
+                          en: "Added directly from your website when you got started, without anyone reviewing it. Iris gets it marked as unreviewed, and the support agent does not search it. If something is wrong: delete the article. If you later approve a change to it, it counts as reviewed."
+                        })}
+                      </p>
+                    ) : artikel.ursprung === "forslag" ? (
+                      <p className="text-[0.875rem] leading-6 text-ink-muted">
+                        {text({ sv: "Ett förslag ur er webbplats som ni lagt till.", en: "A suggestion from your website that you added." })}
+                      </p>
+                    ) : null}
+                    {belagg.length > 0 ? (
+                      <section aria-labelledby="kb-artikel-belagg" className="flex flex-col gap-2">
+                        <h3 id="kb-artikel-belagg" className="font-sans text-[0.875rem] font-semibold tracking-normal text-ink">
+                          {belagg.length === 1 ? text({ sv: "Faktan och citatet ur sidan", en: "The fact and the quote from the page" }) : text({ sv: `${belagg.length} fakta och citaten ur sidorna`, en: `${belagg.length} facts and the quotes from the pages` })}
+                        </h3>
+                        <Belagglista belagg={belagg} />
+                      </section>
+                    ) : null}
                     {artikel.is_placeholder ? (
                       <p className="text-[0.875rem] leading-6 text-ink-muted">
                         {text({
