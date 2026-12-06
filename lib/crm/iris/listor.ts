@@ -25,6 +25,7 @@
  */
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
+import type { Kontaktspar } from "@/lib/crm/iris/kontaktspar";
 import type { Locale, Localized } from "@/lib/i18n";
 import type { Utkastfalt } from "@/lib/leads/utkast";
 
@@ -116,6 +117,8 @@ export type Listrad = {
   utkast_status?: Utkastfalt | null;
   avtalsslut?: string | null;
   extra?: Record<string, string | number | null> | null;
+  /** P8: efterkontrollens spår på listspårets rader (ringlistan, ej kvalificerade). Bär aldrig webbplatsbedömningen. */
+  kontaktspar?: Kontaktspar | null;
 };
 
 // ---------------------------------------------------------------------------
