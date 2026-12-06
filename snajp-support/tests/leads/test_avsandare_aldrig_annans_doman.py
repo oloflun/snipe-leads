@@ -57,8 +57,8 @@ async def _kund_a_med_inkorg(monkeypatch, adress: str):
     get_settings.cache_clear()
     storage = MemoryStorage()
     item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
-    storage.tenants[TENANT].update({"slug": "kund-a", "active": True, "kraver_avtal": False, "mejlval": "inkorg"})
-    storage.tenants[B] = {"id": B, "slug": "kund-b", "name": "Bolaget B AB", "active": True, "mejlval": "snajp_adress"}
+    storage.tenants[TENANT].update({"slug": "kund-a", "name": "Kund A", "active": True, "kraver_avtal": False, "mejlval": "inkorg"})
+    storage.tenants[B] = {"id": B, "slug": "kund-b", "name": "Kund B", "active": True, "mejlval": "snajp_adress"}
     assert (await avsandare.sakra_snajp_adress(storage, B))["adress"] == "kund-b@utskick.test"
     await storage.upsert_mailbox(TENANT, provider="imap", address=adress, syfte="leads")
     return storage, {"id": item_id, "thread_id": thread_id}

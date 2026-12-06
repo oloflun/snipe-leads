@@ -355,7 +355,7 @@ async def test_snajp_adressen_skapas_med_kontot_och_vagen_ar_monterad():
             })).json()
             storage = hela.state.storage
             assert [(r["slag"], r["adress"]) for r in await storage.list_avsandare(kropp["tenant_id"])] == [
-                ("snajp", f"kund-mejl0001@{DOMAN}")
+                ("snajp", f"mejlbolaget@{DOMAN}")
             ]
             storage.tenants[kropp["tenant_id"]]["mejlval"] = None
             kund = {"X-API-Key": kropp["api_key"]}
