@@ -193,7 +193,7 @@ KRAV: dict[str, Kravdata] = {
         Kravdata(
             "avsandare", KRAV_SLAG, ALLA,
             ("Avsändaren", "The sender"),
-            ("Gör klart avsändaren", "Finish the sender"),
+            ("Gör klart avsändaren", "Finish setting up the sender"),
             "mejl", ankare="mejl-satt", atgardas_av="agare", falt="avsandare",
         ),
         Kravdata(

@@ -88,7 +88,7 @@ function Ruta({ o, satt, bas }: Readonly<{ o: Mejloversikt; satt: (o: Mejloversi
     visaToast({
       body: fran
         ? text({ sv: `Sparat. Era mejl går från ${fran}.`, en: `Saved. Your emails go from ${fran}.` })
-        : text({ sv: "Sparat. Gör klart sättet under Inställningar, Mejl, så går mejlen ut.", en: "Saved. Finish the way under Settings, Email, and the emails go out." }),
+        : text({ sv: "Sparat. Gör klart sättet under Inställningar, Mejl, så går mejlen ut.", en: "Saved. Finish setting it up under Settings, Email, and the emails will go out." }),
       uniqueID: "crm-mejlval-sparat"
     });
     // Nästa steg för inkorgen och domänen står på sidan Mejl. Snajp-adressen är klar direkt.

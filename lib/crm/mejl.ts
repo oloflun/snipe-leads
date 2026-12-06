@@ -444,15 +444,26 @@ export function domanfel(v: { doman: string; lokaldel: string; svar: string }): 
   return fel;
 }
 
-/** Domänen som kunden menade: utan protokoll, `www.`, snedstreck och @. */
+/**
+ * Domänen som kunden menade: utan protokoll, `www.`, snedstreck och @, och med
+ * å, ä och ö i den form DNS och leverantören läser (punycode, `xn--`). Förut
+ * fick en sådan domän beskedet "utan https och utan @", som inte var felet
+ * (granskningen av P2 2026-12-05, småsak).
+ */
 export function rensadDoman(text: string): string {
-  return text
+  const ren = text
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/^www\./, "")
     .replace(/^@/, "")
     .replace(/\/.*$/, "");
+  if (![...ren].some((t) => t.charCodeAt(0) > 127)) return ren;
+  try {
+    return new URL(`http://${ren}`).hostname;
+  } catch {
+    return ren;
+  }
 }
 
 // ---------------------------------------------------------------------------

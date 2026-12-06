@@ -205,7 +205,9 @@ export function sektionForVag(delar: readonly string[]): Installningssektion | u
  * ankaret där den gamla sektionens innehåll står. Null för en adress som inte bytt.
  */
 export function sektionsalias(delar: readonly string[]): { nyckel: string; ankare: string } | null {
-  return SEKTIONSALIAS[delar.join("/")] ?? null;
+  // Object.hasOwn: `constructor` och `toString` står i varje objekts prototyp (granskningen av P2, småsak).
+  const nyckel = delar.join("/");
+  return Object.hasOwn(SEKTIONSALIAS, nyckel) ? SEKTIONSALIAS[nyckel] : null;
 }
 
 /** Sektionen som öppnas på `/dashboard/installningar` utan sektion, som `/settings` öppnar Företaget i dag. */

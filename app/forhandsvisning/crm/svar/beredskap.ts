@@ -73,7 +73,7 @@ function mejlkrav(ko: boolean): Krav[] {
   const i = o.idag;
   const atgard = {
     mejlval: { etikett: L("Välj hur ni skickar", "Choose how you send"), ...TILL_SATT },
-    avsandare: { etikett: L("Gör klart avsändaren", "Finish the sender"), ...TILL_SATT },
+    avsandare: { etikett: L("Gör klart avsändaren", "Finish setting up the sender"), ...TILL_SATT },
     svarsvag: { etikett: L("Ange vart svaren går", "Set where replies go"), sektion: "mejl", flik: null, ankare: "mejl-svar" }
   };
   const rubrik = {

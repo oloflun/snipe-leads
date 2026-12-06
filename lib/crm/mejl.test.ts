@@ -381,3 +381,23 @@ test("rutan prövar igen efter ett fel, och autopilotfrågan väntar tills valet
   const ram = readFileSync(new URL("../../components/crm/app/CrmRam.tsx", import.meta.url), "utf8");
   assert.match(ram, /mejlruta === "stangd" \? <AutopilotForslag/);
 });
+
+// Granskningen av P2 2026-12-05, småsak: aliaset slogs upp i ett vanligt
+// objekt, och /installningar/constructor ledde till "undefined#undefined".
+test("aliaset läser bara sina egna nycklar, aldrig objektets prototyp", () => {
+  for (const nyckel of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+    assert.equal(sektionsalias([nyckel]), null, nyckel);
+  }
+  assert.deepEqual(sektionsalias(["inkorgar"]), { nyckel: "mejl", ankare: "mejl-inkorgar" });
+});
+
+// Granskningen av P2 2026-12-05, småsak: en domän med å, ä eller ö fick
+// beskedet "utan https och utan @", som inte var felet. Domänen skickas nu i
+// den form DNS och leverantören läser (punycode), och backendens mönster tar den.
+test("en domän med å, ä eller ö går igenom som punycode", () => {
+  assert.equal(rensadDoman("Åkeri.se"), "xn--keri-poa.se");
+  assert.equal(rensadDoman("https://www.Bolaget.se/om"), "bolaget.se");
+  const fel = domanfel({ doman: "åkeri.se", lokaldel: "hej", svar: "svar@åkeri.se" });
+  assert.equal(fel.doman, undefined);
+  assert.ok(domanfel({ doman: "inte en domän", lokaldel: "hej", svar: "svar@bolaget.se" }).doman);
+});

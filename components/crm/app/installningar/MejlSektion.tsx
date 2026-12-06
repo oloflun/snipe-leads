@@ -110,7 +110,7 @@ export function MejlSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
 /** Var på sidan varje hinder åtgärdas. */
 const HINDERVAG: Record<"mejlval" | "saknas" | "svarsvag", { etikett: Localized; ankare: string }> = {
   mejlval: { etikett: { sv: "Välj hur ni skickar", en: "Choose how you send" }, ankare: "mejl-satt" },
-  saknas: { etikett: { sv: "Gör klart avsändaren", en: "Finish the sender" }, ankare: "mejl-satt" },
+  saknas: { etikett: { sv: "Gör klart avsändaren", en: "Finish setting up the sender" }, ankare: "mejl-satt" },
   svarsvag: { etikett: { sv: "Ange vart svaren går", en: "Set where replies go" }, ankare: "mejl-svar" }
 };
 
@@ -188,7 +188,7 @@ function SattKort({
     setUtfall({
       text: ny.idag.fran_adress
         ? { sv: `Sparat. Mejlen går från ${ny.idag.fran_adress}.`, en: `Saved. The emails go from ${ny.idag.fran_adress}.` }
-        : { sv: "Sparat. Gör klart sättet nedan, så går mejlen ut.", en: "Saved. Finish the way below, and the emails go out." },
+        : { sv: "Sparat. Gör klart sättet nedan, så går mejlen ut.", en: "Saved. Finish setting it up below, and the emails will go out." },
       fel: false,
       fran: ny.idag.fran_adress
     });
@@ -259,7 +259,7 @@ const NAMN_MAX = 120;
 const NAMN_FEL: Localized = { sv: `Namnet får vara högst ${NAMN_MAX} tecken.`, en: `The name can be at most ${NAMN_MAX} characters.` };
 
 const SLAGNAMN: Record<Avsandare["slag"], Localized> = {
-  egen: { sv: "Egen domän", en: "Own domain" },
+  egen: { sv: "Egen domän", en: "Custom domain" },
   inkorg: { sv: "Kopplad inkorg", en: "Connected mailbox" },
   snajp: { sv: "Snajp-adress", en: "Snajp address" }
 };

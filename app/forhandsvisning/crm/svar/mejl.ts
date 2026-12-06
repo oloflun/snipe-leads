@@ -9,7 +9,9 @@
  *   saknar adress, 409 `snajp_adress_saknas` när Snajp-adresser inte går att välja.
  * - `PUT /mejl/avsandare/{id}` `{ namn?, svarslage?, vidare_till?, standard? }` → översikten.
  * - `GET /sending-domain` → `{ domain }`; `POST /sending-domain` → domänen med DNS-rader;
- *   `POST /sending-domain/verify` → läget `pending`, och vid nästa kontroll `verified`.
+ *   `POST /sending-domain/verify` → läget `pending`. Det blir aldrig `verified` av ett tryck till: DNS
+ *   slår inte igenom på sekunder, och förhandsvisningen ska inte lova det (granskningen av P2,
+ *   småsak). Det kontrollerade läget visas med `?mejl=doman-klar`.
  *
  * Vem som får skriva är proxyns sak i appen (lib/crm/mejl.ts: `mejlsparr`); här svarar
  * `?roll=saljare` 403 `bara_agare` och `?besok=1` 403 `kundbesok`, som de gör där.
@@ -256,13 +258,14 @@ function laggTillDoman(kropp: Record<string, unknown>): Response {
   return json(t.doman);
 }
 
-/** Första kontrollen startar den (`pending`), nästa hittar raderna: som när DNS hunnit slå igenom. */
+/** Kontrollen startar (`pending`) och står kvar där: raderna hittas inte på några sekunder. */
 function kontrollera(): Response {
   const t = data();
   if (!t.doman) return json({ detail: { kod: "ingen_doman", code: "ingen_doman", message: "Ingen egen domän är tillagd än.", meddelande: "Ingen egen domän är tillagd än.", message_en: "No custom domain has been added yet." } }, 404);
   t.kontroller += 1;
-  const klar = t.kontroller >= 2;
-  t.doman = { ...t.doman, status: klar ? "verified" : "pending", dns_records: dnsrader(t.doman.sending_domain, klar) };
+  // En redan kontrollerad domän (`?mejl=doman-klar`) behåller sitt läge, som i backenden.
+  if (t.doman.status === "verified") return json(t.doman);
+  t.doman = { ...t.doman, status: "pending", dns_records: dnsrader(t.doman.sending_domain, false) };
   return json(t.doman);
 }
 
