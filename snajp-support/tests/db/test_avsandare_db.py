@@ -156,7 +156,7 @@ async def test_avsandarna_ar_kundens_egna_och_lagren_svarar_lika():
             p = await minne.create_prospect(tid, company_name="Exempelbolaget AB", contact_email=f"vd@{tid[:8]}.test")
             tradar.append((await minne.ensure_outreach_thread(tid, prospect_id=p["id"]))["id"])
         i_minnet = await _foljd(minne, ma, mb, tradar[0], tradar[1], f"{a.hex[:8]}.test")
-        assert pg == i_minnet
+        assert pg == i_minnet, ("pg", pg[17], "minne", i_minnet[17])
 
         # Radspärren själv, utan lagrets hjälp: approllen med kund B:s skop ser inget av A:s.
         async with pool.acquire() as conn:
