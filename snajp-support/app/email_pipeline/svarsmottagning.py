@@ -197,16 +197,18 @@ def fran_styrkt(mejl: InboundEmail) -> bool:
     return False
 
 
+#: Märket i Message-ID på Snajps kopior. Ett autosvar på kopian bär det i
+#: In-Reply-To (imap.ar_snajp_markt läser det).
+KOPIEMARKE = "snajp-kopia-"
+
+
 def ar_snajps_eget(mejl: InboundEmail) -> bool:
-    """Är mejlet Snajps eget: en kopia eller notis (processor.ar_snajp_notis),
-    eller avsänt från Snajps avsändar- eller svarsdomän? Prospektens svar kommer
-    från deras egna adresser, aldrig därifrån."""
-    if processor.ar_snajp_notis(mejl.subject, mejl.body_text):
-        return True
-    fran = str(mejl.from_email or "").strip().lower()
-    doman = fran.rsplit("@", 1)[-1] if "@" in fran else ""
-    egna = {d.lower() for d in (avsandarval.avsandardoman(), avsandarval.svarsdoman()) if d}
-    return bool(doman) and doman in egna
+    """Är mejlet Snajps eget: det bär Snajps märke (huvudet eller kopians
+    Message-ID, `InboundEmail.snajp_markt`), eller kopians eller en notis text
+    (processor.ar_snajp_notis; en vidarebefordringsregel tappar huvudena).
+    From-raden läses inte: den går att förfalska (andra rättningsrundan av P2
+    2026-12-06)."""
+    return bool(mejl.snajp_markt) or processor.ar_snajp_notis(mejl.subject, mejl.body_text)
 
 
 async def _svar(storage: Any, mejl: InboundEmail, tenant_id: str, thread_id: str, provider: Any) -> dict[str, Any]:
@@ -389,7 +391,12 @@ async def _skicka_vidare(
         if "headers" in params or har_kwargs:
             from ..notifications.kundnotis import NOTISHEADER
 
-            extra["headers"] = {"Auto-Submitted": "auto-generated", NOTISHEADER: "svar"}
+            doman = avsandarval.svarsdoman() or avsandarval.avsandardoman() or "snajp.invalid"
+            extra["headers"] = {
+                "Auto-Submitted": "auto-generated", NOTISHEADER: "svar",
+                # Märket ett autosvar på kopian bär i In-Reply-To (slingskyddet).
+                "Message-ID": f"<{KOPIEMARKE}{uuid.uuid4().hex}@{doman}>",
+            }
         await asyncio.wait_for(provider.send(to=till, subject=amne, body=text, **extra), timeout=_TIDSTAK_SEKUNDER)
         return True
     except Exception as fel:  # noqa: BLE001 — kopian får aldrig tappa svaret

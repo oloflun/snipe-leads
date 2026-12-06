@@ -301,6 +301,20 @@ def _fetch_sync(
     return emails
 
 
+#: Märket i Message-ID på Snajps kopior (svarsmottagning._skicka_vidare). Samma
+#: text som svarsmottagning.KOPIEMARKE; ett test låser att de är lika.
+KOPIEMARKE = "snajp-kopia-"
+
+
+def ar_snajp_markt(message: email.message.Message) -> bool:
+    """Bär mejlet Snajps eget märke? Huvudet X-Snajp-Notis (kundnotis.NOTISHEADER),
+    eller kopians Message-ID-märke i In-Reply-To eller References."""
+    if message.get("X-Snajp-Notis") is not None:
+        return True
+    referenser = " ".join(str(v) for namn in ("In-Reply-To", "References") for v in (message.get_all(namn) or []))
+    return f"<{KOPIEMARKE}" in referenser
+
+
 def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
     """Ett hämtat mejl som `InboundEmail`. Kastar när mejlet inte går att läsa."""
     message = email.message_from_bytes(msg_data[0][1])
@@ -329,6 +343,7 @@ def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
         besvarat_i_brevladan=b"\\answered" in flaggor,
         till=mottagaradresser(message),
         autentisering=[" ".join(str(v).split()) for v in message.get_all("Authentication-Results") or []],
+        snajp_markt=ar_snajp_markt(message),
     )
 
 

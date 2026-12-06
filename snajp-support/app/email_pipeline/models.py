@@ -47,3 +47,7 @@ class InboundEmail:
     # Snajp-adress vidare bara när den översta godkänt DMARC eller SPF för
     # From-domänen (svarsmottagning.fran_styrkt). Sparas inte på mejlraden.
     autentisering: list[str] = field(default_factory=list)
+    # Mejlet bär Snajps eget märke: huvudet X-Snajp-Notis, eller kopians
+    # Message-ID-märke i In-Reply-To eller References (ett autosvar på en kopia
+    # bär det). Slingskyddet läser det i stället för From-raden.
+    snajp_markt: bool = False
