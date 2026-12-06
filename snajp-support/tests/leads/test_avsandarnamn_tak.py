@@ -65,7 +65,11 @@ def test_migrationen_klipper_namnet_och_provar_svarsadressen():
 
 
 @pytest.mark.anyio
-async def test_en_avsandare_som_aldrig_gar_att_lasa_stoppar_posten_efter_ett_tak(monkeypatch, tmp_path):
+async def test_en_avsandare_som_aldrig_gar_att_lasa_stoppar_posten_efter_ett_dygn(monkeypatch, tmp_path):
+    """Taket räknas i tid, inte i varv (andra rättningsrundan 2026-12-06): förut
+    stoppade 30 varv, ungefär en halvtimmes databasavbrott, en post för gott."""
+    from datetime import timedelta
+
     storage = MemoryStorage()
     _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
     storage.tenants[TENANT].update({"slug": "kund-ab12cd34", "mejlval": "snajp_adress"})
@@ -75,16 +79,24 @@ async def test_en_avsandare_som_aldrig_gar_att_lasa_stoppar_posten_efter_ett_tak
         raise RuntimeError("databasen svarar inte")
 
     monkeypatch.setattr(avsandare, "valj", _trasig)
-    utfall = []
-    for _ in range(scheduler.AVSANDARE_OKAND_TAK):
+
+    async def varv(nu):
         post = storage.send_queue[TENANT][-1]
-        utfall.append(await scheduler.process_due_item(storage, TENANT, post, DryRunMailer(tmp_path), now=WITHIN_WINDOW_UTC))
-    assert utfall[:-1] == ["requeued"] * (scheduler.AVSANDARE_OKAND_TAK - 1)
-    assert utfall[-1] == "blocked"
+        return await scheduler.process_due_item(storage, TENANT, post, DryRunMailer(tmp_path), now=nu)
+
+    # Hundra varv inom en timme: posten står kvar och prövas igen.
+    for minut in range(100):
+        assert await varv(WITHIN_WINDOW_UTC + timedelta(seconds=36 * minut)) == "requeued"
+    forsta = storage.send_queue[TENANT][-1]["gate_checks"]["avsandare_okand_sedan"]
+    assert forsta == WITHIN_WINDOW_UTC.isoformat()
+    # Strax före ett dygn: fortfarande kvar.
+    nastan = WITHIN_WINDOW_UTC + timedelta(hours=scheduler.AVSANDARE_OKAND_TIMMAR) - timedelta(minutes=1)
+    assert await varv(nastan) == "requeued"
+    # Ett dygn efter det första misslyckade försöket: stoppad, med ett skäl som syns.
+    assert await varv(WITHIN_WINDOW_UTC + timedelta(hours=scheduler.AVSANDARE_OKAND_TIMMAR)) == "blocked"
     post = storage.send_queue[TENANT][-1]
     assert post["status"] == "blocked"
     kontroll = post["gate_checks"]
     assert kontroll["send_guard_regel"] == "avsandare_okand"
-    assert kontroll["avsandare_okand_forsok"] == scheduler.AVSANDARE_OKAND_TAK
     assert "stoppat" in kontroll["send_guard_skal"] and "stopped" in kontroll["send_guard_skal_en"]
     assert list(tmp_path.glob("*.eml")) == []

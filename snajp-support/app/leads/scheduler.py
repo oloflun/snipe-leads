@@ -475,9 +475,11 @@ SVARSVAG_SKAL_EN = (
 )
 AVSANDARE_OKAND_SKAL = "Avsändaren gick inte att läsa just nu. Utskicket prövas igen."
 AVSANDARE_OKAND_SKAL_EN = "The sender could not be read right now. The email will be tried again."
-#: Så många varv i rad prövas en post vars avsändare inte går att läsa innan den
-#: stoppas. Förut köades den om utan slut (granskningen av P2 2026-12-05, fynd 9).
-AVSANDARE_OKAND_TAK = 30
+#: Så länge prövas en post vars avsändare inte går att läsa innan den stoppas,
+#: räknat från det första misslyckade försöket. Förut köades den om utan slut
+#: (granskningen av P2 2026-12-05, fynd 9), sedan stoppades den efter 30 varv,
+#: alltså efter en halvtimmes databasavbrott (andra rättningsrundan 2026-12-06).
+AVSANDARE_OKAND_TIMMAR = 24
 AVSANDARE_OKAND_STOPP_SKAL = (
     "Avsändaren har inte gått att läsa på länge, så utskicket är stoppat. "
     "Kontrollera Inställningar › Mejl och godkänn utkastet igen."
@@ -539,6 +541,17 @@ _AVSANDARSKAL_EN = {
     AVSANDARE_OKAND_SKAL: AVSANDARE_OKAND_SKAL_EN,
     SNAJPADRESS_TAK_SKAL: SNAJPADRESS_TAK_SKAL_EN,
 }
+
+
+def _tid_ur(varde: object) -> datetime | None:
+    """En tidpunkt ur köpostens anteckningar (ISO-text eller datetime), med tidszon."""
+    if isinstance(varde, datetime):
+        return varde if varde.tzinfo else varde.replace(tzinfo=timezone.utc)
+    try:
+        tid = datetime.fromisoformat(str(varde))
+    except (TypeError, ValueError):
+        return None
+    return tid if tid.tzinfo else tid.replace(tzinfo=timezone.utc)
 
 
 async def avsandarens_sparr(
@@ -840,10 +853,11 @@ async def _behandla_post(
         )
         forsok: dict = {}
         if sparr is not None and sparr.regel == "avsandare_okand" and sparr.atgard == SG_KOLA_OM:
-            # Räknas per post; efter taket stoppas posten med ett skäl som syns.
-            antal = int((item.get("gate_checks") or {}).get("avsandare_okand_forsok") or 0) + 1
-            forsok = {"avsandare_okand_forsok": antal}
-            if antal >= AVSANDARE_OKAND_TAK:
+            # Räknas per post i tid från det första misslyckade försöket; efter
+            # AVSANDARE_OKAND_TIMMAR stoppas posten med ett skäl som syns.
+            sedan = _tid_ur((item.get("gate_checks") or {}).get("avsandare_okand_sedan")) or now
+            forsok = {"avsandare_okand_sedan": sedan.isoformat()}
+            if now - sedan >= timedelta(hours=AVSANDARE_OKAND_TIMMAR):
                 sparr = GuardBeslut(
                     SG_BLOCKERA, "avsandare_okand", AVSANDARE_OKAND_STOPP_SKAL, skal_en=AVSANDARE_OKAND_STOPP_SKAL_EN
                 )
