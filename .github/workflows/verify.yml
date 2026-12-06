@@ -220,12 +220,13 @@ jobs:
       - name: Compliance-skriptens tester utan databas
         # Rättighetsskriptets tabellkarta (GDPR PR-1, PR-3, PR-4),
         # säkerhetsbevakningens filtrering (A.5.6), baslinjens maskering (A.8.9),
-        # CRM-miljöskriptets spärrar (miljö, tjänst och gren hör ihop) och
-        # provperiodsskriptets plan (bara talet byts, oklara utkast lämnas).
+        # CRM-miljöskriptets spärrar (miljö, tjänst och gren hör ihop),
+        # provperiodsskriptets plan (bara talet byts, oklara utkast lämnas) och
+        # spegelgallringens villkor mot synken (skyddade listor gallras aldrig, P10).
         if: ${{ !cancelled() && steps.omfang.outputs.kod == 'true' }}
         run: |
           pip install psycopg2-binary
-          python -m pytest tests/test_gdpr_radera.py tests/test_sakerhetsbevakning.py tests/test_railway_baslinje.py tests/test_railway_crm_miljo.py tests/test_provperiod_i_utkast.py tests/test_railway_projekttoken.py tests/test_railway_token.py tests/test_snajps_egna_kunder.py tests/test_hjalp_sokprov.py tests/test_prova_kundlista.py tests/test_skyddsunderlag.py -q
+          python -m pytest tests/test_gdpr_radera.py tests/test_sakerhetsbevakning.py tests/test_railway_baslinje.py tests/test_railway_crm_miljo.py tests/test_provperiod_i_utkast.py tests/test_railway_projekttoken.py tests/test_railway_token.py tests/test_snajps_egna_kunder.py tests/test_hjalp_sokprov.py tests/test_prova_kundlista.py tests/test_skyddsunderlag.py tests/test_gallring_spegel.py -q
 
       # Databasstegen: lösenorden är lokal_stack.py:s öppna engångsvärden.
       # DSN:erna sätts per steg, inte på jobbet, så att pytest-steget ovan

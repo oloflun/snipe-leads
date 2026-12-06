@@ -152,6 +152,21 @@ _LISTRADSFALT = (
 )
 _LISTFALT = ("titel", "icp", "antal", "kalla", "kontaktfilter", "status", "is_test", "importinfo")
 
+#: En skyddad lista (P10, migration 200) flyttas inte: den bär inga rader, bara
+#: summor räknade med developments salt, och hade blivit en tom läsbar lista i
+#: main utan kundens spärr (granskningen 2026-12-06, 3d). Den laddas upp på nytt.
+SKYDDAD_LISTA = {
+    "code": "skyddad_lista",
+    "meddelande": (
+        "En skyddad lista flyttas inte till main. Den bär bara kontrollsummor räknade med "
+        "testmiljöns nyckel, och de går inte att läsa i main. Ladda upp listan på nytt i main."
+    ),
+    "message": (
+        "A protected list is not moved to main. It only holds checksums calculated with the test "
+        "environment's key, and they cannot be read in main. Upload the list again in main."
+    ),
+}
+
 
 def _skarp_origin(origin: Any) -> str:
     """Origin i main efter en flytt: testmärkningen tas bort, se docstringen."""
@@ -221,6 +236,8 @@ async def _bygg_paket(storage, tenant: dict[str, Any], typ: str, ids: list[str])
             lista = await storage.get_lead_list(tenant_id, lid)
             if not lista:
                 raise HTTPException(status_code=404, detail=f"Listan {lid} finns inte.")
+            if lista.get("skyddad"):
+                raise HTTPException(status_code=409, detail=SKYDDAD_LISTA)
             rader = await storage.list_lead_list_items(tenant_id, lid)
             poster.append({
                 "ref_id": lid,
@@ -619,6 +636,8 @@ async def _importera_lista(storage, tenant_id: str, post: dict[str, Any], fran: 
     """En leadslista med sina rader. Importeras skarp (is_test = false), se
     modulens docstring. Finns en lista med samma titel hos kunden är den flyttad."""
     lista = post.get("lista") or {}
+    if lista.get("skyddad"):
+        return {"ref_id": post.get("ref_id"), "resultat": "fel", "fel": SKYDDAD_LISTA["meddelande"]}
     titel = str(lista.get("titel") or "").strip()
     if not titel:
         return {"ref_id": post.get("ref_id"), "resultat": "fel", "fel": "Listan saknar titel."}

@@ -480,3 +480,30 @@ def test_importera_tar_emot_ett_farskt_paket(client):
     svar = client.post("/api/admin/flytt/importera", content=kropp, headers=huvud)
     assert svar.status_code == 200, svar.text
     assert svar.json() == {"rader": [], "importerade": 0}
+
+
+async def test_en_skyddad_lista_flyttas_inte_till_main(client):
+    """Granskningen 2026-12-06 (3d): en skyddad lista bär inga rader, bara
+    summor räknade med developments salt. Flyttad hade den blivit en tom läsbar
+    lista i main och kundens spärr hade inte följt med. Paketet vägras med en
+    felkod och ett besked på båda språken: listan laddas upp på nytt i main.
+    Mottagaren vägrar också, om ett paket ändå bär en."""
+    storage = app.state.storage
+    lista = await storage.skapa_skyddad_lista(DEFAULT_TENANT_ID, titel="Befintliga kunder")
+    svar = client.post("/api/admin/flytt/paket", headers=_master(client),
+                       json={"slug": _slug(client), "typ": "lista", "ids": [lista["id"]]})
+    assert svar.status_code == 409, svar.text
+    detalj = svar.json()["detail"]
+    assert detalj["code"] == "skyddad_lista"
+    assert "Ladda upp listan på nytt i main" in detalj["meddelande"] and "upload" in detalj["message"].lower()
+
+    from datetime import datetime, timezone
+
+    paket = {"version": 1, "typ": "lista", "tenant_slug": _slug(client), "tenant_id": DEFAULT_TENANT_ID,
+             "fran": "development", "skapad": datetime.now(timezone.utc).isoformat(), "poster": [
+                 {"ref_id": "x", "lista": {"titel": "Smugglad", "skyddad": True, "kalla": "crm"}, "rader": []}]}
+    kropp = json.dumps(paket, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    ut = client.post("/api/admin/flytt/importera", content=kropp, headers={
+        "Content-Type": "application/json", admin_flytt.SIGNATURHUVUD: admin_flytt.signera(paket, get_settings().flytt_nyckel)})
+    assert ut.json()["rader"][0]["resultat"] == "fel", ut.text
+    assert not [x for x in await storage.list_lead_lists(DEFAULT_TENANT_ID, limit=500) if x.get("titel") == "Smugglad"]

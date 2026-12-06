@@ -159,3 +159,13 @@ def test_varje_kaskadbarn_till_en_synkad_tabell_stadas_i_spegeln():
         assert re.search(
             rf"delete from public\.{tabell} \w+\s+where not exists \(select 1 from public\.{foralder} ", sql
         ), f"{tabell} kaskaderar från {foralder} (synkad) men städas inte i spegeln"
+
+
+def test_en_skyddad_lista_gallras_aldrig():
+    """Granskningen 2026-12-06 (3a, orkestratörens beslut): den skyddade
+    listan bär bara summor och är kundens spärr. Gallras den försvinner
+    spärren tyst och bolagen släpps igen, i main lika väl som i spegeln.
+    Läsbara kundlistor gallras som förut (frågan om dem står hos Anton)."""
+    sql = _sql()
+    urval = sql.split("into v_listor", 1)[1].split(";", 1)[0]
+    assert "and not coalesce((to_jsonb(l.*) ->> 'skyddad')::boolean, false)" in urval, urval

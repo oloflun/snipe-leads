@@ -13,8 +13,13 @@
 --    lead_lists, och synken raderar i replica-läge där kaskaden inte körs.
 --    En summa vars lista raderats blir då föräldralös och raderas här.
 --
+-- 3. gallra_tenant, också utanför en spegel: en skyddad lista gallras aldrig
+--    (granskningen 2026-12-06, 3a). Den bär bara summor och är kundens spärr,
+--    och att den försvinner tyst släpper bolagen igen.
+--
 -- Båda funktionerna är ordagrant 147 och 182 utom de raderna (skriptet som
--- byggde filen kontrollerade att just de, och bara de, ändrades).
+-- byggde filen kontrollerade att just de, och bara de, ändrades; punkt 3
+-- lades till för hand efteråt).
 --
 -- Additiv och idempotent.
 
@@ -341,6 +346,10 @@ begin
       from public.lead_lists l
      where l.tenant_id = p_tenant
        and (not v_spegel or ((l.is_test or coalesce((to_jsonb(l.*) ->> 'skyddad')::boolean, false))))
+       -- 202 (granskningen 2026-12-06, 3a): en skyddad lista gallras aldrig, i
+       -- main lika väl som i spegeln. Den bär bara summor och är kundens spärr:
+       -- försvinner den släpps bolagen igen. Läsbara listor gallras som förut.
+       and not coalesce((to_jsonb(l.*) ->> 'skyddad')::boolean, false)
        and greatest(l.created_at, l.completed_at, l.behandlad_at) < v_grans
        and not exists (select 1 from public.lead_list_items i
                         where i.list_id = l.id and i.id <> all(v_listrader));

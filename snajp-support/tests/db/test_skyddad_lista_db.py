@@ -155,3 +155,48 @@ async def test_tabellen_vagrar_klartext_och_webbrollen_har_ingen_rattighet():
         await agare.execute("delete from lead_lists where tenant_id = $1::uuid", a)
         await agare.execute("delete from ss_tenants where id = $1::uuid", a)
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_gallringen_lamnar_den_skyddade_listan():
+    """Granskningen 2026-12-06 (3a): en gammal skyddad lista och dess summor står
+    kvar efter gallringen, medan en lika gammal tom läsbar lista gallras som förut."""
+    import json
+
+    agare = await _agare()
+    tid = await _kund(agare)
+    try:
+        await agare.execute(
+            "insert into ss_gallringspolicy (tenant_id, dagar, beslutad_av) values ($1::uuid, 30, 'test')", tid
+        )
+        skyddad = await agare.fetchval(
+            "insert into lead_lists (tenant_id, titel, icp, antal, kalla, skyddad, created_at) "
+            "values ($1::uuid, 'Kunder', '{}', 1, 'crm', true, now() - interval '1000 days') returning id",
+            tid,
+        )
+        await agare.execute(
+            "insert into uteslutning_summor (tenant_id, list_id, summor) values ($1::uuid, $2, $3::text[])",
+            tid, skyddad, ["ef" * 32],
+        )
+        lasbar = await agare.fetchval(
+            "insert into lead_lists (tenant_id, titel, icp, antal, kalla, created_at) "
+            "values ($1::uuid, 'Gammal', '{}', 1, 'crm', now() - interval '1000 days') returning id",
+            tid,
+        )
+        svar = await agare.fetchval("select gallra_tenant($1::uuid, false)", tid)
+        svar = json.loads(svar) if isinstance(svar, str) else svar
+        assert await agare.fetchval("select count(*) from lead_lists where id = $1", skyddad) == 1, svar
+        assert await agare.fetchval("select count(*) from uteslutning_summor where list_id = $1", skyddad) == 1
+        assert await agare.fetchval("select count(*) from lead_lists where id = $1", lasbar) == 0, svar
+    finally:
+        # Städningen får inte dölja utfallet (gallringens logg kan peka på kunden).
+        for sql in (
+            "delete from lead_lists where tenant_id = $1::uuid",
+            "delete from ss_gallringspolicy where tenant_id = $1::uuid",
+            "delete from ss_tenants where id = $1::uuid",
+        ):
+            try:
+                await agare.execute(sql, tid)
+            except asyncpg.PostgresError as fel:
+                print(f"städningen: {fel}")
+        await agare.close()
