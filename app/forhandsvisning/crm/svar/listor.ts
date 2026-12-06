@@ -20,7 +20,9 @@
 import type { Lista, Listrad, Processering } from "@/lib/crm/iris/listor";
 import { SALJ_EXEMPEL, minneskalla } from "@/lib/crm/iris/saljlista";
 import { FORHANDSTILLAGG } from "./forhandstillagg";
+import { sparForKund } from "@/lib/crm/iris/kontaktspar";
 import { RADER, nyttId } from "./iris";
+import { farSeWebb } from "./samtal";
 
 const nu = Date.now();
 const iso = (timmarSedan: number) => new Date(nu - timmarSedan * 36e5).toISOString();
@@ -315,7 +317,9 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
   if (!rest && metod === "GET") {
     return vanta(() => {
       const items = ITEMS[l.id] ?? [];
-      return json({ list: { ...l, item_count: items.length }, items: FORHANDSTILLAGG.dold?.() ? items.map(rensa) : items });
+      // Spåret som kundens API skickar det (efterkontroll.spar_for_kund): aldrig kostnaden, och de härledda koderna som `ej_vald`.
+      const synliga = items.map((r) => (r.kontaktspar ? { ...r, kontaktspar: sparForKund(r.kontaktspar, farSeWebb()) } : r));
+      return json({ list: { ...l, item_count: items.length }, items: FORHANDSTILLAGG.dold?.() ? synliga.map(rensa) : synliga });
     });
   }
   if (!rest && metod === "DELETE") {

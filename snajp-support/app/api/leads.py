@@ -675,8 +675,7 @@ async def list_prospects(
         if rad["created_at"] > senast.get(pid, ""):
             senast[pid] = rad["created_at"]
     # Webbplatsbedömningen är hemlig (Anton 2026-10-08): bara webbyråerna ser den.
-    if not far_se_webb:
-        prospects = [webbpool.dolj(p) for p in prospects]
+    prospects = [webbpool.for_kund(p, far_se_webb) for p in prospects]
     # rollkoppling_oklar: underlag för intresseavvägningen, härlett vid
     # läsning — se app/leads/rollkoppling.py för varför den inte lagras.
     # Listläget läser den inte, och projektionen saknar fälten den vilar på.
@@ -763,8 +762,7 @@ async def get_prospect(
     # varierar mellan anrop ger en sida som hoppar utan att något ändrats.
     from ..leads import webbpool
 
-    if not await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
-        prospect = webbpool.dolj(prospect)
+    prospect = webbpool.for_kund(prospect, await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]))
     # Den som svarade senast när det inte är kontakten (fel 4, migration 175):
     # panelens rad "Svarade senast". Bara namn och adress, ur tråden.
     trad = await request.app.state.storage.find_outreach_thread(tenant["tenant_id"], prospect_id=prospect_id)
@@ -801,9 +799,7 @@ async def _utan_dold_bedomning(request: Request, tenant: dict, prospect: Any) ->
         return prospect
     from ..leads import webbpool
 
-    if await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
-        return prospect
-    return webbpool.dolj(prospect)
+    return webbpool.for_kund(prospect, await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]))
 
 
 @router.post("/api/leads/prospects/{prospect_id}/sources", status_code=201)
@@ -2205,11 +2201,24 @@ _ARBETSMINNE = frozenset({"kandidater", "webbpool", "listspar", "utslag", "rappo
 
 
 def _utan_kandidater(rad: dict) -> dict:
-    """Körningen utan motorns arbetsminne (_ARBETSMINNE): det lämnar aldrig API:t."""
+    """Körningen utan motorns arbetsminne (_ARBETSMINNE): det lämnar aldrig API:t.
+
+    Inte heller driftens uppgifter (granskningen S9 2026-12-06): efterkontrollens
+    kostnad och felklass, och listspårets felklass, som blir bara att det föll."""
     k = rad.get("korning")
-    if isinstance(k, dict) and _ARBETSMINNE & k.keys():
-        return {**rad, "korning": {f: v for f, v in k.items() if f not in _ARBETSMINNE}}
-    return rad
+    if not isinstance(k, dict):
+        return rad
+    drift = "efterkontroll" in k or isinstance(k.get("listspar_fel"), str)
+    if not (_ARBETSMINNE & k.keys()) and not drift:
+        return rad
+    from ..leads.efterkontroll import efterkontroll_for_kund
+
+    ut = {f: v for f, v in k.items() if f not in _ARBETSMINNE}
+    if "efterkontroll" in ut:
+        ut["efterkontroll"] = efterkontroll_for_kund(ut["efterkontroll"])
+    if ut.get("listspar_fel"):
+        ut["listspar_fel"] = True
+    return {**rad, "korning": ut}
 
 
 @router.get("/api/leads/korningar/{job_id}")
@@ -5347,8 +5356,8 @@ async def kombinera_leadslistor(
 
     # Raderna bär källans source_name, så att GET /listor/{id} känner igen
     # en webbpoolsrad även i den kombinerade listan (SEC-03).
-    if not await webbpool.far_se(storage, tenant_id):
-        nya = [webbpool.dolj_listrad(r) for r in nya]
+    far_se_nya = await webbpool.far_se(storage, tenant_id)
+    nya = [webbpool.listrad_for_kund(r, None, far_se_nya) for r in nya]
     return {"list": ny, "items": nya, "dubbletter_bort": dubbletter}
 
 
@@ -5381,8 +5390,7 @@ async def hamta_leadslista(
 
     items = await storage.list_lead_list_items(tenant["tenant_id"], list_id)
     far_se_webb = await webbpool.far_se(storage, tenant["tenant_id"])
-    if not far_se_webb:
-        items = [webbpool.dolj_listrad(i, lista) for i in items]
+    items = [webbpool.listrad_for_kund(i, lista, far_se_webb) for i in items]
     # Radens lead (migration 110): utkaststatusen ur samma härledning som
     # Iris-tabellen, så att listan visar samma läge som ett Iris-lead.
     kopplade = [str(i["prospect_id"]) for i in items if i.get("prospect_id")]

@@ -13,6 +13,7 @@
  * - Ett förslag som ändrar en artikel jämförs med den på citaten (`jamforBelagg`).
  */
 import type { Localized } from "../i18n.tsx";
+import { driftval } from "./drift.ts";
 
 // ---------------------------------------------------------------------------
 // Slagen
@@ -168,19 +169,15 @@ export const JS_LAGE: Record<string, Localized> = {
   raknare_fel: { sv: "Dygnstaket för JavaScript-läsning gick inte att räkna, så ingen sida lästes så.", en: "The daily limit for reading with JavaScript could not be counted, so no page was read that way." }
 };
 
-/** Lägen som bara säger något om vår drift (nyckel, kredit, tjänstens svar): kunden får en neutral mening. */
-const JS_DRIFT = new Set(["avstangt", "nyckel_saknas", "kredit_slut", "fel", "raknare_fel"]);
+/** Kundens mening när JavaScript-läsningen inte kördes av ett driftskäl (lib/crm/drift.ts). */
 export const JS_DRIFT_KUND: Localized = {
   sv: "Läsningen med JavaScript gick inte att köra den här gången. Lägg till sidan igen senare, eller skriv texten själv.",
   en: "Reading with JavaScript could not run this time. Add the page again later, or write the text yourself."
 };
 
-/** `admin` (plattformsadmin) får det exakta läget; kunden får taket som det är och driftens lägen som en neutral mening. */
-export const jsLagetext = (lage: string | null | undefined, admin = true): Localized | null => {
-  if (!lage) return null;
-  if (!admin && (JS_DRIFT.has(lage) || !(lage in JS_LAGE))) return JS_DRIFT_KUND;
-  return JS_LAGE[lage] ?? { sv: lage, en: lage };
-};
+/** `admin` (plattformsadmin) får det exakta läget; kunden (standard) får taket som det är och driftens lägen som en neutral mening. */
+export const jsLagetext = (lage: string | null | undefined, admin = false): Localized | null =>
+  lage ? driftval(lage, admin, JS_LAGE[lage], JS_DRIFT_KUND, ["tak"]) : null;
 
 /** Skälen till att ett faktum kasserades (`salj.kasserade[].kod`). */
 export const KASSERAD: Record<string, Localized> = {

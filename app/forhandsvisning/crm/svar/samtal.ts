@@ -23,7 +23,7 @@
  * här och bara här. Skrivningar ändrar datan tills sidan laddas om.
  */
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
-import type { Kontaktspar } from "@/lib/crm/iris/kontaktspar";
+import { sparForKund, type Kontaktspar } from "@/lib/crm/iris/kontaktspar";
 import { nyttId } from "./iris";
 
 type Utfall = "ej_svar" | "aterkom" | "ej_intresserad" | "kontakta_inte" | "mote";
@@ -58,6 +58,17 @@ const datum = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Sto
 let lopnr = 0;
 const id = () => `00000000-0000-4000-8100-${String(100000000000 + lopnr++).slice(-12)}`;
 
+/**
+ * Får den som tittar se webbplatsbedömningen? Exempelbolaget AB är ingen webbyrå: bara plattformsadmin
+ * (förhandsvisningens standard). `?vy=kund`, läsrollen och den publika demon ser spåret som kunden,
+ * med `avvecklat` och `inte_bolagets` som `ej_vald` (efterkontroll.spar_for_kund).
+ */
+export function farSeWebb(): boolean {
+  if (typeof window === "undefined" || arPublikDemo(window.location.pathname)) return false;
+  const q = new URLSearchParams(window.location.search);
+  return q.get("vy") !== "kund" && q.get("roll") !== "lasare" && q.get("demo") !== "yta";
+}
+
 // Exempel: inga riktiga bolag.
 const BOLAG: Bolag[] = [
   { id: id(), company_name: "Hittepå Ventilation AB", ort: "Borås", contact_name: "Robin Exempel", contact_role: "VD", contact_phone: "070-174 06 31", contact_email: "robin@hittepaventilation.test", anstallda: 6, origin: "manual", status: "contacted", kontaktad: 12, skapad: 15 },
@@ -91,7 +102,7 @@ const BOLAG: Bolag[] = [
         { steg: "register", kallor: ["register", "allabolag"], provat: [], traff: null },
         { steg: "gissning", provat: [{ url: "https://fiktiv-frisor.test", utfall: "ej_vald" }, { url: "https://fiktivfrisor.com", utfall: "inte_bolagets" }], tysta: 9, traff: null },
         { steg: "sokning", provat: [{ url: "https://fiktivfrisor.test", utfall: "godkand" }], traff: "https://fiktivfrisor.test" },
-        { steg: "sajt", provat: [{ url: "https://fiktivfrisor.test", via: "javascript" }], traff: null }
+        { steg: "sajt", provat: [{ url: "https://fiktivfrisor.test", via: "js" }], traff: null }
       ],
       kostnad: { sokningar: 1, js_sidor: 1 }, stangt: [], ofullstandig: false, omprova: false
     }
@@ -198,7 +209,7 @@ function rader(lista: "aterkoppling" | "ring") {
       aterkom_datum: senaste?.aterkom_datum ?? null,
       nasta: n === "0001-01-01" ? null : n,
       ring_idag: n <= idag,
-      ...(lista === "ring" ? { kontaktspar: b.spar ?? null, kan_bli_lead: leadHinder(b) == null, lead_hinder: leadHinder(b) } : {}),
+      ...(lista === "ring" ? { kontaktspar: sparForKund(b.spar, farSeWebb()), kan_bli_lead: leadHinder(b) == null, lead_hinder: leadHinder(b) } : {}),
       _ordning: kontaktad ?? datum(sedan(b.skapad)),
       _nasta: n
     });

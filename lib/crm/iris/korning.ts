@@ -80,8 +80,8 @@ export type Korning = {
   utskick?: { kontaktade: number; uppfoljningar: number; svar: number; moten?: number } | null;
   /** P8: efterkontrollen av ring- och ej kvalificerade-raderna efter körningen, och räkningen före placeringen. Saknas när inget svep startats. */
   efterkontroll?: Efterkontroll | null;
-  /** P8: listspåret kunde inte sparas (felets klassnamn). Visas som ett fel i rapporten. */
-  listspar_fel?: string | null;
+  /** P8: listspåret kunde inte sparas. Kundens svar bär `true`; klassnamnet (en sträng) bara där backenden skickar det. */
+  listspar_fel?: string | boolean | null;
 };
 
 /** En rad i liggaren (`leads_job_ledger`): Iris-körningar och listjobb. */

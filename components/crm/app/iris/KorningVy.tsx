@@ -31,7 +31,7 @@ import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bad
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { LISTSPAR_FEL, foreText, hittadeText, kostnadText, stangtText, svepText, type Efterkontroll } from "@/lib/crm/iris/kontaktspar";
+import { LISTSPAR_FEL, foreKostnad, foreText, hittadeText, kostnadText, stangtRader, svepHanger, svepText, type Efterkontroll } from "@/lib/crm/iris/kontaktspar";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
 import { delaMejl, forstaMening } from "@/lib/crm/iris/mejl";
@@ -204,8 +204,9 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   }, [hamta]);
 
   const gar = rad ? arbetar(rad) : false;
-  // P8: svepet efter körningen skriver sitt förlopp på körningens rad; det följs tills det är klart.
-  const svepPagar = rad?.korning?.efterkontroll?.status === "pagar";
+  // P8: svepet efter körningen skriver sitt förlopp på körningens rad; det följs tills det är klart,
+  // men inte ett svep som tystnat (svepHanger): då slutar sidan fråga och säger det (granskningen S3).
+  const svepPagar = rad?.korning?.efterkontroll?.status === "pagar" && !svepHanger(rad.korning.efterkontroll);
   const stoppad = fel instanceof CrmFel && [401, 403, 404].includes(fel.status);
   useEffect(() => {
     if (!(gar || svepPagar) || stoppad) return;
@@ -1203,9 +1204,11 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   );
 }
 
-/** Vad körningen kördes med (LK-013): beställt antal, omfattning, struktur och filtret, med formulärets ord. */
-/** `korning.listspar_fel` (P8): listspåret sparades inte. Felets klassnamn bara för plattformsadmin. */
-function Listsparfel({ klass }: Readonly<{ klass: string }>) {
+/**
+ * `korning.listspar_fel` (P8): listspåret sparades inte. Kundens svar bär bara att det föll (`true`);
+ * felets klassnamn står bara där backenden skickar det, och visas då bara för plattformsadmin.
+ */
+function Listsparfel({ klass }: Readonly<{ klass: string | boolean }>) {
   const { text } = useLocale();
   const { isPlatformAdmin } = useDashboard();
   return (
@@ -1213,7 +1216,7 @@ function Listsparfel({ klass }: Readonly<{ klass: string }>) {
       status="error"
       container="card"
       title={text({ sv: "Listorna sparades inte", en: "The lists were not saved" })}
-      description={isPlatformAdmin ? `${text(LISTSPAR_FEL)} ${text({ sv: `Felet: ${klass}.`, en: `The error: ${klass}.` })}` : text(LISTSPAR_FEL)}
+      description={isPlatformAdmin && typeof klass === "string" ? `${text(LISTSPAR_FEL)} ${text({ sv: `Felet: ${klass}.`, en: `The error: ${klass}.` })}` : text(LISTSPAR_FEL)}
     />
   );
 }
@@ -1232,8 +1235,11 @@ function Efterkontrollkort({ e, ringvag }: Readonly<{ e: Efterkontroll; ringvag:
   const hittade = hittadeText(e);
   const fore = foreText(e);
   const kostnad = isPlatformAdmin && e.kostnad ? kostnadText({ kostnad: e.kostnad }) : null;
-  const koreKostnad = isPlatformAdmin && e.fore_placering ? kostnadText({ kostnad: { sokningar: e.fore_placering.sokningar, js_sidor: e.fore_placering.js_sidor } }) : null;
-  const pagarNu = e.status === "pagar";
+  // Backendens första förlopp har `fore_placering: {}`: ingen kostnad ska då stå som "0 sökningar".
+  const koreKostnad = isPlatformAdmin ? foreKostnad(e) : null;
+  const stangt = stangtRader(e.stangt, isPlatformAdmin);
+  const tyst = svepHanger(e);
+  const pagarNu = e.status === "pagar" && !tyst;
   return (
     <Panelkort
       id="crm-korning-efterkontroll"
@@ -1260,10 +1266,10 @@ function Efterkontrollkort({ e, ringvag }: Readonly<{ e: Efterkontroll; ringvag:
         ) : null}
         {hittade ? <p className="text-ink2">{text(hittade)}</p> : e.status === "klar" && (e.totalt ?? 0) > 0 ? <p className="text-ink-muted">{text({ sv: "Kontrollen hittade inget nytt.", en: "The check found nothing new." })}</p> : null}
         {fore ? <p className="text-ink-muted">{text(fore)}</p> : null}
-        {(e.stangt ?? []).length ? (
+        {stangt.length ? (
           <ul className="flex flex-col text-[0.8125rem] text-ink-muted">
-            {(e.stangt ?? []).map((st, i) => (
-              <li key={`${st.steg}-${st.skal}-${i}`}>{text(stangtText(st))}</li>
+            {stangt.map((t) => (
+              <li key={t.sv}>{text(t)}</li>
             ))}
           </ul>
         ) : null}
@@ -1279,6 +1285,7 @@ function Efterkontrollkort({ e, ringvag }: Readonly<{ e: Efterkontroll; ringvag:
   );
 }
 
+/** Vad körningen kördes med (LK-013): beställt antal, omfattning, struktur och filtret, med formulärets ord. */
 function KordesMed({ rad }: Readonly<{ rad: KorningsRad }>) {
   const { text, locale } = useLocale();
   const k = rad.korning;

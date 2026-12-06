@@ -7,7 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Popover } from "@astryxdesign/core/Popover";
 import { Lankpiller, Prick, type Ton } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { kortrad, kostnadText, narText, sparton, stangtText, stegnamn, stegrader, utfallText, type Kontaktspar } from "@/lib/crm/iris/kontaktspar";
+import { kortrad, kostnadText, narText, sparton, stangtRader, stegnamn, stegrader, utfallText, type Kontaktspar } from "@/lib/crm/iris/kontaktspar";
 import { useLocale } from "@/lib/i18n";
 
 /**
@@ -37,6 +37,8 @@ export function Spardetalj({ spar }: Readonly<{ spar: Kontaktspar }>) {
       ? tid.toLocaleString(locale === "en" ? "en-GB" : "sv-SE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Stockholm" })
       : null;
   const kostnad = isPlatformAdmin ? kostnadText(spar) : null;
+  // Driftens skäl (nyckel, kredit, avstängt) bara för plattformsadmin; kunden får "kördes inte den här gången".
+  const stangt = stangtRader(spar.stangt, isPlatformAdmin);
   const steg = spar.steg ?? [];
   return (
     <div className="flex flex-col gap-3 text-[0.8125rem] leading-5">
@@ -74,10 +76,10 @@ export function Spardetalj({ spar }: Readonly<{ spar: Kontaktspar }>) {
           })}
         </ol>
       ) : null}
-      {(spar.stangt ?? []).length ? (
+      {stangt.length ? (
         <ul className="flex flex-col text-ink-muted">
-          {(spar.stangt ?? []).map((s, i) => (
-            <li key={`${s.steg}-${s.skal}-${i}`}>{text(stangtText(s))}</li>
+          {stangt.map((t) => (
+            <li key={t.sv}>{text(t)}</li>
           ))}
         </ul>
       ) : null}

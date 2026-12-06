@@ -9,8 +9,10 @@
  * - `POST /leads/runs/batch` (202 `fase: soker`, pydantic-422 med `loc`, storleksfelet som text)
  * - `GET  /leads/jobb/{id}`: sökjobbet, egna bolags researchjobb och utskicket med `forlopp`
  * - Efterkontrollen (P8): den klara körningen …003 bär `korning.efterkontroll`, klar som standard.
- *   `?efterkontroll=pagar` (svepet går, ett bolag per fyra sekunder), `?efterkontroll=fallen`, och
- *   `?listspar=fel` ger `korning.listspar_fel`.
+ *   `?efterkontroll=pagar` (svepet går, ett bolag per fyra sekunder), `?efterkontroll=fallen`,
+ *   `?efterkontroll=omstart` (avbrutet av en omstart), `?efterkontroll=tyst` (står som pågående men har
+ *   inte rapporterat på en halvtimme), och `?listspar=fel` ger `korning.listspar_fel`. Som kundens API:
+ *   aldrig kostnaden eller felets klassnamn (efterkontroll.efterkontroll_for_kund).
  *
  * Leadsen är samma påhittade bolag som Iris leads och utkast (svar/iris.ts), så att
  * ett godkännande här syns i Utkast och i leadets panel. Den pågående körningen
@@ -133,7 +135,8 @@ const svepStart = Date.now();
 /** Efterkontrollen på den klara körningen (p8.md steg 5), i läget adressen säger. */
 function efterkontroll(): Record<string, unknown> {
   const l = adresslage("efterkontroll");
-  const fore = { provade: 9, till_iris: 2, sokningar: 4, js_sidor: 3 };
+  // Kundens API skickar inte kostnaden (sokningar, js_sidor) till någon (efterkontroll_for_kund).
+  const fore = { provade: 9, till_iris: 2 };
   if (l === "pagar") {
     const klara = Math.min(6, 1 + Math.floor((Date.now() - svepStart) / 4000));
     const klar = klara >= 6;
@@ -142,21 +145,23 @@ function efterkontroll(): Record<string, unknown> {
       totalt: 6,
       klara,
       hittade: { mejl: klara >= 3 ? 1 : 0, telefon: 0, sajt: klara >= 2 ? 1 : 0 },
-      kostnad: { sokningar: 1, js_sidor: 0 },
       stangt: [],
       fore_placering: fore,
       startad: iso(0.02),
+      uppdaterad: new Date().toISOString(),
       klar_at: klar ? new Date().toISOString() : null
     };
   }
-  if (l === "fallen") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, kostnad: { sokningar: 1, js_sidor: 0 }, stangt: [], fore_placering: fore, startad: iso(49.9), klar_at: iso(49.8), fel: "TimeoutError" };
+  if (l === "fallen") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(49.9), klar_at: iso(49.8), fel_kod: "fel" };
+  if (l === "omstart") return { status: "fallen", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(49.9), uppdaterad: iso(49.8), klar_at: iso(49.8), fel_kod: "omstart" };
+  if (l === "tyst") return { status: "pagar", totalt: 6, klara: 2, hittade: { mejl: 0, telefon: 0, sajt: 1 }, stangt: [], fore_placering: fore, startad: iso(0.6), uppdaterad: iso(0.5), klar_at: null };
   return {
     status: "klar",
     totalt: 6,
     klara: 6,
     hittade: { mejl: 2, telefon: 0, sajt: 3 },
-    kostnad: { sokningar: 3, js_sidor: 2 },
-    stangt: [{ steg: "sokning", skal: "tak" }],
+    // Taket syns för kunden; krediten (driften) bara för plattformsadmin (lib/crm/drift.ts).
+    stangt: [{ steg: "sokning", skal: "tak" }, { steg: "js", skal: "kredit_slut" }],
     fore_placering: fore,
     startad: iso(49.9),
     klar_at: iso(49.7)
@@ -166,7 +171,7 @@ function efterkontroll(): Record<string, unknown> {
 /** Körningen med efterkontrollen och listspårets fel, för den klara körningen …003. */
 function medEfterkontroll(rad: Liggarrad): Liggarrad {
   if (rad.job_id !== "00000000-0000-4000-7000-000000000003" || !rad.korning) return rad;
-  return { ...rad, korning: { ...rad.korning, efterkontroll: efterkontroll(), ...(adresslage("listspar") === "fel" ? { listspar_fel: "UndefinedColumnError" } : {}) } };
+  return { ...rad, korning: { ...rad.korning, efterkontroll: efterkontroll(), ...(adresslage("listspar") === "fel" ? { listspar_fel: true } : {}) } };
 }
 
 const LIGGAREN: Liggarrad[] = [

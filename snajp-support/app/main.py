@@ -218,6 +218,17 @@ async def lifespan(app: FastAPI):
         logger.info("Jobbkö: in-memory")
     app.state.jobs = jobs
 
+    # Granskningen av gränssnitten 2026-12-06 (S3): ett svep efter en körning som stod som
+    # pågående när processen startade hålls inte av någon; det avslutas med skälet.
+    try:
+        from .leads import efterkontroll as _efterkontroll
+
+        avbrutna_svep = await _efterkontroll.avbryt_vid_uppstart(app.state)
+        if avbrutna_svep:
+            logger.info("Svep efter körning som avbröts av omstarten: %s avslutade med skäl.", avbrutna_svep)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna svep efter körning (%s).", error)
+
     # Fas R2 (bd snipe-cku): embeddingcache + semantisk svarscache mot
     # Redis. EGEN klient, INTE jobs.client: den senare har
     # decode_responses=True (jobbposter är JSON-text), medan cachen lagrar

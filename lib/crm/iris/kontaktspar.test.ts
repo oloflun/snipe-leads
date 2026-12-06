@@ -7,12 +7,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   GOR_FEL,
+  LEADLAGE,
   LEAD_HINDER,
   NAR,
   PROVAT,
   STANGT,
   STEG,
   UTFALL,
+  foreKostnad,
   foreText,
   gorFeltext,
   hinderText,
@@ -20,10 +22,13 @@ import {
   kortrad,
   kostnadText,
   leadlage,
+  leadton,
   provatText,
+  sparForKund,
   sparton,
   stangtText,
   stegrader,
+  svepHanger,
   svepText
 } from "./kontaktspar.ts";
 
@@ -93,7 +98,9 @@ test("stegens rader: prövade adresser, tysta gissningar och redan sökt", () =>
 
 test("ett stängt steg säger varför", () => {
   assert.equal(stangtText({ steg: "kontroll", skal: "tid" }).sv, "Kontrollen: kördes inte, tiden räckte inte.");
-  assert.equal(stangtText({ steg: "sokning", skal: "kredit_slut" }).en, "Search: did not run, the credit has run out.");
+  // Skälet är driftens och står bara för plattformsadmin (lib/crm/drift.test.ts prövar kundens sida).
+  assert.equal(stangtText({ steg: "sokning", skal: "kredit_slut" }, true).en, "Search: did not run, the credit has run out.");
+  assert.equal(stangtText({ steg: "sokning", skal: "kredit_slut" }).en, "Search: did not run this time.");
 });
 
 test("tonen och kostnaden", () => {
@@ -128,4 +135,60 @@ test("svepet, fynden och kontrollen före placeringen", () => {
   assert.equal(hittadeText({ hittade: { mejl: 0, telefon: 0, sajt: 0 } }), null);
   assert.equal(foreText({ fore_placering: { provade: 9, till_iris: 2, sokningar: 4, js_sidor: 3 } })?.en, "9 companies were checked during the run, 2 got an email address and went to Iris.");
   assert.equal(foreText({ fore_placering: { provade: 0 } }), null);
+});
+
+test("S2: backendens via \"js\" får samma text som \"javascript\"", () => {
+  assert.equal(provatText({ url: "https://hammarbylas.se", via: "js" }).sv, "hammarbylas.se läst med JavaScript");
+  assert.equal(provatText({ url: "https://hammarbylas.se", via: "javascript" }).en, "hammarbylas.se read with JavaScript");
+  assert.deepEqual(stegrader({ steg: "sajt", provat: [{ url: "https://x.se/kontakt", via: "js", utfall: "tom" }] }), [{ sv: "x.se/kontakt gav inget", en: "x.se/kontakt gave nothing" }]);
+});
+
+test("S8: 429 står på båda språken även när backendens mening bara finns på svenska", () => {
+  const t = gorFeltext(429, null, { sv: "Dygnsbudgeten för leads är slut.", en: "Dygnsbudgeten för leads är slut." });
+  assert.equal(t.sv, "Dygnsbudgeten för leads är slut.");
+  assert.doesNotMatch(t.en, /[åäö]/i);
+  assert.equal(gorFeltext(429, null, { sv: "Slut.", en: "Spent." }).en, "Spent.");
+  assert.doesNotMatch(gorFeltext(500, null, { sv: "Något föll.", en: "Något föll." }).en, /[åäö]/i);
+});
+
+test("S6: ett jobb som inte finns längre är ett okänt utfall, inte en framgång", () => {
+  assert.equal(leadton("okant"), "info");
+  assert.equal(leadton("klar"), "success");
+  assert.equal(leadton("fel"), "error");
+  assert.equal(leadton("koad"), "info");
+  assert.doesNotMatch(LEADLAGE.okant.sv, /^Lead\./);
+  assert.match(LEADLAGE.okant.sv, /Leads/);
+});
+
+test("förhandsvisningens spår speglar backendens grind (efterkontroll.spar_for_kund)", () => {
+  const spar = {
+    utfall: "avvecklat",
+    kostnad: { sokningar: 1, js_sidor: 0 },
+    steg: [{ steg: "sokning", provat: [{ url: "https://k.test", utfall: "inte_bolagets" }, { url: "https://b.test", utfall: "svarar_inte" }] }]
+  };
+  const kund = sparForKund(spar, false)!;
+  assert.equal(kund.utfall, "ej_vald");
+  assert.equal("kostnad" in kund, false);
+  assert.deepEqual(kund.steg?.[0].provat?.map((p) => p.utfall), ["ej_vald", "svarar_inte"]);
+  const byra = sparForKund(spar, true)!;
+  assert.equal(byra.utfall, "avvecklat");
+  assert.equal("kostnad" in byra, false);
+  assert.equal(UTFALL.ej_vald.en.length > 0, true);
+  assert.equal(sparton({ utfall: "ej_vald" }), "neutral");
+});
+
+test("S3: ett svep som inte rapporterat på länge följs inte längre och sägs ärligt", () => {
+  const nu = Date.parse("2026-12-06T10:00:00Z");
+  assert.equal(svepHanger({ status: "pagar", startad: "2026-12-06T09:59:00Z" }, nu), false);
+  assert.equal(svepHanger({ status: "pagar", startad: "2026-12-06T09:00:00Z" }, nu), true);
+  assert.equal(svepHanger({ status: "pagar", startad: "2026-12-06T09:00:00Z", uppdaterad: "2026-12-06T09:58:00Z" }, nu), false);
+  assert.equal(svepHanger({ status: "klar", startad: "2026-12-06T09:00:00Z" }, nu), false);
+  assert.match(svepText({ status: "pagar", startad: "2026-12-06T09:00:00Z", totalt: 6, klara: 2 }, nu)?.sv ?? "", /inte rapporterat/);
+  assert.match(svepText({ status: "fallen", fel_kod: "omstart" })?.sv ?? "", /avbröts/);
+});
+
+test("kostnaden före placeringen är tom när inget kostade (backendens första förlopp är {})", () => {
+  assert.equal(foreKostnad({ fore_placering: {} }), null);
+  assert.equal(foreKostnad({ fore_placering: { provade: 3, sokningar: 0, js_sidor: 0 } }), null);
+  assert.equal(foreKostnad({ fore_placering: { sokningar: 2, js_sidor: 1 } })?.sv, "2 sökningar, 1 sida med JavaScript");
 });

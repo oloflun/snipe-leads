@@ -102,6 +102,58 @@ _ORGNR_PA_SIDA = re.compile(r"(?<!\d)(\d{6})\s?-?\s?(\d{4})(?!\d)")
 UTFALL = ("mejl", "telefon", "sajt_utan_kontakt", "ingen_sajt", "avvecklat")
 NAR = ("fore_placering", "efter_korning", "dagligt")
 
+#: Spårets koder som härleds ur webbplatsbedömningen: `avvecklat` är
+#: platshållarskälet AVVECKLAT, och `inte_bolagets` bygger delvis på
+#: katalogsidorna (webbrevision.ar_katalog). En kund som inte får se
+#: bedömningen ser dem som `ej_vald`, utan skäl (CLAUDE.md: bedömningen är
+#: hemlig; orkestratörens beslut 2026-12-06 efter granskningen av gränssnittet).
+HARLEDDA_KODER = frozenset({"avvecklat", "inte_bolagets"})
+
+#: Driftens uppgifter i efterkontrollens förlopp: kostnaden och felets
+#: klassnamn. De står kvar i lagringen men lämnar aldrig kundens API
+#: (granskningen S9 2026-12-06); kunden får `fel_kod`, en stabil kod.
+_EK_DRIFT = frozenset({"kostnad", "fel"})
+_FORE_DRIFT = frozenset({"sokningar", "js_sidor"})
+
+
+def spar_for_kund(spar: Any, *, far_se_webb: bool) -> Any:
+    """Spåret så som kunden får se det, i varje API-svar som bär det.
+
+    Kostnaden är driftens och följer aldrig med. För en kund som inte får se
+    webbplatsbedömningen (`webbpool.far_se`) blir de härledda koderna
+    `ej_vald`, både radernas och spårets eget utfall. Lagringens spår rörs
+    inte: plattformsadmin läser det genom adminvägarna."""
+    if not isinstance(spar, dict):
+        return spar
+    ut = {k: v for k, v in spar.items() if k != "kostnad"}
+    if far_se_webb:
+        return ut
+    if ut.get("utfall") in HARLEDDA_KODER:
+        ut["utfall"] = "ej_vald"
+    steg = []
+    for st in ut.get("steg") or []:
+        if isinstance(st, dict) and isinstance(st.get("provat"), list):
+            st = {**st, "provat": [
+                {**p, "utfall": "ej_vald"} if isinstance(p, dict) and p.get("utfall") in HARLEDDA_KODER else p
+                for p in st["provat"]
+            ]}
+        steg.append(st)
+    if "steg" in ut:
+        ut["steg"] = steg
+    return ut
+
+
+def efterkontroll_for_kund(ek: Any) -> Any:
+    """Körningens efterkontroll utan driftens uppgifter (kostnaden, också den
+    under körningen, och felets klassnamn)."""
+    if not isinstance(ek, dict):
+        return ek
+    ut = {k: v for k, v in ek.items() if k not in _EK_DRIFT}
+    fore = ut.get("fore_placering")
+    if isinstance(fore, dict):
+        ut["fore_placering"] = {k: v for k, v in fore.items() if k not in _FORE_DRIFT}
+    return ut
+
 #: Vad en sida måste bära för att godtas som bolagets (granskningen
 #: 2026-12-05), svagast först:
 #: DOMAN: org.nr, namnet på sidan eller namnet i domänen (existens.styrk);
@@ -1036,6 +1088,45 @@ async def _korningens_rader(storage: Any, tenant_id: str, k: dict[str, Any]) -> 
 MAX_SVEP_PROSPEKT = 2000
 
 
+#: Hur långt bak uppstarten letar efter svep som stod som pågående. Ett svep startar när
+#: körningen är klar, så ett avbrutet svep hör till kundens senaste körningar.
+UPPSTART_KORNINGAR = 50
+
+
+async def avbryt_vid_uppstart(app_state: Any) -> int:
+    """Avslutar varje svep som står som pågående när tjänsten startar, som `fallen` med
+    koden `omstart`, och lämnar antalet (granskningen av gränssnitten 2026-12-06, S3).
+
+    Svepet körs som en uppgift i api-processen och överlever ingen omstart. Före rättningen
+    stod `efterkontroll.status` kvar som `pagar` för alltid och körningens sida frågade var
+    tredje sekund. Samma mönster som kunskapsbasens hämtningar (api/kb.py:avbryt_vid_uppstart).
+    Bolagen som inte hann kontrolleras prövas av nästa körning, som förut."""
+    from ..api.leads import _korningslas, _las_korning, _spara_korning
+
+    antal = 0
+    for kund in await app_state.storage.list_tenants():
+        tenant_id = str(kund["id"])
+        try:
+            rader = await app_state.storage.list_leads_korningar(tenant_id, limit=UPPSTART_KORNINGAR)
+            for rad in rader:
+                if ((rad.get("korning") or {}).get("efterkontroll") or {}).get("status") != "pagar":
+                    continue
+                batch_id = str(rad["job_id"])
+                async with _korningslas(batch_id):
+                    resultat, k = await _las_korning(app_state, tenant_id, batch_id)
+                    ek = (k or {}).get("efterkontroll") or {}
+                    if ek.get("status") != "pagar":
+                        continue
+                    k["efterkontroll"] = {**ek, "status": "fallen", "fel_kod": "omstart", "klar_at": _nu(), "uppdaterad": _nu()}
+                    resultat["korning"] = k
+                    await app_state.jobs.complete(batch_id, resultat)
+                    await _spara_korning(app_state, tenant_id, batch_id, k)
+                    antal += 1
+        except Exception:  # noqa: BLE001 — en kund som inte går att läsa får inte hindra de andra
+            logger.exception("Efterkontrollen: pågående svep kunde inte avslutas för en kund")
+    return antal
+
+
 async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> dict[str, Any] | None:
     """Svepet efter körningen, med förloppet i `korning.efterkontroll` på
     körningens rad (projektregeln 2026-10-10: förlopp och utfall där det
@@ -1054,6 +1145,8 @@ async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> d
     }
 
     async def skriv(k: dict[str, Any], resultat: dict[str, Any]) -> None:
+        # `uppdaterad`: sidan ser när ett svep tystnat (granskningen 2026-12-06, S3).
+        forlopp["uppdaterad"] = _nu()
         k["efterkontroll"] = {**forlopp, "hittade": dict(forlopp["hittade"]),
                               "kostnad": dict(forlopp["kostnad"]), "stangt": list(forlopp["stangt"])}
         # Som motorn och rapporten: Redis-posten (snabbvägen) och liggaren.
@@ -1088,7 +1181,9 @@ async def svep_efter_korning(app_state: Any, tenant_id: str, batch_id: str) -> d
         logger.info("Efterkontrollen efter körning %s: %s", batch_id, forlopp)
     except Exception as fel:  # noqa: BLE001 — svepet får aldrig dö tyst
         logger.exception("Efterkontrollen efter körning %s föll.", batch_id)
-        forlopp.update(status="fallen", fel=type(fel).__name__, klar_at=_nu())
+        # `fel_kod` är den stabila koden sidan läser; klassnamnet stannar i lagringen
+        # (efterkontroll_for_kund tar bort det ur kundens svar).
+        forlopp.update(status="fallen", fel_kod="fel", fel=type(fel).__name__, klar_at=_nu())
         try:
             await spara()
         except Exception:  # noqa: BLE001

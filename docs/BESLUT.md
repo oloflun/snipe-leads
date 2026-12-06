@@ -7,6 +7,31 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — Efterkontrollens spår och driftens skäl efter granskningen av gränssnitten (orkestratörens beslut, inte prövade av Anton)
+
+Granskningen av P7- och P8-gränssnitten (2026-12-06) fann att spåret och förloppet bar mer än kunden får se.
+Orkestratörens beslut (Sebbes agent), med skälen:
+
+1. **`avvecklat` och `inte_bolagets` grindas som `ej_vald`.** Koderna härleds ur webbplatsbedömningen
+   (`platshallare.AVVECKLAT`, sajtens ägare). Utanför plattformsadmin, Umeå Webdesign och Alunix byter
+   backenden dem mot `ej_vald` i spåret och i stegens prövade adresser, och gränssnittet säger "Webbplatsen
+   valdes inte". Skäl: projektregeln 2026-10-08 om webbplatsbedömningen gäller utan undantag, också för
+   koder som bara bygger på den. Kod: `efterkontroll.spar_for_kund`, `webbpool.for_kund` och
+   `listrad_for_kund`; test `tests/api/test_kontaktspar_for_kund.py` visar båda sidor.
+2. **Driftens skäl (kredit, nyckel, avstängt, tjänsten svarade inte) visas bara för plattformsadmin** i P7
+   och P8, med en gemensam hjälpare (`lib/crm/drift.ts`). Kunden får "kördes inte den här gången". Taket
+   och tiden visas för alla: de säger något om kundens egen körning. Skäl: driften är vår, inte kundens, och
+   en kund ska inte läsa att vår kredit tagit slut.
+3. **Kostnaden och felets klassnamn lämnar aldrig kundens API** (`efterkontroll_for_kund`, `spar_for_kund`).
+   Kundens API har ingen säker signal om att anroparen är plattformsadmin (X-Snajp-Admin finns bara på
+   anrop med huvudnyckeln), så fälten tas bort för alla och står kvar i lagringen. Följden: kostnadsraden
+   för plattformsadmin i kundens vyer blir tom i drift tills en adminväg läser lagringen. Den frågan går
+   till Anton.
+4. **Ett svep som stod som pågående när tjänsten startade avslutas som `fallen` med koden `omstart`**
+   (`efterkontroll.avbryt_vid_uppstart`, som kunskapsbasens hämtningar), och sidan slutar följa ett svep
+   som inte rapporterat på en kvart. Skäl: projektregeln 2026-10-10 om förlopp; ett svep som aldrig tar
+   slut är inget förlopp.
+
 ## 2026-12-05 — Säljfakta ur kundens webbplats till Iris (P7): direkt tillägg med avstängning, kontrollen i kod och två öppna frågor (agentens val och orkestratörens beslut, inte prövade av Anton)
 
 Planen (`docs/PLAN-BUDDY-2026-12-04.md`, P7) och tillägg B i `docs/plan-buddy/00-INSTRUKTION.md` beställer

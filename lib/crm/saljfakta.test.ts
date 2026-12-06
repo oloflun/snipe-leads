@@ -130,7 +130,8 @@ test("kunden ser aldrig driftens läge för JavaScript-läsningen, bara taket; p
   }
   assert.deepEqual(jsLagetext("tak", false), JS_LAGE.tak);
   assert.deepEqual(jsLagetext("kredit_slut", true), JS_LAGE.kredit_slut);
-  assert.deepEqual(jsLagetext("kredit_slut"), JS_LAGE.kredit_slut);
+  // Utan angiven roll: kundens text, så att en ny anropare aldrig visar driften av misstag.
+  assert.deepEqual(jsLagetext("kredit_slut"), JS_DRIFT_KUND);
   assert.equal(jsLagetext(null, false), null);
   assert.doesNotMatch(JS_DRIFT_KUND.sv, /kredit|nyckel/i);
 });
