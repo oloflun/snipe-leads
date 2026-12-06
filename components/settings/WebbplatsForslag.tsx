@@ -2,9 +2,11 @@
 
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Rad, Radlista, btnLiten, btnPrimary, btnSecondary, etikett, faltTatt, meta, rubrikPanel } from "@/components/ui";
 import { felmeddelande, kroppsbesked, readJsonBody } from "@/lib/http/json";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { skanningskropp } from "@/lib/snajp/skanningsprofiler";
 import { cn } from "@/lib/utils";
 
 /**
@@ -277,6 +279,8 @@ function fyll(mall: string, varden: Record<string, string | number>): string {
 /** Panelen i Kunskapsbas. `onAndrat` laddar om artikellistan efter ett tillägg. */
 export function WebbplatsForslag({ onAndrat }: Readonly<{ onAndrat: () => void }>) {
   const { text } = useLocale();
+  // Kundens produkter avgör vad hämtningen tar ut (lib/snajp/skanningsprofiler.ts).
+  const { products } = useDashboard();
   const { lage, fel, ladda } = useWebbplatsskanning();
   const [upptagen, setUpptagen] = useState<string | null>(null);
   const [besked, setBesked] = useState<Localized | null>(null);
@@ -326,7 +330,7 @@ export function WebbplatsForslag({ onAndrat }: Readonly<{ onAndrat: () => void }
       const svar = await fetch("/api/snajp-support/kb/skanna", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ webbplats: webbplats.trim(), spara: true, startad_av: "kund" })
+        body: JSON.stringify(skanningskropp(webbplats, products))
       });
       if (!svar.ok && svar.status !== 422) {
         const kropp = await readJsonBody<{ detail?: string; error?: string }>(svar);

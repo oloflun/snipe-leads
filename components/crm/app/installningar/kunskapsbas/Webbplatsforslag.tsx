@@ -12,6 +12,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Panelkort, grannfokus, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Utfallsrad } from "@/components/crm/app/installningar/iris/delar";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KATEGORI, klartext, skanningsfel, vard, varning } from "@/components/settings/WebbplatsForslag";
 import { CrmFel } from "@/lib/crm/api";
 import { SKANNING_POLL_MS, kb, kbFeltext, type Forslag, type Forslagslage } from "@/lib/crm/foretaget";
@@ -124,6 +125,8 @@ export function Webbplatsforslag({
   tillagt: () => void;
 }>) {
   const { text } = useLocale();
+  // Kundens produkter avgör vad hämtningen tar ut (lib/snajp/skanningsprofiler.ts).
+  const { products } = useDashboard();
   const smal = useSmal();
   const [adress, setAdress] = useState("");
   const [adressfel, setAdressfel] = useState<Localized | null>(null);
@@ -158,7 +161,7 @@ export function Webbplatsforslag({
     setBeslututfall(null);
     setStartar(true);
     try {
-      await kb.skanna(ren);
+      await kb.skanna(ren, products);
       setAdress("");
     } catch (orsak) {
       // Ett avslag i handlern (422) sparas av backenden som en skanning med skälet, och syns i kortet efter hämtningen.

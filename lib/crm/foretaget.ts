@@ -20,6 +20,7 @@ import { CrmFel } from "@/lib/crm/api";
 import { installningsAnrop } from "@/lib/crm/iris/installningar";
 import type { Andring, Bakning, Dokumentlage, Forhandsgranskningsanrop } from "@/lib/crm/onskemal";
 import type { Localized } from "@/lib/i18n";
+import { skanningskropp } from "@/lib/snajp/skanningsprofiler";
 
 // ---------------------------------------------------------------------------
 // Vad ni säljer
@@ -134,10 +135,16 @@ export const kb = {
   laggTill: (articles: NyArtikel[]) => installningsAnrop<Sparsvar>("/kb", { method: "POST", body: JSON.stringify({ articles }) }),
   taBort: (id: string) => installningsAnrop<{ deleted: string }>(`/kb/${encodeURIComponent(id)}`, { method: "DELETE" }),
   forslag: () => installningsAnrop<Partial<Forslagslage>>("/kb/forslag"),
-  skanna: (webbplats: string) =>
+  /**
+   * `produkter` är kundens produkter (useDashboard().products). De avgör vad
+   * hämtningen tar ut: artikelutkast med Support, säljfakta till Iris med
+   * Leads (lib/snajp/skanningsprofiler.ts). Utan dem fick varje kund
+   * supporthämtningen, också den som bara har Leads.
+   */
+  skanna: (webbplats: string, produkter: readonly string[] | null) =>
     installningsAnrop<{ status: string; webbplats: string; skanning: Skanning | null }>("/kb/skanna", {
       method: "POST",
-      body: JSON.stringify({ webbplats, spara: true, startad_av: "kund" })
+      body: JSON.stringify(skanningskropp(webbplats, produkter))
     }),
   besluta: (ids: string[], beslut: "lagg_till" | "avvisa") =>
     installningsAnrop<Beslutssvar>("/kb/forslag/beslut", { method: "POST", body: JSON.stringify({ ids, beslut }) })

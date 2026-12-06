@@ -1,7 +1,7 @@
 import "server-only";
 
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
-import type { Skanningsprofil } from "@/lib/snajp/skanningsprofiler";
+import { startforsoketSparas, type Skanningsprofil } from "@/lib/snajp/skanningsprofiler";
 
 /**
  * Startar skanningen av kundens egen webbplats, åt kunden, när onboardingen
@@ -15,7 +15,13 @@ import type { Skanningsprofil } from "@/lib/snajp/skanningsprofiler";
  *
  * Svaret väntas in bara tills backenden tagit emot jobbet (202), aldrig tills
  * skanningen är klar. Det fäller aldrig onboardingen: en skanning som inte
- * kunde starta sparas ändå med skälet, så kunden ser varför.
+ * kunde starta sparas ändå med skälet, så kunden ser varför. Ett nej från
+ * backenden (422) sparar backenden själv. Ett startförsök som aldrig nådde
+ * fram (taket, ett fel i tjänsten, ingen kontakt) sparas genom
+ * POST /api/kb/skanna/startfel. Före rättningen 2026-12-05 loggades det bara,
+ * och kunden såg ingenting. Raden är ett startförsök och inte en hämtning:
+ * den förbrukar inte det direkta tillägget och låser ingen webbplats
+ * (snajp-support/app/api/kb.py, `spara_startforsok`).
  *
  * Bara här. Inloggningsvägen (fyllStandardinstallningarEnGang) startar aldrig
  * en skanning: en ny hämtning av sajten är tillägget Synkad kunskapsbas, inte
@@ -32,6 +38,7 @@ export async function startaWebbplatsskanning(
   profiler: Skanningsprofil[] = ["support"]
 ): Promise<void> {
   if (!webbplats.trim()) return;
+  let status: number | null = null;
   try {
     const svar = await fetch(`${SNAJP_SUPPORT_URL}/api/kb/skanna`, {
       method: "POST",
@@ -40,12 +47,33 @@ export async function startaWebbplatsskanning(
       cache: "no-store",
       signal: AbortSignal.timeout(15_000)
     });
-    if (!svar.ok && svar.status !== 422) {
-      // 422 är en adress som inte går att skanna, och den har backenden redan
-      // sparat med skälet. Allt annat loggas.
-      console.error(`[onboarding] webbplatsskanningen startade inte: ${svar.status}`);
-    }
+    status = svar.status;
   } catch (error) {
     console.error("[onboarding] webbplatsskanningen startade inte:", error);
+  }
+  if (!startforsoketSparas(status)) return;
+  if (status !== null) console.error(`[onboarding] webbplatsskanningen startade inte: ${status}`);
+  await sparaStartforsok(apiKey, webbplats, profiler);
+}
+
+/**
+ * Sparar startförsöket som en rad med skäl, så att Kom igång och Kunskapsbas
+ * visar att hämtningen inte startade och kunden kan starta den själv.
+ *
+ * Bästa försök: svarar inte backenden här heller finns ingenstans att spara,
+ * och då loggas det. Onboardingen fälls aldrig.
+ */
+async function sparaStartforsok(apiKey: string, webbplats: string, profiler: Skanningsprofil[]): Promise<void> {
+  try {
+    const svar = await fetch(`${SNAJP_SUPPORT_URL}/api/kb/skanna/startfel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      body: JSON.stringify({ webbplats, startad_av: "onboarding", profiler }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (!svar.ok) console.error(`[onboarding] startförsöket kunde inte sparas: ${svar.status}`);
+  } catch (error) {
+    console.error("[onboarding] startförsöket kunde inte sparas:", error);
   }
 }
