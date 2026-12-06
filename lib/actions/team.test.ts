@@ -253,7 +253,7 @@ test("listan bär säljarens insyn och markerar den egna raden", async () => {
     ];
   };
   const lista = await team.listTeam();
-  assert.deepEqual(lista[0], { id: AGARE, label: "Kim Exempel", role: "owner", status: "member", insyn: null, sjalv: true });
+  assert.deepEqual(lista[0], { id: AGARE, label: "Kim Exempel", role: "owner", status: "member", inbjudan: null, insyn: null, sjalv: true });
   assert.deepEqual(lista[1].insyn, { produkter: [VAXEL], tilldelade: true, korIris: false });
   assert.deepEqual(lista[2].insyn, { produkter: null, tilldelade: false, korIris: false });
   assert.equal(lista[2].sjalv, false);
@@ -266,4 +266,84 @@ test("teamlistan är ägarens och adminens: säljaren och läsaren får en tom l
     assert.deepEqual(await team.listTeam(), [], roll);
     assert.deepEqual(g.__fragor, [], roll);
   }
+});
+
+// ---- En inbjudan gäller i 14 dagar (andra granskningen av P11) --------------
+
+const INBJUDAN = "33333333-2222-4333-8444-555555555555";
+
+test("listan säger vilka inbjudningar som gått ut eller saknar länkens token", async () => {
+  som("admin");
+  g.__svar = (f) => {
+    if (/medlemmarnas_insyn/.test(f.text)) return [];
+    return [
+      { id: AGARE, label: "Kim Exempel", role: "owner", status: "member", inbjudan: null },
+      { id: "i-1", label: "ny@exempelbolaget.test", role: "viewer", status: "invited", inbjudan: null },
+      { id: "i-2", label: "gammal@exempelbolaget.test", role: "saljare", status: "invited", inbjudan: "utgangen" },
+      { id: "i-3", label: "tidig@exempelbolaget.test", role: "admin", status: "invited", inbjudan: "utan_token" }
+    ];
+  };
+  const lista = await team.listTeam();
+  assert.deepEqual(lista.map((m) => m.inbjudan), [null, null, "utgangen", "utan_token"]);
+  const fraga = (g.__fragor ?? []).find((f) => /union all/.test(f.text));
+  assert.match(fraga?.text ?? "", /when w\.token_hash is null then 'utan_token'/);
+  assert.match(fraga?.text ?? "", /when w\.created_at <= now\(\) - interval '14 days' then 'utgangen'/);
+});
+
+test("skicka igen: säljaren, läsaren och kundbesöket når aldrig databasen", async () => {
+  for (const roll of ["saljare", "viewer"]) {
+    som(roll);
+    const svar = await team.skickaInbjudanIgen(INBJUDAN);
+    assert.equal(svar.kod, "roll_saknar_ratt", roll);
+    assert.deepEqual(g.__fragor, [], roll);
+    assert.deepEqual(g.__mejl, [], roll);
+  }
+  som("owner");
+  g.__vy = "kund";
+  assert.equal((await team.skickaInbjudanIgen(INBJUDAN)).kod, "kundbesok");
+  assert.deepEqual(g.__fragor, []);
+  som("owner");
+  assert.equal((await team.skickaInbjudanIgen("inte-ett-id")).kod, "finns_inte");
+  assert.deepEqual(g.__fragor, []);
+});
+
+test("skicka igen: den gamla raden tas bort och en ny skapas med ny token, samma adress och roll", async () => {
+  for (const [sparad, ny] of [["saljare", "saljare"], ["member", "admin"], [null, "viewer"]] as const) {
+    som("admin");
+    g.__svar = (f) => (/delete from public\.workspace_invites/.test(f.text) ? [{ email: "Gammal@Exempelbolaget.test", role: sparad }] : []);
+    const svar = await team.skickaInbjudanIgen(INBJUDAN);
+    assert.equal(svar.success, true, String(sparad));
+    assert.equal(svar.kod, "mejlad");
+    assert.equal(svar.message, "gammal@exempelbolaget.test är inbjuden och har fått ett mejl med länken.");
+    const bort = (g.__fragor ?? []).find((f) => /delete from public\.workspace_invites/.test(f.text));
+    assert.deepEqual(bort?.params, [INBJUDAN, ARBETSYTA]);
+    assert.match(bort?.text ?? "", /accepted_at is null/);
+    const [f] = inbjudningsfraga();
+    assert.equal(inbjudningsfraga().length, 1);
+    assert.deepEqual(f.params.slice(0, 4), ["gammal@exempelbolaget.test", ARBETSYTA, ny, AGARE]);
+    assert.equal(g.__mejl?.length, 1);
+    assert.equal(g.__mejl?.[0].till, "gammal@exempelbolaget.test");
+    const token = (g.__mejl?.[0].brodtext ?? "").match(/\/inbjudan\/([A-Za-z0-9_-]{43})/)?.[1] ?? "";
+    assert.ok(token, "mejlet bär en ny länk");
+    assert.equal(f.params[4], inbjudningshash(token));
+    assert.ok(!f.params.includes(token), "token sparas aldrig i klartext");
+  }
+});
+
+test("skicka igen: en inbjudan som inte finns, och taket, skapar ingenting", async () => {
+  som("owner");
+  g.__svar = () => [];
+  const saknas = await team.skickaInbjudanIgen(INBJUDAN);
+  assert.equal(saknas.kod, "finns_inte");
+  assert.equal(saknas.error, "Inbjudan finns inte.");
+  assert.deepEqual(inbjudningsfraga(), []);
+  assert.deepEqual(g.__mejl, []);
+
+  som("owner");
+  g.__svar = (f) => (/rakna_inbjudningsmejl/.test(f.text) ? [{ ok: false }] : [{ email: "gammal@exempelbolaget.test", role: "viewer" }]);
+  const tak = await team.skickaInbjudanIgen(INBJUDAN);
+  assert.equal(tak.kod, "tak");
+  assert.ok(!(g.__fragor ?? []).some((f) => /delete from/.test(f.text)), "den gamla raden står kvar");
+  assert.deepEqual(inbjudningsfraga(), []);
+  assert.deepEqual(g.__mejl, []);
 });

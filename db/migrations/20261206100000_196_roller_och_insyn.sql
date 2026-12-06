@@ -35,7 +35,10 @@
 --    länkens token, och ensure_workspace_for_user löser in en inbjudan bara
 --    när kontot bär samma hash (raw_user_meta_data->>'inbjudan', satt av
 --    webben ur kakan som länken lade). Bland flera öppna vinner den nyaste.
---    En äldre inbjudan utan hash löses inte in: bjud in igen.
+--    En äldre inbjudan utan hash löses inte in: bjud in igen. En inbjudan
+--    gäller i 14 dagar (andra granskningen): en länk i en gammal eller
+--    vidarebefordrad inkorg ska inte gälla för alltid. Team visar den som
+--    utgången och skickar den igen med en ny länk.
 -- 9. rakna_inbjudningsmejl(tak): högst `tak` inbjudningsmejl per arbetsyta
 --    och dygn (granskningen S3), räknat i platform_rate_events (019).
 --
@@ -388,6 +391,7 @@ begin
     from public.workspace_invites
     where lower(email) = lower(user_email) and accepted_at is null
       and token_hash is not null and token_hash = inbjudan_hash
+      and created_at > now() - interval '14 days'
     order by created_at desc
     limit 1;
   end if;

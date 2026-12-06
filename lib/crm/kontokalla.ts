@@ -4,7 +4,7 @@
  * förhandsvisningen kan svara ur minnet med exakt samma form (som Vad ni säljer,
  * lib/crm/foretaget.ts: `SERVERKALLA`).
  *
- * - Team: `listTeam`, `inviteMember`, `revokeInvite`, `andraMedlem`
+ * - Team: `listTeam`, `inviteMember`, `revokeInvite`, `andraMedlem`, `skickaInbjudanIgen`
  *   (lib/actions/team.ts), som själva grindar inloggning, rollen (ägare och
  *   admin, planen P11) och demo- eller kundvy (`aktivVy`). Produkterna som
  *   insynen väljs bland hämtas som Leads › Produkter gör (`hamtaProdukter`).
@@ -15,7 +15,7 @@
  * `useDashboard()` (servern har redan läst dem), temat är en cookie.
  */
 import { hamtaNotiser, sparaNotiser } from "@/lib/actions/notiser";
-import { andraMedlem, inviteMember, listTeam, revokeInvite } from "@/lib/actions/team";
+import { andraMedlem, inviteMember, listTeam, revokeInvite, skickaInbjudanIgen } from "@/lib/actions/team";
 import { hamtaProdukter } from "@/lib/crm/iris/produktanrop";
 import type { Notiskalla, Teamkalla, Teamprodukt } from "@/lib/crm/konto";
 
@@ -34,7 +34,8 @@ export const TEAMKALLA: Teamkalla = {
   bjudIn: inviteMember,
   taBort: revokeInvite,
   andra: andraMedlem,
-  produkter: teamprodukter
+  produkter: teamprodukter,
+  skickaIgen: skickaInbjudanIgen
 };
 
 export const NOTISKALLA: Notiskalla = { hamta: hamtaNotiser, spara: sparaNotiser };

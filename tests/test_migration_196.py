@@ -142,6 +142,9 @@ def test_inbjudan_loses_in_bara_med_lankens_token_och_den_nyaste_vinner():
     assert "raw_user_meta_data->>'inbjudan'" in kropp
     assert re.search(r"token_hash\s*=\s*inbjudan_hash", kropp)
     assert "order by created_at desc" in kropp
+    # En inbjudan gäller i 14 dagar (andra granskningen): urvalet har en åldersgräns.
+    urval = kropp[kropp.index("from public.workspace_invites"):kropp.index("limit 1")]
+    assert re.search(r"created_at\s*>\s*now\(\)\s*-\s*interval '14 days'", urval)
     assert "security definer" in kropp
     assert re.search(r"revoke all on function public\.ensure_workspace_for_user\(uuid, text\) from public, anon, authenticated", sql)
 

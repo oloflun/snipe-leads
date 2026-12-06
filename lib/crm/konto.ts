@@ -84,6 +84,8 @@ export type Teammedlem = {
   status: "member" | "invited";
   insyn?: Teaminsyn | null;
   sjalv?: boolean;
+  /** En inbjudan som inte går att lösa in: utgången efter 14 dagar, eller skickad före länkens token. */
+  inbjudan?: "utgangen" | "utan_token" | null;
 };
 export type Teamresultat = { success: boolean; error?: string; message?: string; kod?: string };
 
@@ -99,7 +101,21 @@ export type Teamkalla = {
   andra?: (id: string, andring: { roll?: Roll; insyn?: Teaminsyn }) => Promise<Teamresultat>;
   /** Produkterna insynen väljs bland. Saknas källan går bara alla produkter att välja. */
   produkter?: () => Promise<Teamprodukt[]>;
+  /** Skickar en utgången inbjudan, eller en utan länkens token, igen med en ny länk. */
+  skickaIgen?: (id: string) => Promise<Teamresultat>;
 };
+
+/** Radens läge i Team: aktiv, inbjuden och väntande, eller en inbjudan som måste skickas igen. */
+export function teamlage(m: Teammedlem): { text: Text; ton: "mossa" | "ockra" | "fara"; skickaIgen: boolean } {
+  if (m.status === "member") return { text: { sv: "Aktiv", en: "Active" }, ton: "mossa", skickaIgen: false };
+  if (m.inbjudan === "utgangen") {
+    return { text: { sv: "Utgången, bjud in igen", en: "Expired, invite again" }, ton: "fara", skickaIgen: true };
+  }
+  if (m.inbjudan === "utan_token") {
+    return { text: { sv: "Behöver skickas igen", en: "Needs to be sent again" }, ton: "fara", skickaIgen: true };
+  }
+  return { text: { sv: "Inbjuden, väntar", en: "Invited, waiting" }, ton: "ockra", skickaIgen: false };
+}
 
 /** Insynens fel. Valda produkter kräver minst en: en tom lista hade varit ingenting. */
 export function provaInsyn(insyn: Teaminsyn): Text | null {
@@ -261,6 +277,7 @@ const FASTA: Text[] = [
   { sv: "Ägarens roll går inte att byta.", en: "The owner's role cannot be changed." },
   { sv: "Du kan inte byta din egen roll.", en: "You cannot change your own role." },
   { sv: "Medlemmen finns inte i arbetsytan.", en: "The member is not in the workspace." },
+  { sv: "Inbjudan finns inte.", en: "The invite does not exist." },
   { sv: "Välj minst en produkt, eller alla produkter.", en: "Choose at least one product, or all products." },
   { sv: "Ägare och admin ser alltid allt.", en: "Owners and admins always see everything." },
   { sv: "Rollen och insynen är sparade.", en: "The role and access are saved." },

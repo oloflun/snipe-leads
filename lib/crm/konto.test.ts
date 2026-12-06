@@ -23,6 +23,7 @@ import {
   produktnamn,
   provaInbjudan,
   rollAv,
+  teamlage,
   teamrakning,
   teamratt,
   tillaggsrader,
@@ -113,6 +114,16 @@ test("räkningen skiljer medlemmar och väntande inbjudningar", () => {
   ];
   assert.deepEqual(teamrakning(lista), { medlemmar: 2, inbjudna: 1 });
   assert.deepEqual(teamrakning([]), { medlemmar: 0, inbjudna: 0 });
+});
+
+test("läget: en utgången inbjudan och en utan länkens token skickas igen (andra granskningen)", () => {
+  const rad = (status: "member" | "invited", inbjudan: "utgangen" | "utan_token" | null = null) => ({ id: "x", label: "x", role: "viewer", status, inbjudan });
+  assert.deepEqual(teamlage(rad("member")), { text: { sv: "Aktiv", en: "Active" }, ton: "mossa", skickaIgen: false });
+  assert.deepEqual(teamlage(rad("invited")), { text: { sv: "Inbjuden, väntar", en: "Invited, waiting" }, ton: "ockra", skickaIgen: false });
+  assert.deepEqual(teamlage(rad("invited", "utgangen")), { text: { sv: "Utgången, bjud in igen", en: "Expired, invite again" }, ton: "fara", skickaIgen: true });
+  assert.deepEqual(teamlage(rad("invited", "utan_token")), { text: { sv: "Behöver skickas igen", en: "Needs to be sent again" }, ton: "fara", skickaIgen: true });
+  assert.equal(teamlage(rad("member", "utgangen")).skickaIgen, false, "en medlem skickas aldrig igen");
+  assert.deepEqual(kontobesked("Inbjudan finns inte."), { sv: "Inbjudan finns inte.", en: "The invite does not exist." });
 });
 
 test("vem som får göra vad i Team", () => {
