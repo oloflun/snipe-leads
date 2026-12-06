@@ -288,9 +288,10 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kontrolltal": "a89613a64701",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx", "lib/addons.ts"),
+        "kallor": (f"{_IRIS}/ListorVy.tsx", f"{_IRIS}/ListaVy.tsx", f"{_IRIS}/ListImport.tsx",
+                   f"{_IRIS}/SkyddadLista.tsx", "lib/addons.ts"),
         "etiketter": ("Beställ en lista", "Importera lista", "Befintliga kunder", "Ladda upp kundlista", "Ladda ner CSV",
-                      "Leadslistor", "Kombinera"),
+                      "Leadslistor", "Kombinera", "Skyddad", "Läsbar", "Står bolaget på listan?"),
         "content": (
             "Under Leads › Listor står egna listor ur ert CRM eller ett kalkylblad, och listor ni "
             "beställt. Varje bolag i en lista öppnas som ett lead, och Skapa utkast gör samma "
@@ -305,7 +306,12 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Granskningen säger varför en rad hoppas över.\n"
             "• Befintliga kunder: med Ladda upp kundlista laddar ni upp er kundlista. Iris och "
             "listorna hoppar sedan över de bolagen, så att ni aldrig får en befintlig kund som "
-            "lead.\n"
+            "lead. Listan lagras Skyddad om ni inte väljer annat: webbläsaren räknar om "
+            "organisationsnummer, namn och webbadress till kontrollsummor, och bara summorna "
+            "sparas. En skyddad lista går inte att läsa eller ladda ner i efterhand, men öppnad "
+            "svarar den ja eller nej på Står bolaget på listan? för ett bolag i taget. Välj Läsbar om ni vill "
+            "arbeta kunderna i Snajp CRM. En läsbar lista blir skyddad genom att ni laddar upp "
+            "filen igen som Skyddad och tar bort den gamla.\n"
             "Att beställa och importera listor hör till tillägget Leadslistor. Befintliga kunder "
             "finns utan tillägget.\n"
             "En öppnad lista har Ladda ner CSV, Processa om och Skapa utkast. Markera två eller "

@@ -8,6 +8,8 @@
  * - `DELETE /leads/listor/{id}` → `{ id, raderad }`, 409 medan den byggs
  * - `POST   /leads/listor/{id}/utkast` och `/omprova` `{ item_ids }` → 202 med `processering`
  * - `POST   /leads/listor/{id}/items/{item}/prospekt` → `{ prospect, skapad }`
+ * - `GET    /leads/uteslutning` → `{ salt, listor }`, `POST /leads/uteslutning` → 201 `{ list, antal, hoppade_over }`,
+ *   `POST /leads/uteslutning/finns` → `{ finns }` (den skyddade kundlistan, snajp-support/app/api/uteslutning.py)
  * - `POST   /leads/import/granska` → `{ flaggor }`, `POST /leads/import` → 201 `{ list, antal, hoppade_over, hoppade }`
  *
  * Den hemliga bedömningen och dess veckolista finns inte här: de läggs till av
@@ -21,6 +23,7 @@ import type { Lista, Listrad, Processering } from "@/lib/crm/iris/listor";
 import { SALJ_EXEMPEL, minneskalla } from "@/lib/crm/iris/saljlista";
 import { FORHANDSTILLAGG } from "./forhandstillagg";
 import { RADER, nyttId } from "./iris";
+import { saltnyckel, summor as raknaSummor } from "@/lib/leads/uteslutning";
 
 const nu = Date.now();
 const iso = (timmarSedan: number) => new Date(nu - timmarSedan * 36e5).toISOString();
@@ -103,6 +106,21 @@ laggForhandslista(
   { id: lid(8), titel: "Befintliga kunder (CRM)", antal: 0, status: "klar", kalla: "crm", created_at: iso(300), completed_at: iso(300), importinfo: { fil: "kunder-hubspot.csv", format: "csv", rader_i_fil: 5, importerade: 5, hoppade: { utan_bolag: 0, dubbletter: 0, redan_kund: 0, redan_lead: 0, sparrade: 0 }, anmarkningar: 0, kolumner: {}, importerad_at: iso(300) } },
   Array.from({ length: 5 }, (_, i) => forhandsrad(i + 12, { source_name: "import", source_url: null, signal: null, signal_detalj: null }))
 );
+// En skyddad kundlista (migration 200): inga rader, bara kontrollsummor. Tre påhittade bolag går att fråga efter
+// (Exempelbolaget AB, 556036-0793 och modellverket.test); resten av antalet är bara ett tal.
+laggForhandslista({ id: lid(10), titel: "Kundlistan 2026", antal: 0, status: "klar", kalla: "crm", skyddad: true, created_at: iso(52), completed_at: iso(52) }, []);
+const FORHANDSSALT = "5a".repeat(32);
+const SKYDDADE_SUMMOR: Record<string, Set<string>[]> = { [lid(10)]: [] };
+const SKYDDAT_ANTAL: Record<string, number> = { [lid(10)]: 132 };
+let forladdat: Promise<void> | null = null;
+const forladda = () =>
+  (forladdat ??= (async () => {
+    const nyckel = await saltnyckel(FORHANDSSALT);
+    for (const rad of [{ namn: "Exempelbolaget AB", orgnr: "556036-0793", webbplats: "exempelbolaget.test" }, { namn: "Modellverket AB", webbplats: "modellverket.test" }, { namn: "Låtsas Bygg AB" }]) {
+      SKYDDADE_SUMMOR[lid(10)].push(new Set(await raknaSummor(nyckel, rad)));
+    }
+  })());
+const HEX64 = /^[0-9a-f]{64}$/;
 laggForhandslista({ id: lid(9), titel: "Byggbolag i Kungsbacka", antal: 10, status: "klar", kalla: "saljlista", created_at: iso(48), completed_at: iso(47) }, []);// Ett pågående Skapa utkast på den första listan, så att förloppet syns.
 const forsta = ITEMS[lid(1)];
 for (const r of forsta.slice(0, 3)) {
@@ -201,7 +219,7 @@ export async function forhandsTillKund(listId: string, tillSlug: string, flytta:
 
 export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | null {
   const vag = url.pathname;
-  if (!vag.startsWith("/api/snajp-support/leads/listor") && !vag.startsWith("/api/snajp-support/leads/import")) return null;
+  if (!vag.startsWith("/api/snajp-support/leads/listor") && !vag.startsWith("/api/snajp-support/leads/import") && !vag.startsWith("/api/snajp-support/leads/uteslutning")) return null;
   const v = vag.replace("/api/snajp-support/leads", "");
   const metod = (init?.method ?? "GET").toUpperCase();
   const kropp = (() => {
@@ -214,7 +232,55 @@ export function svaraListor(url: URL, init?: RequestInit): Promise<Response> | n
   const vanta = (svar: () => Response, ms = 220) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
   LISTOR.forEach(framat);
 
-  if (v === "/listor" && metod === "GET") return vanta(() => json({ lists: synliga().map((l) => ({ ...l, item_count: l.kalla === "saljlista" ? 0 : (ITEMS[l.id]?.length ?? 0) })) }));
+  if (v === "/listor" && metod === "GET") return vanta(() => json({ lists: synliga().map((l) => ({ ...l, item_count: l.skyddad ? (SKYDDAT_ANTAL[l.id] ?? 0) : l.kalla === "saljlista" ? 0 : (ITEMS[l.id]?.length ?? 0) })) }));
+
+  // ---- Den skyddade kundlistan: samma former och samma gränser som backenden ----------------------
+  if (v === "/uteslutning" && metod === "GET") {
+    return vanta(() =>
+      json({ salt: FORHANDSSALT, listor: synliga().filter((l) => l.skyddad).map((l) => ({ id: l.id, titel: l.titel, antal: SKYDDAT_ANTAL[l.id] ?? 0, created_at: l.created_at ?? null })) })
+    );
+  }
+  if (v === "/uteslutning" && metod === "POST") {
+    return vanta(() => {
+      const tillatna = new Set(["titel", "list_id", "rader", "is_test"]);
+      const rader = Array.isArray(kropp.rader) ? (kropp.rader as { summor?: unknown }[]) : [];
+      const giltig = (r: { summor?: unknown }) => r && Object.keys(r).every((k) => k === "summor") && Array.isArray(r.summor) && r.summor.length >= 1 && r.summor.length <= 4 && r.summor.every((x) => typeof x === "string" && HEX64.test(x));
+      if (Object.keys(kropp).some((k) => !tillatna.has(k)) || rader.length < 1 || rader.length > 500 || !rader.every(giltig)) return json({ detail: "Anropet får bara bära kontrollsummor." }, 422);
+      if (kropp.is_test) return json({ detail: { code: "kundbesok", meddelande: "Du tittar som kunden. En kundlista laddas bara upp av kunden själv.", message: "You are viewing as the customer. Only the customer uploads a customer list." } }, 403);
+      let lista = kropp.list_id ? synliga().find((l) => l.id === kropp.list_id) : undefined;
+      if (kropp.list_id && !lista) return json({ detail: "Listan finns inte." }, 404);
+      if (lista && !lista.skyddad) return json({ detail: "Listan är ingen skyddad lista och kan inte fyllas på med summor." }, 409);
+      const titel = String(kropp.titel ?? "").trim();
+      if (!lista && !titel) return json({ detail: "Listan saknar titel." }, 422);
+      const redan = lista ? (SKYDDAT_ANTAL[lista.id] ?? 0) : 0;
+      if (redan + rader.length > 5000) return json({ detail: "Högst 5 000 bolag per lista." }, 422);
+      if (!lista) {
+        lista = { id: nyttId("c300"), titel, antal: 0, status: "klar", kalla: "crm", skyddad: true, created_at: new Date().toISOString(), completed_at: new Date().toISOString() };
+        LISTOR.unshift(lista);
+        ITEMS[lista.id] = [];
+        SKYDDADE_SUMMOR[lista.id] = [];
+      }
+      const lagrade = (SKYDDADE_SUMMOR[lista.id] ??= []);
+      let lagda = 0;
+      for (const r of rader as { summor: string[] }[]) {
+        if (lagrade.some((m) => m.size === r.summor.length && r.summor.every((x) => m.has(x)))) continue;
+        lagrade.push(new Set(r.summor));
+        lagda += 1;
+      }
+      SKYDDAT_ANTAL[lista.id] = redan + lagda;
+      return json({ list: { ...lista, item_count: redan + lagda }, antal: lagda, hoppade_over: rader.length - lagda }, 201);
+    }, 450);
+  }
+  if (v === "/uteslutning/finns" && metod === "POST") {
+    const fragade = Array.isArray(kropp.summor) ? (kropp.summor as unknown[]) : [];
+    if (fragade.length < 1 || fragade.length > 6 || !fragade.every((x) => typeof x === "string" && HEX64.test(x))) return vanta(() => json({ detail: "Frågan får bära högst sex kontrollsummor." }, 422));
+    if (kropp.is_test) return vanta(() => json({ detail: { code: "kundbesok", meddelande: "Du tittar som kunden. Bara kunden själv kan fråga om ett bolag står på en skyddad lista.", message: "You are viewing as the customer. Only the customer can ask whether a company is on a protected list." } }, 403));
+    return forladda().then(() => {
+      const levande = new Set(synliga().filter((l) => l.skyddad).map((l) => l.id));
+      const finns = Object.entries(SKYDDADE_SUMMOR).some(([id, rader]) => levande.has(id) && rader.some((m) => (fragade as string[]).some((x) => m.has(x))));
+      return vanta(() => json({ finns }), 300);
+    });
+  }
   if (v === "/listor" && metod === "POST") {
     return vanta(() => {
       const titel = String(kropp.titel ?? "").trim();

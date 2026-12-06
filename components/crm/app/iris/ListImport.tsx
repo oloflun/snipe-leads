@@ -6,6 +6,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Pagination } from "@astryxdesign/core/Pagination";
+import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
@@ -15,6 +16,7 @@ import { Vyval, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { CrmFel } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Hoppade, Importinfo, Lista } from "@/lib/crm/iris/listor";
+import { KUNDTEXT, hamtaNyckel, laddaUppSummor, raknaSats } from "@/lib/crm/iris/skyddad";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { ImportFel, MAX_FILSTORLEK, lasImportfil, type ImportFelkod, type Importfil } from "@/lib/leads/importfil";
 import { FLERVAL, bytKolumnval, gissaKolumner, tolkaTabell, type ImportFalt, type Kolumnval } from "@/lib/leads/importmallar";
@@ -30,6 +32,11 @@ import type { Anmarkningskod } from "@/lib/leads/importvarden";
  *
  * `kalla="crm"`: kundens BEFINTLIGA kunder (migration 098). Samma steg, men
  * listan blir en uteslutningsmängd och granskas inte mot servern.
+ *
+ * En kundlista laddas upp SKYDDAD om kunden inte väljer annat (planen P10,
+ * migration 200): raderna räknas om till kontrollsummor här i webbläsaren, och
+ * bara summorna skickas (`lib/crm/iris/skyddad.ts`). Varken filnamnet,
+ * kolumnerna eller en enda cell följer med, så listan får inget sparat kvitto.
  */
 
 const MAX_RADER = 5000;
@@ -48,6 +55,7 @@ const STEGNAMN: Record<Steg, Localized> = {
 type Flagga = "kund" | "lead" | "sparrad";
 type Radstatus = "ok" | "anmarkning" | "utan_bolag" | "dubblett" | Flagga;
 type Radfilter = "alla" | "importeras" | "anmarkning" | "hoppas";
+type Skydd = "skyddad" | "lasbar";
 type Importsvar = { list: Lista; antal: number; hoppade_over: number; hoppade?: Partial<Hoppade> };
 
 const VAL_ETIKETT: Record<Kolumnval, Localized> = {
@@ -146,7 +154,10 @@ export function ListImport({
   const [sida, setSida] = useState(1);
   const [forlopp, setForlopp] = useState<{ klara: number; totalt: number } | null>(null);
   const [importerar, setImporterar] = useState(false);
-  const [kvitto, setKvitto] = useState<{ lista: Lista; importerade: number; hoppade: Hoppade; anmarkningar: number } | null>(null);
+  const [kvitto, setKvitto] = useState<{ lista: Lista; importerade: number; hoppade: Hoppade; anmarkningar: number; skyddad: boolean } | null>(null);
+  /** Kundlistans lagring. Skyddad är förvald; valet låses när uppladdningen har börjat. */
+  const [skydd, setSkydd] = useState<Skydd>("skyddad");
+  const skyddad = crm && skydd === "skyddad";
   /** En import som stannat halvvägs fortsätter härifrån i stället för att börja om (LK-105). */
   const pagaende = useRef<{ listId: string; klara: number; importerade: number; server: Hoppade } | null>(null);
 
@@ -259,7 +270,30 @@ export function ListImport({
     };
     try {
       let lista: Lista | null = null;
-      while (lage.klara < rader.length) {
+      // Skyddad kundlista: nyckeln hämtas en gång, och varje sats räknas om till summor innan den skickas.
+      const nyckel = skyddad ? await hamtaNyckel() : null;
+      while (nyckel && lage.klara < rader.length) {
+        const sats = rader.slice(lage.klara, lage.klara + SATS);
+        const summor = await raknaSats(
+          nyckel,
+          sats.map((r) => ({ namn: r.company_name, orgnr: r.orgnr, webbplats: r.website, epost: r.contact_email }))
+        );
+        // En sats där ingen rad gav något att räkna på (inget namn, nummer eller domän) skickas inte: backenden kräver minst en rad.
+        if (summor.length) {
+          const svar = await laddaUppSummor(lage.listId ? { list_id: lage.listId } : { titel: titel.trim() || text({ sv: "Befintliga kunder (CRM)", en: "Existing customers (CRM)" }) }, summor);
+          lista = svar.list;
+          lage.listId = svar.list.id;
+          lage.importerade += svar.antal;
+          lage.server.dubbletter += svar.hoppade_over;
+          lage.server.utan_bolag += sats.length - summor.length;
+        } else {
+          lage.server.utan_bolag += sats.length;
+        }
+        lage.klara = Math.min(lage.klara + SATS, rader.length);
+        pagaende.current = lage;
+        setForlopp({ klara: lage.klara, totalt: rader.length });
+      }
+      while (!nyckel && lage.klara < rader.length) {
         const sats = rader.slice(lage.klara, lage.klara + SATS);
         const sista = lage.klara + sats.length >= rader.length;
         const svar = await irisAnrop<Importsvar>("/leads/import", {
@@ -284,7 +318,7 @@ export function ListImport({
       if (!lista) return;
       const hoppade = { ...hallna };
       for (const k of Object.keys(hoppade) as (keyof Hoppade)[]) hoppade[k] += lage.server[k];
-      setKvitto({ lista, importerade: lage.importerade, hoppade, anmarkningar: antal.anmarkning });
+      setKvitto({ lista, importerade: lage.importerade, hoppade, anmarkningar: antal.anmarkning, skyddad });
       pagaende.current = null;
       setSteg("klart");
       onKlar(lista);
@@ -435,6 +469,23 @@ export function ListImport({
               : text({ sv: `${tal(tabell.data.length)} rader. ${kanda} av ${harData.length - tomma} kolumner kändes igen. Kontrollera valen och ändra där det behövs.`, en: `${tal(tabell.data.length)} rows. ${kanda} of ${harData.length - tomma} columns were recognised. Check the choices and change them where needed.` })
           }
         />
+        {crm ? (
+          <div className="flex flex-col gap-2">
+            <RadioList label={text({ sv: "Så lagras listan", en: "How the list is stored" })} value={skydd} onChange={(v) => setSkydd(v as Skydd)} size="sm" isDisabled={importerar || pagaende.current !== null}>
+              <RadioListItem
+                value="skyddad"
+                label={text({ sv: "Skyddad", en: "Protected" })}
+                description={text({ sv: "Bara kontrollsummor lämnar din webbläsare. Ingen hos Snajp kan läsa listan.", en: "Only checksums leave your browser. Nobody at Snajp can read the list." })}
+              />
+              <RadioListItem
+                value="lasbar"
+                label={text({ sv: "Läsbar", en: "Readable" })}
+                description={text({ sv: "Välj den om ni vill arbeta kunderna i Snajp CRM.", en: "Choose it if you want to work the customers in Snajp CRM." })}
+              />
+            </RadioList>
+            {skyddad ? <p className="max-w-[75ch] text-[0.8125rem] leading-relaxed text-ink-muted">{text(KUNDTEXT)}</p> : null}
+          </div>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-3">
           <TextInput label={text({ sv: "Listans namn", en: "List name" })} value={titel} onChange={(v) => setTitel(v.slice(0, 200))} width="100%" />
           {fil.innehall.blad.length > 1 ? (
@@ -526,7 +577,8 @@ export function ListImport({
                   crm ? null : text({ sv: `${tal(medTel)} med telefon`, en: `${tal(medTel)} with phone` }),
                   visarAvtal ? text({ sv: `${tal(attImportera.filter((u) => u.rad?.avtalsslut).length)} med avtalsslut`, en: `${tal(attImportera.filter((u) => u.rad?.avtalsslut).length)} with contract end` }) : null,
                   antal.anmarkning > 0 ? text({ sv: `${tal(antal.anmarkning)} med värden som lämnas tomma`, en: `${tal(antal.anmarkning)} with values that are left empty` }) : null,
-                  hoppasNu.length ? text({ sv: `Hoppas över: ${hoppasNu.join(", ")}`, en: `Skipped: ${hoppasNu.join(", ")}` }) : null
+                  hoppasNu.length ? text({ sv: `Hoppas över: ${hoppasNu.join(", ")}`, en: `Skipped: ${hoppasNu.join(", ")}` }) : null,
+                  skyddad ? text({ sv: "Tabellen finns bara här i webbläsaren, bara kontrollsummor sparas", en: "The table exists only here in the browser, only checksums are saved" }) : null
                 ]
                   .filter(Boolean)
                   .join(" · ")
@@ -618,7 +670,11 @@ export function ListImport({
               <Importforlopp
                 klara={forlopp.klara}
                 totalt={forlopp.totalt}
-                etikett={text({ sv: `Importerar ${tal(forlopp.klara)} av ${tal(forlopp.totalt)}`, en: `Importing ${tal(forlopp.klara)} of ${tal(forlopp.totalt)}` })}
+                etikett={
+                  skyddad
+                    ? text({ sv: `Räknar kontrollsummor och sparar ${tal(forlopp.klara)} av ${tal(forlopp.totalt)}`, en: `Calculating checksums and saving ${tal(forlopp.klara)} of ${tal(forlopp.totalt)}` })
+                    : text({ sv: `Importerar ${tal(forlopp.klara)} av ${tal(forlopp.totalt)}`, en: `Importing ${tal(forlopp.klara)} of ${tal(forlopp.totalt)}` })
+                }
               />
             ) : null}
           </>
@@ -656,7 +712,11 @@ export function ListImport({
       <div className="flex flex-col gap-4" role="status">
         <Stegrubrik
           rubrik={
-            crm
+            kvitto.skyddad
+              ? kvitto.importerade === 1
+                ? text({ sv: `1 kund sparad som kontrollsummor i ${kvitto.lista.titel}`, en: `1 customer saved as checksums to ${kvitto.lista.titel}` })
+                : text({ sv: `${tal(kvitto.importerade)} kunder sparade som kontrollsummor i ${kvitto.lista.titel}`, en: `${tal(kvitto.importerade)} customers saved as checksums to ${kvitto.lista.titel}` })
+              : crm
               ? kvitto.importerade === 1
                 ? text({ sv: `1 kund sparad i ${kvitto.lista.titel}`, en: `1 customer saved to ${kvitto.lista.titel}` })
                 : text({ sv: `${tal(kvitto.importerade)} kunder sparade i ${kvitto.lista.titel}`, en: `${tal(kvitto.importerade)} customers saved to ${kvitto.lista.titel}` })
@@ -673,7 +733,9 @@ export function ListImport({
                 : kvitto.anmarkningar
                   ? text({ sv: `${tal(kvitto.anmarkningar)} rader har värden som lämnats tomma.`, en: `${tal(kvitto.anmarkningar)} rows have values that were left empty.` })
                   : null,
-              text({ sv: "Kvittot står kvar på listan.", en: "The receipt stays on the list." })
+              kvitto.skyddad
+                ? text({ sv: "Listan går inte att läsa i efterhand, så behåll er egen fil. Under Befintliga kunder kan ni fråga om ett visst bolag står på den.", en: "The list cannot be read afterwards, so keep your own file. Under Existing customers you can ask whether a particular company is on it." })
+                : text({ sv: "Kvittot står kvar på listan.", en: "The receipt stays on the list." })
             ]
               .filter(Boolean)
               .join(" ") || null
