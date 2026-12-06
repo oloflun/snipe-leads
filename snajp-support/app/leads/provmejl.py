@@ -182,8 +182,13 @@ async def skicka_provmejl(
         identitet = await _avsandaridentitet(storage, tenant_id, None)
     except AvsandareSaknas as fel:
         raise ProvmejlFel(409, str(fel)) from fel
-    if "from_email" in params or har_kwargs:
-        extra.update({k: v for k, v in identitet.items() if k in params or har_kwargs})
+    if not ("from_email" in params or har_kwargs):
+        # Samma regel som utskicket (scheduler._process_due_item, INV-AVS-001):
+        # en sändare som inte tar avsändaren hade skickat provet från
+        # plattformens adress (granskningen av P2 2026-12-05).
+        logger.error("Sändaren tar ingen avsändare: provmejlet skickas inte (%s)", tenant_id)
+        raise ProvmejlFel(503, "Utskick är inte rätt inställda i den här miljön, så provmejlet kan inte skickas.")
+    extra.update({k: v for k, v in identitet.items() if k in params or har_kwargs})
     if "headers" in params or har_kwargs:
         extra["headers"] = dict(PROVHEADRAR)
 
