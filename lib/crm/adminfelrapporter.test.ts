@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { oppnaFelrapporter, nyaDemoforfragningar } from "./admin.ts";
+import { oppnaFelrapporter, nyaDemoforfragningar, oppnaStoppade } from "./admin.ts";
 import {
   VISA_FORST,
   arendeUrAdress,
@@ -19,6 +19,7 @@ import {
   forstaRader,
   lageston,
   ordnaDemo,
+  stoppetsKrav,
   summaEskalerade
 } from "./adminfelrapporter.ts";
 import type { Arendestatus } from "../admin/plattformsarenden.ts";
@@ -114,4 +115,28 @@ test("ärendets id ur mejlets länk", () => {
   assert.equal(arendeUrAdress(null), null);
   assert.equal(arendeUrAdress("<script>"), null);
   assert.equal(arendeUrAdress("x".repeat(65)), null);
+});
+
+test("stoppade utskick är en egen lista och räknas inte bland felrapporterna (P4)", () => {
+  const stopp = (id: string, status: Arendestatus) => ({ ...rad(id, status, 1), stoppat_utskick: true });
+  const alla = [rad("a", "mottagen", 1), stopp("s1", "mottagen"), stopp("s2", "stangd"), rad("c", "mottagen", 3, true)];
+  const { felrapporter, stoppade, demo } = delaArenden(alla);
+  assert.deepEqual(felrapporter.map((x) => x.id), ["a"]);
+  assert.deepEqual(stoppade.map((x) => x.id), ["s1", "s2"]);
+  assert.deepEqual(demo.map((x) => x.id), ["c"]);
+  assert.equal(oppnaFelrapporter(alla), 1);
+  assert.equal(oppnaStoppade(alla), 1);
+});
+
+test("kravet ur ärendets rad: nyckeln och dagen, utan något annat (P4)", () => {
+  assert.deepEqual(stoppetsKrav("Utskicken stoppas av kravet mejlval (2026-12-06)."), { krav: "mejlval", dag: "2026-12-06" });
+  assert.deepEqual(stoppetsKrav("något annat"), { krav: null, dag: null });
+});
+
+test("Felrapportlistor visar Stoppade utskick som en egen lista, på båda språken (P4)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const kalla = readFileSync(new URL("../../components/crm/app/admin/Felrapportlistor.tsx", import.meta.url), "utf8");
+  assert.match(kalla, /id=\{ANKARE\.stoppade\}/);
+  assert.match(kalla, /sv: "Stoppade utskick", en: "Stopped emails"/);
+  assert.match(kalla, /stoppade/);
 });

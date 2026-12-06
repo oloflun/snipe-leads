@@ -58,6 +58,8 @@ export type AdminArende = {
   har_bild: boolean;
   /** En demoförfrågan från /boka-demo, inte en felrapport (backendens `adminvy`). */
   demoforfragan?: boolean;
+  /** Systemets anmälan att en kunds utskick stoppades av ett krav (P4), inte en felrapport. */
+  stoppat_utskick?: boolean;
   /** Vem som skapade ärendet (migration 183): kunden i hjälprutan, eller systemet. */
   kalla?: "kund" | "system";
   /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
@@ -218,9 +220,9 @@ export function aktorNyckel(aktor: string): string {
 }
 
 /** Antalet öppna ärenden: talet i panelens rad nyckeltal. */
-export function antalOppna(arenden: readonly (Pick<AdminArende, "status"> & { demoforfragan?: boolean })[]): number {
-  // Demoförfrågningarna (snajp-support/app/demoforfragan.py) är inga felrapporter och räknas inte här.
-  return arenden.filter((a) => !a.demoforfragan && !arAvslutat(a.status)).length;
+export function antalOppna(arenden: readonly (Pick<AdminArende, "status"> & { demoforfragan?: boolean; stoppat_utskick?: boolean })[]): number {
+  // Demoförfrågningarna (snajp-support/app/demoforfragan.py) och de stoppade utskicken (P4) är inga felrapporter.
+  return arenden.filter((a) => !a.demoforfragan && !a.stoppat_utskick && !arAvslutat(a.status)).length;
 }
 
 /* ------------------------------------------------------------ Åtgärderna */

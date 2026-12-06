@@ -48,12 +48,13 @@ import {
   filterSomVisar,
   forstaRader,
   lageston,
-  ordnaDemo
+  ordnaDemo,
+  stoppetsKrav
 } from "@/lib/crm/adminfelrapporter";
 import { lasFelrapporter } from "@/lib/crm/adminfelrapportanrop";
 import { adress } from "@/lib/crm/adress";
 import type { TenantRow } from "@/lib/data/admin";
-import { useLocale } from "@/lib/i18n";
+import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
  * Felrapportlistan, hämtad en gång för hela översikten: talet Felrapporter, öppna, raden
@@ -138,6 +139,20 @@ function kaRadText(x: AdminArende, locale: Parameters<typeof a>[1]): string | nu
   return `${a("frKa", locale)} v${rad.varv} · ${lage}`;
 }
 
+/**
+ * Kraven ett stoppat utskick kan bero på (snajp-support/app/leads/beredskap.py, KRAV:
+ * samma rubriker som kunden ser i beredskapen). Ett okänt krav visas med sin nyckel.
+ */
+const KRAVNAMN: Record<string, Localized> = {
+  foretagsnamn: { sv: "Företagsnamnet i utskicken", en: "The company name in the emails" },
+  policylank: { sv: "Länk till integritetspolicyn", en: "Link to the privacy policy" },
+  testlage: { sv: "Testläget", en: "Test mode" },
+  fot: { sv: "Den lagstadgade foten", en: "The legal footer" },
+  mejlval: { sv: "Hur kunden skickar mejl", en: "How the customer sends email" },
+  avsandare: { sv: "Avsändaren", en: "The sender" },
+  svarsvag: { sv: "Vart svaren går", en: "Where replies go" }
+};
+
 /** Första raden i en text, för radens rubrik. Hela texten står i panelen. */
 const forstaRaden = (s: string) => s.split("\n").find((r) => r.trim())?.trim() ?? "";
 
@@ -168,9 +183,11 @@ export function Felrapportlistor({
   const [kvar, setKvar] = useState<ReadonlySet<string>>(() => new Set());
   const [allaFel, setAllaFel] = useState(false);
   const [allaDemo, setAllaDemo] = useState(false);
+  const [allaStoppade, setAllaStoppade] = useState(false);
   const [allaKunder, setAllaKunder] = useState(false);
 
-  const { felrapporter, demo } = useMemo(() => delaArenden(rapporter.data ?? []), [rapporter.data]);
+  const { felrapporter, stoppade, demo } = useMemo(() => delaArenden(rapporter.data ?? []), [rapporter.data]);
+  const ordnadeStoppade = useMemo(() => ordnaDemo(stoppade), [stoppade]);
   const synligaFel = useMemo(() => synligaArenden(felrapporter, filter, kvar), [felrapporter, filter, kvar]);
   const ordnadDemo = useMemo(() => ordnaDemo(demo), [demo]);
   const kunder = useMemo(() => eskaleradePerKund(tenants ?? []), [tenants]);
@@ -208,6 +225,7 @@ export function Felrapportlistor({
   const tid = (v: string) => <Timestamp value={v} format="relative" />;
   const listaFel = forstaRader(synligaFel, allaFel, valdId);
   const listaDemo = forstaRader(ordnadDemo, allaDemo, valdId);
+  const listaStoppade = forstaRader(ordnadeStoppade, allaStoppade, valdId);
   const listaKunder = allaKunder ? kunder : kunder.slice(0, VISA_FORST);
   const visaAlla = (antal: number, satt: () => void) => (
     <div className="pt-1">
@@ -326,6 +344,47 @@ export function Felrapportlistor({
               ))}
             </ul>
             {!allaFel && synligaFel.length > VISA_FORST ? visaAlla(synligaFel.length, () => setAllaFel(true)) : null}
+          </>
+        )}
+      </section>
+
+      {/* Stoppade utskick (P4): systemets anmälan att en kund fastnat på ett krav. En rad per kund, krav och dygn. */}
+      <section id={ANKARE.stoppade} aria-labelledby="admin-stoppade-utskick" className="flex scroll-mt-24 flex-col gap-2 border-t border-ink/[0.08] pt-3">
+        <Delrubrik id="admin-stoppade-utskick" antal={rapporter.data ? tal(stoppade.length) : null}>
+          {text({ sv: "Stoppade utskick", en: "Stopped emails" })}
+        </Delrubrik>
+        {rapportfel ? null : !rapporter.data ? (
+          <Radskelett antal={2} />
+        ) : ordnadeStoppade.length === 0 ? (
+          <p className="text-[0.875rem] text-ink-muted">
+            {text({ sv: "Inga kunders utskick har stoppats av ett krav.", en: "No customer's emails have been stopped by a requirement." })}
+          </p>
+        ) : (
+          <>
+            <ul className="-mx-2 flex flex-col">
+              {listaStoppade.map((x) => {
+                const { krav, dag } = stoppetsKrav(x.gjorde);
+                const namn = krav ? (KRAVNAMN[krav] ? text(KRAVNAMN[krav]) : krav) : forstaRaden(x.gjorde);
+                return (
+                  <Postrad
+                    key={x.id}
+                    id={`felrapport-${x.id}`}
+                    vald={x.id === valdId}
+                    ton={lageston(x.status)}
+                    rubrik={`${x.nummer} · ${namn}`}
+                    under={
+                      <>
+                        {x.kund_tenant_slug}
+                        {dag ? ` · ${dag}` : null} · {tid(x.updated_at || x.created_at)}
+                      </>
+                    }
+                    slut={<Lagesetikett status={x.status} />}
+                    oppna={() => sattPanel(x.id)}
+                  />
+                );
+              })}
+            </ul>
+            {!allaStoppade && ordnadeStoppade.length > VISA_FORST ? visaAlla(ordnadeStoppade.length, () => setAllaStoppade(true)) : null}
           </>
         )}
       </section>
