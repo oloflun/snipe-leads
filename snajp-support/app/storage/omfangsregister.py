@@ -37,6 +37,8 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "summa_iris_bestallt": "Dagstaket räknar kundens beställda leads; taket gäller alla användare.",
     "list_andra_korningars_bolag": "Dubblettskyddet: en körning får aldrig ta ett bolag en annan körning har, vems den än är.",
     "lista_upptagna_bolag": "Dubblettskyddet vid import: bara bolagsnycklar lämnar, aldrig rader.",
+    "lista_kundlistans_bolag": "Sändspärren (upptagna.kund_enligt_listan): kundens uppladdade kundlista gäller alla "
+    "användare, och bara bolagsnycklar lämnar.",
     "last_contact_with_company": "Utskicksspärren: senaste kontakt med bolaget, oavsett vem som skickade.",
     "efterkontroll_urval": "Efterkontrollens svep (P8) väljer bland kundens rader; schemaläggaren och körningens eget svep, ingen begäran.",
     "kund_har_mejlat": "Svarsmottagningen (P2) prövar om avsändaren är någon kunden mejlat; ett ja eller nej, ingen rad lämnar.",
@@ -98,7 +100,8 @@ EGEN_SQL_UTAN_INSYN: dict[str, str] = {
 OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     # En rad vars id prövats i vägen (api/deps.py:_prova_adressens_id) eller
     # hämtats genom en filtrerad läsning i samma väg.
-    "update_prospect": "Prospektets id prövas mot omfånget i vägen innan skrivningen.",
+    "_uppdatera_prospekt": "update_prospect skriver genom den (spår D, P9); id:t prövas mot omfånget i vägen.",
+    "byt_prospekt_ursprung": "/prospects/{prospect_id}/gor-till-lead: id:t prövas i vägen och get_prospect (filtrerad) läser före bytet.",
     "satt_ansvarig": "/prospects/{prospect_id}/ansvarig: id:t prövas i vägen, och handlingen är företagets.",
     "satt_prospekt_produkt": "Iris sätter produkten på ett lead den nyss skapat i körningen; ingen begärans id.",
     "update_send_queue_status": "Köpostens id prövas i vägen (/queue/{item_id}) eller hämtas med get_send_queue_item, som filtrerar.",
@@ -116,6 +119,7 @@ OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     "radera_prospekt": "Raderingen är en företagshandling (ägare och admin) med hela kundens insyn.",
     # Motorn: sändaren, svarshanteringen, mötena, researchen och städningen.
     "markera_leverans": "Leveransens kvitto från mejlleverantören; ingen begäran.",
+    "sakra_svarskod": "Sändaren (scheduler.py via avsandare.valj) sätter svarskoden på tråden den skickar på; ingen begäran.",
     "mark_outreach_message_sent": "Sändaren märker ett skickat meddelande; ingen begäran.",
     "queue_outreach_message": "Iris och flytten köar utkast på en tråd de själva hämtat; ingen begärans id.",
     "tilldela_erbjudande": "Utkastmotorn tilldelar trådens erbjudande; ingen begäran.",
