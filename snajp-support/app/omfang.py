@@ -226,13 +226,49 @@ def med_omfang(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
     return _behall(coro)
 
 
+def till_post(o: Omfang | None) -> dict[str, Any] | None:
+    """Omfånget som en jobbpost kan bära (JSON), eller None när det inte
+    filtrerar. För ett motorjobb som går utan begärans filter men ändå ska
+    pröva en enskild rad mot den som startade det (andra granskningen)."""
+    if o is None or not o.filtrerar:
+        return None
+    return {
+        "anvandare": o.anvandare,
+        "roll": o.roll,
+        "produkter": sorted(o.produkter) if o.produkter is not None else None,
+        "tilldelade": o.bara_tilldelade,
+        "kor_iris": o.kor_iris,
+    }
+
+
+def ur_post(d: Any) -> Omfang | None:
+    """Tillbaka ur `till_post`. Ett trasigt värde är en läsare utan insyn:
+    ingenting, inte allt."""
+    if d is None:
+        return None
+    if not isinstance(d, dict) or not d.get("anvandare"):
+        return Omfang(anvandare="okand", roll="lasare", produkter=frozenset())
+    produkter = d.get("produkter")
+    return Omfang(
+        anvandare=str(d["anvandare"]),
+        roll=str(d.get("roll") or "lasare"),
+        produkter=None if produkter is None else frozenset(str(p) for p in produkter if p),
+        bara_tilldelade=d.get("tilldelade") is True,
+        kor_iris=d.get("kor_iris") is True,
+    )
+
+
 def syns_prospekt(rad: dict[str, Any] | None) -> bool:
     """Ligger prospektet inom det aktiva omfånget? För minneslagret och
     adressens id; Postgres filtrerar i frågan."""
+    return syns_prospekt_for(rad, aktivt())
+
+
+def syns_prospekt_for(rad: dict[str, Any] | None, o: Omfang | None) -> bool:
+    """Ligger prospektet inom omfånget `o`? None ser allt."""
     if rad is None:
         return False
-    o = aktivt()
-    if o is None:
+    if o is None or not o.filtrerar:
         return True
     if o.produkter is not None:
         produkt = rad.get("produkt_id")
