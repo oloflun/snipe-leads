@@ -75,6 +75,9 @@ begin
   if exists (select 1 from pg_roles where rolname = 'snajp_app') then
     grant select, insert, delete on table public.uteslutning_summor to snajp_app;
     -- Saltet byts aldrig: en ny rad hade gjort varje sparad summa oläslig.
+    -- Revoke först: standardrättigheterna (009, 041, 087) ger approllen
+    -- update och delete på varje ny tabell, och grant tar inte bort dem.
+    revoke update, delete, truncate on table public.uteslutning_salt from snajp_app;
     grant select, insert on table public.uteslutning_salt to snajp_app;
   end if;
   if exists (select 1 from pg_roles where rolname = 'snajp_web') then
