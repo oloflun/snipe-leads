@@ -21,7 +21,8 @@ export const metadata = { robots: { index: false, follow: false } };
  *
  * Lägen i adressen: `?vy=kund` (kundens nivå), `?besok=1` (kundbesök),
  * `?roll=lasare` (läsroll), `?roll=saljare|admin|agare` (kundens roll i rolltabellen, planen
- * P11; `&korIris=1` ger säljaren körrätt), `?demo=1` (adminens demovy), `?demo=yta`
+ * P11; `&korIris=1` ger säljaren körrätt, `&insyn=tom` ger säljaren eller läsaren ingen insyn),
+ * `?demo=1` (adminens demovy), `?demo=yta`
  * (demoarbetsyta), `?produkter=support` (arbetsytans produkter) och
  * `?tillagg=saknas` (arbetsytan saknar tillägget) och `?listtillagg=saknas` (utan Leadslistor).
  * Testkundens läge (steg 7 C) läses i webbläsaren, inte här: `?testlage=1` (testläge med körningar
@@ -52,6 +53,7 @@ export default async function Page({
         lasare: ett("roll") === "lasare",
         roll: (["agare", "admin", "saljare", "lasare"] as const).find((r) => r === ett("roll")) ?? null,
         korIris: ett("korIris") === "1",
+        insynTom: ett("insyn") === "tom",
         demo: ett("demo") === "1" ? "vy" : ett("demo") === "yta" ? "yta" : null,
         produkter: produkter != null ? produkter.split(",").filter(Boolean) : null,
         utanListtillagg: ett("listtillagg") === "saknas"

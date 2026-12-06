@@ -1714,6 +1714,8 @@ export type Forhandslage = {
   roll?: "agare" | "admin" | "saljare" | "lasare" | null;
   /** `&korIris=1`: säljaren får köra Iris. */
   korIris?: boolean;
+  /** `&insyn=tom`: säljaren eller läsaren har inga produkter i sin insyn (granskningen S1). */
+  insynTom?: boolean;
   /** `?demo=1`: adminens demovy. `?demo=yta`: en demoarbetsyta. */
   demo: "vy" | "yta" | null;
   /** `?produkter=support`: arbetsytans produkter (kommaseparerade). Standard: leads och support. */
@@ -1747,7 +1749,7 @@ function lage(l: Forhandslage): DashboardState {
     arLasare: l.lasare,
     arAgare: l.roll === "agare" ? true : undefined,
     roll: l.roll ?? undefined,
-    insyn: l.roll === "saljare" || l.roll === "lasare" ? { produkter: null, tilldelade: false, korIris: l.roll === "saljare" && l.korIris === true } : null,
+    insyn: l.roll === "saljare" || l.roll === "lasare" ? { produkter: l.insynTom ? [] : null, tilldelade: false, korIris: l.roll === "saljare" && l.korIris === true } : null,
     initialScope: "both"
   };
 }
