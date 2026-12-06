@@ -25,9 +25,12 @@ from .deps import kraev_uuid, require_master_key
 from .plattformsarenden import adminvy, varv_per_arende
 from .schemas import PlattformsarendeStatus, PlattformsarendeStatusRequest
 from ..demoforfragan import ar_demoforfragan
+from ..leads.stoppat_utskick import ar_stoppat_utskick
 
 #: Händelsen när en demoförfrågan byter läge utan eget meddelande.
 DEMO_STANGD = "Ingen kund får meddelandet: besökaren kontaktas på den e-postadress som står i ärendet."
+#: Ett stoppat utskick (P4) har ingen kund som läser ärendet: kunden kontaktas om kravet direkt.
+STOPP_STANGD = "Kunden ser inte ärendet: Snajp hör av sig till kunden om kravet direkt."
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_master_key)])
 
@@ -81,15 +84,16 @@ async def byt_status(request: Request, arende_id: str, payload: Plattformsarende
     if befintligt is None:
         raise HTTPException(status_code=404, detail="Ärendet finns inte.")
     admin = _uuid(request.headers.get(ADMIN_RUBRIK))
-    if ar_demoforfragan(befintligt):
+    if ar_demoforfragan(befintligt) or ar_stoppat_utskick(befintligt):
         # En demoförfrågan har ingen kund som läser ett meddelande: besökaren kontaktas på
-        # adressen i ärendet, från Snajps inkorg. Händelsen är intern.
+        # adressen i ärendet, från Snajps inkorg. Ett stoppat utskick (P4) läser
+        # kunden inte heller. Händelsen är intern.
         arende = await request.app.state.storage.andra_plattformsarende(
             arende_id,
             status=payload.status,
             handelse={
                 "typ": "status",
-                "meddelande": meddelande or DEMO_STANGD,
+                "meddelande": meddelande or (DEMO_STANGD if ar_demoforfragan(befintligt) else STOPP_STANGD),
                 "synlig_for_kund": False,
                 "aktor": f"admin:{admin}" if admin else "plattformsadmin",
             },

@@ -467,7 +467,8 @@ export function ArendenVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   };
 
   const reglerVag = sektionsvag(bas, "kundtjanst");
-  const inkorgarVag = sektionsvag(bas, "inkorgar");
+  // Inkorgarna står på sidan Mejl sedan P2 (lib/crm/vyregister.ts: SEKTIONSALIAS).
+  const inkorgarVag = `${sektionsvag(bas, "mejl")}#mejl-inkorgar`;
 
   const tomt =
     vy === "dolda" ? (
@@ -494,7 +495,7 @@ export function ArendenVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
           v.hamtaTestmail ? (
             <Button size="sm" variant="secondary" label={text({ sv: "Hämta testmail", en: "Fetch test email" })} icon={<Icon icon={Inbox} size="sm" />} isLoading={busy === "seed"} isDisabled={!skriv.far || testarende.slut} tooltip={testmailSkal} onClick={() => void hamtaTestmail(null)} />
           ) : v.koppla ? (
-            <Button size="sm" variant="secondary" label={text({ sv: "Inställningar, Inkorgar", en: "Settings, Mailboxes" })} icon={<Icon icon={Link2} size="sm" />} href={inkorgarVag} />
+            <Button size="sm" variant="secondary" label={text({ sv: "Inställningar, Mejl", en: "Settings, Email" })} icon={<Icon icon={Link2} size="sm" />} href={inkorgarVag} />
           ) : undefined
         }
       />

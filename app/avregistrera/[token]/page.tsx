@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { sql } from "@/lib/db";
-import { Avregistrering, type Utfall } from "./Avregistrering";
+import { losIn } from "@/lib/avregistrering";
+import { Avregistrering } from "./Avregistrering";
 
 export const metadata: Metadata = {
   title: "Avregistrera dig från utskick",
@@ -47,22 +47,8 @@ async function avregistrera(formData: FormData): Promise<void> {
   "use server";
 
   const token = String(formData.get("token") ?? "");
-  let utfall: Utfall = "fel";
-
-  try {
-    const rader = await sql<{ avregistrera_via_token: string }>(
-      "select public.avregistrera_via_token($1) as avregistrera_via_token",
-      [token]
-    );
-    const svar = rader[0]?.avregistrera_via_token;
-    if (svar === "avregistrerad" || svar === "redan_avregistrerad" || svar === "okand_token") {
-      utfall = svar;
-    }
-  } catch {
-    // Utfallet är redan "fel". Felet loggas av pg-lagret; besökaren ska få ett
-    // besked som går att agera på, inte ett stackspår.
-    utfall = "fel";
-  }
+  // Samma inlösen som /a/<kod> och ett klick (lib/avregistrering.ts).
+  const utfall = await losIn(token);
 
   revalidatePath(`/avregistrera/${token}`);
   redirect(`/avregistrera/${token}?utfall=${utfall}`);

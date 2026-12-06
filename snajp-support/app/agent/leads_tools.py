@@ -47,7 +47,7 @@ async def _mark_onboarding_done_impl(onboarding: OnboardingContext) -> str:
     return json.dumps({"done": True})
 
 
-async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
+async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str, *, sprak: str = "sv") -> str:
     """Lägger på avsändaridentifikation, ändamål, källa och avregistreringslänk.
 
     KODEN skriver den, inte modellen — se app/leads/utskicksfot.py för varför.
@@ -61,10 +61,12 @@ async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
     regel 1 med hela listan över vad som saknas, vilket är det besked som går
     att åtgärda.
     """
-    return await lagstadgad_fot(outreach.storage, outreach.tenant_id, outreach.prospect_email, brodtext)
+    return await lagstadgad_fot(outreach.storage, outreach.tenant_id, outreach.prospect_email, brodtext, sprak=sprak)
 
 
-async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, brodtext: str) -> str:
+async def lagstadgad_fot(
+    storage, tenant_id: str, prospect_email: str | None, brodtext: str, *, sprak: str = "sv"
+) -> str:
     """Foten för en brödtext, eller texten oförändrad när underlaget saknas
     (se _med_lagstadgad_fot). Också Godkänn och skicka går hit
     (scheduler.skicka_godkant): ett utkast skrivet innan kundregistret var
@@ -104,6 +106,8 @@ async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, br
             policy_url=str(tenant.get("policy_url") or "").strip(),
             # Samma bedömning som send_guard regel 4 får i scheduler.
             personlig=Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
+            # Avregistreringsraden på utkastets språk (P3); resten av foten är svensk.
+            sprak=sprak,
         ),
     )
 
@@ -253,7 +257,7 @@ async def _queue_outreach_draft_impl(
         except Exception:  # noqa: BLE001 — mätningen får inte fälla köningen
             logging.getLogger("snajp-support.leads").exception("Kunde inte spara strukturen för tråd %s", outreach.thread_id)
 
-    finalized_body = await _med_lagstadgad_fot(outreach, finalized_body)
+    finalized_body = await _med_lagstadgad_fot(outreach, finalized_body, sprak=sprak)
 
     try:
         check_send_gate(language_state=language_state, humanizer_variant=humanizer_variant)
@@ -323,6 +327,18 @@ async def _queue_outreach_draft_impl(
     else:
         action = allowed_action(agent_settings.get("autonomy"), outreach.sequence_index)
         queue_status = "queued" if action == "send" else "awaiting_review"
+
+    # Mejlvalet och avsändaren (tillägg A punkt 5, planen P2): utan gjort val
+    # eller utan avsändare köas inget utskick, på någon väg. Utkastet skrivs
+    # som vanligt och läggs för granskning med skälet, så att det syns och
+    # går att godkänna när valet är gjort.
+    if queue_status == "queued":
+        from ..leads.scheduler import SG_BLOCKERA, avsandarens_sparr
+
+        sparr, _ = await avsandarens_sparr(outreach.storage, outreach.tenant_id, outreach.thread_id)
+        if sparr is not None and sparr.atgard == SG_BLOCKERA:
+            queue_status = "awaiting_review"
+            granskningsskal = "; ".join([*([granskningsskal] if granskningsskal else []), sparr.skal])
 
     result = await outreach.storage.queue_outreach_message(
         outreach.tenant_id,

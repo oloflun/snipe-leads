@@ -188,7 +188,7 @@ def kan_aktivera_auto_send(
     *,
     icp_ar_ifyllt: bool,
     business_context_ar_ifyllt: bool,
-    avsandardoman: str | None,
+    avsandare: str | None,
 ) -> Aktiveringsbeslut:
     """Får den här tenanten sättas till `auto_send`?
 
@@ -201,8 +201,11 @@ def kan_aktivera_auto_send(
     * **Produktbeskrivning** — utan `business_contexts` skriver modellen
       generisk AI-text om ett erbjudande den gissat sig till. Se
       `MissingBusinessContextError` i leads_agent.
-    * **Avsändardomän** — utan egen domän går utskicket från fel avsändare,
-      och avregistreringslänken pekar på någon annans varumärke.
+    * **Avsändare** — adressen kundens mejl går från (app/leads/avsandare.py,
+      Inställningar › Mejl). Utan gjort mejlval eller utan en klar avsändare
+      stoppas varje utskick ändå (INV-AVS-001), och ett läge som skickar av
+      sig självt ska inte gå att slå på mot en spärr. Till 2026-12-05 lästes
+      det oskrivna fältet `sender_domain`, så grinden släppte aldrig igenom.
 
     Returnerar HINDER, inte bara ett nej. En kund som får "det går inte" utan
     att veta vad som saknas hör av sig till oss i stället för att fylla i
@@ -219,10 +222,9 @@ def kan_aktivera_auto_send(
             "Produktbeskrivningen saknas. Ett utskick grundat på en tom "
             "produktbeskrivning blir generisk AI-text."
         )
-    if not (avsandardoman or "").strip():
+    if not (avsandare or "").strip():
         hinder.append(
-            "Avsändardomänen är inte ifylld. Utskicket skulle gå från fel "
-            "avsändare och avregistreringslänken peka på fel varumärke."
+            "Ingen avsändare är klar. Välj hur ni skickar under Inställningar › Mejl."
         )
     return Aktiveringsbeslut(tillaten=not hinder, hinder=tuple(hinder))
 

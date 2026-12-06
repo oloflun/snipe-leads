@@ -391,12 +391,77 @@ blockerat varje kallmejl. Värdet ska peka på **Next-appen** (webben), inte på
 API:t: det är webben som renderar `/avregistrera/<token>`. I `development`:
 `https://web-development-6c85.up.railway.app`.
 
+## Kundernas avsändare: `SNAJP_AVSANDARDOMAN` (P2, 2026-12-05) ▸ Anton
+
+Sedan P2 går ett leadsmejl aldrig från plattformens adress (INV-AVS-001). Varje kund
+skickar från en egen verifierad domän eller från sin Snajp-adress (`<kund>@<domänen>`).
+Domänens namn står inte i koden. **P2 får inte nå main innan stegen nedan är gjorda:**
+utan dem stannar varje kund som saknar egen verifierad domän.
+
+1. Köp avsändardomänen (en egen domän, inte plattformens: en ny domän har inget rykte
+   och ska inte dra ner snajp.se).
+2. Lägg till och verifiera den hos Resend (SPF, DKIM, DMARC).
+3. Kör migration 186 (torrkörning först): `python scripts/railway_migrate.py --env <miljö> --apply`.
+4. Sätt variablerna på tjänsten `api`:
+
+| Variabel | Betydelse |
+|---|---|
+| `SNAJP_AVSANDARDOMAN` | Domänen för kundernas Snajp-adresser. Tom: valet Snajp-adress är inte tillgängligt och utskick som skulle gått därifrån stoppas med kravet Avsändare saknas |
+| `SNAJP_SVARSDOMAN` | Valfri. Domänen i svarsadresserna `<kod>@<domänen>`. Tom: `svar.<avsändardomänen>` |
+| `SNAJP_SVAR_IMAP_HOST`, `SNAJP_SVAR_IMAP_USER`, `SNAJP_SVAR_IMAP_PASSWORD` | Valfria, alla tre eller ingen. Brevlådan som tar emot allt på svarsdomänen (MX och en catch-all). Saknas någon är mottagningen av: svaren går då till kundens inkorg eller vidare-adress och syns inte i Snajp, och ingen svarsadress med kod sätts |
+| `SNAJP_ADRESS_DAGSTAK` | Gemensamt tak per svensk kalenderdag för alla kunders utskick från Snajp-adresser. Standard 50. Håll det lågt de första veckorna. 0 stoppar alla utskick från Snajp-adresser |
+| `INBOX_POLL_SECONDS` | Måste vara större än 0 för att mottagningen ska vara på. Bara inkorgspollern läser svarsbrevlådan (minst var 30:e sekund); med 0 räknas mottagningen som av även när brevlådans tre variabler finns, och ingen svarsadress med kod sätts (`avsandare.mottagning_pa`) |
+
+**DNS för svaren.** Svarsdomänen (`svar.<avsändardomänen>` om inget annat är satt)
+behöver en MX-post till brevlådans leverantör och en catch-all, så att varje
+`<kod>@<svarsdomänen>` landar i samma brevlåda. **Avsändardomänens rot behöver också
+en MX-post till samma brevlåda:** en mottagare som svarar till From i stället för
+Reply-To, eller skriver till en kunds Snajp-adress, skriver till
+`<kund>@<avsändardomänen>`. Utan MX på roten studsar de mejlen. Med MX skickas de vidare
+till kunden (svarsmottagning.py, fall 2), men bara när brevlådans server satt ett
+`Authentication-Results` överst med `dmarc=pass` eller `spf=pass` för avsändarens domän
+(Gmail och Microsoft 365 gör det; en leverantör som inte gör det får aldrig något
+vidaresänt). SPF, DKIM och DMARC hos Resend gäller avsändningen och påverkar inte MX.
+
+**Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, och en
+dublett, raderas ur brevlådan samma varv. Allt annat Snajp läst (okänd kod, nekad avsändare,
+en kopia som inte gick ut, ett mejl som skickats vidare men aldrig sparas, Snajps egen kopia
+som kommit tillbaka) står kvar som läst och raderas efter 30 dagar
+(`svarsmottagning.GALLRING_DAGAR`). **Olästa mejl raderas aldrig**: gallringen söker bara
+lästa (`SEEN BEFORE`), och den körs bara efter ett varv där hämtningen gick igenom och inga
+olästa återstod (ett varv hämtar högst `MAX_MESSAGES_PER_SYNC`). Ett mejl vars mottagning
+föll står kvar oläst och prövas igen. Brevlådan är alltså inget arkiv: svaret självt står i
+databasen, som har sin egen gallring (`docs/compliance/datamangder.md` § 4).
+
+**När variablerna tas bort:**
+
+- `SNAJP_AVSANDARDOMAN` tom: valet Snajp-adress försvinner ur ytan, och varje kund som
+  valt det får kravet Avsändare saknas. Deras utskick står kvar i kön, inget skickas
+  från någon annan adress, och Kom igång och Godkänn visar kravet. Kunder med egen
+  domän eller kopplad inkorg påverkas inte.
+- `SNAJP_SVAR_IMAP_*` eller `INBOX_POLL_SECONDS` borttagna: mottagningen är av. Nya
+  utskick får ingen svarsadress med kod; svaren går till kundens inkorg eller
+  vidare-adress. Svar på mejl som redan gått ut med kod landar fortfarande i
+  brevlådan (MX står kvar) men läses inte. De står olästa, gallras aldrig (gallringen tar
+  bara lästa) och hämtas när mottagningen är på igen, några per varv tills inga återstår.
+- `SNAJP_SVARSDOMAN` bytt: svarsadresserna på redan skickade mejl pekar på den gamla
+  domänen. Låt dess MX stå kvar till samma brevlåda tills de trådarna svalnat.
+- `SNAJP_ADRESS_DAGSTAK=0`: alla utskick från Snajp-adresser stannar i kön med skälet
+  dagstaket, och går ut när taket höjs.
+
+Befintliga kunder med en verifierad domän eller en aktiv inkorg får sitt val ifyllt av
+migrationen. Övriga får rutan Välj hur ni skickar vid nästa inloggning, och deras
+utskick står kvar i kön tills valet är gjort. Brevlådans leverantör ska in i
+registerförteckningen innan mottagningen slås på (`docs/registerforteckning.md`, A2).
+
 ## Kundvänd utgående SMTP (leads-utskick + godkända supportsvar)
 
 Sändvägen är opt-in: utan alla tre variablerna nedan väljer backenden
 `LoggingSendProvider`, ingenting skickas, och `/health/ready` visar
 "Ingen riktig sändväg". Halvsatt räknas som osatt (loggas som varning).
 ETT konto för hela plattformen i v1 — per-tenant-avsändare är Del F.
+(Sedan P2, 2026-12-05: leadsutskicken tar aldrig `SMTP_FROM`. Avsändaren kommer ur
+`ss_avsandare`, se Kundernas avsändare ovan. `SMTP_FROM` gäller plattformens egna mejl.)
 
 | Variabel | Tjänst | Betydelse |
 |---|---|---|

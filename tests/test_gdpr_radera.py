@@ -39,6 +39,8 @@ UNDANTAG = {
     "ss_agent_metrics.metric_name": "Mätvärdets namn.",
     "ss_api_keys.tenant_name": "Kundens (bolagets) namn.",
     "ss_tenants.name": "Kundens (bolagets) namn.",
+    "ss_tenants.mejlval": "Kundens val av mejlväg (egen_doman, inkorg, snajp_adress): ett läge, ingen adress.",
+    "ss_tenants.namn_fran_kund": "Sant när kunden själv sparat företagsnamnet (migration 187): en flagga, inget namn.",
     "agent_skill_packs.playbook_name": "Playbookens namn.",
     "agent_skill_files.namespace": "Skillkatalogens namnrymd.",
     "offers.name": "Erbjudandets namn.",
@@ -270,3 +272,14 @@ def test_den_som_svarade_i_stallet_for_kontakten_nas_och_nollas():
     kalla = (SCRIPTS / "gdpr_radera.py").read_text(encoding="utf-8")
     assert kalla.index("for tabell, kolumn, satt, _ in NOLLAS:\n            if fynd") < kalla.index(
         "for tabell, kolumn, _ in TABELLER:\n            if fynd"), "Nollningen ska ske före raderingen."
+
+
+def test_avsandaren_hittas_aven_pa_vidareadressen():
+    """Granskningen av P2 2026-12-05, fynd 19: ss_avsandare söktes bara på
+    `adress`, men personens adress står lika ofta i `vidare_till` (dit svaren
+    skickas vidare). Båda kolumnerna söks, skiftlägesokänsligt."""
+    villkor = [k for t, k, *_ in gdpr.MANUELLT if t == "ss_avsandare"]
+    assert len(villkor) == 1
+    v = villkor[0]
+    assert "%s" in v and "lower(adress)" in v and "lower(vidare_till)" in v
+    assert v.count("%s") == 2

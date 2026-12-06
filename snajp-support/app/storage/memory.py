@@ -27,6 +27,16 @@ from ..config import (
 )
 from ..kb_articles import DEMO_KB_ARTICLES, KB_ARTICLES
 from .base import (
+    _ar_uuid,
+    _avsandaradress,
+    ar_svarskod,
+    kontrollera_avsandare,
+    kontrollera_mejlval,
+    ny_svarskod,
+    utgaende_avsandare,
+    _kundfalt,
+    _kundnamn,
+    _kunduppgifter,
     AGENT_RUN_SAMMANDRAG,
     BEDOMNINGSFALT,
     AGENT_RUN_TYPES,
@@ -34,6 +44,7 @@ from .base import (
     FEEDBACK_VERDICTS,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
+    POLICY_FRAN_WEBBPLATS,
     RIKTADE_INSTALLNINGAR,
     SUPPORT_BUDGET_AGENT_TYPES,
     AKTIVA_MOTESLAGEN,
@@ -127,6 +138,22 @@ def _expand_query(tokens: set[str]) -> set[str]:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _meddelandetid() -> str:
+    """Tiden på ett meddelande i en tråd: aldrig samma två gånger, och aldrig
+    före en stämpel ur CRM-lagret (`app.crm.lagring.nu`, samma klocka).
+
+    I Postgres skrivs ett inkommet svar och utkastet som följer i var sin
+    transaktion och får var sin tid. Här gav Windows klocka dem samma tid, och
+    då höll sändvägen utkastet som "skrivet före svaret" (strikt jämförelse i
+    `scheduler.skrivet_fore_svaret`), ett andra nej räknades inte, och ett
+    svar som kom efter att bolaget lagts upp i CRM hamnade före det på
+    tidslinjen: CRM-lagrets klocka går en mikrosekund före när klockan står
+    still. Tre tester föll av det (2026-12-05)."""
+    from ..crm.lagring import nu
+
+    return nu()
 
 
 #: Statusarna app/leads/svar.py sätter (källa 'kod') när ett svar kommit in;
@@ -325,12 +352,18 @@ class MemoryStorage:
         self, *, slug: str, name: str, kraver_avtal: bool | None = None
     ) -> dict[str, Any]:
         for tenant in self.tenants.values():
-            if tenant["slug"] == slug:
+            # `.get`: tester sår kunder direkt i `tenants` utan slug.
+            if tenant.get("slug") == slug:
+                # Som Postgres-upserten: ett omtag skriver namnet, utom när
+                # kunden själv sparat sitt företagsnamn (migration 187).
+                if not tenant.get("namn_fran_kund"):
+                    tenant["name"] = name
                 return tenant
         tenant = {
             "id": str(uuid.uuid4()),
             "slug": slug,
             "name": name,
+            "namn_fran_kund": False,
             "active": True,
             # Speglar kolumnens standard sedan migration 118 (INV-AVTAL-001).
             "kraver_avtal": True if kraver_avtal is None else kraver_avtal,
@@ -353,6 +386,7 @@ class MemoryStorage:
             ("orgnr", "orgnr"),
             ("postal_address", "foretagsadress"),
             ("policy_url", "policy_url"),
+            ("policy_url_kalla", "policy_url_kalla"),
         ):
             if overlagd.get(nyckel) is None:
                 overlagd[nyckel] = detaljer.get(falt)
@@ -1281,11 +1315,145 @@ class MemoryStorage:
         ]
         return candidates[-1] if candidates else None
 
-    async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at) -> None:
+    async def mark_outreach_message_sent(
+        self, tenant_id: str, message_id: str, sent_at, *, avsandare: dict[str, Any] | None = None
+    ) -> None:
         for message in self.outreach_messages.get(tenant_id, []):
             if message["id"] == message_id:
                 message["sent_at"] = sent_at
+                if avsandare is not None:
+                    message.update(utgaende_avsandare(avsandare))
                 return
+
+    # -- Avsändare, mejlval och svarskod (migration 186) ---------------------
+
+    def _avsandarrader(self, tenant_id: str) -> list[dict[str, Any]]:
+        if not hasattr(self, "avsandare"):
+            self.avsandare: dict[str, list[dict[str, Any]]] = {}
+        return self.avsandare.setdefault(tenant_id, [])
+
+    async def list_avsandare(self, tenant_id: str) -> list[dict[str, Any]]:
+        rader = self._avsandarrader(tenant_id)
+        return [dict(r) for r in sorted(rader, key=lambda r: (not r["standard"], r["created_at"]))]
+
+    async def spara_avsandare(self, tenant_id: str, falt: dict[str, Any]) -> dict[str, Any]:
+        adress = _avsandaradress(falt)
+        rader = self._avsandarrader(tenant_id)
+        rad = next((r for r in rader if r["adress"] == adress), None)
+        if rad is None:
+            f = kontrollera_avsandare(falt, ny=True)
+            if f["slag"] == "snajp" and any(
+                r["adress"] == f["adress"] and r["slag"] == "snajp"
+                for kund, andra in self.avsandare.items() if kund != tenant_id for r in andra
+            ):
+                # Det unika indexet på Snajp-adresser över alla kunder (186).
+                raise ValueError("Snajp-adressen är upptagen av en annan kund.")
+            nu = _now()
+            rad = {
+                "id": str(uuid.uuid4()), "tenant_id": tenant_id, "namn": f.get("namn", ""),
+                "adress": f["adress"], "slag": f["slag"], "signatur": f.get("signatur"),
+                "svarslage": f.get("svarslage", "direkt"), "vidare_till": f.get("vidare_till"),
+                "anvandare_id": f.get("anvandare_id"), "standard": False,
+                "created_at": nu, "updated_at": nu,
+            }
+            rader.append(rad)
+            return dict(rad)
+        f = kontrollera_avsandare(falt, ny=False)
+        f.pop("adress", None)
+        rad.update(f)
+        rad["updated_at"] = _now()
+        return dict(rad)
+
+    async def andra_avsandare(
+        self, tenant_id: str, avsandare_id: str, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        f = kontrollera_avsandare(falt, ny=False)
+        f.pop("adress", None)
+        rad = next((r for r in self._avsandarrader(tenant_id) if r["id"] == avsandare_id), None)
+        if rad is None:
+            return None
+        rad.update(f)
+        rad["updated_at"] = _now()
+        return dict(rad)
+
+    async def satt_standardavsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        rader = self._avsandarrader(tenant_id)
+        if not any(r["id"] == avsandare_id for r in rader):
+            return False
+        for r in rader:
+            r["standard"] = r["id"] == avsandare_id
+        return True
+
+    async def ta_bort_avsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        rader = self._avsandarrader(tenant_id)
+        kvar = [r for r in rader if r["id"] != avsandare_id]
+        self.avsandare[tenant_id] = kvar
+        return len(kvar) != len(rader)
+
+    async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:
+        val = kontrollera_mejlval(mejlval)
+        if tenant_id in self.tenants:
+            self.tenants[tenant_id]["mejlval"] = val
+
+    async def sakra_svarskod(self, tenant_id: str, thread_id: str) -> str | None:
+        trad = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if trad is None:
+            return None
+        if not trad.get("svarskod"):
+            trad["svarskod"] = ny_svarskod()
+        return trad["svarskod"]
+
+    async def trad_for_svarskod(self, kod: str) -> dict[str, Any] | None:
+        if not ar_svarskod(kod):
+            return None
+        for tenant_id, tradar in self.outreach_threads.items():
+            for trad in tradar.values():
+                if trad.get("svarskod") == kod:
+                    return {"tenant_id": tenant_id, "thread_id": trad["id"]}
+        return None
+
+    async def kund_for_snajpadress(self, adress: str) -> dict[str, Any] | None:
+        text = str(adress or "").strip().lower()
+        for tenant_id, rader in getattr(self, "avsandare", {}).items():
+            for r in rader:
+                if r["slag"] == "snajp" and r["adress"] == text:
+                    return {"tenant_id": tenant_id, "avsandare_id": r["id"]}
+        return None
+
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        text = str(adress or "").strip().lower()
+        if not text:
+            return False
+        prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
+        for trad in self.outreach_threads.get(tenant_id, {}).values():
+            p = prospekt.get(trad.get("prospect_id")) or {}
+            if text in {str(trad.get("svarsadress") or "").strip().lower(), str(p.get("contact_email") or "").strip().lower()}:
+                return True
+        return False
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan) -> int:
+        def tid(v):
+            return datetime.fromisoformat(v) if isinstance(v, str) else v
+
+        return sum(
+            1 for e in self.platform_events
+            if e.get("tenant_id") == tenant_id and e.get("source") == "svarsmottagning_vidare"
+            and tid(e.get("created_at")) >= sedan
+        )
+
+    async def snajpadress_skickade(self, doman: str, fran) -> int:
+        text = str(doman or "").strip().lower()
+        if not text:
+            return 0
+        antal = 0
+        for meddelanden in self.outreach_messages.values():
+            for m in meddelanden:
+                skickat = m.get("sent_at")
+                if isinstance(skickat, str):
+                    skickat = datetime.fromisoformat(skickat)
+                if skickat and skickat >= fran and str(m.get("fran_adress") or "").endswith("@" + text):
+                    antal += 1
+        return antal
 
     async def queue_outreach_message(
         self,
@@ -1309,7 +1477,7 @@ class MemoryStorage:
             "subject": subject,
             "humanizer_variant": humanizer_variant,
             "sent_at": None,
-            "created_at": _now(),
+            "created_at": _meddelandetid(),
             "kasserad_at": None,
             "kampanj_id": kampanj_id,
         }
@@ -1693,7 +1861,7 @@ class MemoryStorage:
             "rfc_message_id": giltigt_message_id(rfc_message_id),
             # Speglar SQL-varianten: inbound-radens sent_at är mottagandetiden.
             # list_replies sorterar på den, och en NULL hade sorterat svaret sist.
-            "sent_at": _now(),
+            "sent_at": _meddelandetid(),
         }
         self.outreach_messages.setdefault(tenant_id, []).append(message)
         thread["last_inbound_at"] = message["sent_at"]
@@ -4660,8 +4828,48 @@ class MemoryStorage:
             tenant_id, {"tenant_id": tenant_id}
         )
         rad.update(andringar)
+        if "policy_url" in andringar:
+            # Sparad för hand: inte längre sökningens träff (migration 187).
+            rad["policy_url_kalla"] = None
         rad["updated_at"] = _now()
         return dict(rad)
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        lank = str(policy_url or "").strip()
+        if not lank or (await self.get_tenant(tenant_id) or {}).get("policy_url"):
+            return False
+        rad = self.customer_details.setdefault(tenant_id, {"tenant_id": tenant_id})
+        rad.update(policy_url=lank, policy_url_kalla=POLICY_FRAN_WEBBPLATS, updated_at=_now())
+        return True
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        # Samma validering och samma fält som Postgres-sidan (base._kundnamn,
+        # base._kundfalt), och nycklarnas namnkopia följer med.
+        namn = _kundnamn(foretagsnamn)
+        andringar = _kundfalt(orgnr=orgnr, foretagsadress=foretagsadress, policy_url=policy_url)
+        tenant = self.tenants.get(tenant_id)
+        if namn is not None and tenant is not None:
+            tenant["name"] = namn
+            # Kundens eget namn: create_tenant skriver inte över det (187).
+            tenant["namn_fran_kund"] = True
+            for nyckel in self.api_keys.values():
+                if nyckel["tenant_id"] == tenant_id:
+                    nyckel["tenant_name"] = namn
+        if andringar:
+            rad = self.customer_details.setdefault(tenant_id, {"tenant_id": tenant_id})
+            rad.update(andringar)
+            if "policy_url" in andringar:
+                rad["policy_url_kalla"] = None
+            rad["updated_at"] = _now()
+        return _kunduppgifter(await self.get_tenant(tenant_id))
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]:
         kontakter = [

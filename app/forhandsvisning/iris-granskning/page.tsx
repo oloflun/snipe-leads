@@ -37,7 +37,7 @@ const FOT = [
   // Samma form som utskicksfot.bygg_fot sedan 2026-11-23: två meningar och två länkrader.
   "Du får mejlet därför att din adress är hämtad ur offentliga företagsuppgifter och vi vill ta en första affärskontakt. Snajp AB är personuppgiftsansvarig, och du kan invända mot behandlingen eller få dina uppgifter raderade.",
   "Så behandlar Snajp AB personuppgifter: https://snajp.example/integritetspolicy",
-  "Avregistrera dig: https://snajp.example/avregistrera/exempel"
+  "Vill du inte få fler mejl från oss? Klicka här: https://snajp.example/a/exempelkodabcdef"
 ].join("\n");
 
 const BRODTEXT =

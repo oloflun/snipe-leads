@@ -28,6 +28,8 @@ import { UtkastPanel, type Utkastpost } from "@/components/crm/app/iris/UtkastPa
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { EjSkickasITestlaget } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
+import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
+import { unikaKravlankar, type Kravlank } from "@/lib/crm/beredskap";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
@@ -129,6 +131,8 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   // Iris, skapa uppföljning), och ingen av ändpunkterna har ett testläge: stängda under ett kundbesök.
   // Provmejlet i panelen är äkta test och följer redigerarens egen rätt.
   const skriv = useSkrivratt("skicka");
+  // Kravet bakom ett stopp (mejlvalet, företagsnamnet) blir en länk till fältet, eller beskedet att en admin behöver välja.
+  const kravlankFor = useKravlank(bas);
   const testlaget = useTestlage().last;
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -428,6 +432,7 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     let skickade = 0;
     let iKon = 0;
     const stopp = new Map<string, string[]>();
+    const lankar: (Kravlank | null)[] = [];
     setFramsteg({ klara: 0, totalt: poster.length });
     for (const [i, p] of poster.entries()) {
       try {
@@ -436,8 +441,9 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         if (s.utfall === "sent") skickade += 1;
         else if (s.utfall === "requeued") iKon += 1;
         else {
-          const skal = skalUr(s) || s.besked || s.utfall || text({ sv: "Okänt skäl", en: "Unknown reason" });
+          const skal = skalUr(s, locale) || s.besked || s.utfall || text({ sv: "Okänt skäl", en: "Unknown reason" });
           stopp.set(skal, [...(stopp.get(skal) ?? []), p.bolag]);
+          lankar.push(kravlankFor(s.krav));
         }
       } catch (e) {
         const skal = text(feltext(e));
@@ -459,7 +465,8 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     return {
       text: `${delar.filter((d): d is Localized => d != null).map((d) => text(d)).join(", ")}.`,
       fel: antalStopp > 0,
-      orsaker: [...stopp.entries()].map(([skal, bolag]) => `${bolag.length} · ${skal} (${namnlista(bolag, text)})`)
+      orsaker: [...stopp.entries()].map(([skal, bolag]) => `${bolag.length} · ${skal} (${namnlista(bolag, text)})`),
+      lankar: unikaKravlankar(lankar)
     };
   }
 
@@ -598,8 +605,12 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     else {
       // Stoppat av en sändspärr: utkastet står kvar, och skälet står i panelen.
       klart();
-      const skal = skalUr(s);
-      return { text: skal ? text({ sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickat.", en: "Not sent." }), fel: true };
+      const skal = skalUr(s, locale);
+      return {
+        text: skal ? text({ sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickat.", en: "Not sent." }),
+        fel: true,
+        lankar: unikaKravlankar([kravlankFor(s.krav)])
+      };
     }
     return null;
   }
@@ -967,19 +978,27 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         <div role="status" className="sr-only">
           {statusbesked}
         </div>
-        {besked ? (
+        {/* Medan ett utkast är öppet står panelen över listan: raden döljs i stället för att
+            klippas bakom panelen, och kommer tillbaka när panelen stängs (bildfynd B4). */}
+        {besked && !oppen ? (
           <div className="px-4 pt-3 sm:px-6">
             <Banner
               status={besked.fel ? "error" : "success"}
               container="card"
               title={besked.text}
               description={
-                besked.orsaker?.length ? (
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {besked.orsaker.map((o) => (
-                      <li key={o}>{o}</li>
-                    ))}
-                  </ul>
+                besked.orsaker?.length || besked.lankar?.length ? (
+                  <>
+                    {besked.orsaker?.length ? (
+                      <ul className="mt-1 flex flex-col gap-1">
+                        {besked.orsaker.map((o) => (
+                          <li key={o}>{o}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {/* Vägen till fältet bakom stoppet, en per krav. */}
+                    <Kravlankar lankar={besked.lankar} />
+                  </>
                 ) : undefined
               }
               endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}

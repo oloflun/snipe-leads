@@ -73,6 +73,45 @@ class SendProvider(Protocol):
     async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, bilagor: list[Bilaga] | None = None) -> str | None: ...
 
 
+#: Fotens avregistreringslänk i textdelen: den korta (`/a/<kod>`, P3) och den
+#: gamla (`/avregistrera/<kod>`) för mejl byggda före P3. Koden är den som
+#: `avregistrera_via_token` slår upp (utskicksfot.ny_token).
+_AVREGISTRERINGSLANK = re.compile(
+    r"(?P<origin>https?://[^\s/]+)/(?:a|avregistrera)/(?P<kod>(?-i:[a-z2-7]{16}|[0-9a-f]{32}))(?![A-Za-z0-9/])"
+)
+
+
+def avregistreringshuvuden(text: str | None) -> dict[str, str]:
+    """`List-Unsubscribe` och `List-Unsubscribe-Post` (RFC 8058) ur fotens
+    länk, eller inga när texten saknar en avregistreringslänk (supportsvar,
+    notiser). Mejlprogrammets egen "Avregistrera" skickar då POST till
+    `/api/avregistrera/<kod>` (app/api/avregistrera/[kod]/route.ts), som
+    avregistrerar utan bekräftelse; GET där avregistrerar ingen.
+
+    Den sista länken vinner: foten står sist, och en citerad äldre länk i
+    brödtexten ska inte styra."""
+    traffar = list(_AVREGISTRERINGSLANK.finditer(text or ""))
+    if not traffar:
+        return {}
+    m = traffar[-1]
+    return {
+        "List-Unsubscribe": f"<{m.group('origin')}/api/avregistrera/{m.group('kod')}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+
+
+def med_avregistreringshuvuden(body: str | None, headers: dict[str, str] | None) -> dict[str, str] | None:
+    """Anroparens huvuden med avregistreringens, när texten bär en
+    avregistreringslänk och anroparen inte själv satt `List-Unsubscribe`.
+    Anroparens ordbok ändras aldrig."""
+    if any(namn.lower() == "list-unsubscribe" for namn in (headers or {})):
+        return headers
+    egna = avregistreringshuvuden(body)
+    if not egna:
+        return headers
+    return {**(headers or {}), **egna}
+
+
 class LoggingSendProvider:
     """Default. Skickar inget riktigt mail — loggar och returnerar."""
 
@@ -85,13 +124,68 @@ class LoggingSendProvider:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
         logger.info(
-            "SIMULERAT UTSKICK till %s: %r (%d tecken, %d bilagor)",
-            to, subject, len(body), len(bilagor or []),
+            "SIMULERAT UTSKICK till %s från %s: %r (%d tecken, %d bilagor)",
+            to, from_email or "(sändarens standard)", subject, len(body), len(bilagor or []),
         )
+
+
+#: Tecken som avslutar en rubrikrad, eller som en mejlserver kan läsa så.
+_RADBRYTANDE = frozenset("\r\n\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+#: Tecken som aldrig står i ett avsändarnamn: de bryter adressens form
+#: (`<>"`, `\\`) och kan få mottagarens klient att visa en annan adress.
+_NAMNETS_FORBJUDNA = frozenset('<>"\\')
+
+
+def tvatta_avsandarnamn(namn: str | None) -> str | None:
+    """Avsändarnamnet utan `<>"\\` och styr- och formattecken (Unicode Cc och
+    Cf, bland dem riktningsväxlare som vänder texten), med blanktecken
+    hopvikta. Resend-vägen satte förut ihop `namn <adress>` ordagrant: ett namn
+    som `Vd <vd@banken.test>` gav en From med två adresser (granskningen av P2
+    2026-12-05, läst men inte provad). None står kvar som None."""
+    if namn is None:
+        return None
+    import unicodedata
+
+    ren = "".join(
+        " " if unicodedata.category(t) in ("Cc", "Cf") and t.isspace() else t
+        for t in str(namn)
+        if t not in _NAMNETS_FORBJUDNA and not (unicodedata.category(t) in ("Cc", "Cf") and not t.isspace())
+    )
+    return " ".join(ren.split())
+
+
+def _fran_med_namn(namn: str | None, adress: str) -> str:
+    """From för Resend: namnet inom citattecken, så att ett komma eller en
+    punkt i namnet aldrig läses som en adresslista."""
+    ren = tvatta_avsandarnamn(namn)
+    return f'"{ren}" <{adress}>' if ren else adress
+
+
+def vagra_radbrytning(
+    *, to: str | None = None, subject: str | None = None, from_email: str | None = None,
+    from_name: str | None = None, reply_to: str | None = None, headers: dict[str, str] | None = None,
+) -> None:
+    """Kastar ValueError när en rubrik bär en radbrytning. Varje sändare prövar
+    det före nätet (granskningen av P2 2026-12-05, fynd 6): en radbrytning i
+    ämnet eller ett namn kan bära in en egen rubrik ("Bcc: ..."), och Resend
+    får rubrikerna som JSON utan egen prövning. ValueError som sändarnas
+    adresskontroll, så att utskicket räknas som avvisat och inte prövas om
+    (scheduler._ar_avvisat). Värdet står inte i felet."""
+    falt = [("To", to), ("Subject", subject), ("From", from_email), ("From-namn", from_name), ("Reply-To", reply_to)]
+    for namn, varde in (headers or {}).items():
+        falt += [("med ett rubriknamn som", namn), (str(namn)[:40], varde)]
+    for namn, varde in falt:
+        if varde is not None and any(t in _RADBRYTANDE for t in str(varde)):
+            raise ValueError(f"Rubriken {namn} bär en radbrytning — inget skickat.")
 
 
 class SmtpMailer:
@@ -134,15 +228,23 @@ class SmtpMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
         meddelande = EmailMessage()
         meddelande["Subject"] = subject
-        meddelande["From"] = (
-            formataddr((self.avsandarnamn, self.avsandare)) if self.avsandarnamn else self.avsandare
-        )
+        # Kundens avsändare när anroparen lämnar en (leadsutskicken gör det
+        # alltid, app/leads/avsandare.py), annars plattformens för Snajps egna
+        # mejl (notiser, kontomejl).
+        fran = from_email or self.avsandare
+        namn = tvatta_avsandarnamn(from_name if from_name is not None else self.avsandarnamn)
+        meddelande["From"] = formataddr((namn, fran)) if namn else fran
         meddelande["To"] = to
+        if reply_to:
+            meddelande["Reply-To"] = reply_to
         # Trådningsheadrar (In-Reply-To/References) från supportsvar — satta
         # före set_content så de följer med i själva meddelandet.
         for namn, varde in (headers or {}).items():
@@ -184,6 +286,9 @@ class SmtpMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
@@ -194,6 +299,10 @@ class SmtpMailer:
             # saknar prospect_email, och det värdet ska stoppas HÄR — synligt
             # — inte bli ett kryptiskt 501 från servern.
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        headers = med_avregistreringshuvuden(body, headers)
+        vagra_radbrytning(
+            to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
         try:
             await asyncio.wait_for(
                 asyncio.to_thread(
@@ -202,6 +311,9 @@ class SmtpMailer:
                     subject=subject,
                     body=body,
                     html=html,
+                    from_email=from_email,
+                    from_name=from_name,
+                    reply_to=reply_to,
                     headers=headers,
                     bilagor=bilagor,
                 ),
@@ -249,9 +361,16 @@ class DryRunMailer:
         subject: str,
         body: str,
         html: str | None = None,
+        from_email: str | None = None,
+        from_name: str | None = None,
+        reply_to: str | None = None,
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
+        headers = med_avregistreringshuvuden(body, headers)
+        vagra_radbrytning(
+            to=to, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
         self.outbox.mkdir(parents=True, exist_ok=True)
         nu = datetime.now(timezone.utc)
         filnamn = f"{nu:%Y%m%dT%H%M%S%f}-{_filnamnssaker(to)}.eml"
@@ -264,7 +383,15 @@ class DryRunMailer:
             "\n".join(
                 [
                     f"Date: {nu:%a, %d %b %Y %H:%M:%S +0000}",
+                    # Avsändaren och svarsadressen så som de hade gått ut:
+                    # det är dem ett kundutskick granskas på (P2). Utan
+                    # lämnad avsändare säger filen det rakt ut.
+                    "From: " + (
+                        (formataddr((tvatta_avsandarnamn(from_name), from_email)) if tvatta_avsandarnamn(from_name) else from_email)
+                        if from_email else "(ingen avsändare lämnad)"
+                    ),
                     f"To: {to}",
+                    *([f"Reply-To: {reply_to}"] if reply_to else []),
                     f"Subject: {subject}",
                     # Trådningen (In-Reply-To/References) granskas här som allt annat.
                     *(f"{namn}: {varde}" for namn, varde in (headers or {}).items()),
@@ -343,12 +470,16 @@ class ResendMailer:
         self.avsandarnamn = avsandarnamn
 
     def _from(self) -> str:
-        return f"{self.avsandarnamn} <{self.avsandare}>" if self.avsandarnamn else self.avsandare
+        return _fran_med_namn(self.avsandarnamn, self.avsandare)
 
     async def send(self, *, to: str, subject: str, body: str, html: str | None = None, from_email: str | None = None, from_name: str | None = None, reply_to: str | None = None, tags: list[dict[str, str]] | None = None, headers: dict[str, str] | None = None, idempotensnyckel: str | None = None, bilagor: list[Bilaga] | None = None) -> str | None:
         adress = (to or "").strip()
         if not adress or "@" not in adress:
             raise ValueError(f"Ogiltig mottagaradress: {to!r} — inget skickat.")
+        headers = med_avregistreringshuvuden(body, headers)
+        vagra_radbrytning(
+            to=adress, subject=subject, from_email=from_email, from_name=from_name, reply_to=reply_to, headers=headers
+        )
 
         import hashlib
         import json
@@ -356,7 +487,7 @@ class ResendMailer:
         import httpx
         actual_from = from_email or self.avsandare
         display = from_name if from_name is not None else self.avsandarnamn
-        payload = {"from": f"{display} <{actual_from}>" if display else actual_from, "to": [adress], "subject": subject, "text": body}
+        payload = {"from": _fran_med_namn(display, actual_from), "to": [adress], "subject": subject, "text": body}
         if html:
             # text + html tillsammans ger multipart/alternative hos Resend —
             # textdelen förblir den granskade texten, HTML-delen bär logotypen.

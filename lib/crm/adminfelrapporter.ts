@@ -24,7 +24,7 @@ export const FELRAPPORT_PARAM = "felrapport";
 export const ARENDE_PARAM = "arende";
 
 /** Ankarna på översikten som talen leder till. */
-export const ANKARE = { felrapporter: "felrapporter", demo: "demoforfragningar", eskalerade: "eskalerade" } as const;
+export const ANKARE = { felrapporter: "felrapporter", stoppade: "stoppade-utskick", demo: "demoforfragningar", eskalerade: "eskalerade" } as const;
 
 /** Så många rader står i varje lista innan "Visa alla". Kortet står bredvid frågerutan och ska inte bli en hel sida. */
 export const VISA_FORST = 5;
@@ -32,15 +32,29 @@ export const VISA_FORST = 5;
 type Arendedel = { id: string; status: Arendestatus; created_at: string; updated_at: string; demoforfragan?: boolean };
 
 /**
- * Felrapporterna och demoförfrågningarna ligger i samma lista i backenden
- * (plattformsärenden), men är två saker: en demoförfrågan har ingen kund som läser ett
- * meddelande och räknas för sig (`demoforfragan`, snajp-support/app/demoforfragan.py).
+ * Felrapporterna, de stoppade utskicken och demoförfrågningarna ligger i samma lista i
+ * backenden (plattformsärenden), men är tre saker: en demoförfrågan har ingen kund som
+ * läser ett meddelande (`demoforfragan`, snajp-support/app/demoforfragan.py), och ett
+ * stoppat utskick är systemets anmälan att en kund fastnat på ett krav
+ * (`stoppat_utskick`, snajp-support/app/leads/stoppat_utskick.py, P4).
  */
-export function delaArenden<T extends { demoforfragan?: boolean }>(arenden: readonly T[]): { felrapporter: T[]; demo: T[] } {
+export function delaArenden<T extends { demoforfragan?: boolean; stoppat_utskick?: boolean }>(
+  arenden: readonly T[]
+): { felrapporter: T[]; stoppade: T[]; demo: T[] } {
   const felrapporter: T[] = [];
+  const stoppade: T[] = [];
   const demo: T[] = [];
-  for (const x of arenden) (x.demoforfragan === true ? demo : felrapporter).push(x);
-  return { felrapporter, demo };
+  for (const x of arenden) (x.demoforfragan === true ? demo : x.stoppat_utskick === true ? stoppade : felrapporter).push(x);
+  return { felrapporter, stoppade, demo };
+}
+
+/**
+ * Kravet och dagen ur ett stoppat utskicks rad (`gjorde`, byggd av
+ * stoppat_utskick._gjorde). Bara det: ärendet bär aldrig mottagaren eller texten.
+ */
+export function stoppetsKrav(gjorde: string): { krav: string | null; dag: string | null } {
+  const m = /kravet ([a-z_]+) \((\d{4}-\d{2}-\d{2})\)/.exec(gjorde);
+  return m ? { krav: m[1], dag: m[2] } : { krav: null, dag: null };
 }
 
 /**

@@ -414,3 +414,38 @@ def test_dubbel_fot_gammal_utan_avgransare_och_ny_efter_ger_en_signatur():
     assert ny.endswith(ny_fot)
     html = bygg_html(body, sig)
     assert "snajp-logga.png" in html and "Snajp Support |" not in html
+
+
+# -- P3: avregistreringsraden i HTML-delen ----------------------------------
+
+
+def test_fotens_lank_sitter_bara_pa_klicka_har():
+    from app.leads.signatur import _fot_html
+
+    html = _fot_html("--\nBolaget AB\nVill du inte få fler mejl från oss? Klicka här: https://snajp.se/a/abcdefghijklmnop")
+    assert 'Vill du inte få fler mejl från oss? <a href="https://snajp.se/a/abcdefghijklmnop"' in html
+    assert ">Klicka här</a>" in html
+    assert "<a" not in html.split("Klicka här</a>")[0].split("oss?")[0]
+
+
+def test_engelska_raden_har_lanken_pa_click_here():
+    from app.leads.signatur import _fot_html
+
+    html = _fot_html("--\nDon't want more emails from us? Click here: https://snajp.se/a/abcdefghijklmnop")
+    assert "Don&#x27;t want more emails from us? <a href=" in html and ">Click here</a>" in html
+
+
+def test_policyraden_ar_fortfarande_en_lank_pa_hela_raden():
+    from app.leads.signatur import _fot_html
+
+    html = _fot_html("--\nSå behandlar Bolaget AB personuppgifter: https://bolaget.example/policy")
+    assert '>Så behandlar Bolaget AB personuppgifter</a>' in html
+
+
+def test_ett_foraldrat_block_fore_den_nya_korta_foten_kanns_igen():
+    """`_SER_UT_SOM_FOT` känner igen den nya raden, så att ett gammalt block
+    före en fot utan avgränsare byts som förut."""
+    from app.leads import signatur
+
+    assert signatur._SER_UT_SOM_FOT.search("Vill du inte få fler mejl från oss? Klicka här: https://snajp.se/a/abcdefghijklmnop")
+    assert signatur._SER_UT_SOM_FOT.search("Click here: https://snajp.se/a/abcdefghijklmnop")

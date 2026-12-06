@@ -109,7 +109,7 @@ test("en adress som står kvar i tabellen är en sida i det nya, eller har inget
 test("frågeparametrarna följer med, och Leads-styrningen översätts", () => {
   assert.equal(gammalAdress("/dashboard/leads", "vy=konversationer&trad=t-9&utm_source=mejl", { crmTillagg: false }), "/dashboard/leads/konversationer?trad=t-9&utm_source=mejl");
   assert.equal(gammalAdress("/admin/kunder/t-1/data", "agent=leads", { crmTillagg: false }), "/admin/kunder/t-1?agent=leads&flik=uppgifter");
-  assert.equal(gammalAdress("/settings/mailboxes", "kod=ok&fel=nej", { crmTillagg: false }), "/dashboard/installningar/inkorgar?kod=ok&fel=nej");
+  assert.equal(gammalAdress("/settings/mailboxes", "kod=ok&fel=nej", { crmTillagg: false }), "/dashboard/installningar/mejl?kod=ok&fel=nej");
 });
 
 test("Leads-översikten leder bara gamla länkar vidare, aldrig sin egen adress", () => {

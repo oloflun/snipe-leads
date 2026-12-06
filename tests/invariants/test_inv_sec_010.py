@@ -73,6 +73,12 @@ ANON_ALLOWLIST: dict[str, str] = {
         "ingen databas, inget anrop till backenden. CORS bara för kundens "
         "egna domäner (lib/tenants/widget.test.ts)."
     ),
+    "avregistrera/[kod]/route.ts": (
+        "Ett klick utan bekräftelse ur mejlprogrammet (List-Unsubscribe-Post, RFC 8058, "
+        "planen 2026-12-04 P3). Mottagaren har inget konto. Bara POST avregistrerar, och "
+        "bara den kod som står i länken, genom avregistrera_via_token (security definer, "
+        "den enda dörren in i suppressions); GET svarar 405. Ingen backend, ingen nyckel."
+    ),
     "health/route.ts": (
         "Hälsokontroll. Railways healthcheck skickar ingen cookie, så en "
         "grindad kontroll kan inte användas av det som ska kontrollera hälsan. "

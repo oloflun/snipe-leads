@@ -263,6 +263,24 @@ export const PROXYKODER: Record<string, Localized> = {
 };
 
 // ---------------------------------------------------------------------------
+// Felets text på båda språken
+// ---------------------------------------------------------------------------
+
+/**
+ * Texten ur ett felsvars `detail` när den står på båda språken. Backenden har två former:
+ * leadsvägarna skriver `message` på svenska och `message_en` på engelska, proxyn och
+ * CRM-API:t `message` på engelska utan `message_en`. `meddelande` är alltid svenska.
+ * Därför läses engelskan ur `message_en` när den finns, annars ur `message`. Null när
+ * något av språken saknas.
+ */
+export function detaljpar(detail: unknown): Localized | null {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as { message?: unknown; message_en?: unknown; meddelande?: unknown };
+  const en = typeof d.message_en === "string" && d.message_en ? d.message_en : d.message;
+  return typeof d.meddelande === "string" && d.meddelande && typeof en === "string" && en ? { sv: d.meddelande, en } : null;
+}
+
+// ---------------------------------------------------------------------------
 // Testläget (docs/crm/TESTLAGE.md § 2.4)
 // ---------------------------------------------------------------------------
 

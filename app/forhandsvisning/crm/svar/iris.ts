@@ -170,11 +170,32 @@ let VYER: { id: string; namn: string; filter: Record<string, string>; created_at
 let lopnr = 1000;
 export const nyttId = (serie: string) => `00000000-0000-4000-${serie}-${String(100000000000 + lopnr++).slice(-12)}`;
 
+/**
+ * Mejl som gick före P2 bär ingen sparad avsändare (`fran` null, och raden Skickat från
+ * visas inte): det andra skickade bolaget visar det läget (granskningen av P2, småsak).
+ */
+const UTAN_SPARAD_AVSANDARE = new Set([RADER[16]?.id]);
+
 /** Den förvalda tidslinjen för ett lead, nyast först. */
 function tidslinje(r: Rad) {
   const egna = TIDSLINJE[r.id] ?? [];
   const bas = [
-    ...(r.skickat_at ? [{ typ: "mejl_ut", nar: r.skickat_at, rubrik: r.amne ?? "", text: (r.brodtext ?? "").slice(0, 200), id: `m-${r.id}`, klar: null }] : []),
+    // Skickat från (P2): avsändaren mejlet gick med. Exempeladressen är förhandsvisningens Snajp-adress (svar/mejl.ts).
+    ...(r.skickat_at
+      ? [
+          {
+            typ: "mejl_ut",
+            nar: r.skickat_at,
+            rubrik: r.amne ?? "",
+            text: (r.brodtext ?? "").slice(0, 200),
+            id: `m-${r.id}`,
+            klar: null,
+            fran: UTAN_SPARAD_AVSANDARE.has(r.id)
+              ? null
+              : { adress: "exempelbolaget@utskick.exempel.test", namn: "Exempelbolaget AB", svar_till: "kim@exempelbolaget.test", svar_via_snajp: false }
+          }
+        ]
+      : []),
     ...(r.status !== "new" && r.status !== "researching" ? [{ typ: "status", nar: r.senaste_handelse_at, rubrik: `new → ${r.status}`, text: null, id: `s-${r.id}`, klar: null }] : []),
     ...UPPGIFTER.filter((u) => u.prospect_id === r.id).map((u) => ({ typ: "uppgift", nar: iso(5), rubrik: u.titel, text: u.forfaller, id: u.id, klar: u.klar })),
     { typ: "skapad", nar: r.created_at, rubrik: r.company_name, text: null, id: null, klar: null }
@@ -399,7 +420,7 @@ export function svaraIris(url: URL, init?: RequestInit): Promise<Response> | nul
   const ko = v.match(/^\/queue\/([^/]+)(\/approve|\/reject)?$/);
   if (ko) {
     const r = RADER.find((x) => x.queue_item_id === ko[1]);
-    if (!r) return vanta(() => json({ detail: "Utkastet finns inte." }, 404));
+    if (!r) return vanta(() => json({ detail: { kod: "finns_inte", code: "finns_inte", message: "Utkastet finns inte.", meddelande: "Utkastet finns inte.", message_en: "The draft does not exist." } }, 404));
     if (metod === "PUT" && !ko[2]) {
       return vanta(() => {
         const amne = String(kropp.subject ?? "").trim();

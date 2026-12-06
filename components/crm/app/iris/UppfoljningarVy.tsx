@@ -508,7 +508,7 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
     else {
       // Stoppad av en sändspärr: uppföljningen står kvar, och skälet står i panelen.
       klart();
-      const skal = skalUr(s);
+      const skal = skalUr(s, locale);
       return { text: skal ? text({ sv: `Inte skickad: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickad.", en: "Not sent." }), fel: true };
     }
     return null;

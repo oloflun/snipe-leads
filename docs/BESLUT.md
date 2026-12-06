@@ -7,6 +7,268 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P3 och P4: agentens val (avregistreringen och kundens hinder)
+
+Planen 2026-12-04 (P3 och P4) bestämde vad som byggs. De här valen gjorde agenten där
+planen inte sa något; stegspecen står i `docs/plan-buddy/p3.md` och `p4.md`.
+
+**P3, avregistreringen:**
+
+- **Den engelska raden bara när utkastet är på engelska** (`language_state` `en_confirmed`).
+  Resten av foten är svensk som förut: regel 4 läser art. 14-textens svenska nyckelord, och
+  en engelsk art. 14-text är inte beställd.
+- **Den korta länken känns igen på formen**, inte på ordet avregistrera: värden, `/a/` och en
+  kod (16 tecken base32 eller en äldre på 32 hex), skiftlägeskänsligt och inget mer i
+  sökvägen. Gamla länkar godtas som förut.
+- **Ett klick utan bekräftelse finns bara som POST** (RFC 8058). GET svarar 405 och sidan
+  behåller knappen: e-postskydd följer länkar i mejl. En okänd kod får samma 200 som en känd,
+  så att adressen inte går att pröva.
+- **Huvudena byggs ur textdelens länk**, så att ett mejl utan fot (supportsvar, notiser)
+  aldrig får dem, och anroparens eget `List-Unsubscribe` skrivs inte över.
+- **Ingen migration.** Koden är text i `ss_avregistreringslankar`; befintliga koder gäller.
+
+**P4, kundens hinder:**
+
+- **Ärendet känns igen på rapportören** (ett fast uuid5, som demoförfrågan), och kunden ser
+  det inte: kundens lista är rapportörens egna ärenden.
+- **En köpost räknar upp ärendet högst en gång per dygn** (`gate_checks.stopp_anmalt`), så
+  att en post som köas om varje minut inte fyller ärendet med händelser. Ett nekat
+  Godkänn och skicka räknar upp per klick, eftersom köposten inte skrivs där.
+- **Inget mejl till Snajp per ärende**; listan Stoppade utskick räcker. Ärendet stängs inte av
+  sig självt när kunden åtgärdat kravet.
+- **Adminen stänger ärendet utan meddelande** (som en demoförfrågan): ingen kund läser det,
+  och ingen kodande agent tar det.
+- **Alla krav i `SPARR_KRAV` blir ärenden, också testläget**, som planen säger.
+- **Fråga Snajp öppnar Hjälprutan genom en kontext från ramen** i stället för en
+  fönsterhändelse: knappen visas bara där det finns en ruta att öppna.
+
+## 2026-12-06 — P2 andra rättningsrundan: orkestratörens beslut och agentens val
+
+Granskningen av P2-rättningen (`fynd-rattning.md`) godkände allt under Måste rättas men hittade
+fem saker och sex småsaker. Orkestratören beslutade (`ratta-p2-runda2.md`); ett steg per punkt,
+test först, en commit per steg.
+
+**Orkestratörens beslut:**
+
+- **Dagstaket gäller varje sändväg.** Reservationen ligger i den gemensamma vägen
+  (`scheduler._process_due_item`), så godkänn-och-skicka och sändaren tar aldrig samma sista
+  plats. Skäl: ett tak som en väg kan gå förbi är inget tak.
+- **Adresser normaliseras före varje kontroll** (punkt sist bort, gemener, IDNA). Skäl:
+  `info@snajp.se.` är samma adress som `info@snajp.se` för en mejlserver men inte för en
+  strängjämförelse.
+- **Webhooken sänker aldrig en verifierad domän** utan ett uttryckligt fel
+  (`failed`, `temporary_failure`, `partially_failed`, `deleted`); `pending` och `not_started` lämnar den verifierad.
+  Skäl: Resend skickar mellanlägen vid omkontroll, och kunden ska inte se ett fel som inte finns.
+- **Gallringen tar bara mejl Snajp läst eller hanterat.** Olästa mejl raderas aldrig;
+  vidaresänt raderas först när det sparats. Skäl: brevlådan är reserven när databasen inte fick
+  med något.
+- **Vidarebefordran kräver godkänd DMARC eller SPF för From-domänen** i `Authentication-Results`;
+  annars skickas inget vidare, inget sparas och skälet loggas. Om det räcker är fråga 8 till
+  Anton i `docs/plan-buddy/p2.md`.
+- **Småsakerna:** varje sant `is_test` nekas och proxyn skriver alltid över parametern;
+  `message` är alltid engelska och `meddelande` svenska, också i 409; en köpost som väntar på
+  avsändaren stoppas efter 24 timmar; slingskyddet känner igen Snajps kopior på Snajps eget
+  huvud eller Message-ID, aldrig på From; vidare-adressen kan aldrig vara plattformens eller en
+  avsändardomäns (422 `vidare_reserverad`).
+
+**Agentens val:**
+
+- Bara det översta `Authentication-Results` läses, och det måste bära ett authserv-id: ett
+  huvud längre ned kan avsändaren ha skrivit själv.
+- `deleted` och `partially_failed` räknas som uttryckliga fel för en domän; `partially_verified` lämnar en verifierad domän verifierad.
+- Snajps kopior märks med `Message-ID: <snajp-kopia-…@svarsdomän>`, och ett svar på en kopia
+  känns igen på märket i `In-Reply-To`/`References`.
+- 24-timmarsgränsen räknas från första gången avsändaren inte gick att läsa
+  (`gate_checks.avsandare_okand_sedan`).
+
+## 2026-12-06 — P2 rättningsrunda: orkestratörens beslut och agentens val i rättningarna
+
+Granskningen av P2 (2026-12-05) och orkestratörens bildfynd B1–B9 rättades i en runda, ett
+fynd per steg med test först. Listan står i `docs/plan-buddy/p2.md`. Det här är besluten som
+inte följer av fynden själva.
+
+**Orkestratörens beslut:**
+
+- **Svarsbrevlådan gallras.** Ett svar som sparats hos kunden och vars kopia gått ut, ett mejl
+  som skickats vidare och en dublett raderas ur brevlådan samma varv. Det som inte kunde knytas
+  raderas efter 30 dagar. Skäl: databasen har gallring, och brevlådan ska inte bli ett andra
+  arkiv utan gallring. Står i registerförteckningen (A2), `datamangder.md` § 4 och
+  `gdpr_radera.KOPIOR_SOM_INTE_NAS`.
+- **Sju frågor går till Anton och ändras inte i kod** (överst i `p2.md`): ifyllnaden av
+  mejlvalet för befintliga kunder, svar utan kod med aktiv inkorg, säljaren som kopplar en
+  inkorg, supportsvarens reservadress, dagstakets andel per kund, rutan utan annan utväg än
+  Logga ut, och kalenderinbjudans arrangör.
+
+**Agentens val:**
+
+- **Slingskydd före allt annat.** Ett mejl i svarsbrevlådan som kommer från Snajp självt (en
+  notis, eller från avsändar- eller svarsdomänen) tas inte emot. Skäl: en studs eller ett
+  autosvar på en kopia skulle annars kunna gå runt mellan brevlådan och kunden.
+- **Domäner med å, ä och ö skickas som punycode.** Skäl: DNS och leverantören läser den formen,
+  och kunden fick förut beskedet "utan https och utan @", som inte var felet.
+- **Avsändarnamnet tvättas och står inom citattecken hos Resend.** Skäl: ett namn som
+  `Vd <vd@banken.test>` gav en From med två adresser.
+- **Förhandsvisningens Kontrollera ger alltid "väntar".** Skäl: förut blev domänen verifierad
+  på andra trycket, och bilderna visade ett läge som aldrig uppstår så snabbt.
+- **Dialogernas bakgrund är mörk i mörkt läge** (`snajpTema.ts: DIALOGBAKGRUND`). Gäller
+  alla Astryx-dialoger i CRM:et, inte bara rutan. Den byggda `snajp.css` ändrades på en rad
+  för hand: en ny `astryx theme build` skulle skriva över skelettfärgen (22 %), som är
+  handredigerad i den byggda filen men inte finns i källan. Den glidningen fanns före P2.
+- **En roll i texterna, ägaren.** Säljarens texter sa både "en admin" och "ägaren". Rollerna
+  kommer i P11; tills dess står bara den som gäller i dag.
+- **Backenden säger när en inkorg behöver kopplas om** (`behover_kopplas_om`, när
+  mejlservern nekade inloggningen). Skäl: läget ska inte gissas ur felets text i ytan, och ett
+  nätfel är inget omkopplingsfall.
+- **Ett stopp visas där användaren startade det.** Kampanjens stopp står i panelen när den är
+  öppen, och körningens stopp sägs en gång (raden, ingen toast).
+
+## 2026-12-05 — P1 Redo att skicka: valen i bygget och rättningarna efter granskningen (agentens val, Antons plan)
+
+Planen 2026-12-04 (P1) säger målet: en kund med bara Leads går från onboarding till första
+godkända utskick utan att Snajp gör något för hand. Buddy hade kört Iris och fått utkast, men
+varje mejl till en namngiven person stoppades av policylänken, och fältet fanns bara i adminens
+kundregister. Stegen står i `docs/plan-buddy/p1.md`. Det här är valen agenten gjorde där planen
+inte sa något, först i bygget och sedan i rättningsrundan efter den oberoende granskningen samma
+dag. Inget av dem är prövat av Anton. Alla går att ändra.
+
+**Valen i bygget (p1.md, Agentens val):**
+
+- **Kunden fyller själv i företagsnamn, org.nr, postadress och policylänk** under Inställningar ›
+  Företaget (`PUT /api/kunduppgifter`). Skäl: sändspärren stoppade utskick på fält kunden inte
+  kunde nå. Skrivningen går utan tenantkontext med tenant-id ur nyckeln och tar bara de fyra
+  fälten: en tenantpolicy för skrivning på `ss_customer_details` hade släppt in alla kolumner,
+  också `avtal_signerat` som avtalsgrinden läser.
+- **Beredskapen påstår aldrig mer än spärrarna gör.** Ett krav "stoppar" bara det sändspärren
+  faktiskt stoppar. Ett platshållarnamn räknas som ouppfyllt men stoppar inte, eftersom regel 1
+  släpper det. Varje stoppande regel står i `SPARR_KRAV` eller `UTAN_KRAV` (INV-SPARR-001), så att
+  ytan kan peka på fältet som åtgärdar stoppet.
+- **Postadressen vid onboarding tas från faktureringsadressen**, eftersom formuläret bara frågar
+  efter den. Kunden ändrar den under Företaget.
+- **Policylänken letas upp på kundens webbplats** vid uppstarten och fyller bara ett tomt fält.
+  Sökningen väntas in (högst nio sekunder) så att Kom igång visar utfallet direkt, och den fäller
+  aldrig onboardingen.
+- **Kom igång stannar för Leads tills inget krav stoppar utskick**, i stället för att försvinna
+  vid första körningen. Annars försvann guiden innan kunden kunnat godkänna något.
+- **Godkänn stängs bara för krav som stoppar just det mejlet**, och beredskapen tar köpostens id
+  (`?ko=`), inte mottagarens adress: en mejladress i en URL hamnar i loggar och historik.
+- **Integritetspolicy är inte märkt Valfritt.** Villkoret står först i beskrivningen: krävs för
+  mejl till namngivna personer. Valfritt står bara på org.nr och postadress, som aldrig stoppar
+  något (Antons beslut 2026-10-10).
+- **Företagsnamnet och arbetsytans namn är två fält**, utan synk. Fältets beskrivning säger att
+  mottagaren ser företagsnamnet och att arbetsytans namn bara syns för kunden.
+- **Två kort i bredd under Företaget först från 1360 px.** Smalare än så klämdes Arbetsytans
+  värden till en bokstav per rad.
+
+**Rättningarna efter granskningen (samma dag, en commit per fynd):**
+
+- **Sökningen väljer bara kundens egen policy.** Granskaren visade att Googles policy via en
+  reCAPTCHA-länk blev kundens. Ordningen är nu länkar på kundens egen domän, sedan några vanliga
+  sökvägar där, och sist en länk till en annan värd, aldrig en känd plattform (Google, Shopify,
+  sociala medier). Varje kandidat hämtas, och sidan måste själv heta integritetspolicy i titel
+  eller rubrik; "GDPR" och "sekretess" räcker bara som hel rubrik. Hellre ingen träff än fel
+  länk. Skäl: en felaktig policylänk i varje mejl är värre än ingen, för då tror både kunden och
+  spärren att kravet är uppfyllt.
+- **En hittad länk märks och visas som hittad** ("Hittad på er webbplats. Kontrollera att den
+  stämmer och spara.") tills kunden själv sparat. Det krävde en migration (187,
+  `policy_url_kalla`), mot bygget som valde att klara sig utan. Skäl: kunden ansvarar för länken
+  och ska veta att ingen människa valt den.
+- **Ett företagsnamn kunden själv sparat skrivs aldrig över** när en ny nyckel utfärdas, och
+  räknas aldrig som platshållare (migration 187, `namn_fran_kund`). Platshållare är bara
+  uppstartens exakta standardnamn: "Ny kund" och ett namn som slutar på " workspace" med gement
+  w. Skäl: "Nordic Workspace" och "Malmö Workspace" är bolagsnamn, och granskaren visade att
+  kundens namn återställdes till arbetsytans.
+- **Policysökningen har tak:** fem sökningar per kund och timme, en i taget per kund, högst fyra
+  samtidigt i en egen trådpool, 7,5 sekunder totalt och 1 MB per svar. Demonyckeln får aldrig
+  skriva kunduppgifter. Skäl: vägen hämtar sidor på nätet på en inloggad kunds begäran, och en
+  trög sajt höll förut trådar i den delade poolen också efter att svaret gått. Skyddet mot
+  interna adresser står kvar och prövas.
+- **Beredskapen och spärren delar ett predikat för policylänken.** En länk utan https stod som
+  uppfylld medan spärren stoppade varje mejl. Nu byggs fotens rad och prövas med spärrens eget
+  mönster, och adminens väg normaliserar länken som kundens.
+- **Fälten tar bara det som hör hemma i en fot.** Inga styrtecken, postadressen är en adress och
+  inte en länk, policylänken är en webbadress med domännamn (ingen IP-adress, inget
+  användarnamn i adressen). Skäl: texten hamnar ordagrant i mejl till tredje man.
+- **Postadressen kunden satt skrivs inte över när provperioden startar**, och en kund som började
+  med Testa först får policysökningen då.
+- **Sändspärrarnas skäl finns på engelska** och visas på gränssnittets språk. Den gamla listans
+  tillägg "Fyll i … i kundregistret" är borta: spärrens text säger själv var fältet finns.
+- **`scripts/fyll_policylank.py` skriver bara det torrkörningen visade.** Faktureringsmejlets
+  domän är borta som källa (fakturan går ofta till en byrå eller ett moderbolag). Torrkörningen
+  sparar fynden i en fil som `--apply` läser inom ett dygn, ingen anslutning står öppen under
+  sökningen, och varje skriven kund får en plattformshändelse. Skriptet är inte kört mot någon
+  miljö.
+
+**Öppet för Anton:** varje roll utom läsrollen kan ändra företagsnamnet och policylänken. P11
+begränsar det till ägare och admin. Frågan om det ska göras tidigare står i `docs/plan-buddy/p1.md`.
+
+**Släppvillkor:** migration 187 ska vara körd före koden. `spara_kunduppgifter` skriver
+`namn_fran_kund` och `policy_url_kalla` och faller utan kolumnerna; läsningarna tål att de saknas.
+Databastestet `tests/db/test_kunduppgifter_db.py` går bara i CI (ingen Postgres lokalt).
+
+**I koden:** `snajp-support/app/leads/beredskap.py`, `policylank.py`, `kunduppgifter.py`,
+`send_guard.py`, `utskicksfot.py`, `api/beredskap.py`, `db/migrations/20261205150000_187_kunduppgifternas_ursprung.sql`,
+`components/crm/app/installningar/UtskicksuppgifterKort.tsx`, `components/crm/app/beredskap.tsx`,
+`lib/crm/beredskap.ts`, `scripts/fyll_policylank.py`.
+
+## 2026-12-05 — P2 Avsändare och svar: så byggdes mejlvalet, och valen Anton bör se (agentens val, Antons plan)
+
+Antons beslut 2026-12-04 (nedan) och tillägg A i `docs/plan-buddy/00-INSTRUKTION.md` styr:
+inget utskick går förrän kunden valt hur mejlen skickas, kunden frågas vid nästa
+inloggning, och ett utskick går aldrig från plattformens adress. Byggt i `buddy/spar-a`,
+stegen står i `docs/plan-buddy/p2.md`. Det här är valen agenten gjorde där planen inte
+sa något eller där två krav krockade. Alla går att ändra.
+
+- **Befintliga kunder som redan skickar får sitt val ifyllt av migration 186**, fast
+  tillägg A säger tomt för alla. Skäl: uppdraget säger också att kunder som skickar i
+  dag inte får stanna vid släppet. En verifierad domän eller en aktiv inkorg är ett val
+  kunden redan gjort i handling. Övriga får tomt val och rutan. Ångras med
+  `update ss_tenants set mejlval = null`.
+- **Kopplad inkorg betyder att svaren kommer till inkorgen, inte att mejlen går därifrån.**
+  Mejlen går från kundens Snajp-adress (eller från inkorgens adress när dess domän är
+  verifierad hos leverantören). Skäl: Resend skickar inte från en overifierad domän, och
+  utgående SMTP genom kundens egen server är inte byggt. Sidan och rutan säger det rakt ut.
+- **Snajp-adressen kräver en adress att skicka svaren till** när ingen inkorg är kopplad
+  och mottagningen hos Snajp är av. Annars hade ett svar hamnat hos ingen. Kravet heter
+  `svarsvag` och stoppar utskicken tills adressen finns.
+- **Köade utskick står kvar i kön** när valet är tomt eller avsändaren saknas, med skälet
+  på posten, och går ut när valet är gjort. Inget godkännande tappas. Ett nytt
+  godkännande vägras innan något skrivs.
+- **Rutan visas för arbetsytans ägare.** Rollen admin finns inte än (P11); när den kommer
+  läggs den till på ett ställe (`lib/crm/mejl.ts: farValjaMejlvag`). Säljare och läsare
+  ser texten "En admin behöver välja hur ni skickar".
+- **Rutan har en länk Logga ut.** Den stänger inte rutan, men den som hamnat i fel konto
+  ska kunna lämna det. Rutan går i övrigt inte att stänga utan ett val.
+- **Ordningen på valen är Snajp-adress, Kopplad inkorg, Egen domän**, det snabbaste först.
+  Planens lista har egen domän först.
+- **Svaren genom Snajp skickas vidare som en märkt kopia**, och ett mejl till en
+  Snajp-adress utan kod skickas bara vidare, det läggs aldrig i en tråd. Koden i
+  svarsadressen är det enda som knyter ett svar till kund och tråd. En okänd kod blir ett
+  plattformsärende utan mejlets text, högst ett per dygn.
+- **Mottagningen är av tills brevlådans uppgifter finns** (`SNAJP_SVAR_IMAP_*`). Då sätts
+  aldrig en svarsadress med kod, och sidan säger att svaren inte syns i Snajp.
+- **Sidan Mejl står under Företaget** och finns för kunder med Leads eller Support.
+  Inkorgarna flyttade dit, och de gamla adresserna leder dit.
+- **Domänen går inte att byta i gränssnittet** när den väl är tillagd. Det är en sak för
+  Snajp tills vidare, så att en verifierad domän inte tappas av misstag.
+- **Säljare får fortfarande koppla en inkorg** (som före P2) men inte ändra valet.
+- **Skickat från visas i leadets historik**, ur det som sparades på mejlet när det gick,
+  inte ur dagens inställningar. Svarsadressen med kod visas inte: raden säger att Snajp
+  tar emot svaret.
+- **Kom igång har ett steg, Välj hur ni skickar**, för mejlvalet, avsändaren och
+  svarsvägen tillsammans, i stället för tre rader om samma sida.
+- **Supportsvaren rörs inte.** De är svar på kundens egna ärenden, inte utskick, och har
+  sin egen avsändarregel (`email_pipeline/sender.py`).
+
+**Släppvillkor:** P2 får inte nå main innan avsändardomänen är köpt, verifierad hos Resend
+och `SNAJP_AVSANDARDOMAN` satt. Utan den stannar varje kund som saknar egen verifierad
+domän, eftersom de i dag går från plattformens adress och det är just det P2 tar bort.
+Handgreppen står i `DEPLOY.md` under Kundernas avsändare.
+
+**I koden:** `snajp-support/app/leads/avsandare.py` (en plats som avgör avsändaren),
+`scheduler.py`, `beredskap.py` (kraven `mejlval`, `avsandare`, `svarsvag`),
+`email_pipeline/svarsmottagning.py`, `api/mejl.py`, `components/crm/app/installningar/MejlSektion.tsx`,
+`components/crm/app/mejl/` och INV-AVS-001.
+
 ## 2026-12-04 — Buddys onboarding: avsändare, mejlval, Kaspr, Apify, skyddad kundlista och efterkontroll (Anton)
 
 Buddys onboarding 2026-12-04 föll på krav kunden inte kunde uppfylla själv. Planen står i

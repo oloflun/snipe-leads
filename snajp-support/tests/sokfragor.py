@@ -31,6 +31,7 @@ _KORN = "Snajp CRM: Körningar och autopiloten"
 _IRISINST = "Snajp CRM: Iris inställningar, målgrupp, produkter och automation"
 _INST = "Snajp CRM: Inställningar"
 _KB = "Snajp CRM: så lägger du till kunskap i kunskapsbasen"
+_MEJL = "Snajp CRM: Mejl, hur era mejl skickas och vart svaren går"
 _SUPPORT = "Snajp CRM: Support"
 _ARENDEN = "Snajp CRM: Ärenden, kundmejlen och agentens svar"
 _TESTCHATT = "Snajp CRM: Testchatt, prova supportagenten"
@@ -90,6 +91,10 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/installningar/kunskapsbas", "Kan jag ladda upp en fil?", _KB),
     ("/dashboard/support", "Var ser jag ärendena?", _SUPPORT),
     ("/dashboard/support", "Hur kopplar jag en inkorg?", _SUPPORT),
+    # Sidan Mejl (P2, 2026-12-05): avsändaren, svaren och inkorgarna.
+    ("/dashboard/installningar/mejl", "Hur väljer jag vilken adress mejlen går från?", _MEJL),
+    ("/dashboard/installningar/mejl", "Hur skickar vi från vår egen domän?", _MEJL),
+    ("/dashboard/installningar/mejl", "Vart går svaren på våra mejl?", _MEJL),
     # Supportens sidor i Snajp CRM (2026-12-02).
     ("/dashboard/support/arenden", "Hur godkänner jag ett svar till kunden?", _ARENDEN),
     ("/dashboard/support/arenden", "Hur godkänner jag det här?", _ARENDEN),

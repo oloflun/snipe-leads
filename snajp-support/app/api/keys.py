@@ -66,6 +66,15 @@ async def create_key(
         except Exception as error:  # noqa: BLE001 — en tom bas fäller inte nyckeln
             logger.warning("Kunde inte seeda KB för %s (%s).", new_tenant["slug"], error)
 
+    # Kundens Snajp-adress skapas med kontot (planen 2026-12-04, P2), när
+    # avsändardomänen är satt. Den skickar inget förrän kunden valt mejlväg.
+    try:
+        from ..leads import avsandare as avsandarval
+
+        await avsandarval.sakra_snajp_adress(storage, new_tenant["id"], tenant=new_tenant)
+    except Exception as error:  # noqa: BLE001 — adressen fäller inte kontot; den skapas annars vid första läsningen
+        logger.warning("Snajp-adressen för %s gick inte att skapa (%s).", new_tenant["slug"], type(error).__name__)
+
     raw_key = f"snajp_live_{secrets.token_hex(16)}"
     record = await storage.create_api_key(
         new_tenant["id"], tenant_name=new_tenant["name"], raw_key=raw_key

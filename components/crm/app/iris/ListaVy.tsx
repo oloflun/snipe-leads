@@ -27,6 +27,7 @@ import { EXPORT_SKAL, useTestlageratt } from "@/components/crm/app/testlage/ratt
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { UTAN_UTKAST, UTKASTTON, utkastText, type Lead } from "@/lib/crm/iris/lead";
+import { utkastSkal } from "@/lib/leads/utkast";
 import {
   AVTALSFACK,
   INGET_FILTER,
@@ -309,7 +310,7 @@ export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?:
       const ton = UTKASTTON[status];
       const klass = ton === "varning" ? "text-warning" : ton === "mossa" ? "text-moss" : ton === "fara" ? "text-danger" : "text-ink-muted";
       return (
-        <span className={`block truncate text-[0.875rem] ${klass}`} title={rad.utkast_status.utkast_skal ?? undefined}>
+        <span className={`block truncate text-[0.875rem] ${klass}`} title={utkastSkal(rad.utkast_status, locale) ?? undefined}>
           {etikett}
         </span>
       );

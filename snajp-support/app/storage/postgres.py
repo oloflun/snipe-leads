@@ -27,10 +27,21 @@ from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
 
 from .base import (
+    _ar_uuid,
+    _avsandaradress,
+    ar_svarskod,
+    kontrollera_avsandare,
+    kontrollera_mejlval,
+    ny_svarskod,
+    utgaende_avsandare,
+    _kundfalt,
+    _kundnamn,
+    _kunduppgifter,
     AGENT_RUN_SAMMANDRAG,
     BEDOMNINGSFALT,
     ANALYTICS_COVERAGE,
     KUNDDATA_FALT,
+    POLICY_FRAN_WEBBPLATS,
     LEADS_BUDGET_AGENT_TYPES,
     MEDDELANDE_AVSANDARE,
     RIKTADE_INSTALLNINGAR,
@@ -153,6 +164,11 @@ _SENAST_ANVAND_S = 300.0
 _SPEGEL_VALFRIA = ("lage", "synkad_at", "senaste_forsok_at", "senaste_utfall", "senaste_antal")
 
 
+def _utan_nul(varde: Any) -> Any:
+    """Text utan NUL (Postgres vägrar det i text); annat som det är."""
+    return varde.replace(chr(0), "") if isinstance(varde, str) else varde
+
+
 def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
     if record is None:
         return None
@@ -267,6 +283,14 @@ def _avkoda_prospekt(data: dict[str, Any] | None) -> dict[str, Any] | None:
     return _avkoda_jsonb(data, "score_breakdown", "jev", "signaler", "webbrevision")
 
 
+#: Namnet i create_tenants upsert: kundens sparade namn står kvar, annars det
+#: nya. En konstant utan anroparens värden; satsen byggs aldrig ur indata.
+_NAMN_VID_OMTAG = (
+    "case when coalesce((to_jsonb(ss_tenants) ->> 'namn_fran_kund')::boolean, false) "
+    "then ss_tenants.name else excluded.name end"
+)
+
+
 class PostgresStorage:
     name = "postgres"
 
@@ -332,12 +356,18 @@ class PostgresStorage:
         # kraver_avtal: None utelämnar kolumnen så att databasens standard
         # gäller (true sedan migration 118). Upserten skriver bara name, så en
         # befintlig tenants avtalsgrind ändras aldrig av ett omtag.
+        #
+        # Namnet skrivs INTE över när kunden själv sparat det (namn_fran_kund,
+        # migration 187). Varje ny nyckel går hit med arbetsytans namn, och
+        # kundens företagsnamn i foten blev då "… workspace" igen
+        # (granskningen 2026-12-05). Kolumnen läses ur to_jsonb så att
+        # uppstarten av en ny kund inte faller om migrationen inte körts än.
         async with self.pool.acquire() as conn:
             if kraver_avtal is None:
                 record = await conn.fetchrow(
-                    """
+                    f"""
                     insert into ss_tenants (slug, name) values ($1, $2)
-                    on conflict (slug) do update set name = excluded.name
+                    on conflict (slug) do update set name = {_NAMN_VID_OMTAG}
                     returning *
                     """,
                     slug,
@@ -345,9 +375,9 @@ class PostgresStorage:
                 )
             else:
                 record = await conn.fetchrow(
-                    """
+                    f"""
                     insert into ss_tenants (slug, name, kraver_avtal) values ($1, $2, $3)
-                    on conflict (slug) do update set name = excluded.name
+                    on conflict (slug) do update set name = {_NAMN_VID_OMTAG}
                     returning *
                     """,
                     slug,
@@ -375,13 +405,18 @@ class PostgresStorage:
         # tenant-dicten, och utan joinen fanns fälten bara i MemoryStorage —
         # varje skarpt utskick föll på regel 1 utan att någon förstod varför.
         # Läsningen kräver policyn ss_customer_details_tenant_read (073).
+        #
+        # policy_url_kalla (187) läses ur to_jsonb(d) och inte som d.kolumn:
+        # get_tenant ligger på vägen för varje utskick, och en kolumn som
+        # saknas (migrationen inte körd än) ska ge null, inte fälla frågan.
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 select t.*,
                        d.orgnr,
                        d.foretagsadress as postal_address,
-                       d.policy_url
+                       d.policy_url,
+                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla
                 from ss_tenants t
                 left join ss_customer_details d on d.tenant_id = t.id
                 where t.id = $1
@@ -1823,14 +1858,196 @@ class PostgresStorage:
             )
         return _avkoda_jsonb(_row(record), "mote_data")
 
-    async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at) -> None:
+    async def mark_outreach_message_sent(
+        self, tenant_id: str, message_id: str, sent_at, *, avsandare: dict[str, Any] | None = None
+    ) -> None:
         async with self._scoped(tenant_id) as conn:
+            if avsandare is None:
+                await conn.execute(
+                    "update outreach_messages set sent_at = $2 where tenant_id = $1 and id = $3",
+                    tenant_id,
+                    sent_at,
+                    message_id,
+                )
+                return
+            a = utgaende_avsandare(avsandare)
             await conn.execute(
-                "update outreach_messages set sent_at = $2 where tenant_id = $1 and id = $3",
-                tenant_id,
-                sent_at,
-                message_id,
+                """update outreach_messages
+                      set sent_at = $2, fran_adress = $4, fran_namn = $5, svar_till = $6, leverantor_id = $7
+                    where tenant_id = $1 and id = $3""",
+                tenant_id, sent_at, message_id,
+                a["fran_adress"], a["fran_namn"], a["svar_till"], a["leverantor_id"],
             )
+
+    # -- Avsändare, mejlval och svarskod (migration 186) ---------------------
+
+    _AVSANDARKOLUMNER = (
+        "id, tenant_id, namn, adress, slag, signatur, svarslage, vidare_till, anvandare_id, standard, "
+        "created_at, updated_at"
+    )
+
+    async def list_avsandare(self, tenant_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            rader = await conn.fetch(
+                f"select {self._AVSANDARKOLUMNER} from ss_avsandare where tenant_id = $1 "
+                "order by standard desc, created_at, id",
+                tenant_id,
+            )
+        return [_row(r) for r in rader]
+
+    async def spara_avsandare(self, tenant_id: str, falt: dict[str, Any]) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            adress = _avsandaradress(falt)
+            finns = await conn.fetchval(
+                "select id from ss_avsandare where tenant_id = $1 and adress = $2", tenant_id, adress
+            )
+            if finns is None:
+                f = kontrollera_avsandare(falt, ny=True)
+                try:
+                    # Spärrpunkt: ett fel i en transaktion gör den obrukbar,
+                    # och den upptagna Snajp-adressen ska bli ett vanligt nej.
+                    async with conn.transaction():
+                        rad = await conn.fetchrow(
+                            f"""insert into ss_avsandare
+                                  (tenant_id, namn, adress, slag, signatur, svarslage, vidare_till, anvandare_id)
+                                values ($1, $2, $3, $4, $5, $6, $7, $8)
+                                on conflict (tenant_id, adress) do update set updated_at = now()
+                                returning {self._AVSANDARKOLUMNER}""",
+                            tenant_id, f.get("namn", ""), f["adress"], f["slag"], f.get("signatur"),
+                            f.get("svarslage", "direkt"), f.get("vidare_till"), f.get("anvandare_id"),
+                        )
+                except asyncpg.exceptions.UniqueViolationError as fel:
+                    # Det unika indexet på Snajp-adresser över alla kunder (186).
+                    raise ValueError("Snajp-adressen är upptagen av en annan kund.") from fel
+                return _row(rad)
+            f = kontrollera_avsandare(falt, ny=False)
+            f.pop("adress", None)
+            rad = await self._andra_avsandare(conn, tenant_id, str(finns), f)
+        return rad
+
+    async def _andra_avsandare(self, conn, tenant_id: str, avsandare_id: str, f: dict[str, Any]) -> dict | None:
+        satser, varden = [], [tenant_id, avsandare_id]
+        for nyckel in ("namn", "slag", "signatur", "svarslage", "vidare_till", "anvandare_id"):
+            if nyckel in f:
+                varden.append(f[nyckel])
+                satser.append(f"{nyckel} = ${len(varden)}")
+        rad = await conn.fetchrow(
+            f"update ss_avsandare set {', '.join(satser + ['updated_at = now()'])} "
+            f"where tenant_id = $1 and id = $2 returning {self._AVSANDARKOLUMNER}",
+            *varden,
+        )
+        return _row(rad)
+
+    async def andra_avsandare(
+        self, tenant_id: str, avsandare_id: str, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        f = kontrollera_avsandare(falt, ny=False)
+        f.pop("adress", None)
+        if not _ar_uuid(avsandare_id):
+            return None
+        async with self._scoped(tenant_id) as conn:
+            return await self._andra_avsandare(conn, tenant_id, avsandare_id, f)
+
+    async def satt_standardavsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        if not _ar_uuid(avsandare_id):
+            return False
+        async with self._scoped(tenant_id) as conn:
+            finns = await conn.fetchval(
+                "select 1 from ss_avsandare where tenant_id = $1 and id = $2", tenant_id, avsandare_id
+            )
+            if not finns:
+                return False
+            # Två steg i samma transaktion: det delvis unika indexet tillåter
+            # aldrig två standarder, inte ens ett ögonblick.
+            await conn.execute(
+                "update ss_avsandare set standard = false where tenant_id = $1 and standard and id <> $2",
+                tenant_id, avsandare_id,
+            )
+            await conn.execute(
+                "update ss_avsandare set standard = true, updated_at = now() where tenant_id = $1 and id = $2",
+                tenant_id, avsandare_id,
+            )
+        return True
+
+    async def ta_bort_avsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        if not _ar_uuid(avsandare_id):
+            return False
+        async with self._scoped(tenant_id) as conn:
+            svar = await conn.execute(
+                "delete from ss_avsandare where tenant_id = $1 and id = $2", tenant_id, avsandare_id
+            )
+        return svar.endswith(" 1")
+
+    async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:
+        val = kontrollera_mejlval(mejlval)
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute("update ss_tenants set mejlval = $2 where id = $1", tenant_id, val)
+
+    async def sakra_svarskod(self, tenant_id: str, thread_id: str) -> str | None:
+        if not _ar_uuid(thread_id):
+            return None
+        for _ in range(5):
+            try:
+                async with self._scoped(tenant_id) as conn:
+                    return await conn.fetchval(
+                        """update outreach_threads set svarskod = coalesce(svarskod, $3)
+                            where tenant_id = $1 and id = $2 returning svarskod""",
+                        tenant_id, thread_id, ny_svarskod(),
+                    )
+            except asyncpg.exceptions.UniqueViolationError:
+                continue  # koden fanns redan på en annan tråd: slumpa en ny
+        raise RuntimeError("Svarskoden gick inte att skapa.")
+
+    async def trad_for_svarskod(self, kod: str) -> dict[str, Any] | None:
+        if not ar_svarskod(kod):
+            return None
+        # Utan kundskop med flit: funktionen (security definer, migration 186)
+        # är den enda dörren till en tråd utan att kunden är känd.
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow("select tenant_id, thread_id from ss_svarskod_trad($1)", kod)
+        return {"tenant_id": str(rad["tenant_id"]), "thread_id": str(rad["thread_id"])} if rad else None
+
+    async def kund_for_snajpadress(self, adress: str) -> dict[str, Any] | None:
+        text = str(adress or "").strip().lower()
+        if not text or "\x00" in text or len(text) > 320:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow("select tenant_id, avsandare_id from ss_snajpadress_kund($1)", text)
+        return {"tenant_id": str(rad["tenant_id"]), "avsandare_id": str(rad["avsandare_id"])} if rad else None
+
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        text = str(adress or "").strip().lower()
+        if not text or "\x00" in text or len(text) > 320:
+            return False
+        async with self._scoped(tenant_id) as conn:
+            return bool(await conn.fetchval(
+                """
+                select exists (
+                  select 1 from outreach_threads t
+                  left join prospects p on p.id = t.prospect_id
+                  where t.tenant_id = $1
+                    and (lower(btrim(t.svarsadress)) = $2 or lower(btrim(p.contact_email)) = $2)
+                )
+                """,
+                tenant_id, text,
+            ))
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan) -> int:
+        async with self.pool.acquire() as conn:
+            return int(await conn.fetchval(
+                """
+                select count(*) from platform_events
+                where tenant_id = $1 and source = 'svarsmottagning_vidare' and created_at >= $2
+                """,
+                tenant_id, sedan,
+            ) or 0)
+
+    async def snajpadress_skickade(self, doman: str, fran) -> int:
+        text = str(doman or "").strip().lower()
+        if not text or "\x00" in text:
+            return 0
+        async with self.pool.acquire() as conn:
+            return int(await conn.fetchval("select ss_snajpadress_skickade($1, $2)", text, fran) or 0)
 
     async def queue_outreach_message(
         self,
@@ -5117,6 +5334,11 @@ class PostgresStorage:
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
     ) -> dict[str, Any] | None:
+        # Postgres vägrar NUL i text, och ett mejl med NUL stoppade annars
+        # hämtningen (granskningen av P2 2026-12-05, läst men inte provad).
+        provider_message_id, from_email, from_name, subject, body_text = (
+            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text)
+        )
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
@@ -6359,6 +6581,9 @@ class PostgresStorage:
         satta = ", ".join(
             f"{namn} = ${i + 2}" for i, namn in enumerate(kolumner)
         )
+        if "policy_url" in kolumner:
+            # Sparad för hand: inte längre sökningens träff (migration 187).
+            satta += ", policy_url_kalla = null"
         varden = [andringar[namn] for namn in kolumner]
         async with self.pool.acquire() as conn:
             record = await conn.fetchrow(
@@ -6373,6 +6598,79 @@ class PostgresStorage:
                 *varden,
             )
         return _row(record)
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        # Oskopad som spara_kunduppgifter (policyn i 053). Villkoret står i
+        # satsen: en länk som kunden hunnit spara under sökningen står kvar.
+        lank = str(policy_url or "").strip()
+        if not lank:
+            return False
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                """
+                insert into ss_customer_details (tenant_id, policy_url, policy_url_kalla)
+                values ($1, $2, $3)
+                on conflict (tenant_id) do update
+                   set policy_url = excluded.policy_url,
+                       policy_url_kalla = excluded.policy_url_kalla,
+                       updated_at = now()
+                 where coalesce(ss_customer_details.policy_url, '') = ''
+                returning tenant_id
+                """,
+                tenant_id,
+                lank,
+                POLICY_FRAN_WEBBPLATS,
+            )
+        return rad is not None
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        # Kundens egen väg till fyra fält (P1). Namnet och registerraden skrivs
+        # OSKOPADE i en transaktion, samma policyer som adminvägen (029 för
+        # ss_tenants, 053 för ss_customer_details): kunden har ingen
+        # skrivpolicy på någon av dem, och en migration för fyra fält vore en
+        # bredare öppning än en metod som bara rör dem. Nycklarnas namnkopia
+        # (ss_api_keys.tenant_name, som utkasten skriver avsändarnamnet ur)
+        # skrivs SKOPAT efteråt: tabellen har bara tenant_isolation.
+        namn = _kundnamn(foretagsnamn)
+        andringar = _kundfalt(orgnr=orgnr, foretagsadress=foretagsadress, policy_url=policy_url)
+        kolumner = [n for n in KUNDDATA_FALT if n in andringar]
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                if namn is not None:
+                    # namn_fran_kund: create_tenant skriver inte över namnet (187).
+                    await conn.execute(
+                        "update ss_tenants set name = $2, namn_fran_kund = true where id = $1", tenant_id, namn
+                    )
+                if kolumner:
+                    satta = ", ".join(f"{n} = ${i + 2}" for i, n in enumerate(kolumner))
+                    if "policy_url" in kolumner:
+                        # Kunden sparade länken: inte längre sökningens träff (187).
+                        satta += ", policy_url_kalla = null"
+                    await conn.execute(
+                        f"""
+                        insert into ss_customer_details (tenant_id{"".join("," + n for n in kolumner)})
+                        values ($1{"".join(f", ${i + 2}" for i in range(len(kolumner)))})
+                        on conflict (tenant_id) do update set {satta}, updated_at = now()
+                        """,
+                        tenant_id,
+                        *[andringar[n] for n in kolumner],
+                    )
+        if namn is not None:
+            async with self._scoped(tenant_id) as conn:
+                await conn.execute(
+                    "update ss_api_keys set tenant_name = $2 where tenant_id = $1", tenant_id, namn
+                )
+            # Nyckelcachen bär namnkopian i 30 s: nästa utkast ska ha det nya.
+            self._nycklar.clear()
+        return _kunduppgifter(await self.get_tenant(tenant_id))
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:

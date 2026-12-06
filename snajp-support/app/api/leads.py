@@ -1886,12 +1886,17 @@ async def put_leads_config(
         produkt = await storage.get_latest_context_doc(
             tenant["tenant_id"], kind="product_marketing"
         )
+        from ..leads import avsandare as avsandarval
+
+        # Avsändaren som utskicken faktiskt går med (ss_avsandare, P2). Ett
+        # hinder (inget mejlval, ingen avsändare, ingen svarsväg) ger ingen.
+        avsandaren = await avsandarval.valj(storage, tenant["tenant_id"])
         beslut = kan_aktivera_auto_send(
             icp_ar_ifyllt=not icp_ar_tomt(normalize_icp(merged.get("icp"))),
             business_context_ar_ifyllt=business_context_ar_ifyllt(
                 (produkt or {}).get("content")
             ),
-            avsandardoman=merged.get("sender_domain") or tenant.get("sender_domain"),
+            avsandare=None if avsandaren.hinder else avsandaren.fran_adress,
         )
         if not beslut.tillaten:
             raise HTTPException(
@@ -2380,6 +2385,7 @@ async def skicka_korningens_utkast(
     Ett andra klick medan det första pågår väntar in det och får samma utfall
     (api/dubbelstart.py): två varv över samma utkast samtidigt var vägen till
     dubbla utskick."""
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     return await dubbelstart.en_gang(
         dubbelstart.nyckel(tenant["tenant_id"], "korningens-utskick", job_id),
         lambda: _skicka_korningens_utkast(request, job_id, tenant),
@@ -2400,6 +2406,7 @@ async def starta_korningens_utskick(
     """
     if await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id) is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"korningens-utskick:{job_id}",
         lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp),
@@ -2422,11 +2429,15 @@ async def _skicka_korningens_utkast(
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for lead in vantande:
-        res, skal = await skicka_godkant(
+        godkannande = await skicka_godkant(
             request.app.state.storage, tenant["tenant_id"], lead["queue_item_id"], provider,
             now=datetime.now(timezone.utc),
         )
-        utfall.append({"company_name": lead["company_name"], "utfall": res, "skal": skal})
+        res, skal = godkannande
+        utfall.append({
+            "company_name": lead["company_name"], "utfall": res, "skal": skal,
+            "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+        })
         if forlopp is not None:
             await forlopp.satt(klara=len(utfall), totalt=len(vantande))
     return {
@@ -2496,9 +2507,11 @@ async def update_queue_item_text(
     tenant_id = tenant["tenant_id"]
     item = await storage.get_send_queue_item(tenant_id, item_id)
     if item is None:
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
+        raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat och kan inte ändras.")
+        raise _redan_hanterat(
+            "Utkastet är redan hanterat och kan inte ändras.", "The draft has already been handled and cannot be changed."
+        )
     amne = str(payload.get("subject") or "").strip()
     brodtext = payload.get("brodtext")
     text = str((brodtext if brodtext is not None else payload.get("body")) or "").strip()
@@ -2544,6 +2557,44 @@ async def spara_utkasttext(
     return {**meddelande, "subject": amne, "body": text}
 
 
+async def kraev_redo_att_skicka(storage: Any, tenant: dict) -> None:
+    """409 `krav` när ett av kundens krav stoppar ALLA utskick (mejlvalet,
+    avsändaren, svarsvägen, företagsnamnet). Körs före ett utskick i mängd
+    (körningens och kampanjens), så att kunden får ETT svar med kravet och
+    vägen till fältet i stället för ett stopp per utkast. Testläget har sin
+    egen spärr (testlage.sparr) och sitt eget svar."""
+    from ..leads.beredskap import ALLA, utskicksberedskap
+
+    svar = await utskicksberedskap(storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+    stopp = next((k for k in svar["krav"] if k["stoppar"] == ALLA and k["nyckel"] != "testlage"), None)
+    if stopp is None:
+        return
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "kod": "krav", "code": "krav",
+            "message": stopp["lage"]["sv"], "meddelande": stopp["lage"]["sv"], "message_en": stopp["lage"]["en"],
+            "krav": {n: stopp[n] for n in ("nyckel", "rubrik", "atgard", "atgardas_av", "falt")},
+        },
+    )
+
+
+def _krav_ur(godkannande: Any) -> dict | None:
+    """Kravet bakom stoppet i ett svar från Godkänn och skicka, i ytans form
+    (nyckel, rubrik, vägen till fältet). Varje väg som godkänner och skickar
+    lämnar det: enskilt, Skicka nu, körningens och kampanjens utskick och
+    konversationens svar (granskningen av P1, 2026-12-05)."""
+    from ..leads.beredskap import kravsvar
+
+    return kravsvar(getattr(godkannande, "krav", None))
+
+
+def _skal_en_ur(godkannande: Any) -> str | None:
+    """Stoppets skäl på engelska (`send_guard_skal_en`), eller None när spärren
+    bara har svenska: ytan visar då `skal` (rättning 14, 2026-12-05)."""
+    return getattr(godkannande, "skal_en", None)
+
+
 #: Granskarens besked per utfall (Godkänn och skicka).
 _UTFALL_TEXT = {
     "sent": "Skickat.",
@@ -2553,6 +2604,59 @@ _UTFALL_TEXT = {
     "redan_hanterad": "Utkastet är redan hanterat.",
     "sandfel": "Inte skickat",
 }
+
+#: Samma besked på engelska (granskningen av P2 2026-12-05, fynd 13).
+_UTFALL_TEXT_EN = {
+    "sent": "Sent.",
+    "requeued": "Approved. The email goes out in turn from the queue, weekdays from 08:00.",
+    "blocked": "Stopped by a send guard",
+    "awaiting_review": "Not sent, needs review",
+    "redan_hanterad": "The draft has already been handled.",
+    "sandfel": "Not sent",
+}
+
+
+def _utkastet_finns_inte() -> HTTPException:
+    """404 med kod och båda språken, i leadsvägarnas form (lib/crm/felkoder.ts:
+    detaljpar). Förut en svensk sträng som ytan visade även på engelska."""
+    return HTTPException(status_code=404, detail={
+        "kod": "finns_inte", "code": "finns_inte",
+        "message": "The draft does not exist.", "meddelande": "Utkastet finns inte.",
+        "message_en": "The draft does not exist.",
+    })
+
+
+def _redan_hanterat(sv: str, en: str) -> HTTPException:
+    """409 för ett utkast som inte längre väntar, med kod och båda språken
+    (andra rättningsrundan av P2 2026-12-06: förut en svensk sträng)."""
+    return HTTPException(status_code=409, detail={
+        "kod": "redan_hanterad", "code": "redan_hanterad", "message": en, "message_en": en, "meddelande": sv,
+    })
+
+
+def _skal_en_for(skal: str | None, skal_en: str | None) -> str | None:
+    """Skälet på engelska: spärrens eget, ett känt skäl ur `_KANDA_SKAL_EN`,
+    annars None. Aldrig det svenska skälet i det engelska beskedet (andra
+    rättningsrundan av P2 2026-12-06)."""
+    if skal_en:
+        return skal_en
+    from ..leads.scheduler import SANDFEL_TILLFALLIGT, SANDFEL_TILLFALLIGT_EN
+
+    return {SANDFEL_TILLFALLIGT: SANDFEL_TILLFALLIGT_EN}.get(skal or "")
+
+
+def _besked(utfall: str, skal: str | None, skal_en: str | None, med_skal: tuple[str, ...]) -> tuple[str, str]:
+    """Beskedet på svenska och engelska. Skälet på engelska när det finns
+    (`_skal_en_for`); annars står det engelska beskedet utan skäl, och skälet
+    syns på svenska i den svenska ytan. Ett svenskt skäl hamnar aldrig i det
+    engelska beskedet (andra rättningsrundan av P2 2026-12-06)."""
+    sv = _UTFALL_TEXT.get(utfall, utfall)
+    en = _UTFALL_TEXT_EN.get(utfall, utfall)
+    if skal and utfall in med_skal:
+        sv = f"{sv}: {skal}"
+        engelskt = _skal_en_for(skal, skal_en)
+        en = f"{en}: {engelskt}" if engelskt else f"{en.rstrip('.')}."
+    return sv, en
 
 
 @router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr)])
@@ -2567,21 +2671,31 @@ async def approve_queue_item(
     schemaläggare körde skickades ingenting."""
     from datetime import datetime, timezone
 
-    from ..leads.scheduler import skicka_godkant
+    from ..leads.scheduler import AVSANDARE_HALLER, skicka_godkant
     from ..leads.send_provider import get_send_provider
 
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc),
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
-    besked = _UTFALL_TEXT.get(utfall, utfall)
-    if skal and utfall in ("blocked", "awaiting_review", "sandfel"):
-        besked = f"{besked}: {skal}"
+        raise _utkastet_finns_inte()
+    besked, besked_en = _besked(utfall, skal, _skal_en_ur(godkannande), ("blocked", "awaiting_review", "sandfel"))
+    if skal and utfall == "requeued" and getattr(godkannande, "regel", None) in AVSANDARE_HALLER:
+        # Godkänt men hållet av dagstaket, mejlvalet eller avsändaren: kunden ska
+        # se varför det inte går nu (granskningen av P2 2026-12-05, fynd 11).
+        besked = f"Godkänt, men inte skickat än: {skal}"
+        engelskt = _skal_en_for(skal, _skal_en_ur(godkannande))
+        besked_en = f"Approved, but not sent yet: {engelskt}" if engelskt else "Approved, but not sent yet."
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    # `skal` för sig: listans massutskick grupperar stoppen per orsak.
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    # `skal` för sig: listans massutskick grupperar stoppen per orsak. `krav`:
+    # kravet bakom ett stopp som beror på kundens uppgifter, ur beslutet som
+    # fattades i anropet (app/leads/beredskap.py). Felraden länkar dit.
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "besked_en": besked_en, "skal": skal,
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+    }
 
 
 @router.post("/api/leads/queue/schemalagg")
@@ -2651,17 +2765,19 @@ async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(requi
     from ..leads.send_provider import get_send_provider
 
     kraev_uuid(item_id, "utkastet")
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc), direkt=True,
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
-    besked = _UTFALL_TEXT.get(utfall, utfall)
-    if skal and utfall in ("blocked", "awaiting_review", "requeued", "sandfel"):
-        besked = f"{besked}: {skal}"
+        raise _utkastet_finns_inte()
+    besked, besked_en = _besked(utfall, skal, _skal_en_ur(godkannande), ("blocked", "awaiting_review", "requeued", "sandfel"))
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "besked_en": besked_en, "skal": skal,
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+    }
 
 
 @router.get("/api/leads/provmejl/mottagare")
@@ -2715,9 +2831,9 @@ async def reject_queue_item(
     tenant_id = tenant["tenant_id"]
     item = await storage.get_send_queue_item(tenant_id, item_id)
     if item is None:
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
+        raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat.")
+        raise _redan_hanterat("Utkastet är redan hanterat.", "The draft has already been handled.")
     await storage.update_send_queue_status(
         tenant_id,
         item_id,

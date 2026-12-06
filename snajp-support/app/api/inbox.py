@@ -23,6 +23,7 @@ from ..config import (
     PUBLIC_DEMO_TENANT_ID,
 )
 from ..integrationer.hemligheter import IngenNyckelError, kryptera
+from ..leads import avsandare as avsandarval
 from ..scripts.seed_kb import ensure_tenant_kb
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
@@ -244,6 +245,9 @@ async def list_inbox_mailboxes(request: Request, tenant: dict = Depends(require_
             # Sedan migration 077 räcker radens egen krypterade hemlighet —
             # env-vägen är kvar och vinner (se poller.losenord_for).
             "kan_synka": bool(host_for_mailbox(m)) and bool(losenord_for(m, slug)),
+            # Mejlservern nekade den senaste hämtningen: inkorgen behöver kopplas
+            # om. Förut stod den som "Kopplad" bredvid felet (bildfynd B8).
+            "behover_kopplas_om": imap_connector.ar_nekad(m.get("last_error")),
         }
         for m in inkorgar
     ]
@@ -290,6 +294,26 @@ async def koppla_inkorg(
     """
     storage = request.app.state.storage
     adress = payload.address.strip().lower()
+
+    # En inkorgsadress bevisar inte att adressen är kundens: inloggningen provas
+    # mot den värd anropet anger. En adress på avsändardomänen, svarsdomänen
+    # eller plattformens domän är aldrig en kunds, och hade annars kunnat bli
+    # svarsadress (eller From) på kundens utskick (granskningen av P2 2026-12-05).
+    # Nekas före inloggningen: ingenting provas och ingenting sparas.
+    if avsandarval.ar_reserverad(adress):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "kod": "reserverad_doman",
+                "code": "reserverad_doman",
+                "message": "The address is on a domain Snajp sends from and cannot be connected as a mailbox. "
+                "Connect an address on your own domain or at your email provider.",
+                "message_en": "The address is on a domain Snajp sends from and cannot be connected as a mailbox. "
+                "Connect an address on your own domain or at your email provider.",
+                "meddelande": "Adressen ligger på en domän som Snajp skickar från och kan inte kopplas som inkorg. "
+                "Koppla en adress på er egen domän eller hos er mejlleverantör.",
+            },
+        )
 
     uppslag = None if payload.imap_host else await upptack_imap(adress)
     if uppslag:
@@ -433,7 +457,7 @@ async def sync_inbox(
             "processed": 0,
             "connected": False,
             "processing": False,
-            "error": "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Inkorgar.",
+            "error": "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Mejl.",
         }
 
     slug = await _tenant_slug(storage, tenant_id)

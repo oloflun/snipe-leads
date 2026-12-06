@@ -36,6 +36,8 @@ export type Vem = "alla" | "plattformsadmin" | "testkonto";
 
 export type Krav = {
   produkt?: string;
+  /** Någon av produkterna räcker (Mejl: Leads eller Support). */
+  produkter?: string[];
   tillagg?: string;
   /** Produkten ELLER tillägget räcker. */
   produktEllerTillagg?: { produkt: string; tillagg: string };
@@ -89,9 +91,10 @@ function vyadress(nyckel: string): string {
   return `${APPENS_BAS}/${nyckel}`;
 }
 
-function krav(d: { produkt?: string; tillagg?: string; produktEllerTillagg?: { produkt: string; tillagg: string } }): Krav | undefined {
+function krav(d: { produkt?: string; produkter?: readonly string[]; tillagg?: string; produktEllerTillagg?: { produkt: string; tillagg: string } }): Krav | undefined {
   const k: Krav = {};
   if (d.produkt) k.produkt = d.produkt;
+  if (d.produkter?.length) k.produkter = [...d.produkter];
   if (d.tillagg) k.tillagg = d.tillagg;
   if (d.produktEllerTillagg) k.produktEllerTillagg = { ...d.produktEllerTillagg };
   return Object.keys(k).length ? k : undefined;
@@ -114,7 +117,8 @@ const KODER_PER_VY: Record<string, string[]> = {
   "admin/kunder": ["inte_testkund"]
 };
 const KODER_PER_SEKTION: Record<string, string[]> = {
-  inkorgar: ["testlage"],
+  // Inkorgarna står på sidan Mejl sedan P2: i testläget kopplas ingen brevlåda.
+  mejl: ["testlage"],
   kanaler: ["testlage"],
   integrationer: ["testlage"]
 };

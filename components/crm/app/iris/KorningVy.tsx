@@ -28,9 +28,11 @@ import { UtkastPanel } from "@/components/crm/app/iris/UtkastPanel";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { EjSkickasITestlaget } from "@/components/crm/app/testlage/TestlageKalla";
 import { Kolumnrubrik, Kopierbar, Panelkort, Postchip, Tabellskelett, Vyval, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
+import { unikaKravlankar } from "@/lib/crm/beredskap";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { CrmFel } from "@/lib/crm/api";
-import { LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
+import { IrisFel, LEADS_UPPDATERADE, PANELENS_KALLA, allaLeads, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import type { Lead } from "@/lib/crm/iris/lead";
 import { delaMejl, forstaMening } from "@/lib/crm/iris/mejl";
 import { STRUKTURNAMN } from "@/components/crm/app/iris/StrukturVal";
@@ -63,7 +65,8 @@ import {
 import { skalUr, type Besked, type Kopost, type Kosvar, type Sandutfall, type Signatur } from "@/lib/crm/iris/utkast";
 import { offertForUtkast } from "@/lib/leads/offert";
 import { icpEtiketter } from "@/lib/leads/icpLabels";
-import { foljUtskick, mindUtskick, minnsUtskick, startaUtskick, type Utskicksforlopp } from "@/lib/leads/utskicksjobb";
+import { foljUtskick, mindUtskick, minnsUtskick, type Utskicksforlopp } from "@/lib/leads/utskicksjobb";
+import { JobbFel } from "@/lib/leads/felkoder";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 type Flik = "oversikt" | "leads" | "bortvalda";
@@ -90,7 +93,7 @@ function fokusera(...valjare: string[]) {
     }
   }, 80);
 }
-const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : e instanceof Error ? { sv: e.message, en: e.message } : { sv: "Okänt fel.", en: "Unknown error." });
+const feltext = (e: unknown): Localized => (e instanceof CrmFel ? e.text : e instanceof JobbFel ? e.besked : e instanceof Error ? { sv: e.message, en: e.message } : { sv: "Okänt fel.", en: "Unknown error." });
 
 /** Lägesfraserna roterar var tionde sekund (LK-027). Bytet sägs inte upp: sidans statusregion säger läget och leads klara. */
 function Roterande({ fraser }: Readonly<{ fraser: Localized[] }>) {
@@ -298,10 +301,13 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
   // ---- Utfall och besked ----------------------------------------------------------------------
   const [besked, setBesked] = useState<Besked | null>(null);
   const [statusbesked, setStatusbesked] = useState("");
+  // Beskedet står i raden överst i Översikt och Leads (besketsRuta). Där räcker raden;
+  // en toast med samma text visade stoppet två gånger (bildfynd B5, granskningen av P2).
+  const radenSyns = flik !== "bortvalda";
   const saga = (b: Besked) => {
     setBesked(b);
     setStatusbesked(b.text);
-    visa({ type: b.fel ? "error" : undefined, body: b.text, uniqueID: "crm-korning" });
+    if (!radenSyns) visa({ type: b.fel ? "error" : undefined, body: b.text, uniqueID: "crm-korning" });
   };
   // Medan körningen går sägs bara två saker upp: när ett lead blir klart och när läget byts.
   // Talrutorna (undersökta, bortvalda) byter nästan varje varv och läses inte upp.
@@ -416,6 +422,8 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
 
   // ---- Godkänn och skicka alla (LK-038) ----------------------------------------------------
   const [bekrafta, setBekrafta] = useState(false);
+  // Kravet bakom ett stopp (mejlvalet, företagsnamnet) blir en länk till fältet, eller beskedet att en admin behöver välja.
+  const kravlankFor = useKravlank(bas);
   const [utskick, setUtskick] = useState<Utskicksforlopp | null>(null);
   const [skickar, setSkickar] = useState(false);
   const foljUtskicket = useCallback(
@@ -433,7 +441,8 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
           text: stoppade.length
             ? text({ sv: `${delar.join(", ")}. ${stoppade.length} skickades inte.`, en: `${delar.join(", ")}. ${stoppade.length} were not sent.` })
             : `${delar.join(", ")}.`,
-          orsaker: stoppade
+          orsaker: stoppade,
+          lankar: unikaKravlankar(u.stoppade.map((s) => kravlankFor(s.krav)))
         });
         meddelaLeadsUppdaterade(KORNINGENS_KALLA);
       } catch (e) {
@@ -445,7 +454,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
         void hamtaUtkast();
       }
     },
-    [id, hamtaUtkast, text] // eslint-disable-line react-hooks/exhaustive-deps
+    [id, hamtaUtkast, text, kravlankFor] // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => {
     const pagaende = mindUtskick(`korning:${id}`);
@@ -455,12 +464,13 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
     setBekrafta(false);
     setSkickar(true);
     try {
-      const jobb = await startaUtskick(`/leads/korningar/${encodeURIComponent(id)}/utkast/skicka-jobb`);
+      // Genom `irisAnrop`, så att ett stopp före start (409 `krav`: mejlvalet är inte gjort) bär kravet och texten på båda språken.
+      const { job_id: jobb } = await irisAnrop<{ job_id: string }>(`/leads/korningar/${encodeURIComponent(id)}/utkast/skicka-jobb`, { method: "POST" });
       minnsUtskick(`korning:${id}`, jobb);
       await foljUtskicket(jobb);
     } catch (e) {
       setSkickar(false);
-      saga({ fel: true, text: text(feltext(e)) });
+      saga({ fel: true, text: text(feltext(e)), lankar: unikaKravlankar([kravlankFor(e instanceof IrisFel ? e.krav : null)]) });
     }
   }
 
@@ -540,7 +550,7 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       return null;
     }
     efterUtkast();
-    const skal = skalUr(s);
+    const skal = skalUr(s, locale);
     return { text: skal ? text({ sv: `Inte skickat: ${skal}`, en: `Not sent: ${skal}` }) : text({ sv: "Inte skickat.", en: "Not sent." }), fel: true };
   }
   async function avvisa(k: Kopost): Promise<Besked | null> {
@@ -707,12 +717,18 @@ export function KorningVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas
       container="card"
       title={besked.text}
       description={
-        besked.orsaker?.length ? (
-          <ul className="mt-1 flex flex-col gap-1">
-            {besked.orsaker.map((o) => (
-              <li key={o}>{o}</li>
-            ))}
-          </ul>
+        besked.orsaker?.length || besked.lankar?.length ? (
+          <>
+            {besked.orsaker?.length ? (
+              <ul className="mt-1 flex flex-col gap-1">
+                {besked.orsaker.map((o) => (
+                  <li key={o}>{o}</li>
+                ))}
+              </ul>
+            ) : null}
+            {/* Vägen till fältet bakom stoppet, en per krav. */}
+            <Kravlankar lankar={besked.lankar} />
+          </>
         ) : undefined
       }
       endContent={

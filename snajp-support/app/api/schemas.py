@@ -5,7 +5,7 @@ from typing import Literal
 from datetime import date, datetime
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Attachment(BaseModel):
@@ -912,6 +912,32 @@ class KunddataRequest(BaseModel):
     #: Avtalsgrinden (ss_tenants.kraver_avtal, migration 070/118). Hör till
     #: tenanten, inte registerraden: API-vägen skriver den separat.
     kraver_avtal: bool | None = None
+
+
+class KunduppgifterRequest(BaseModel):
+    """Kundens egen skrivning av uppgifterna i utskicken (P1 Redo att skicka,
+    Inställningar › Företaget). Fyra fält och inget annat: `extra=forbid`, så
+    att ett felstavat fält svarar 422 i stället för att tyst inte sparas (så
+    föll policy_url i KunddataRequest till 2026-09-20). None rör inte, tom
+    sträng nollställer, utom namnet. `is_test` lägger proxyn på under ett
+    kundbesök; det nekas i vägen."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    foretagsnamn: str | None = Field(default=None, max_length=200)
+    orgnr: str | None = Field(default=None, max_length=20)
+    foretagsadress: str | None = Field(default=None, max_length=500)
+    policy_url: str | None = Field(default=None, max_length=500)
+    is_test: bool = False
+
+
+class PolicylankRequest(BaseModel):
+    """Sök policylänken på kundens webbplats (uppstarten, P1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    webbplats: str = Field(..., min_length=3, max_length=500)
+    is_test: bool = False
 
 
 class KontaktRequest(BaseModel):

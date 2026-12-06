@@ -62,8 +62,12 @@ export function kvittosparr(
   return null;
 }
 
-/** Vägarna som bara får nås genom sina egna, grindade proxyer (`kvitton/[[...path]]`, `bookkeeping/[...path]`). */
-const EGNA_PROXYER = new Set(["kvitton", "bookkeeping"]);
+/**
+ * Vägarna som bara får nås genom sina egna, grindade proxyer (`kvitton/[[...path]]`,
+ * `bookkeeping/[...path]`, och sedan P2 `mejl/[[...path]]`, där bara ägaren ändrar hur kunden
+ * skickar: lib/crm/mejl.ts `mejlsparr`).
+ */
+const EGNA_PROXYER = new Set(["kvitton", "bookkeeping", "mejl"]);
 
 function avkodat(segment: string): string {
   let nu = segment;

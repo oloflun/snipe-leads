@@ -32,6 +32,7 @@ en mottagare som vill invända ska nå dem — inte oss. Se send_guard regel 1.
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 
@@ -41,27 +42,48 @@ _FALLBACK_KONTAKT = ""
 
 
 def ny_token() -> str:
-    """32 hexdecimaler ur `secrets`, inte `uuid4` och inte `random`.
+    """16 tecken ur `secrets` (a–z och 2–7, 80 bitar), inte `uuid4` och inte
+    `random`: en gissningsbar kod låter någon avregistrera någon annan.
 
-    Formatet är ett kontrakt med `ss_avregistreringslankar.token` (text) och
-    med Next-routen som löser in den. `secrets` och inte `random` eftersom en
-    gissningsbar token låter någon avregistrera någon annan.
+    Kortare än förut (32 hexdecimaler) så att länken i foten blir kort
+    (planen 2026-12-04, P3); 80 bitar är samma styrka som svarskoden. Koden är
+    text i `ss_avregistreringslankar.token` och idempotent per kund och adress,
+    så en adress som redan fått en 32-teckenskod behåller den, och den gäller.
     """
-    return secrets.token_hex(16)
+    return base64.b32encode(secrets.token_bytes(10)).decode("ascii").lower()
 
 
-#: Radens text före avregistreringslänken. I HTML-delen blir den länktexten.
-AVREGISTRERA = "Avregistrera dig"
+#: Fotens sista rad före länken. I HTML-delen bär bara de sista orden ("Klicka
+#: här", "Click here") länken (signatur._fot_html). Den engelska raden när
+#: utkastet är på engelska; resten av foten är svensk, eftersom regel 4 läser
+#: art. 14-textens svenska nyckelord.
+AVREGISTRERA = "Vill du inte få fler mejl från oss? Klicka här"
+AVREGISTRERA_EN = "Don't want more emails from us? Click here"
+
+
+def avregistreringsrad(lank: str, sprak: str = "sv") -> str:
+    """Fotens sista rad: frågan och länken."""
+    return f"{AVREGISTRERA_EN if sprak == 'en' else AVREGISTRERA}: {lank}"
 
 
 def avregistreringslank(bas_url: str, token: str) -> str:
-    """URL:en som hamnar i mejlet.
+    """URL:en som hamnar i mejlet: `{PUBLIC_BASE_URL}/a/<kod>` (P3).
 
-    Sökvägen innehåller ordet `avregistrera` med flit: `send_guard`s regel 2
-    letar efter just det (eller unsubscribe/optout) i en http-länk. En
-    sökväg som hette `/u/<token>` hade varit kortare och blockerad.
+    `send_guard`s regel 2 känner igen den på formen (`/a/` följt av en kod,
+    se `_HAR_LANK`), inte på ordet avregistrera. `/avregistrera/<kod>` står
+    kvar för länkar i mejl som redan gått ut.
     """
-    return f"{bas_url.rstrip('/')}/avregistrera/{token}"
+    return f"{bas_url.rstrip('/')}/a/{token}"
+
+
+def policyrad(foretagsnamn: str, policy_url: str) -> str:
+    """Fotens rad med länken till avsändarens integritetspolicy.
+
+    En egen funktion så att beredskapen (leads/beredskap.py) kan pröva exakt
+    den rad som hamnar i mejlet mot exakt det mönster spärren läser
+    (`send_guard.har_policylank`). Två egna bedömningar gled isär: en länk
+    utan https:// var "uppfylld" i beredskapen och stoppad av spärren."""
+    return f"Så behandlar {foretagsnamn} personuppgifter: {policy_url.strip()}"
 
 
 def bygg_fot(
@@ -74,6 +96,7 @@ def bygg_fot(
     policy_url: str = "",
     kalla: str = "offentliga företagsuppgifter",
     personlig: bool = True,
+    sprak: str = "sv",
 ) -> str:
     """Bottenraden. Fyra stycken, i den ordning en mottagare läser dem.
 
@@ -105,7 +128,7 @@ def bygg_fot(
         # regel 4), och fyra meningar GDPR-text lika långa som mejlet fick
         # varje utskick att se ut som ett massutskick. Avsändaren och
         # avregistreringen står kvar: de krävs i alla mejl (regel 1 och 2).
-        return "\n".join([*identitet, f"{AVREGISTRERA}: {lank}"])
+        return "\n".join([*identitet, avregistreringsrad(lank, sprak)])
 
     # Två meningar i stället för fyra (Anton 2026-11-23: "utan gdpr-block";
     # blocket var lika långt som mejlet). Art. 14 gäller fortfarande en
@@ -127,8 +150,8 @@ def bygg_fot(
         # send_guard blockerar utskick som saknar den, så raden är inte
         # kosmetik. Ordet "personuppgifter" på samma rad som länken är det
         # guarden letar efter — se _POLICY_MONSTER i send_guard.py.
-        rader.append(f"Så behandlar {foretagsnamn} personuppgifter: {policy_url.strip()}")
-    rader.append(f"{AVREGISTRERA}: {lank}")
+        rader.append(policyrad(foretagsnamn, policy_url))
+    rader.append(avregistreringsrad(lank, sprak))
     return "\n".join(rader)
 
 
@@ -137,7 +160,14 @@ def bygg_fot(
 #: och därmed knyta ihop den som DÖMER med den som SKRIVER. Faller mönstren
 #: isär fångas det av tests/leads/test_utskicksfot.py, som kör guarden på det
 #: den här filen producerar.
-_HAR_LANK = re.compile(r"https?://\S*(avregistrera|avanmal|unsubscribe|optout|opt-out)\S*", re.I)
+#: Den korta länken (P3) känns igen på formen: värden, `/a/` och en kod, 16
+#: tecken ur base32 eller en äldre kod på 32 hexdecimaler, och inget mer i
+#: sökvägen.
+_HAR_LANK = re.compile(
+    r"https?://\S*(avregistrera|avanmal|unsubscribe|optout|opt-out)\S*"
+    r"|https?://[^\s/]+/a/(?-i:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])",
+    re.I,
+)
 
 
 def har_fot(brodtext: str) -> bool:

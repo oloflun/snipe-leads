@@ -5,11 +5,13 @@ import { Check, Loader2 } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Text } from "@astryxdesign/core/Text";
+import { useFarValjaMejlvag } from "@/components/crm/app/Kravlankar";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { skanningsfel, vard } from "@/components/settings/WebbplatsForslag";
 import { SKANNING_POLL_MS, kb, type Forslagslage } from "@/lib/crm/foretaget";
 import { sektionsvag } from "@/lib/crm/installningar";
-import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, stegetFar, type Komigangssteg } from "@/lib/crm/komigang";
+import { ADMIN_VALJER, komIgangKrav, type Beredskap } from "@/lib/crm/beredskap";
+import { egnaArtiklar, komIgangIngress, komIgangSteg, skanningsrader, stegHref, stegetFar, type Komigangssteg, type Kravsteg } from "@/lib/crm/komigang";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -19,9 +21,19 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * arbetsytans produkter, i facits ordning, och leder till CRM:ets egna vyer.
  *
  * Utöver facit står kunskapsbasens läge på sitt steg (SU-126: "Tom." eller
- * "N dokument"), och steget bockas av när kundens egna artiklar finns. De övriga
- * stegen har ingen källa som säger att de är gjorda: kortet försvinner i stället
- * vid första körningen, som i dag.
+ * "N dokument"), och steget bockas av när kundens egna artiklar finns.
+ *
+ * P1 Redo att skicka (planen 2026-12-04): med Leads står företagsnamnet och
+ * policylänken som steg efter första körningen, ur utskicksberedskapen, och bockas
+ * av när de är ifyllda (läget står under steget: "Foten länkar till …").
+ * Kortet står kvar efter första körningen så länge någon av dem saknas
+ * (lib/crm/komigang.ts: `visaKomIgang`); då är målgruppen och körningen avbockade.
+ *
+ * P2 Avsändare och svar: steget Välj hur ni skickar står först av uppgifterna och
+ * leder till Inställningar › Mejl. Det bär mejlvalet, avsändaren och svarsvägen
+ * (lib/crm/beredskap.ts: `mejlsteget`): är valet gjort men något ändå i vägen står
+ * just det under steget, och knappen leder till det fältet. Bara den som får välja
+ * får göra steget; en säljare läser att en admin behöver välja.
  *
  * Varje steg följer sin mottagares skrivrätt (lib/crm/komigang.ts: `stegetFar`):
  * testkörningen och testchatten släpper igenom kundbesöket som test, som
@@ -66,6 +78,30 @@ const STEG: Record<Komigangssteg, Steg> = {
       en: "Iris looks for companies in the target group and writes drafts. Nothing is sent until you switch sending on yourselves."
     },
     knapp: { sv: "Kör Iris", en: "Run Iris" }
+  },
+  mejlval: {
+    rubrik: { sv: "Välj hur ni skickar", en: "Choose how you send" },
+    text: {
+      sv: "Mejlen går från en Snajp-adress, med en kopplad inkorg eller från er egen domän. Inget mejl går ut förrän ni valt.",
+      en: "The emails go from a Snajp address, with a connected mailbox or from your own domain. No email goes out until you have chosen."
+    },
+    knapp: { sv: "Mejl", en: "Email" }
+  },
+  foretagsnamn: {
+    rubrik: { sv: "Fyll i företagsnamnet", en: "Fill in the company name" },
+    text: {
+      sv: "Foten under varje mejl visar vem som skriver. Utan namnet stoppas varje utskick.",
+      en: "The footer below every email shows who is writing. Without the name every email is stopped."
+    },
+    knapp: { sv: "Företaget", en: "Company" }
+  },
+  policylank: {
+    rubrik: { sv: "Länka till er integritetspolicy", en: "Link to your privacy policy" },
+    text: {
+      sv: "Mejl till en namngiven person går bara ut med länken i foten. Mejl till adresser som info@ går ut ändå.",
+      en: "Emails to a named person only go out with the link in the footer. Emails to addresses like info@ go out anyway."
+    },
+    knapp: { sv: "Policylänken", en: "Policy link" }
   },
   rost: {
     rubrik: { sv: "Bestäm hur agenterna ska låta", en: "Decide how the agents should sound" },
@@ -175,21 +211,35 @@ function useKunskapsbas(aktiv: boolean) {
   return { lage, artiklar };
 }
 
-export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; leads: boolean; support: boolean }>) {
+export function KomIgangKort({
+  bas,
+  leads,
+  support,
+  beredskap = null,
+  korningar = 0
+}: Readonly<{ bas: string; leads: boolean; support: boolean; beredskap?: Beredskap | null; korningar?: number }>) {
   const { text, locale } = useLocale();
   // Inställningarna: stängda under ett kundbesök. Testkörningen och testchatten: som mottagarna, som test.
   const andra = useSkrivratt("stangt");
   const prova = useSkrivratt("test");
-  const ratt = { andra: andra.far, prova: prova.far };
+  // Hur mejlen skickas väljer bara arbetsytans ägare (tillägg A punkt 6).
+  const farValja = useFarValjaMejlvag();
+  const ratt = { andra: andra.far, prova: prova.far, valjaMejl: farValja };
   const ingress = komIgangIngress({ leads, support }, ratt);
   const tal = (n: number) => n.toLocaleString(locale === "sv" ? "sv-SE" : "en-GB");
   const { lage, artiklar } = useKunskapsbas(support);
-  const steg = komIgangSteg({ leads, support });
+  // Beredskapens steg: bara de krav backenden svarat med, i dess ordning.
+  const kravlista = leads ? komIgangKrav(beredskap) : [];
+  const kravFor = (s: Komigangssteg) => kravlista.find((k) => k.nyckel === s) ?? null;
+  const steg = komIgangSteg({ leads, support }, kravlista.map((k) => k.nyckel as Kravsteg));
   const skanning = lage?.skanning ?? null;
   const vantande = lage?.forslag.length ?? 0;
   const sajt = skanning ? vard(skanning.webbplats) : "";
   const kbKlar = (artiklar ?? 0) > 0;
-  const klara = kbKlar && support ? 1 : 0;
+  // Ett steg är klart när en källa säger det: kundens egna artiklar, en körning, ett ifyllt krav.
+  const arKlar = (s: Komigangssteg) =>
+    s === "kunskapsbas" ? kbKlar : s === "malgrupp" || s === "korning" ? korningar > 0 : kravFor(s)?.uppfyllt === true;
+  const klara = steg.filter(arKlar).length;
 
   return (
     <Panelkort
@@ -212,10 +262,15 @@ export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; le
         <ol className="flex flex-col">
           {steg.map((s, i) => {
             const d = STEG[s];
-            const klar = s === "kunskapsbas" && kbKlar;
+            const klar = arKlar(s);
+            const kravet = kravFor(s);
             const granska = s === "kunskapsbas" && vantande > 0;
             const far = stegetFar(s, ratt);
-            const href = stegHref(s, { bas, installning: (n) => sektionsvag(bas, n), skriv: far, forslagVantar: granska });
+            const href = stegHref(s, { bas, installning: (n) => sektionsvag(bas, n), skriv: far, forslagVantar: granska, ankare: kravet?.atgard?.ankare });
+            // Mejlsteget: valet är gjort men avsändaren eller svarsvägen är i vägen. Då står det hindret under steget.
+            const hindret = s === "mejlval" && kravet && !kravet.uppfyllt && kravet.falt !== "mejlval" ? kravet.lage : null;
+            // Säljaren får ändra inställningar men inte välja hur mejlen skickas.
+            const adminValjer = s === "mejlval" && !klar && andra.far && !farValja;
             const rader = s === "kunskapsbas" ? skanningsrader(skanning, vantande) : [];
             // Den som inte får skriva får vägen att läsa: knappen säger vyn, inte en uppmaning.
             const knapp =
@@ -246,9 +301,27 @@ export function KomIgangKort({ bas, leads, support }: Readonly<{ bas: string; le
                       {text(d.rubrik)}
                       {klar ? <span className="sr-only">{text({ sv: ", klart", en: ", done" })}</span> : null}
                     </Text>
-                    <Text type="supporting" color="secondary">
-                      {text(d.text)}
-                    </Text>
+                    {/* Mejlsteget med ett hinder efter valet: hindret står i stället för uppmaningen att välja. */}
+                    {hindret ? null : (
+                      <Text type="supporting" color="secondary">
+                        {text(d.text)}
+                      </Text>
+                    )}
+                    {kravet?.uppfyllt ? (
+                      <span data-komigang-lage={s} className="mt-1 text-[0.875rem] font-medium text-ink [overflow-wrap:anywhere]">
+                        {text(kravet.lage)}
+                      </span>
+                    ) : null}
+                    {hindret ? (
+                      <span data-komigang-hinder={s} className="mt-1 text-[0.875rem] font-medium text-ink [overflow-wrap:anywhere]">
+                        {text(hindret)}
+                      </span>
+                    ) : null}
+                    {adminValjer ? (
+                      <span data-komigang-admin className="mt-1 text-[0.875rem] font-medium text-ink">
+                        {text(ADMIN_VALJER)}
+                      </span>
+                    ) : null}
                     {s === "kunskapsbas" && artiklar != null ? (
                       <Text type="supporting" color="secondary">
                         {artiklar === 0

@@ -232,7 +232,7 @@ async def sync_mailbox(
             "fetched": 0,
             "processed": 0,
             "email_ids": [],
-            "error": f"Inget app-lösenord för {mailbox['address']} — koppla om inkorgen under Inställningar → Inkorgar.",
+            "error": f"Inget app-lösenord för {mailbox['address']} — koppla om inkorgen under Inställningar → Mejl.",
         })
 
     # Märket (migration 150): allt med högre UID än det senast sparade hämtas,
@@ -379,6 +379,18 @@ async def run_poller(app_state) -> None:
                         summary["address"],
                         summary["processed"],
                     )
+            # Svaren på Snajps svarsdomän (P2, svarsmottagning.py). Av tills
+            # brevlådans uppgifter är satta: då läses ingenting.
+            from . import svarsmottagning
+
+            svar = await svarsmottagning.hamta(app_state.storage)
+            if svar.get("error"):
+                logger.warning("Svarsmottagningen: %s", svar["error"])
+            elif svar.get("hamtade"):
+                logger.info(
+                    "Svarsmottagningen: %s mejl, %s svar, %s vidare, %s okända, %s fel.",
+                    svar["hamtade"], svar["svar"], svar["vidare"], svar["okanda"], svar["fel"],
+                )
         except Exception:  # noqa: BLE001 — pollern får aldrig dö
             logger.exception("Oväntat fel i inkorgspollern — fortsätter nästa varv.")
         await asyncio.sleep(interval)

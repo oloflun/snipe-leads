@@ -10,7 +10,8 @@
  * pydantic-lista, och proxyn `{ error, kod }` (`lasroll`, `ej_aktiverad`).
  */
 import { CrmFel } from "@/lib/crm/api";
-import { PROXYKODER, testlagekod, testlagetext } from "@/lib/crm/felkoder";
+import { kravUrDetalj, type Kravsvar } from "@/lib/crm/beredskap";
+import { PROXYKODER, detaljpar, testlagekod, testlagetext } from "@/lib/crm/felkoder";
 import type { Localized } from "@/lib/i18n";
 
 /** Ett fel från leads-API:t. `saknas` bär fälten befordran saknar (LR-104). */
@@ -19,7 +20,9 @@ export class IrisFel extends CrmFel {
     text: Localized,
     status: number,
     kod: string | null,
-    readonly saknas: string[] = []
+    readonly saknas: string[] = [],
+    /** Kravet bakom ett stoppat utskick i mängd (409 `krav`): vägen till fältet som åtgärdar det. */
+    readonly krav: Kravsvar | null = null
   ) {
     super(text, status, kod);
   }
@@ -70,14 +73,16 @@ export async function irisAnrop<T>(vag: string, init?: RequestInit): Promise<T> 
       kropp?.detail && typeof kropp.detail === "object" && !Array.isArray(kropp.detail) && Array.isArray((kropp.detail as { saknas?: unknown }).saknas)
         ? ((kropp.detail as { saknas: unknown[] }).saknas.map(String))
         : [];
+    // Båda språken ur `detail` när de finns (`message_en` före `message`, lib/crm/felkoder.ts: `detaljpar`).
+    const par = detaljpar(kropp?.detail);
     const text: Localized = testlage
       ? testlage
-      : typeof objekt?.meddelande === "string" && typeof objekt.message === "string"
-        ? { sv: objekt.meddelande, en: objekt.message }
+      : par
+        ? par
         : detalj
           ? { sv: detalj, en: detalj }
           : ((kod ? PROXYKODER[kod] : undefined) ?? okant);
-    throw new IrisFel(text, svar.status, kod, saknas);
+    throw new IrisFel(text, svar.status, kod, saknas, kravUrDetalj(kropp?.detail));
   }
   // Ett godkänt utkast: frågan om autopiloten (components/crm/app/iris/AutopilotForslag.tsx) prövas
   // igen, så att den kommer direkt efter det tredje. Alla ställen som godkänner går genom den här vägen.

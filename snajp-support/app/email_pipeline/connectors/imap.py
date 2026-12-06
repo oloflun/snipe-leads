@@ -38,13 +38,33 @@ MAX_ATTACHMENT_BYTES = 4_000_000
 MAX_MESSAGES_PER_SYNC = 20
 
 
+def _avkoda(data: bytes, charset: str | None) -> str:
+    """Bytes till text, och aldrig ett fel. Mejlets egen teckenkod med ersättning;
+    en teckenkod Python inte känner (LookupError) faller tillbaka på utf-8 och
+    sist latin-1, som läser varje byte. Ett mejl till svarsdomänen kan komma från
+    vem som helst: en påhittad teckenkod fick förut hela hämtningen att falla
+    (granskningen av P2 2026-12-05, fynd 4)."""
+    try:
+        return data.decode(charset or "utf-8", errors="replace")
+    except (LookupError, TypeError, ValueError):
+        pass
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
 def _decode_header(value: str | None) -> str:
     if not value:
         return ""
+    try:
+        delar = email.header.decode_header(value)
+    except Exception:  # noqa: BLE001 — en trasig rubrik läses som den står
+        return str(value)
     parts = []
-    for text, charset in email.header.decode_header(value):
+    for text, charset in delar:
         if isinstance(text, bytes):
-            parts.append(text.decode(charset or "utf-8", errors="replace"))
+            parts.append(_avkoda(text, charset))
         else:
             parts.append(text)
     return "".join(parts)
@@ -66,28 +86,44 @@ def ar_automatutskick(message: email.message.Message) -> bool:
     return str(message.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk")
 
 
+#: Huvuden som bär mejlets mottagare. To och Cc är det avsändaren skrev;
+#: de övriga sätter den mottagande servern och är de enda som säger vart ett
+#: mejl med dold kopia eller en samlingsbrevlåda (catch-all) faktiskt gick.
+_MOTTAGARHUVUDEN = ("To", "Cc", "Delivered-To", "X-Original-To", "Envelope-To", "X-Forwarded-To")
+
+
+def mottagaradresser(message: email.message.Message) -> list[str]:
+    """Mejlets mottagaradresser i gemener, utan dubbletter, i huvudenas
+    ordning. Svarsmottagningen läser trådens kod ur dem."""
+    ut: list[str] = []
+    for namn in _MOTTAGARHUVUDEN:
+        varden = [str(v) for v in (message.get_all(namn) or [])]
+        for _, adress in email.utils.getaddresses(varden):
+            adress = adress.strip().lower()
+            if adress.count("@") == 1 and adress not in ut:
+                ut.append(adress)
+    return ut
+
+
 def _extract_body_text(message: email.message.Message) -> str:
     if message.is_multipart():
         for part in message.walk():
             if part.get_content_type() == "text/plain" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
-                    charset = part.get_content_charset() or "utf-8"
-                    return payload.decode(charset, errors="replace")
+                    return _avkoda(payload, part.get_content_charset())
         for part in message.walk():
             if part.get_content_type() == "text/html" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
                     import re
 
-                    charset = part.get_content_charset() or "utf-8"
-                    html = payload.decode(charset, errors="replace")
+                    html = _avkoda(payload, part.get_content_charset())
                     return re.sub(r"<[^>]+>", " ", html)
         return ""
     payload = message.get_payload(decode=True)
     if payload:
-        charset = message.get_content_charset() or "utf-8"
-        return payload.decode(charset, errors="replace")
+        return _avkoda(payload, message.get_content_charset())
     return ""
 
 
@@ -248,39 +284,67 @@ def _fetch_sync(
             if not msg_data or not msg_data[0] or not isinstance(msg_data[0], tuple):
                 logger.warning("IMAP-svaret för UID %s gick inte att läsa; mejlet hoppas över.", uid)
                 continue
-            message = email.message_from_bytes(msg_data[0][1])
-            flaggor = _flaggor(msg_data)
-            from_name, from_email = email.utils.parseaddr(message.get("From", ""))
-            received = None
-            if message.get("Date"):
-                try:
-                    received = email.utils.parsedate_to_datetime(message["Date"]).isoformat()
-                except Exception:
-                    received = None
-            emails.append(
-                InboundEmail(
-                    provider="imap",
-                    provider_message_id=message.get("Message-ID") or f"imap-{msg_uid.decode()}",
-                    from_email=from_email or "okand@avsandare.se",
-                    from_name=_decode_header(from_name) or None,
-                    subject=_decode_header(message.get("Subject")),
-                    body_text=_extract_body_text(message).strip()[:8000],
-                    received_at=received,
-                    attachments=_extract_attachments(message),
-                    imap_uid=msg_uid.decode(),
-                    automatutskick=ar_automatutskick(message),
-                    # Besvarat räknas också som öppnat: vissa klienter sätter
-                    # \Answered utan \Seen.
-                    last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
-                    besvarat_i_brevladan=b"\\answered" in flaggor,
-                )
-            )
+            try:
+                emails.append(_las_meddelande(msg_data, msg_uid))
+            except Exception:  # noqa: BLE001 — ett oläsbart mejl får aldrig stoppa resten
+                # Hoppas över och lämnas i `tillstand["olasbara"]`: svarsmottagningen
+                # märker det läst och räknar det, så att nästa varv inte börjar om på
+                # samma mejl. Varken avsändare eller innehåll loggas.
+                logger.warning("Mejlet med UID %s gick inte att läsa; det hoppas över.", uid)
+                if tillstand is not None:
+                    tillstand.setdefault("olasbara", []).append(msg_uid.decode())
     finally:
         try:
             client.logout()
         except Exception:
             pass
     return emails
+
+
+#: Märket i Message-ID på Snajps kopior (svarsmottagning._skicka_vidare). Samma
+#: text som svarsmottagning.KOPIEMARKE; ett test låser att de är lika.
+KOPIEMARKE = "snajp-kopia-"
+
+
+def ar_snajp_markt(message: email.message.Message) -> bool:
+    """Bär mejlet Snajps eget märke? Huvudet X-Snajp-Notis (kundnotis.NOTISHEADER),
+    eller kopians Message-ID-märke i In-Reply-To eller References."""
+    if message.get("X-Snajp-Notis") is not None:
+        return True
+    referenser = " ".join(str(v) for namn in ("In-Reply-To", "References") for v in (message.get_all(namn) or []))
+    return f"<{KOPIEMARKE}" in referenser
+
+
+def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
+    """Ett hämtat mejl som `InboundEmail`. Kastar när mejlet inte går att läsa."""
+    message = email.message_from_bytes(msg_data[0][1])
+    flaggor = _flaggor(msg_data)
+    from_name, from_email = email.utils.parseaddr(message.get("From", ""))
+    received = None
+    if message.get("Date"):
+        try:
+            received = email.utils.parsedate_to_datetime(message["Date"]).isoformat()
+        except Exception:
+            received = None
+    return InboundEmail(
+        provider="imap",
+        provider_message_id=message.get("Message-ID") or f"imap-{msg_uid.decode()}",
+        from_email=from_email or "okand@avsandare.se",
+        from_name=_decode_header(from_name) or None,
+        subject=_decode_header(message.get("Subject")),
+        body_text=_extract_body_text(message).strip()[:8000],
+        received_at=received,
+        attachments=_extract_attachments(message),
+        imap_uid=msg_uid.decode(),
+        automatutskick=ar_automatutskick(message),
+        # Besvarat räknas också som öppnat: vissa klienter sätter
+        # \Answered utan \Seen.
+        last_i_brevladan=b"\\seen" in flaggor or b"\\answered" in flaggor,
+        besvarat_i_brevladan=b"\\answered" in flaggor,
+        till=mottagaradresser(message),
+        autentisering=[" ".join(str(v).split()) for v in message.get_all("Authentication-Results") or []],
+        snajp_markt=ar_snajp_markt(message),
+    )
 
 
 def _mark_seen_sync(
@@ -305,6 +369,75 @@ def _mark_seen_sync(
             pass
 
 
+#: IMAP:s datumform kräver engelska månadsnamn, oberoende av systemets språk.
+_MANADER = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _imapdatum(d: date) -> str:
+    return f"{d.day:02d}-{_MANADER[d.month - 1]}-{d.year}"
+
+
+def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[str]) -> None:
+    """Flaggar UID:na som raderade och rensar mappen. Bara för Snajps
+    svarsbrevlåda (svarsmottagning.py), aldrig för kundens inkorg."""
+    client = imaplib.IMAP4_SSL(host, timeout=30)
+    try:
+        client.login(user, password)
+        client.select(folder)
+        client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")
+        client.expunge()
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+def _gallra_sync(host: str, user: str, password: str, folder: str, *, dagar: int) -> int:
+    """Raderar LÄSTA mejl som kom före gränsen (`dagar` bakåt, mejlets
+    ankomstdatum i brevlådan). Returnerar antalet. Ett oläst mejl har Snajp
+    aldrig prövat och raderas aldrig (andra rättningsrundan av P2 2026-12-06):
+    förut tog gallringen också svar som stod olästa medan mottagningen var av."""
+    client = imaplib.IMAP4_SSL(host, timeout=30)
+    try:
+        client.login(user, password)
+        client.select(folder)
+        grans = _imapdatum(date.today() - timedelta(days=dagar))
+        status, data = client.uid("search", None, "SEEN", "BEFORE", grans)
+        uids = [u.decode() for u in (data[0] or b"").split()] if status == "OK" and data else []
+        if uids:
+            client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")
+            client.expunge()
+        return len(uids)
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+async def radera(host: str, user: str, password: str = "", folder: str = "INBOX", uids: list[str] | None = None) -> str | None:
+    """Raderar UID:na ur svarsbrevlådan. None vid framgång, annars ett fel.
+    Kastar aldrig: det som inte raderas nu gallras senare."""
+    if not uids:
+        return None
+    try:
+        await asyncio.to_thread(_radera_sync, host, user, password, folder, uids)
+        return None
+    except Exception as error:  # noqa: BLE001 — raderingen får aldrig fälla varvet
+        logger.warning("Kunde inte radera %d mejl ur svarsbrevlådan: %s", len(uids), error)
+        return f"Kunde inte radera mejlen: {error}"
+
+
+async def gallra(host: str, user: str, password: str = "", folder: str = "INBOX", *, dagar: int) -> tuple[int, str | None]:
+    """Gallrar svarsbrevlådan: (antal, fel). Kastar aldrig."""
+    try:
+        return await asyncio.to_thread(_gallra_sync, host, user, password, folder, dagar=dagar), None
+    except Exception as error:  # noqa: BLE001 — gallringen får aldrig fälla varvet
+        logger.warning("Kunde inte gallra svarsbrevlådan: %s", error)
+        return 0, f"Kunde inte gallra brevlådan: {error}"
+
+
 def _prova_sync(host: str, user: str, password: str) -> None:
     client = imaplib.IMAP4_SSL(host, timeout=15)
     try:
@@ -314,6 +447,18 @@ def _prova_sync(host: str, user: str, password: str) -> None:
             client.logout()
         except Exception:
             pass
+
+
+#: Början på hämtningens fel när mejlservern nekade (IMAP4.error: fel lösenord,
+#: utgången token). Listan över inkorgar läser den (`ar_nekad`) och säger att
+#: inkorgen behöver kopplas om, i stället för "Kopplad" (bildfynd B8,
+#: granskningen av P2 2026-12-05). Ett nätfel börjar annorlunda.
+NEKAD = "IMAP-fel (utgången token/fel lösenord?)"
+
+
+def ar_nekad(fel: str | None) -> bool:
+    """Nekade mejlservern den senaste hämtningen? Läser `last_error`."""
+    return bool(fel) and str(fel).startswith(NEKAD)
 
 
 async def prova_inloggning(host: str, user: str, password: str) -> str | None:
@@ -391,7 +536,7 @@ async def fetch_new(
         return emails, None
     except imaplib.IMAP4.error as error:
         logger.warning("IMAP-autentisering/protokollfel: %s", error)
-        return [], f"IMAP-fel (utgången token/fel lösenord?): {error}"
+        return [], f"{NEKAD}: {error}"
     except Exception as error:  # noqa: BLE001 — inkorgen får aldrig fälla tjänsten
         logger.warning("IMAP-hämtning misslyckades: %s", error)
         return [], f"IMAP-hämtning misslyckades: {error}"

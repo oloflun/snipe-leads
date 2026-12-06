@@ -18,6 +18,7 @@
 import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 import type { Autopilotlage, Autopilotutfall } from "@/lib/crm/iris/autopilot";
 import type { Autopilotforslag, Forslagsniva } from "@/lib/crm/iris/autopilotforslag";
+import { stoppatJobb } from "./beredskap";
 import { RADER, framat, type Rad } from "./iris";
 import { nyaKorningsrader } from "./korningsbolag";
 
@@ -444,6 +445,8 @@ export function svaraKorningar(url: URL, init?: RequestInit): Promise<Response> 
   if (del === "utkast/skicka-jobb" && metod === "POST") {
     return vanta(() => {
       if (!k) return json({ detail: "Körningen finns inte." }, 404);
+      const krav = stoppatJobb();
+      if (krav) return krav;
       const vantande = leadsFor(k).leads.filter((l) => l.status === "vantar");
       const id = nyttId();
       JOBB.set(id, {

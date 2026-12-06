@@ -14,6 +14,7 @@
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och
  * bara här. Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
+import { forhandsMejl } from "./mejl";
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
@@ -154,8 +155,9 @@ function helkonfig() {
 /** PUT /leads/config: samma prövningar som backenden (icp.validate_icp, schemas.py, kan_aktivera_auto_send). */
 function sparaKonfig(k: Record<string, unknown>): Response {
   if (typeof k.autonomy === "string") {
-    if (k.autonomy === "auto_send") {
-      return json({ detail: "Automatiskt utskick går inte att aktivera än. Avsändardomänen är inte ifylld. Utskicket skulle gå från fel avsändare och avregistreringslänken peka på fel varumärke." }, 422);
+    // Backendens grind (autonomy.kan_aktivera_auto_send): utan en avsändare som är klar går automatiskt utskick inte att slå på.
+    if (k.autonomy === "auto_send" && forhandsMejl().idag.hinder) {
+      return json({ detail: "Automatiskt utskick går inte att aktivera än. Ingen avsändare är klar. Välj hur ni skickar under Inställningar › Mejl." }, 422);
     }
     KONFIG.autonomy = k.autonomy as Autonomi;
   }

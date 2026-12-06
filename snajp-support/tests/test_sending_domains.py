@@ -88,3 +88,87 @@ def test_resend_webhook_utan_hemlighet_avvisas(monkeypatch):
     monkeypatch.setattr(sd, "get_settings", lambda: type("S", (), {"resend_webhook_secret": ""})())
     raw = b"{}"
     assert verify_webhook(raw, _svix(raw)) is False
+
+
+# -- Webhooken följer samma regel som Kontrollera (P2, andra rättningsrundan 2026-12-06) ----------------
+#
+# apply_domain_event skrev statusen ur webhooken rakt över, också pending och
+# not_started på en verifierad domän: utskicken bytte då From till
+# Snajp-adressen efter varje ny kontroll hos leverantören (granskarens prov2
+# test_05). Bara leverantörens uttryckliga fel tar en verifierad domän ur bruk.
+
+
+def _verifierad(storage, status="verified"):
+    storage._sending_domains["t1"] = {"tenant_id": "t1", "resend_domain_id": "d1", "sending_domain": "acme.test",
+                                      "from_local_part": "hej", "from_name": "Acme", "reply_to": "", "status": status,
+                                      "dns_records": []}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("fore", "rapporterad", "efter"), [
+    ("verified", "pending", "verified"),
+    ("verified", "not_started", "verified"),
+    ("verified", "failed", "failed"),
+    ("verified", "temporary_failure", "temporary_failure"),
+    ("verified", "partially_failed", "partially_failed"),
+    ("verified", "partially_verified", "verified"),
+    ("pending", "verified", "verified"),
+    ("not_started", "pending", "pending"),
+    ("pending", "failed", "failed"),
+])
+async def test_webhooken_sanker_bara_en_verifierad_doman_vid_uttryckligt_fel(fore, rapporterad, efter):
+    storage = _lager()
+    _verifierad(storage, fore)
+    assert await apply_domain_event(storage, {"type": "domain.updated", "data": {"id": "d1", "status": rapporterad}})
+    assert storage._sending_domains["t1"]["status"] == efter
+
+
+@pytest.mark.anyio
+async def test_webhooken_utan_status_i_data_laser_typen_men_sanker_inte_heller_da():
+    storage = _lager()
+    _verifierad(storage)
+    # "updated" ur typen är ingen status: ingenting skrivs.
+    assert not await apply_domain_event(storage, {"type": "domain.updated", "data": {"id": "d1"}})
+    assert storage._sending_domains["t1"]["status"] == "verified"
+
+
+def test_kontrollera_och_webhooken_delar_regeln():
+    from app.sending_domains import ny_domanstatus
+
+    assert ny_domanstatus("verified", "pending") == "verified"
+    assert ny_domanstatus("verified", "failed") == "failed"
+    assert ny_domanstatus(None, "pending") == "pending"
+
+
+@pytest.mark.anyio
+async def test_webhookens_postgresvag_har_samma_regel_i_sql():
+    """Postgres finns inte lokalt: uppdateringen ska själv bära regeln, så att
+    en samtidig Kontrollera inte hinner emellan en läsning och en skrivning."""
+    fragor = []
+
+    class _Conn:
+        async def execute(self, sql, *args):
+            fragor.append((sql, args))
+            return "UPDATE 1"
+
+    class _Pool:
+        def acquire(self):
+            conn = _Conn()
+
+            class _Ctx:
+                async def __aenter__(self):
+                    return conn
+
+                async def __aexit__(self, *a):
+                    return False
+
+            return _Ctx()
+
+    storage = type("S", (), {"pool": _Pool()})()
+    assert await apply_domain_event(storage, {"type": "domain.updated", "data": {"id": "d1", "status": "pending"}})
+    sql, args = fragor[0]
+    normal = " ".join(sql.split()).lower()
+    assert "case when status = 'verified'" in normal
+    from app import sending_domains
+
+    assert "pending" in args and set(args[-1]) == set(sending_domains._GALLER_INTE) >= {"failed", "temporary_failure"}

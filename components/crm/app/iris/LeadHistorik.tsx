@@ -18,6 +18,7 @@ import { Objektikon, useSkrivratt, type Ton } from "@/components/crm/app/kit";
 import { CrmFel, dagtext } from "@/lib/crm/api";
 import { PANELENS_KALLA, irisAnrop, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { SAMTALSUTFALL, STATUS_ETIKETT, type Leadhandelse } from "@/lib/crm/iris/lead";
+import { skickatFran } from "@/lib/crm/mejl";
 import { webbhandelse } from "@/lib/crm/iris/webblank";
 import { useLocale, type Localized } from "@/lib/i18n";
 
@@ -245,6 +246,8 @@ export function LeadHistorik({ id, omgang = 0, test = false, bas = "/dashboard" 
         {flode.map((h, i) => {
           const s = SLAG[h.typ];
           const uppgiften = h.typ === "uppgift";
+          // Skickat från (P2): avsändaren mejlet gick med, som den sparades när det skickades.
+          const fran = h.typ === "mejl_ut" ? skickatFran(h.fran) : null;
           return (
             <li key={`${h.typ}-${h.id ?? i}-${h.nar}`} className="crm-tidslinje-rad">
               <span className="crm-tidslinje-ikon">
@@ -253,6 +256,11 @@ export function LeadHistorik({ id, omgang = 0, test = false, bas = "/dashboard" 
               <span className="flex min-w-0 flex-1 flex-col gap-0.5 pb-4">
                 <span className={`text-[0.875rem] text-ink [overflow-wrap:anywhere] ${uppgiften && h.klar ? "line-through" : ""}`}>{rubrik(h)}</span>
                 {h.text && !uppgiften ? <span className="crm-tidslinje-text">{h.text}</span> : null}
+                {fran ? (
+                  <span data-skickat-fran className="text-[0.8125rem] text-ink-muted [overflow-wrap:anywhere]">
+                    {text(fran)}
+                  </span>
+                ) : null}
                 <span className="flex flex-wrap items-center gap-x-1.5 text-[0.8125rem] text-ink-muted">
                   {uppgiften && h.klar ? (
                     <>

@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.crm import lagring
 from app.leads.svar import hantera_prospektsvar
 from app.storage.memory import MemoryStorage
 
@@ -84,7 +85,10 @@ async def test_ett_andra_nej_sparrar_ocksa_avsandaren():
         TENANT, thread_id=thread_id, body="Återkontakt.", subject="Hej igen",
         humanizer_variant="snajp:humanizer-svenska", scheduled_at=datetime.now(timezone.utc),
     )
-    await storage.mark_outreach_message_sent(TENANT, koat["message"]["id"], datetime.now(timezone.utc))
+    # Återkontakten går ut EFTER det första nejet. Klockans egen stämpel
+    # (lagring.nu): datetime.now() ger på Windows samma tid som svaret nyss
+    # fick, och då hade vi inte "hört av oss emellan" (strikt jämförelse).
+    await storage.mark_outreach_message_sent(TENANT, koat["message"]["id"], lagring.nu())
     utfall = await _svar(storage, thread_id, "negativt", "sara.lind@nordiskaverktyg.se")
     assert utfall["andra_nej"] is True
     assert {"sara.lind@nordiskaverktyg.se", KONTAKT} <= await storage.list_suppressions(TENANT)

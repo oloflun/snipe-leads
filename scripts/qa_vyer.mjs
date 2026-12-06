@@ -85,7 +85,7 @@ const ARBETSYTA = ["/dashboard/oversikt", "/dashboard/att-gora", "/dashboard/lar
   "/dashboard/installningar/foretaget", "/dashboard/installningar/vad-ni-saljer",
   "/dashboard/installningar/kunskapsbas", "/dashboard/installningar/rost",
   "/dashboard/installningar/iris", "/dashboard/installningar/kundtjanst",
-  "/dashboard/installningar/inkorgar", "/dashboard/installningar/kanaler",
+  "/dashboard/installningar/mejl", "/dashboard/installningar/kanaler",
   "/dashboard/installningar/integrationer", "/dashboard/installningar/team",
   "/dashboard/installningar/plan", "/dashboard/installningar/tillagg",
   "/dashboard/installningar/notiser", "/dashboard/installningar/tema", "/dashboard/installningar/dataskydd"];

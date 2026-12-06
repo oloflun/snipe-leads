@@ -38,6 +38,7 @@ type Arende = Record<string, unknown> & {
   testversion_url: string | null;
   updated_at: string;
   demoforfragan: boolean;
+  stoppat_utskick?: boolean;
   handelser: Handelse[];
 };
 
@@ -133,6 +134,26 @@ function demo(nr: number, status: string, timmar: number, f: { namn: string; for
   };
 }
 
+/** Ett stoppat utskick i backendens form (leads/stoppat_utskick.py, P4): kravet och dagen, aldrig mottagaren. */
+function stopp(nr: number, status: string, timmar: number, krav: string, slug: string, handelser?: Handelse[]): Arende {
+  const dag = iso(timmar).slice(0, 10);
+  return {
+    ...rapport(nr, status, timmar, {
+      namn: "Snajp, utskicken",
+      slug,
+      sida: krav === "fot" ? "/dashboard" : `/dashboard/installningar/${krav === "policylank" ? "foretaget" : "mejl"}`,
+      gjorde: `Utskicken stoppas av kravet ${krav} (${dag}).`,
+      hande: `Ett utskick hos kunden stoppades av kravet ${krav}. Mottagare, ämne och mejltext står med flit inte här.`,
+      vantade: "Att kundens utskick går.",
+      vy: "stoppat_utskick",
+      roll: "system"
+    }),
+    stoppat_utskick: true,
+    kalla: "system",
+    handelser: handelser ?? [{ tid: iso(timmar), typ: "skapad", status: "mottagen", meddelande: null, synlig_for_kund: false, aktor: "system" }]
+  };
+}
+
 function startlista(): Arende[] {
   return [
     rapport(58, "mottagen", 3, {
@@ -210,6 +231,15 @@ function startlista(): Arende[] {
       { namn: "Sam Skiss", slug: "skissforetaget", sida: "/dashboard/bolag", gjorde: "Importerade en fil.", hande: "Importen tog lång tid.", vantade: "Att den skulle gå fortare." },
       [skapad(500), byte(480, "stangd", "Importen gör vad den ska: stora filer tar några minuter, och förloppet syns.")]
     ),
+    stopp(62, "mottagen", 2, "mejlval", "exempelbolaget"),
+    stopp(61, "mottagen", 5, "policylank", "provhandeln", [
+      { tid: iso(5), typ: "skapad", status: "mottagen", meddelande: null, synlig_for_kund: false, aktor: "system" },
+      { tid: iso(4), typ: "stoppat_utskick", status: "mottagen", meddelande: "Ännu ett utskick stoppades av samma krav.", synlig_for_kund: false, aktor: "system" }
+    ]),
+    stopp(47, "stangd", 40, "svarsvag", "skissforetaget", [
+      { tid: iso(40), typ: "skapad", status: "mottagen", meddelande: null, synlig_for_kund: false, aktor: "system" },
+      { tid: iso(38), typ: "status", status: "stangd", meddelande: "Kunden ser inte ärendet: Snajp hör av sig till kunden om kravet direkt.", synlig_for_kund: false, aktor: "plattformsadmin" }
+    ]),
     demo(60, "mottagen", 1, { namn: "Robin Exempel", foretag: "Exempelverkstaden AB", epost: "robin@exempelverkstaden.test", tid: "Tisdag förmiddag", vad: "Hur supportagenten svarar på mejl." }),
     demo(
       59,
@@ -302,7 +332,7 @@ export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Re
       const ny = String(kropp.status ?? "");
       const meddelande = (kropp.meddelande_till_kund ?? "").trim() || null;
       const tid = new Date().toISOString();
-      if (x.demoforfragan) {
+      if (x.demoforfragan || x.stoppat_utskick) {
         x.handelser = [
           ...x.handelser,
           { tid, typ: "status", status: ny, meddelande: meddelande ?? "Ingen kund får meddelandet: besökaren kontaktas på den e-postadress som står i ärendet.", synlig_for_kund: false, aktor: "plattformsadmin" }

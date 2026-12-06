@@ -8,7 +8,9 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * klienten, så texten renderas här.
  */
 
-export type Utfall = "avregistrerad" | "redan_avregistrerad" | "okand_token" | "fel";
+import type { Utfall } from "@/lib/avregistreringsutfall";
+
+export type { Utfall };
 
 const BESKED: Record<Utfall, { rubrik: Localized; text: Localized }> = {
   avregistrerad: {
