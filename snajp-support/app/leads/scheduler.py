@@ -501,8 +501,7 @@ AVSANDARE_HALLER = frozenset({"snajpadress_dagstak", "mejlval", "avsandare", "av
 #: Spärren som höll den senaste posten i det här anropet (process_godkanda läser den).
 _SENASTE_REGEL: ContextVar[str | None] = ContextVar("senaste_sparr", default=None)
 #: Har posten som behandlas just nu en plats under dagstaket? None utanför
-#: process_due_item: där finns ingen som lämnar tillbaka en plats, så ingen tas
-#: (ett direkt anrop till _process_due_item läcker då aldrig en plats).
+#: _process_due_item, vars ram lämnar tillbaka platsen: utanför ramen tas ingen.
 _RESERVERAD: ContextVar[bool | None] = ContextVar("snajptak_reserverad", default=None)
 _SNAJPTAK_LAS = asyncio.Lock()
 _snajp_reserverade = 0
@@ -513,7 +512,7 @@ async def _reservera_snajputskick(storage: Storage, now: datetime) -> bool:
     svarar False när taket är nått. Kontrollen och uppräkningen sker under
     samma lås, och platser som tagits men ännu inte skickats räknas med: två
     samtidiga utskick kan inte båda ta dagens sista plats (fynd 11). Platsen
-    lämnas tillbaka av `process_due_item` när posten är behandlad: skickad
+    lämnas tillbaka av `_process_due_item` när posten är behandlad: skickad
     räknas den sedan i databasen, annars är den fri igen. Gäller en process;
     fler repliker kräver ett delat lås (samma som _korningslas)."""
     global _snajp_reserverade
@@ -707,21 +706,41 @@ async def process_due_item(
         paus_till = nasta_forsok(_grindar(aktuell))
         if paus_till is not None and now < paus_till:
             return "requeued"
-        # En plats under dagstaket som posten tagit lämnas alltid tillbaka här:
-        # skickad räknas den i databasen, stoppad eller fallen är den fri igen.
-        reserverad = _RESERVERAD.set(False)
-        try:
-            return await _process_due_item(
-                storage, tenant_id, {**item, "gate_checks": aktuell.get("gate_checks")},
-                provider, now=now, godkant=godkant,
+        return await _process_due_item(
+            storage, tenant_id, {**item, "gate_checks": aktuell.get("gate_checks")},
+            provider, now=now, godkant=godkant,
         )
-        finally:
-            if _RESERVERAD.get():
-                _slapp_snajputskick()
-            _RESERVERAD.reset(reserverad)
 
 
 async def _process_due_item(
+    storage: Storage,
+    tenant_id: str,
+    item: dict,
+    provider: SendProvider,
+    *,
+    now: datetime,
+    godkant: dict | None = None,
+    direkt: bool = False,
+    takt: bool = False,
+) -> str:
+    """Behandlar posten med en egen ram för dagstaket (andra rättningsrundan
+    2026-12-06): varje sändväg går hit (sändaren genom process_due_item,
+    Godkänn och skicka, Skicka nu, körningens och kampanjens utskick och
+    konversationens svar genom skicka_godkant), och en plats under dagstaket
+    som posten tagit lämnas alltid tillbaka här. Skickad räknas den i
+    databasen, stoppad eller fallen är den fri igen."""
+    reserverad = _RESERVERAD.set(False)
+    try:
+        return await _behandla_post(
+            storage, tenant_id, item, provider, now=now, godkant=godkant, direkt=direkt, takt=takt,
+        )
+    finally:
+        if _RESERVERAD.get():
+            _slapp_snajputskick()
+        _RESERVERAD.reset(reserverad)
+
+
+async def _behandla_post(
     storage: Storage,
     tenant_id: str,
     item: dict,

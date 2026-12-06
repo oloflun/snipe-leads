@@ -161,3 +161,79 @@ async def test_ett_direkt_anrop_utan_sandarens_ram_lacker_aldrig_en_plats(monkey
     utfall = await scheduler._process_due_item(storage, TENANT, post, _FakeSendProvider(), now=WITHIN_WINDOW_UTC, godkant={"approved_by": "human"})
     assert utfall == "sent"
     assert scheduler._snajp_reserverade == 0
+
+
+# -- Andra rättningsrundan (2026-12-06): varje sändväg tar en plats -----------------------------------
+#
+# Reservationen satt bara i process_due_item. Godkänn och skicka, Skicka nu,
+# körningens och kampanjens utskick och konversationens svar går genom
+# skicka_godkant, som anropade _process_due_item direkt och prövade taket utan
+# att räkna platser som tagits men inte skickats (granskarens prov2 test_06).
+
+
+class _LangsamSandare:
+    levererar = False
+
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, *, to, subject, body, from_email=None, from_name=None, reply_to=None, **mer):
+        import asyncio
+
+        await asyncio.sleep(0.05)  # nätet: den andra hinner pröva taket under tiden
+        self.sent.append({"to": to, "from_email": from_email})
+        return "lev"
+
+
+async def _tva_poster_under_taket(monkeypatch):
+    storage, item_id, _ = await _kund_vid_taket(monkeypatch)
+    storage.outreach_messages["tenant-b"].clear()  # i dag: 0 av 1 använda
+    tid, mid, kid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    storage.outreach_threads[TENANT][tid] = {"id": tid, "language_state": "sv", "last_inbound_at": None, "prospect_email": "info@bolag2.se"}
+    storage.outreach_messages[TENANT].append({"id": mid, "thread_id": tid, "direction": "outbound", "sent_at": None,
+                                              "body": GODKAND_BRODTEXT, "subject": "En idé", "humanizer_variant": "snajp:humanizer-svenska"})
+    storage.send_queue[TENANT].append({"id": kid, "thread_id": tid, "scheduled_at": WITHIN_WINDOW_UTC,
+                                       "status": "awaiting_review", "gate_checks": {}})
+    return storage, item_id, kid
+
+
+async def test_tva_samtidiga_godkann_och_skicka_tar_inte_samma_sista_plats(monkeypatch):
+    import asyncio
+
+    storage, a, b = await _tva_poster_under_taket(monkeypatch)
+    sandare = _LangsamSandare()
+    utfall = await asyncio.gather(*(
+        scheduler.skicka_godkant(storage, TENANT, k, sandare, now=WITHIN_WINDOW_UTC, direkt=True) for k in (a, b)
+    ))
+    assert len(sandare.sent) == 1, f"tak 1, men {len(sandare.sent)} skickade: {[u[0] for u in utfall]}"
+    assert sorted(u[0] for u in utfall) == ["requeued", "sent"]
+    assert scheduler._snajp_reserverade == 0
+
+
+async def test_sandaren_och_godkann_och_skicka_samtidigt_tar_inte_samma_sista_plats(monkeypatch):
+    import asyncio
+
+    storage, a, b = await _tva_poster_under_taket(monkeypatch)
+    godkant = {"approved_by": "human", "via": "granskningskön", "godkand_at": WITHIN_WINDOW_UTC.isoformat(), "godkand_i": "main"}
+    post_a = next(p for p in storage.send_queue[TENANT] if p["id"] == a)
+    post_a.update({"status": "queued", "gate_checks": dict(godkant)})
+    sandare = _LangsamSandare()
+    await asyncio.gather(
+        scheduler.process_due_item(storage, TENANT, dict(post_a), sandare, now=WITHIN_WINDOW_UTC, godkant=godkant),
+        scheduler.skicka_godkant(storage, TENANT, b, sandare, now=WITHIN_WINDOW_UTC, direkt=True),
+    )
+    assert len(sandare.sent) == 1, f"tak 1, men {len(sandare.sent)} skickade"
+    assert scheduler._snajp_reserverade == 0
+
+
+async def test_en_plats_lamnas_tillbaka_nar_godkann_och_skicka_faller(monkeypatch):
+    storage, a, _ = await _tva_poster_under_taket(monkeypatch)
+
+    class _Trasig:
+        levererar = False
+
+        async def send(self, **k):
+            raise RuntimeError("nätet")
+
+    await scheduler.skicka_godkant(storage, TENANT, a, _Trasig(), now=WITHIN_WINDOW_UTC, direkt=True)
+    assert scheduler._snajp_reserverade == 0
