@@ -119,7 +119,14 @@ def _lasare(monster: str = r"\bselect\b", fore: str = r"(from|join)") -> tuple[s
         sql += " " + " ".join(konst[k] for k in re.findall(r"self\.(_[A-Z][A-Z_]+)", kropp) if k in konst)
         if not re.search(monster, sql, re.I):
             continue
-        if not any(re.search(rf"\b{fore}\s+(public\.)?{t}\b", sql, re.I) for t in tabeller):
+        traff = any(re.search(rf"\b{fore}\s+(public\.)?{t}\b", sql, re.I) for t in tabeller)
+        if not traff and re.search(rf"\b{fore}\s+\{{\w+\}}", sql, re.I):
+            # Tabellen ur en variabel (`update {tabell}`, spara_kontaktspar): en
+            # tabell som bär ett lead och står som sträng i funktionen räknas
+            # (granskningen av samlat, småsak 3).
+            strangar = {n.value for n in ast.walk(f) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+            traff = bool(strangar & set(tabeller))
+        if not traff:
             continue
         lasare.add(namn)
         if re.search(r"\b_omfang_(prospekt|via_prospekt|via_trad|korning)\(", kropp):
@@ -167,6 +174,7 @@ def test_varje_skrivning_filtrerar_eller_star_i_registret():
     skrivare, filtrerar = _skrivare()
     assert len(skrivare) > 20, "detekteringen hittar inte skrivningarna längre"
     assert {"arkivera_prospekt", "markera_notiser_lasta", "update_lead_task"} <= filtrerar
+    assert "spara_kontaktspar" in skrivare, "detekteringen ser inte `update {tabell}` längre"
     glomda = sorted(skrivare - filtrerar - set(OSKOPADE_SKRIVNINGAR))
     assert not glomda, (
         f"Skriver i en tabell som bär ett lead utan omfång: {glomda}. Lägg omfångets villkor i "

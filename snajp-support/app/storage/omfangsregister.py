@@ -119,6 +119,8 @@ OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     "radera_prospekt": "Raderingen är en företagshandling (ägare och admin) med hela kundens insyn.",
     # Motorn: sändaren, svarshanteringen, mötena, researchen och städningen.
     "markera_leverans": "Leveransens kvitto från mejlleverantören; ingen begäran.",
+    "spara_kontaktspar": "Efterkontrollens svep och körningens nya prospekt (motorn), och flytten till main "
+    "(plattformsadmin); ingen begärans id.",
     "sakra_svarskod": "Sändaren (scheduler.py via avsandare.valj) sätter svarskoden på tråden den skickar på; ingen begäran.",
     "mark_outreach_message_sent": "Sändaren märker ett skickat meddelande; ingen begäran.",
     "queue_outreach_message": "Iris och flytten köar utkast på en tråd de själva hämtat; ingen begärans id.",
