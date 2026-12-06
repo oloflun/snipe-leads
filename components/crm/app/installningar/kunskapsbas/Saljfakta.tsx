@@ -525,7 +525,7 @@ function Kallkort({
                 <Timestamp value={skanning.klar_at ?? skanning.startad_at} format="relative" />
               </span>
             </p>
-            {skanning.status === "klar" && skanning.utfall ? <Hamtutfall utfall={skanning.utfall} visaArtiklar={visaArtiklar} /> : null}
+            {skanning.status === "klar" && skanning.utfall ? <Hamtutfall utfall={skanning.utfall} visaArtiklar={visaArtiklar} forslagPa="flik" /> : null}
           </div>
         ) : null}
         {kallor.kallor.length === 0 ? (

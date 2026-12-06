@@ -125,6 +125,8 @@ test("adresserna ur fältet: en per rad, utan dubbletter, högst tio", () => {
 test("nya förslag och ändringar böjs efter antalet, och en nolla nämns inte", () => {
   assert.deepEqual(nyaOchAndrade(1, 1), { sv: "1 nytt förslag och 1 ändring står bland förslagen nedanför.", en: "1 new suggestion and 1 change are among the suggestions below." });
   assert.deepEqual(nyaOchAndrade(3, 0), { sv: "3 nya förslag står bland förslagen nedanför.", en: "3 new suggestions are among the suggestions below." });
+  // På fliken Säljfakta står förslagen inte nedanför utan under fliken Förslag (granskningen M3).
+  assert.deepEqual(nyaOchAndrade(1, 1, "flik"), { sv: "1 nytt förslag och 1 ändring står under fliken Förslag.", en: "1 new suggestion and 1 change are under the Suggestions tab." });
   assert.deepEqual(nyaOchAndrade(0, 1), { sv: "1 ändring står bland förslagen nedanför.", en: "1 change is among the suggestions below." });
   assert.deepEqual(nyaOchAndrade(2, 4).sv, "2 nya förslag och 4 ändringar står bland förslagen nedanför.");
 });
@@ -194,7 +196,7 @@ test("M3: utfallet av en hämtning av enskilda sidor, klar med antal och fel med
   const klar = sidhamtningUtfall({ ...bas, status: "klar", forslag: 1, utfall: { salj: { fakta: 2, per_slag: { pris: 2 } }, sidor: { lasta: [{ url: "https://exempel.test/priser" }] } } });
   assert.equal(klar?.fel, false);
   assert.match(klar!.text.sv, /Hämtningen av sidan är klar/);
-  assert.match(klar!.text.sv, /1 nytt förslag under Förslag, 2 säljfakta\./);
+  assert.match(klar!.text.sv, /1 förslag, 2 säljfakta\./);
   assert.match(klar!.text.en, /2 sales facts/);
   const fel = sidhamtningUtfall({ ...bas, status: "fel", fel: "Hämtningen tog för lång tid och avbröts.", fel_kod: "tiden_ute" });
   assert.equal(fel?.fel, true);

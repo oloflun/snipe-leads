@@ -329,7 +329,7 @@ export function sidhamtningUtfall(s: Sidhamtning | null | undefined, reserv: Loc
     (u.js?.ej_hamtade?.length ?? 0);
   const fakta = u.salj?.fakta ?? 0;
   const delar: Localized[] = [];
-  if (s.forslag) delar.push(s.forslag === 1 ? { sv: "1 nytt förslag under Förslag", en: "1 new suggestion under Suggestions" } : { sv: `${s.forslag} nya förslag under Förslag`, en: `${s.forslag} new suggestions under Suggestions` });
+  if (s.forslag) delar.push(s.forslag === 1 ? { sv: "1 förslag", en: "1 suggestion" } : { sv: `${s.forslag} förslag`, en: `${s.forslag} suggestions` });
   if (fakta) delar.push(fakta === 1 ? { sv: "1 säljfaktum", en: "1 sales fact" } : { sv: `${fakta} säljfakta`, en: `${fakta} sales facts` });
   if (utanText) delar.push(utanText === 1 ? { sv: "1 sida gav ingen text", en: "1 page gave no text" } : { sv: `${utanText} sidor gav ingen text`, en: `${utanText} pages gave no text` });
   const sv = delar.map((d) => d.sv);
@@ -369,7 +369,7 @@ export function adresserUrText(ra: string): { adresser: string[]; forMinga: bool
 }
 
 /** Hämtningens nya förslag och ändringar, böjda efter antalet ("1 nytt förslag och 2 ändringar"). */
-export function nyaOchAndrade(nya: number, andrade: number): Localized {
+export function nyaOchAndrade(nya: number, andrade: number, var_: "nedanfor" | "flik" = "nedanfor"): Localized {
   const sv = [
     nya > 0 ? (nya === 1 ? "1 nytt förslag" : `${nya} nya förslag`) : null,
     andrade > 0 ? (andrade === 1 ? "1 ändring" : `${andrade} ändringar`) : null
@@ -380,7 +380,7 @@ export function nyaOchAndrade(nya: number, andrade: number): Localized {
   ].filter(Boolean);
   const ensam = nya + andrade === 1;
   return {
-    sv: `${sv.join(" och ")} står bland förslagen nedanför.`,
-    en: `${en.join(" and ")} ${ensam ? "is" : "are"} among the suggestions below.`
+    sv: `${sv.join(" och ")} ${var_ === "flik" ? "står under fliken Förslag" : "står bland förslagen nedanför"}.`,
+    en: `${en.join(" and ")} ${ensam ? "is" : "are"} ${var_ === "flik" ? "under the Suggestions tab" : "among the suggestions below"}.`
   };
 }
