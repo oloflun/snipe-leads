@@ -17,7 +17,7 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { useToast } from "@astryxdesign/core/Toast";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KorIris } from "@/components/crm/app/iris/KorIris";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollenSer, useRollratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, MedSkal, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollenSer, useRollratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
@@ -413,7 +413,12 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
 
   // ---- Delarna ---------------------------------------------------------------------------
   const korIrisRef = useRef<HTMLButtonElement>(null);
-  const korIris = <Button ref={korIrisRef} variant="primary" label={text({ sv: "Kör Iris", en: "Run Iris" })} icon={<Icon icon={Radar} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />;
+  // Skälet står som text bredvid en avstängd knapp, vid alla bredder (granskningen S4).
+  const korIris = (
+    <MedSkal ratt={skriv}>
+      <Button ref={korIrisRef} variant="primary" label={text({ sv: "Kör Iris", en: "Run Iris" })} icon={<Icon icon={Radar} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />
+    </MedSkal>
+  );
   // Stäng tar bort raden som hade fokus: fokus går till Kör Iris, annars till listans första körning.
   const stangStart = () => {
     setStart(null);

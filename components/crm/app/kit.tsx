@@ -833,6 +833,21 @@ export function useRollenSer(handling: Handling): boolean {
 /** Svaret från `useSkrivratt`: får den som tittar göra det här, och skälet när inte. */
 export type Skrivratt = { far: boolean; skal: string | null };
 
+/**
+ * Knappen och, när den är avstängd, skälet som synlig text bredvid (granskningen
+ * S4). En tooltip når varken pekskärmen eller den som inte hovrar, så texten
+ * står vid alla bredder och bryts under knappen när raden är för smal.
+ */
+export function MedSkal({ ratt, children }: Readonly<{ ratt: Skrivratt; children: React.ReactNode }>) {
+  const visa = !ratt.far && ratt.skal;
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      {children}
+      {visa ? <span className="max-w-[28rem] text-sm text-ink-muted">{ratt.skal}</span> : null}
+    </span>
+  );
+}
+
 /** Båda rätterna krävs: `far` bara när båda släpper, och det första skälet som finns. */
 export function bada(a: Skrivratt, b: Skrivratt): Skrivratt {
   return { far: a.far && b.far, skal: a.skal ?? b.skal };

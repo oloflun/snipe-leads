@@ -69,6 +69,30 @@ test("vyernas knappar prövar rollen med rätt handling", () => {
   for (const [fil, monster] of krav) assert.match(las(fil), monster, fil);
 });
 
+test("Kör Iris visar skälet som synlig text bredvid knappen när den är avstängd (granskningen S4)", () => {
+  const kit = las("components/crm/app/kit.tsx");
+  const medSkal = kit.slice(kit.indexOf("export function MedSkal"));
+  assert.match(medSkal, /!ratt\.far && ratt\.skal/);
+  assert.match(medSkal, /\{ratt\.skal\}/);
+  // Ingen brytpunkt döljer texten: den står vid alla bredder.
+  assert.doesNotMatch(medSkal.slice(0, medSkal.indexOf("\n}\n")), /\b(hidden|sm:|md:|lg:)/);
+  for (const fil of ["components/crm/app/iris/KorningarVy.tsx", "components/crm/app/iris/IrisOversiktVy.tsx", "components/crm/app/iris/LeadsVy.tsx"]) {
+    assert.match(las(fil), /<MedSkal ratt=\{(skriv|korIrisRatt)\}>\s*<Button[\s\S]{0,200}Kör Iris/, fil);
+  }
+});
+
+test("Leads massåtgärder stängs av med skäl för roller som backenden nekar (granskningen S8)", () => {
+  const vy = las("components/crm/app/iris/LeadsVy.tsx");
+  // Bearbeta om, Skapa utkast, Skapa om och Skapa uppföljning är körningar (kora_iris); Ta bort är företagets.
+  assert.match(vy, /label: text\(\{ sv: "Bearbeta om"[^\n]*\.\.\.menyFor\(korIrisRatt/);
+  assert.match(vy, /label: text\(\{ sv: "Skapa om utkast"[^\n]*\.\.\.menyFor\(korSkicka\)/);
+  assert.match(vy, /label: text\(\{ sv: "Skapa uppföljning"[^\n]*\.\.\.menyFor\(korSkicka\)/);
+  assert.match(vy, /const korSkicka = useRollratt\("kora_iris", "skicka"\)/);
+  assert.match(vy, /Skapa utkast \(\$\{utan\}\)[^\n]*isDisabled=\{avKor\.isDisabled/);
+  assert.match(vy, /label=\{text\(\{ sv: "Ta bort", en: "Delete" \}\)\}[^\n]*\{\.\.\.avTaBort\}/);
+  assert.match(vy, /const avTaBort = avFor\(bada\(valtRatt, foretagRatt\)\)/);
+});
+
 test("useRollratt bygger på skrivrätten och ger skälet på båda språken", () => {
   const kit = las("components/crm/app/kit.tsx");
   const krop = kit.slice(kit.indexOf("export function useRollratt"), kit.indexOf("export type Skrivratt"));

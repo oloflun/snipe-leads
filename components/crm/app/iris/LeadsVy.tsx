@@ -47,7 +47,7 @@ import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
 import { Signalruta } from "@/components/crm/app/iris/Signalruta";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
-import { Kolumnrubrik, Postchip, Prick, Tabellskelett, Vyval, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, MedSkal, Postchip, Prick, Tabellskelett, Vyval, bada, grannfokus, tonFor, tonklass, useRollratt, useSkrivratt, useSmal, utanBolagsform, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
@@ -142,8 +142,12 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const skriv = useSkrivratt("test");
   const register = useSkrivratt("stangt");
   const koratt = useSkrivratt("skicka");
-  // Kör Iris i tomläget: rolltabellens kora_iris (planen P11).
+  // Kör Iris i tomläget, Skapa utkast och Bearbeta om: rolltabellens kora_iris (planen P11).
   const korIrisRatt = useRollratt("kora_iris", "test");
+  // Skapa om utkast och Skapa uppföljning är körningar mot kundens riktiga kö (granskningen S8).
+  const korSkicka = useRollratt("kora_iris", "skicka");
+  // Ta bort för gott är företagets (rolltabellens foretag, POST /prospects/radera).
+  const foretagRatt = useRollratt("foretag", "test");
   const forRader = (rader: Lead[]): Skrivratt => (rader.length > 0 && rader.every((p) => p.origin === "test") ? skriv : register);
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
@@ -1005,13 +1009,15 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       description={text({ sv: "Kör Iris eller importera en lista, så hamnar bolagen här.", en: "Run Iris or import a list, and the companies land here." })}
       // Samma skrivrätt som översiktens Kör Iris: läsrollen kör inget, ett kundbesök kör som test.
       actions={
-        <Button
-          label={text({ sv: "Kör Iris", en: "Run Iris" })}
-          variant="secondary"
-          href={korIrisRatt.far ? `${bas}/leads/korningar?ny=1` : undefined}
-          isDisabled={!korIrisRatt.far}
-          tooltip={korIrisRatt.skal ?? undefined}
-        />
+        <MedSkal ratt={korIrisRatt}>
+          <Button
+            label={text({ sv: "Kör Iris", en: "Run Iris" })}
+            variant="secondary"
+            href={korIrisRatt.far ? `${bas}/leads/korningar?ny=1` : undefined}
+            isDisabled={!korIrisRatt.far}
+            tooltip={korIrisRatt.skal ?? undefined}
+          />
+        </MedSkal>
       }
     />
   );
@@ -1054,17 +1060,19 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   const valtRatt = forRader(valt);
   const avValt = avFor(valtRatt);
   const avSkicka = avFor(koratt);
+  const avKor = avFor(korIrisRatt);
+  const avTaBort = avFor(bada(valtRatt, foretagRatt));
   const menyFor = (r: Skrivratt, beskrivning?: string) => ({ isDisabled: !r.far, description: r.far ? beskrivning : (r.skal ?? beskrivning) });
   const fler: DropdownMenuOption[] =
     vy === "bortvalda" || vy === "arkiverade"
       ? []
       : vy === "testyta"
         ? [
-            { label: text({ sv: "Bearbeta om", en: "Process again" }), icon: <Icon icon={RefreshCw} size="sm" />, isDisabled: !skriv.far, description: text({ sv: "Ny research och nytt utkast", en: "New research and a new draft" }), onClick: () => setBekraftas({ typ: "bearbeta", rader: valt }) }
+            { label: text({ sv: "Bearbeta om", en: "Process again" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(korIrisRatt, text({ sv: "Ny research och nytt utkast", en: "New research and a new draft" })), onClick: () => setBekraftas({ typ: "bearbeta", rader: valt }) }
           ]
         : [
-            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(koratt), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
-            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(koratt), onClick: () => void uppfoljning(valt) }] : []),
+            { label: text({ sv: "Skapa om utkast", en: "Recreate drafts" }), icon: <Icon icon={RefreshCw} size="sm" />, ...menyFor(korSkicka), onClick: () => setBekraftas({ typ: "skapa-om", rader: valt }) },
+            ...(valt.some(harFattMejl) ? [{ label: text({ sv: "Skapa uppföljning", en: "Create follow-up" }), icon: <Icon icon={Send} size="sm" />, ...menyFor(korSkicka), onClick: () => void uppfoljning(valt) }] : []),
             ...(vy === "bearbetade"
               ? []
               : [{ label: text({ sv: "Flytta till testytan", en: "Move to the test area" }), icon: <Icon icon={FlaskConical} size="sm" />, ...menyFor(valtRatt, text({ sv: "Kan då inte skickas", en: "Can then not be sent" })), onClick: () => void flytta(valt, "test") }]),
@@ -1121,7 +1129,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                           });
                         }
                       }} />
-                      <Button label={text({ sv: `Skapa utkast (${utan})`, en: `Create drafts (${utan})` })} variant="ghost" size="md" icon={<Icon icon={FilePen} size="sm" />} isLoading={atgard === "skapa"} isDisabled={av.isDisabled || utan === 0} tooltip={av.tooltip} onClick={() => setBekraftas({ typ: "skapa", rader: valt })} />
+                      <Button label={text({ sv: `Skapa utkast (${utan})`, en: `Create drafts (${utan})` })} variant="ghost" size="md" icon={<Icon icon={FilePen} size="sm" />} isLoading={atgard === "skapa"} isDisabled={avKor.isDisabled || utan === 0} tooltip={avKor.tooltip} onClick={() => setBekraftas({ typ: "skapa", rader: valt })} />
                     </>
                   ) : null}
                   {vy !== "arkiverade" ? (
@@ -1130,7 +1138,7 @@ export function LeadsVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                   {fler.length ? (
                     <DropdownMenu button={{ label: text({ sv: "Fler", en: "More" }), variant: "ghost", size: "md", icon: <Icon icon={MoreHorizontal} size="sm" />, isDisabled: av.isDisabled, tooltip: av.tooltip }} items={fler} placement="above" />
                   ) : null}
-                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...avValt} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
+                  <Button label={text({ sv: "Ta bort", en: "Delete" })} variant="ghost" size="md" icon={<Icon icon={Trash2} size="sm" />} className="crm-farlig" isLoading={atgard === "ta-bort"} {...avTaBort} onClick={() => setBekraftas({ typ: "ta-bort", rader: valt })} />
                 </>
               }
             />

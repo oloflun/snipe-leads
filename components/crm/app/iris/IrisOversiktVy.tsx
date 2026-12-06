@@ -10,7 +10,7 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Ringdiagram, Veckograf, type Ringdel } from "@/components/crm/app/diagram";
-import { Nyckeltalskort, Objektikon, Panelkort, useRollratt, useSkrivratt } from "@/components/crm/app/kit";
+import { MedSkal, Nyckeltalskort, Objektikon, Panelkort, useRollratt, useSkrivratt } from "@/components/crm/app/kit";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { Kortfel, Kortlank, Kortrad, Radskelett, useSvar, useTal } from "@/components/crm/app/oversiktdelar";
 import { Sida } from "@/components/crm/app/Sida";
@@ -97,15 +97,18 @@ export function IrisOversiktVy({ bas = "/dashboard" }: Readonly<{ bas?: string }
   // och en säljare bara med körrätt (rolltabellens kora_iris, planen P11).
   const skriv = useRollratt("kora_iris", "test");
   // Kör Iris öppnar samma dialog som i Körningar (`?ny=1`), där förloppet sedan följs.
+  // Skälet står som text bredvid en avstängd knapp, vid alla bredder (granskningen S4).
   const korIris = (
-    <Button
-      variant="primary"
-      label={text({ sv: "Kör Iris", en: "Run Iris" })}
-      icon={<Icon icon={Play} size="sm" />}
-      href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
-      isDisabled={!skriv.far}
-      tooltip={skriv.skal ?? undefined}
-    />
+    <MedSkal ratt={skriv}>
+      <Button
+        variant="primary"
+        label={text({ sv: "Kör Iris", en: "Run Iris" })}
+        icon={<Icon icon={Play} size="sm" />}
+        href={skriv.far ? `${bas}/leads/korningar?ny=1` : undefined}
+        isDisabled={!skriv.far}
+        tooltip={skriv.skal ?? undefined}
+      />
+    </MedSkal>
   );
 
   const fordelning = useSvar<Fordelning>(() => irisAnrop<Fordelning>("/leads/prospects/fordelning"));
