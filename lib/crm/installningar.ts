@@ -40,6 +40,7 @@ import {
   Reply,
   Rocket,
   ScrollText,
+  ShieldCheck,
   SunMoon,
   Users,
   type LucideIcon
@@ -77,6 +78,7 @@ const SEKTIONSIKON: Record<string, LucideIcon> = {
   notiser: Bell,
   kalender: CalendarDays,
   tema: SunMoon,
+  sakerhet: ShieldCheck,
   dataskydd: Lock,
   kvitton: Receipt,
   "plattformen/instruktioner": ScrollText,

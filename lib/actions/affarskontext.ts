@@ -3,6 +3,7 @@
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
 import { readJson } from "@/lib/http/json";
 import { sparaBusinessContext } from "@/lib/data/business-context";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { getBusinessContextForWorkspace, getWorkspaceContext } from "@/lib/workspace";
@@ -91,6 +92,8 @@ function franDokument(content: string): Affarskontextfalt {
 async function hamtaFranAgenten(): Promise<Affarskontextfalt | null> {
   try {
     const tenant = await requireSnajpTenant();
+    // Går förbi proxyn: kundbesöket loggas här, som där (planen P10, steg 7).
+    await loggaOmKundbesok(tenant, "GET", "/api/leads/context-docs");
     const response = await fetch(
       `${SNAJP_SUPPORT_URL}/api/leads/context-docs?kind=product_marketing`,
       {
@@ -216,6 +219,7 @@ async function skickaTillAgenten(
 
   try {
     const tenant = await requireSnajpTenant();
+    await loggaOmKundbesok(tenant, "POST", "/api/leads/context-docs");
     const response = await fetch(`${SNAJP_SUPPORT_URL}/api/leads/context-docs`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-API-Key": tenant.apiKey },

@@ -1153,6 +1153,26 @@
       }
     },
     {
+      "id": "installning:sakerhet",
+      "slag": "installning",
+      "namn": {
+        "sv": "Säkerhet",
+        "en": "Security"
+      },
+      "meny": {
+        "sv": "Inställningar › Kontot › Säkerhet",
+        "en": "Settings › Account › Security"
+      },
+      "adress": "/dashboard/installningar/sakerhet",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "kontot",
+      "text": {
+        "sv": "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
+        "en": "Whether Snajp support may open the workspace, and the log of every time someone has."
+      }
+    },
+    {
       "id": "installning:dataskydd",
       "slag": "installning",
       "namn": {

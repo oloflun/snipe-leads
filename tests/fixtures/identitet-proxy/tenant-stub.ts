@@ -1,6 +1,6 @@
 // Stubbe för lib/snajp/tenant.ts i lib/identitet-proxy.test.ts. Testet styr
 // utfallet genom globalThis.__identitetsprov.
-type Prov = { tenantfel?: { status: number; kod: string }; roll?: string };
+type Prov = { tenantfel?: { status: number; kod: string }; roll?: string; impersonerar?: boolean };
 
 function prov(): Prov {
   return (globalThis as { __identitetsprov?: Prov }).__identitetsprov ?? {};
@@ -21,7 +21,7 @@ export function svarForTenantfel(error: SnajpTenantError) {
 }
 
 export async function requireSnajpTenant() {
-  const { tenantfel, roll } = prov();
+  const { tenantfel, roll, impersonerar } = prov();
   if (tenantfel) {
     throw new SnajpTenantError(tenantfel.status, "fel", tenantfel.kod);
   }
@@ -31,7 +31,7 @@ export async function requireSnajpTenant() {
     apiKey: "nyckel",
     userId: "u1",
     isDemo: false,
-    impersonerar: false,
+    impersonerar: impersonerar ?? false,
     roll: roll ?? "owner"
   };
 }

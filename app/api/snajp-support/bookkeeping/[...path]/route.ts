@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDashboardState } from "@/lib/data/dashboard";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError, svarForTenantfel } from "@/lib/snajp/tenant";
 import { LASROLL } from "@/lib/auth/lasroll";
 import { kvittosparr } from "@/lib/crm/kvittosparr";
@@ -86,6 +87,9 @@ async function vidarebefordra(
   if (sparr) {
     return NextResponse.json(sparr.kropp, { status: sparr.status });
   }
+
+  // Kundbesöket loggas i kundens åtkomstlogg, som i kundproxyn (_auth.ts, planen P10 steg 7).
+  await loggaOmKundbesok(tenant, metod, backendPath(path, request.nextUrl.search));
 
   const inkommandeTyp = request.headers.get("content-type");
   // Kroppen läses EN gång, före omtagsloopen — en förbrukad request-ström går

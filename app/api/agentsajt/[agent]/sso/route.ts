@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AGENTSAJTER, arAgentSajt, externUrlFor } from "@/lib/agentsajt";
 import { skapaBokforingsBiljett } from "@/lib/bokforing/sso";
 import { resolveDashboardState } from "@/lib/data/dashboard";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
 
 /**
@@ -46,6 +47,9 @@ export async function GET(
       if (tenant.roll === "viewer") {
         return NextResponse.json({ error: "Hittades inte." }, { status: 404 });
       }
+      // Under ett kundbesök får adminen en biljett med kundens nyckel till agentsajten.
+      // Själva överlämningen blir en rad i kundens åtkomstlogg (planen P10, steg 7).
+      await loggaOmKundbesok(tenant, "GET", `/agentsajt/${agent}`);
       const biljett = skapaBokforingsBiljett(
         {
           k: tenant.apiKey,

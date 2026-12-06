@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
 import { proxyWithApiKey } from "./_lib";
 
@@ -118,6 +119,10 @@ async function vidarebefordra(path: string, init: RequestInit) {
         }
       }
     }
+
+    // Kundbesöket: varje anrop som når backenden blir en rad i kundens åtkomstlogg
+    // (planen P10, steg 7). Ett nekat anrop ovan når aldrig hit och loggas inte.
+    await loggaOmKundbesok(tenant, metod, backendPath);
 
     return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, tenant.userId, tenant.isDemo);
   } catch (error) {
