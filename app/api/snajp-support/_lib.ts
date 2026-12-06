@@ -243,31 +243,18 @@ async function vidarebefordraMedNyckel(
       const response = await fetch(`${bas}${path}`, {
         ...init,
         headers: medAdminbevis(
-
           {
-
             "Content-Type": "application/json",
-
             "X-API-Key": apiKey,
-
             // Användare, roll och insyn (P11). Sätts efter sessionen, aldrig
-
             // från klienten, och backenden kan bara BEGRÄNSA på dem, inte höja.
-
             ...(omfang ?? {}),
-
             ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
-
             ...adminHuvud,
-
             ...((init.headers ?? {}) as Record<string, string>)
-
           },
-
           adminbevis
-
         ),
-
         cache: "no-store",
         signal: controller.signal
       });

@@ -746,7 +746,6 @@ konto utan lösenord kan inte rulla in och blir utan adminrätt.
 Tillbaka: ta bort variabeln.
 
 
-
 ## DNS hos Loopia — automatiserat, utom API-användaren
 
 `www.snajp.se` är tillagd i Railway och väntar på en CNAME. Posten sätts med
