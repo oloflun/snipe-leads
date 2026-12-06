@@ -79,6 +79,11 @@ def nasta_sandtid(scheduled_at: Any, *, now: datetime) -> str | None:
     return None
 
 
+#: Avsändarens spärrar som håller ett godkänt utkast kvar i kön med ett skäl
+#: (samma som scheduler.AVSANDARE_HALLER; testet håller dem lika).
+HALLER_KON = frozenset({"snajpadress_dagstak", "mejlval", "avsandare", "avsandare_okand"})
+
+
 def harled(
     lage: dict[str, Any] | None, *, now: datetime | None = None, plan: dict[str, str] | None = None
 ) -> dict[str, Any]:
@@ -110,6 +115,7 @@ def harled(
     # Det engelska skälet följer bara spärrens eget skäl: en äldre anteckning
     # (`held`) eller ett sändfel har ingen engelska, och ytan visar då svenskan.
     skal_en = grind.get("send_guard_skal_en") if grind.get("send_guard_skal") else None
+    regel = grind.get("send_guard_regel")
 
     if ko == "awaiting_review":
         ut.update(
@@ -120,8 +126,12 @@ def harled(
         ut.update(
             utkast_status="godkant" if grind.get("approved_by") == "human" else "koad",
             queue_item_id=lage.get("queue_item_id"),
-            # Mejltjänsten tog inte emot det senaste försöket (scheduler.py).
-            utkast_skal=grind.get("sandfel_skal"),
+            # Mejltjänsten tog inte emot det senaste försöket (scheduler.py), eller
+            # en av avsändarens spärrar håller kundens kö (dagstaket, mejlvalet):
+            # skälet syns på det godkända utkastet (granskningen av P2, fynd 11).
+            utkast_skal=grind.get("sandfel_skal") or (skal if regel in HALLER_KON else None),
+            utkast_skal_en=None if grind.get("sandfel_skal") else (skal_en if regel in HALLER_KON else None),
+            utkast_regel=regel if regel in HALLER_KON else None,
             skickas_tidigast=planerad
             or nasta_sandtid(lage.get("scheduled_at"), now=now or datetime.now(timezone.utc)),
         )

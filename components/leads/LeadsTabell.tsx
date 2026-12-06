@@ -1295,8 +1295,9 @@ export function LeadsTabell({
       <span className={cn("inline-flex flex-col gap-0.5 text-[0.875rem] leading-5", UTKAST_TON[p.utkast_status])}>
         <span>{etikett}</span>
         {/* Stoppat bär spärrens skäl; saknas och avvisat skälet till att Skapa
-            om utkast inte gav något nytt utkast (utkastjobbets liggarrad). */}
-        {(p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat") && p.utkast_skal ? (
+            om utkast inte gav något nytt utkast (utkastjobbets liggarrad). Godkänt bär skälet när
+            dagstaket eller mejlvalet håller det kvar i kön (P2 fynd 11). */}
+        {(p.utkast_status === "stoppat" || p.utkast_status === "saknas" || p.utkast_status === "avvisat" || p.utkast_status === "godkant") && p.utkast_skal ? (
           <span className={cn(meta, "line-clamp-2 max-w-[24ch]")} title={utkastSkal(p, locale) ?? undefined}>
             {utkastSkal(p, locale)}
           </span>

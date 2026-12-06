@@ -2616,7 +2616,7 @@ async def approve_queue_item(
     schemaläggare körde skickades ingenting."""
     from datetime import datetime, timezone
 
-    from ..leads.scheduler import skicka_godkant
+    from ..leads.scheduler import AVSANDARE_HALLER, skicka_godkant
     from ..leads.send_provider import get_send_provider
 
     godkannande = await skicka_godkant(
@@ -2629,6 +2629,10 @@ async def approve_queue_item(
     besked = _UTFALL_TEXT.get(utfall, utfall)
     if skal and utfall in ("blocked", "awaiting_review", "sandfel"):
         besked = f"{besked}: {skal}"
+    elif skal and utfall == "requeued" and getattr(godkannande, "regel", None) in AVSANDARE_HALLER:
+        # Godkänt men hållet av dagstaket, mejlvalet eller avsändaren: kunden ska
+        # se varför det inte går nu (granskningen av P2 2026-12-05, fynd 11).
+        besked = f"Godkänt, men inte skickat än: {skal}"
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
     # `skal` för sig: listans massutskick grupperar stoppen per orsak. `krav`:
     # kravet bakom ett stopp som beror på kundens uppgifter, ur beslutet som

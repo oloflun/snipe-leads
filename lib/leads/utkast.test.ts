@@ -50,3 +50,14 @@ test("ingen yta visar spärrens svenska skäl rakt av, och den gamla listan läg
     assert.doesNotMatch(las(`crm/app/iris/${fil}`), /skalUr\(s\)/, fil);
   }
 });
+
+// Granskningen av P2 2026-12-05, fynd 11: ett godkänt utkast som dagstaket eller mejlvalet
+// håller kvar i kön bar skälet i svaret, men ingen yta visade det för status godkant.
+test("ett godkänt utkast som hålls visar skälet i leadets panel och i tabellen", () => {
+  for (const fil of ["../../components/crm/app/iris/LeadUtkast.tsx", "../../components/leads/LeadsTabell.tsx"]) {
+    const kalla = readFileSync(new URL(fil, import.meta.url), "utf8");
+    const villkor = kalla.split("\n").filter((r) => /utkast_status === "stoppat"|status === "stoppat"/.test(r) && /utkast_skal/.test(r));
+    assert.ok(villkor.length > 0, fil);
+    for (const rad of villkor) assert.match(rad, /"godkant"/, `${fil}: ${rad.trim()}`);
+  }
+});

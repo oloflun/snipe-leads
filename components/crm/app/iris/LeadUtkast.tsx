@@ -242,7 +242,7 @@ export function LeadUtkast({
         <div className="flex flex-col gap-1">
           <span className={`text-[0.875rem] font-semibold ${tonklass}`}>{raden}</span>
           {/* Varför utkastet inte skickats (LU-050 till LU-062): skälet backenden lämnar, som det står. */}
-          {svar.utkast_skal && (status === "stoppat" || status === "vantar" || status === "saknas" || status === "avvisat") ? (
+          {svar.utkast_skal && (status === "stoppat" || status === "vantar" || status === "saknas" || status === "avvisat" || status === "godkant") ? (
             <span className="max-w-[65ch] text-[0.8125rem] leading-6 text-ink-muted">{utkastSkal(svar, locale)}</span>
           ) : null}
         </div>

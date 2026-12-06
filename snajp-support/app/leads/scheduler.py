@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 
 from ..config import get_settings
@@ -491,6 +492,45 @@ SNAJPADRESS_TAK_SKAL = (
 SNAJPADRESS_TAK_SKAL_EN = (
     "Today's shared limit for emails from Snajp addresses is reached. The email goes out in turn the next weekday."
 )
+#: Avsändarens spärrar som gäller kunden och inte posten: håller en av dem en
+#: post håller den varje post i kundens kö. Sändaren för godkända utkast
+#: stannar kundens varv vid den första (granskningen av P2 2026-12-05, fynd 11),
+#: och listan visar skälet på det godkända utkastet (utkaststatus.harled).
+AVSANDARE_HALLER = frozenset({"snajpadress_dagstak", "mejlval", "avsandare", "avsandare_okand"})
+
+#: Spärren som höll den senaste posten i det här anropet (process_godkanda läser den).
+_SENASTE_REGEL: ContextVar[str | None] = ContextVar("senaste_sparr", default=None)
+#: Har posten som behandlas just nu en plats under dagstaket?
+_RESERVERAD: ContextVar[bool] = ContextVar("snajptak_reserverad", default=False)
+_SNAJPTAK_LAS = asyncio.Lock()
+_snajp_reserverade = 0
+
+
+async def _reservera_snajputskick(storage: Storage, now: datetime) -> bool:
+    """Tar en plats under dagens gemensamma tak för Snajp-adresser, eller
+    svarar False när taket är nått. Kontrollen och uppräkningen sker under
+    samma lås, och platser som tagits men ännu inte skickats räknas med: två
+    samtidiga utskick kan inte båda ta dagens sista plats (fynd 11). Platsen
+    lämnas tillbaka av `process_due_item` när posten är behandlad: skickad
+    räknas den sedan i databasen, annars är den fri igen. Gäller en process;
+    fler repliker kräver ett delat lås (samma som _korningslas)."""
+    global _snajp_reserverade
+    midnatt = now.astimezone(STOCKHOLM).replace(hour=0, minute=0, second=0, microsecond=0)
+    async with _SNAJPTAK_LAS:
+        skickade = await storage.snajpadress_skickade(avsandarval.avsandardoman() or "", midnatt)
+        if skickade + _snajp_reserverade >= avsandarval.dagstak():
+            return False
+        _snajp_reserverade += 1
+    _RESERVERAD.set(True)
+    return True
+
+
+def _slapp_snajputskick() -> None:
+    global _snajp_reserverade
+    _snajp_reserverade = max(0, _snajp_reserverade - 1)
+    _RESERVERAD.set(False)
+
+
 _AVSANDARSKAL_EN = {
     MEJLVAL_SKAL: MEJLVAL_SKAL_EN,
     AVSANDARE_SKAL: AVSANDARE_SKAL_EN,
@@ -501,7 +541,8 @@ _AVSANDARSKAL_EN = {
 
 
 async def avsandarens_sparr(
-    storage: Storage, tenant_id: str, trad_id: str | None = None, *, now: datetime | None = None
+    storage: Storage, tenant_id: str, trad_id: str | None = None, *, now: datetime | None = None,
+    reservera: bool = False,
 ) -> tuple[GuardBeslut | None, avsandarval.Val | None]:
     """Spärren som gäller avsändaren, och avsändaren själv.
 
@@ -525,11 +566,15 @@ async def avsandarens_sparr(
         nu = now or datetime.now(timezone.utc)
         midnatt = nu.astimezone(STOCKHOLM).replace(hour=0, minute=0, second=0, microsecond=0)
         try:
-            skickade = await storage.snajpadress_skickade(avsandarval.avsandardoman() or "", midnatt)
+            if reservera:
+                # Sändaren: platsen tas här och lämnas tillbaka när posten är behandlad.
+                inom = await _reservera_snajputskick(storage, nu)
+            else:
+                inom = await storage.snajpadress_skickade(avsandarval.avsandardoman() or "", midnatt) < avsandarval.dagstak()
         except Exception:  # noqa: BLE001
             logger.exception("Taket för Snajp-adresser gick inte att läsa")
             return GuardBeslut(SG_KOLA_OM, "avsandare_okand", AVSANDARE_OKAND_SKAL), val
-        if skickade >= avsandarval.dagstak():
+        if not inom:
             return GuardBeslut(SG_KOLA_OM, "snajpadress_dagstak", SNAJPADRESS_TAK_SKAL), val
     return None, val
 
@@ -660,10 +705,18 @@ async def process_due_item(
         paus_till = nasta_forsok(_grindar(aktuell))
         if paus_till is not None and now < paus_till:
             return "requeued"
-        return await _process_due_item(
-            storage, tenant_id, {**item, "gate_checks": aktuell.get("gate_checks")},
-            provider, now=now, godkant=godkant,
+        # En plats under dagstaket som posten tagit lämnas alltid tillbaka här:
+        # skickad räknas den i databasen, stoppad eller fallen är den fri igen.
+        reserverad = _RESERVERAD.set(False)
+        try:
+            return await _process_due_item(
+                storage, tenant_id, {**item, "gate_checks": aktuell.get("gate_checks")},
+                provider, now=now, godkant=godkant,
         )
+        finally:
+            if _RESERVERAD.get():
+                _slapp_snajputskick()
+            _RESERVERAD.reset(reserverad)
 
 
 async def _process_due_item(
@@ -761,7 +814,9 @@ async def _process_due_item(
     # spärr (del G1): den blir ett utkast för en människa.
     avsandaren: avsandarval.Val | None = None
     if decision.action in ("send", "requeue"):
-        sparr, avsandaren = await avsandarens_sparr(storage, tenant_id, item["thread_id"], now=now)
+        sparr, avsandaren = await avsandarens_sparr(
+            storage, tenant_id, item["thread_id"], now=now, reservera=decision.action == "send"
+        )
         forsok: dict = {}
         if sparr is not None and sparr.regel == "avsandare_okand" and sparr.atgard == SG_KOLA_OM:
             # Räknas per post; efter taket stoppas posten med ett skäl som syns.
@@ -788,6 +843,7 @@ async def _process_due_item(
                 },
             )
             logger.info("Avsändarens spärr %s höll %s: %s", sparr.regel, item.get("id"), sparr.skal)
+            _SENASTE_REGEL.set(sparr.regel)
             return {"awaiting_review": "awaiting_review", "blocked": "blocked"}.get(status, "requeued")
 
     # Spärren före svaret (Anton 2026-11-29): har leadet svarat efter att
@@ -1234,6 +1290,8 @@ class Godkannande(tuple):
     krav: object = None
     #: Skälet på engelska när spärren bär ett (`send_guard_skal_en`), annars None.
     skal_en: str | None = None
+    #: Spärren som höll posten (`send_guard_regel`), när en gjorde det.
+    regel: str | None = None
 
     def __new__(
         cls, utfall: str, skal: str | None = None, krav: object = None, skal_en: str | None = None
@@ -1324,7 +1382,9 @@ async def skicka_godkant(
     # Det engelska skälet hör till samma stopp som det svenska: bara när
     # skälet som visas ÄR spärrens (`send_guard_skal`), aldrig bredvid ett sändfel.
     skal_en = gc.get("send_guard_skal_en") if skal and skal == gc.get("send_guard_skal") else None
-    return Godkannande(utfall, None if utfall == "sent" else skal, krav, None if utfall == "sent" else skal_en)
+    svar = Godkannande(utfall, None if utfall == "sent" else skal, krav, None if utfall == "sent" else skal_en)
+    svar.regel = None if utfall == "sent" else gc.get("send_guard_regel")
+    return svar
 
 
 #: Minsta tid mellan två utskick från samma kund (Sebbe 2026-11-16: "se till
@@ -1445,6 +1505,7 @@ async def process_godkanda(storage: Storage, provider: SendProvider) -> list[dic
                 # den gick annars ut i gammal form — utan hälsningsrad eller
                 # signatur (Sebbe 2026-10-12). Idempotent.
                 await _fot_vid_godkannande(storage, tenant["id"], item)
+                _SENASTE_REGEL.set(None)
                 outcome = await process_due_item(storage, tenant["id"], item, provider, now=now, godkant=godkant)
             except Exception:  # noqa: BLE001
                 logger.exception("Godkänt utkast %s misslyckades oväntat", item.get("id"))
@@ -1453,6 +1514,10 @@ async def process_godkanda(storage: Storage, provider: SendProvider) -> list[dic
             # Skickat: nästa mejl nästa varv. Sändfel: mejltjänsten svarar
             # inte, och nästa post hade fått samma svar.
             if outcome in ("sent", "sandfel"):
+                break
+            # Dagstaket, mejlvalet och avsändaren gäller kunden, inte posten: nästa
+            # post hade hållits av samma skäl. Prövas en gång per varv (fynd 11).
+            if outcome == "requeued" and _SENASTE_REGEL.get() in AVSANDARE_HALLER:
                 break
     return results
 
