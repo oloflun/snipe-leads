@@ -339,6 +339,21 @@ def _agarfel(kod: str) -> HTTPException:
     )
 
 
+async def _ar_testkund(request: Request, tenant: dict) -> bool:
+    """Bär kunden en testkunds slug (`testlage.ar_testkund_slug`)? Sluggen ur nyckelns
+    uppslag, annars ur kundraden. Ett läsfel ger nej: demospärren står då kvar."""
+    from .. import testlage
+
+    slug = testlage.slug_ur(tenant)
+    if slug is None:
+        try:
+            rad = await request.app.state.storage.get_tenant(tenant["tenant_id"])
+        except Exception:  # noqa: BLE001 - spärren står kvar
+            return False
+        slug = (rad or {}).get("slug")
+    return testlage.ar_testkund_slug(slug)
+
+
 async def require_mejlratt(
     request: Request,
     x_api_key: str | None = Header(default=None),
@@ -364,7 +379,10 @@ async def require_mejlratt(
     if x_api_key and hmac.compare_digest(x_api_key, get_settings().snajp_demo_api_key):
         raise _agarfel("demo")
     tenant = await require_tenant(request, x_api_key)
-    if (x_snajp_demo or "").strip().lower() == "true":
+    if (x_snajp_demo or "").strip().lower() == "true" and not await _ar_testkund(request, tenant):
+        # En testkund bär X-Snajp-Demo tills provperioden startar (migration 040 och 172) men
+        # är en riktig kund som väljer hur den skickar (Antons fynd 2026-12-06). I testläget
+        # skickas ändå ingenting (docs/crm/TESTLAGE.md § 1.2). Demokontot nekas som förut.
         raise _agarfel("demo")
     if ar_kundbesok(request):
         raise _agarfel("kundbesok")

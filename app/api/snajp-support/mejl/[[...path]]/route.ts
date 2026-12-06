@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { komprimera } from "@/lib/http/komprimera";
-import { mejlsparr } from "@/lib/crm/mejl";
+import { arTestkundSlug, mejlsparr } from "@/lib/crm/mejl";
 import { requireSnajpTenant } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { proxyAsTenant } from "../../_auth";
@@ -44,6 +44,9 @@ async function sparr(metod: string): Promise<NextResponse | null> {
     roll: tenant.roll,
     impersonerar: tenant.impersonerar,
     demo: tenant.isDemo || (await aktivVy()).vy === "demo",
+    // En testkund bär isDemo tills provperioden startar men väljer ändå (Antons fynd 2026-12-06).
+    // Aldrig i adminens demovy: där skrivs med demonyckeln.
+    testkund: arTestkundSlug(tenant.slug) && !tenant.impersonerar && (await aktivVy()).vy !== "demo",
   });
   return nej ? NextResponse.json(nej.kropp, { status: nej.status }) : null;
 }
