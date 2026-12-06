@@ -186,6 +186,11 @@ class Storage(Protocol):
 
     # -- Spegel och flytt (migration 085, plan del E) ------------------------
 
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        """Finns kolumnen på public.prospects i den här miljön? För flytten, som
+        vägrar ett lead vars fält inte går att spara i main (K1, migration 203)."""
+        ...
+
     async def spegel_info(self) -> dict[str, Any] | None:
         """Markören spegelskriptet sätter (scripts/railway_seed_dev.py,
         tabellen public.mirror_meta): {environment, seeded_at} i en spegel,

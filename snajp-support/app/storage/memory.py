@@ -400,6 +400,9 @@ class MemoryStorage:
 
     # -- Inkorgar -----------------------------------------------------------
 
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        return True  # minneslagret har varje fält
+
     async def spegel_info(self) -> dict[str, Any] | None:
         return None  # minneslagret speglas aldrig
 

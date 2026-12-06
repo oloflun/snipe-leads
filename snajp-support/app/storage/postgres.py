@@ -6105,6 +6105,20 @@ class PostgresStorage:
             rader = await conn.fetch("select version from supabase_migrations.schema_migrations")
         return [r["version"] for r in rader]
 
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        async with self.pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    """
+                    select exists (
+                      select 1 from information_schema.columns
+                      where table_schema = 'public' and table_name = 'prospects' and column_name = $1
+                    )
+                    """,
+                    namn,
+                )
+            )
+
     async def spegel_info(self) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
             finns = await conn.fetchval("select to_regclass('public.mirror_meta') is not null")

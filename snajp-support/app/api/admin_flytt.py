@@ -137,7 +137,16 @@ _PROSPEKTFALT = (
     "contact_form_url", "contact_phone", "niva", "score_total", "score_breakdown",
     "motivering", "icp_fit", "qualified", "disqualifiers", "lagesbeskrivning", "signaler",
     "status", "webbrevision", "profil_version", "jev",
+    # Kontaktens källa (migration 203, P12): foten byggs om vid godkännandet i
+    # main ur den, så den följer leadet (granskningen 2026-12-06, K1).
+    "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url",
 )
+
+#: Fälten som sätts med update_prospect efter create_prospect (de är inga
+#: profilfält), och som kräver migration 203 i main.
+_KONTAKTKALLFALT = ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
+#: Fälten som inte går i create_prospects profil.
+_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", *_KONTAKTKALLFALT)
 
 
 #: Listradens fält i en flytt. Samma kund i båda miljöerna, så
@@ -438,6 +447,18 @@ async def flytt_importera(
     tenant_id = str(paket.get("tenant_id") or "")
     if not tenant_id or not await storage.get_tenant(tenant_id):
         raise HTTPException(status_code=404, detail="Kunden finns inte i den här miljön.")
+    if _bar_kontaktens_kalla(paket) and not all(
+        [await storage.har_prospektkolumn(f) for f in _KONTAKTKALLFALT]
+    ):
+        # Utan kolumnerna landade leadet utan källa, och foten byttes vid
+        # godkännandet till fel källa (granskningen 2026-12-06, K1).
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Main saknar migration 203 (kontaktens källa). Kör den innan leads "
+                "med en kontaktkälla flyttas."
+            ),
+        )
     fran = str(paket.get("fran") or "development")
     rader: list[dict[str, Any]] = []
     for post in paket.get("poster") or []:
@@ -538,6 +559,36 @@ async def _importera_utkast(storage, tenant_id: str, prospect_id: str, utkast: A
     return True
 
 
+def _bar_kontaktens_kalla(paket: dict[str, Any]) -> bool:
+    """Bär något lead i paketet en kontaktkälla (migration 203)?"""
+    return any(
+        p.get("kontakt_kalla")
+        for post in paket.get("poster") or []
+        if isinstance(post, dict)
+        for p in post.get("prospekt") or []
+        if isinstance(p, dict)
+    )
+
+
+async def _satt_kontaktens_kalla(storage, tenant_id: str, prospect_id: str, p: dict[str, Any]) -> None:
+    """Kontaktens källa, tid och profil på det flyttade leadet (K1). Tiden kommer
+    som ISO-sträng i paketet och lagras som timestamptz."""
+    if not p.get("kontakt_kalla"):
+        return
+    hamtad = p.get("kontakt_hamtad_at")
+    if isinstance(hamtad, str):
+        try:
+            hamtad = datetime.fromisoformat(hamtad)
+        except ValueError:
+            hamtad = None
+    await storage.update_prospect(
+        tenant_id, prospect_id,
+        kontakt_kalla=str(p["kontakt_kalla"]),
+        kontakt_hamtad_at=hamtad,
+        kontakt_profil_url=p.get("kontakt_profil_url") or None,
+    )
+
+
 async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fran: str) -> dict[str, Any]:
     """Ett markerat lead ur leadsvyn. Samma dedupnyckel som körningsimporten:
     bolagsnamnet — finns bolaget redan hos kunden i main är det flyttat, men
@@ -555,11 +606,7 @@ async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fra
         if await _importera_utkast(storage, tenant_id, str(fanns["id"]), post.get("utkast"), fran):
             return {"ref_id": post.get("ref_id"), "resultat": "kompletterad", "id": fanns["id"], "utkast": 1}
         return {"ref_id": post.get("ref_id"), "resultat": "redan_flyttad"}
-    profil = {
-        f: p[f]
-        for f in _PROSPEKTFALT
-        if f not in ("company_name", "contact_name", "contact_email", "origin") and p.get(f) is not None
-    }
+    profil = {f: p[f] for f in _PROSPEKTFALT if f not in _EJ_PROFIL and p.get(f) is not None}
     profil["importerad_fran"] = fran
     skapad = await storage.create_prospect(
         tenant_id, company_name=namn, contact_name=p.get("contact_name"),
@@ -572,6 +619,7 @@ async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fra
     bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
     if bedomning:
         await storage.spara_bedomning(tenant_id, skapad["id"], bedomning=bedomning)
+    await _satt_kontaktens_kalla(storage, tenant_id, str(skapad["id"]), p)
     await _importera_utkast(storage, tenant_id, str(skapad["id"]), post.get("utkast"), fran)
     return {"ref_id": post.get("ref_id"), "resultat": "importerad", "id": skapad["id"]}
 
@@ -599,7 +647,7 @@ async def _importera_korning(storage, tenant_id: str, post: dict[str, Any], fran
             continue
         rad = befintliga.get(namn.casefold())
         if rad is None:
-            profil = {f: p[f] for f in _PROSPEKTFALT if f not in ("company_name", "contact_name", "contact_email", "origin") and p.get(f) is not None}
+            profil = {f: p[f] for f in _PROSPEKTFALT if f not in _EJ_PROFIL and p.get(f) is not None}
             profil["importerad_fran"] = fran
             rad = await storage.create_prospect(
                 tenant_id, company_name=namn, contact_name=p.get("contact_name"),
@@ -613,6 +661,7 @@ async def _importera_korning(storage, tenant_id: str, post: dict[str, Any], fran
             bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
             if bedomning:
                 await storage.spara_bedomning(tenant_id, rad["id"], bedomning=bedomning)
+            await _satt_kontaktens_kalla(storage, tenant_id, str(rad["id"]), p)
             befintliga[namn.casefold()] = rad
             nya += 1
         if await _importera_utkast(storage, tenant_id, str(rad["id"]), p.get("utkast"), fran):
