@@ -257,3 +257,24 @@ async def test_fallen_koning_lamnar_bolaget_pa_ringlistan(live, monkeypatch):
             svar = await client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json={})
         assert svar.status_code == 500
         assert (await storage.get_prospect(DEFAULT_TENANT_ID, p["id"]))["origin"] == "ring"
+
+
+@pytest.mark.parametrize("skickat, vantat", [({}, None), ({"struktur": "b"}, "b"), ({"struktur": "a"}, "a")])
+async def test_utan_kundens_struktur_valjer_vagen_inget_upplagg(live, monkeypatch, skickat, vantat):
+    """P6 (granskningen S1): ett automatiskt utkast följer produktens upplägg
+    och kundens val. Gör till lead tvingade A när klienten inte skickade någon
+    struktur (granskningen av buddy/samlat, S1)."""
+    fangat: dict = {}
+
+    async def _fanga(app_state, tenant, prospekt, **kw):
+        fangat.update(kw)
+        return []
+
+    monkeypatch.setattr("app.api.leads._lagg_prospektjobb", _fanga)
+    async with app.router.lifespan_context(app):
+        p = await _ringbolag(app.state.storage)
+        async with _client() as client:
+            svar = await client.post(f"/api/leads/prospects/{p['id']}/gor-till-lead", headers=DEMO, json=skickat)
+        assert svar.status_code == 202, svar.text
+    assert "struktur" in fangat
+    assert fangat["struktur"] == vantat

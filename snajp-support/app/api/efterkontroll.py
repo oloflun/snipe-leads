@@ -58,7 +58,8 @@ def _fel(kod: str) -> HTTPException:
 class GorTillLeadRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
-    #: Utkastets struktur (A/B, app/leads/utkaststruktur.py). Utelämnad = A.
+    #: Utkastets struktur (A/B, app/leads/utkaststruktur.py). Utelämnad: produktens
+    #: upplägg och kundens val avgör, som för varje automatiskt utkast (P6, granskningen S1).
     struktur: Literal["a", "b"] | None = None
     is_test: bool = False
 
@@ -107,7 +108,7 @@ async def gor_till_lead(
             return await _redan_lead(request, response, tenant, nu)
         raise _fel("finns_inte" if not nu else "inte_ringbolag")
     try:
-        jobs = await _registrera_och_koa(request, tenant, prospekt, andrat, payload.struktur or "a")
+        jobs = await _registrera_och_koa(request, tenant, prospekt, andrat, payload.struktur)
     except Exception:
         # Ett Iris-prospekt utan research får inte bli kvar: bytet backas, och
         # kunden kan klicka igen.
@@ -136,7 +137,7 @@ async def _redan_lead(request: Request, response: Response, tenant: dict, prospe
 
 
 async def _registrera_och_koa(
-    request: Request, tenant: dict, prospekt: dict, andrat: dict, struktur: str
+    request: Request, tenant: dict, prospekt: dict, andrat: dict, struktur: str | None
 ) -> list[dict]:
     from . import leads as leads_api
 
