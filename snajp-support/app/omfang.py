@@ -32,10 +32,11 @@ inte går den vägen eller står i `BAKGRUND_REGISTER` med skäl.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import uuid
-from collections.abc import Awaitable, Coroutine
+from collections.abc import Awaitable, Coroutine, Iterator
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -86,7 +87,7 @@ class Omfang:
         return roller.far(self.roll, handling, kor_iris=self.kor_iris)
 
 
-def _uuid_eller_none(varde: Any) -> str | None:
+def som_uuid(varde: Any) -> str | None:
     try:
         return str(uuid.UUID(str(varde)))
     except (ValueError, TypeError, AttributeError):
@@ -120,7 +121,7 @@ def ur_rubriker(headers: Any) -> Omfang | None:
     if produkter is None:
         mangd: frozenset[str] | None = None
     elif isinstance(produkter, list):
-        mangd = frozenset(p for p in (_uuid_eller_none(x) for x in produkter) if p)
+        mangd = frozenset(p for p in (som_uuid(x) for x in produkter) if p)
     else:
         mangd = frozenset()
     return Omfang(
@@ -139,7 +140,7 @@ _skapare: contextvars.ContextVar[str | None] = contextvars.ContextVar("snajp_ska
 def satt(omfang: Omfang | None) -> None:
     """Sätter begärans omfång och skapare. Anropas av `require_tenant`."""
     _omfang.set(omfang)
-    _skapare.set(_uuid_eller_none(omfang.anvandare) if omfang else None)
+    _skapare.set(som_uuid(omfang.anvandare) if omfang else None)
 
 
 def aktivt() -> Omfang | None:
@@ -158,10 +159,29 @@ def skapare() -> str | None:
     return _skapare.get()
 
 
+@contextlib.contextmanager
+def som_skapare(anvandare: Any) -> Iterator[None]:
+    """Skaparen för ett jobb som inte startades i en begäran (kön, ett
+    återtag): den som startade körningen, ur körningens `startad_av`."""
+    token = _skapare.set(som_uuid(anvandare))
+    try:
+        yield
+    finally:
+        _skapare.reset(token)
+
+
 async def _utan_filter(coro: Awaitable[T]) -> T:
     # Uppgiften har en egen kopia av kontexten: att nolla här rör inte begäran.
     _omfang.set(None)
     return await coro
+
+
+#: Filer i app/ vars `create_task` inte går genom `bakgrund`, med skäl.
+#: tests/invariants/test_inv_sec_020.py fäller varje annan.
+BAKGRUND_REGISTER: dict[str, str] = {
+    "app/main.py": "Bakgrundsjobben startas vid uppstart, utan begäran och alltså utan omfång.",
+    "app/jobs/stream.py": "Köns arbetare och hjärtslag startas vid uppstart; posterna bär sin skapare (startad_av).",
+}
 
 
 def bakgrund(coro: Coroutine[Any, Any, T]) -> Coroutine[Any, Any, T]:
@@ -186,6 +206,15 @@ def syns_prospekt(rad: dict[str, Any] | None) -> bool:
     if o.bara_tilldelade and str(rad.get("ansvarig_anvandare") or "") != o.anvandare:
         return False
     return True
+
+
+def dubblett_utanfor(befintlig: dict[str, Any], company_name: str) -> dict[str, Any] | None:
+    """`create_prospect` hittade bolaget som ett befintligt prospekt. Ligger det
+    utanför omfånget får anroparen bara veta att bolaget finns, inte vilket
+    prospekt det är eller vad som står på det. None när prospektet syns."""
+    if syns_prospekt(befintlig):
+        return None
+    return {"id": None, "company_name": company_name, "fanns_redan": True, "utanfor_omfang": True}
 
 
 def syns_korning(korning: dict[str, Any] | None) -> bool:

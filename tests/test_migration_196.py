@@ -1,0 +1,80 @@
+"""Migration 196 (planen P11, docs/plan-buddy/p11.md): roller och insyn.
+
+Filen är additiv: inga tabeller eller kolumner tas bort och inga rader raderas.
+Varje ny tabell och kolumn skapas med `if not exists`. De två policyer på
+workspace_invites som 032 skapade för ägaren ersätts av policyer för ägare och
+admin under nya namn; det är de enda drop som inte skapas igen med samma namn.
+
+Synken main → development (scripts/railway_synk.py:SYNK): `medlemsinsyn` hör
+till identiteterna, som `profiles` och `workspace_invites`, och synkas inte.
+`prospects` synkas, och den nya kolumnen följer med."""
+
+import importlib.util
+import re
+from pathlib import Path
+
+ROT = Path(__file__).resolve().parents[1]
+FIL = ROT / "db" / "migrations" / "20261206100000_196_roller_och_insyn.sql"
+ERSATTA_POLICYER = {"workspace_owners_write_invites", "workspace_owners_delete_invites"}
+
+
+def _sql() -> str:
+    return re.sub(r"--[^\n]*", "", FIL.read_text(encoding="utf-8")).lower()
+
+
+def test_numret_ar_spar_c_s_och_unikt():
+    filer = [p.name for p in (ROT / "db" / "migrations").glob("*_196_*.sql")]
+    assert filer == [FIL.name]
+
+
+def test_filen_ar_additiv():
+    sql = _sql()
+    assert not re.search(r"\bdrop\s+(table|column|schema|index)\b", sql)
+    assert not re.search(r"\bdelete\s+from\b|\btruncate\b", sql)
+    for slag, namn in re.findall(r"\bdrop\s+(constraint|policy)\s+if\s+exists\s+(\w+)", sql):
+        if namn in ERSATTA_POLICYER:
+            continue
+        assert re.search(rf"\b(add\s+constraint|create\s+policy)\s+{namn}\b", sql), (slag, namn)
+
+
+def test_tabeller_och_kolumner_skapas_bara_om_de_saknas():
+    sql = _sql()
+    assert re.search(r"create\s+table\s+if\s+not\s+exists\s+public\.medlemsinsyn\b", sql)
+    assert not re.search(r"create\s+table\s+(?!if\s+not\s+exists)", sql)
+    assert not re.search(r"add\s+column\s+(?!if\s+not\s+exists)", sql)
+    assert re.search(r"add\s+column\s+if\s+not\s+exists\s+ansvarig_anvandare\s+uuid", sql)
+
+
+def test_insynen_har_radniva_skydd_och_ingen_bjuder_in_en_agare():
+    sql = _sql()
+    assert "alter table public.medlemsinsyn enable row level security" in sql
+    assert "alter table public.medlemsinsyn force row level security" in sql
+    insert = re.search(r"create policy workspace_team_write_invites.*?;", sql, re.S).group(0)
+    assert "role in ('admin', 'saljare', 'viewer')" in insert
+    assert "owner" not in insert
+
+
+def test_rollerna_i_sql_foljer_rolltabellen():
+    """Rollerna som hanterar teamet i databasen är de lagrade värden som
+    app/roller.py ger handlingen `team`."""
+    spec = importlib.util.spec_from_file_location("roller", ROT / "snajp-support" / "app" / "roller.py")
+    roller = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roller)
+    team = {lagrat for lagrat, roll in roller.LAGRAT.items() if roller.far(roll, "team")}
+    funktion = re.search(r"function public\.current_user_kan_hantera_team\(\).*?\$\$;", _sql(), re.S).group(0)
+    i_sql = set(re.findall(r"'(\w+)'", re.search(r"role in \(([^)]*)\)", funktion).group(1)))
+    assert i_sql == team
+    nya = set(re.findall(r"'(\w+)'", re.search(r"ny_roll not in \(([^)]*)\)", _sql()).group(1)))
+    assert nya == {lagrat for lagrat, roll in roller.LAGRAT.items() if roll != "agare"} - {"member"}
+
+
+def test_medlemsinsyn_synkas_inte_och_raderas_med_personen():
+    spec = importlib.util.spec_from_file_location("railway_synk", ROT / "scripts" / "railway_synk.py")
+    synk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(synk)
+    assert "medlemsinsyn" not in synk.SYNK
+    assert "prospects" in synk.SYNK
+    spec = importlib.util.spec_from_file_location("gdpr_radera", ROT / "scripts" / "gdpr_radera.py")
+    gdpr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gdpr)
+    assert ("medlemsinsyn", "email") in {(t, k) for t, k, _ in gdpr.TABELLER}

@@ -59,6 +59,8 @@ TILLATET: dict[str, set[str]] = {
     "public.notification_preferences": {"select", "insert", "update"},
     "public.saljlista": {"select", "insert", "update", "delete"},
     "public.workspace_invites": {"select", "insert", "delete"},
+    # 196: insynen för säljare och läsare (lib/actions/team.ts, lib/snajp/tenant.ts).
+    "public.medlemsinsyn": {"select", "insert", "update", "delete"},
     "public.business_contexts": {"select", "insert", "update"},
     "public.contacts": {"select"},
     "public.generated_emails": {"select", "update(body,status,subject)"},

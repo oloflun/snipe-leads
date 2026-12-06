@@ -1898,6 +1898,14 @@ class Storage(Protocol):
         `bara_tom` behåller ett lead som redan har en produkt sin."""
         ...
 
+    async def satt_ansvarig(
+        self, tenant_id: str, prospect_id: str, anvandare: str | None
+    ) -> dict[str, Any] | None:
+        """Byter leadets ansvariga (`prospects.ansvarig_anvandare`, migration
+        196, planen P11). None tar bort den. Returnerar prospektet, eller None
+        när det inte finns hos kunden."""
+        ...
+
     async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
         """Samma räkning som `erbjudande_utfall`, grupperad på trådens arm
         (`outreach_threads.test_arm`) och bara för trådar i testet `test_id`."""
@@ -2094,9 +2102,14 @@ class Storage(Protocol):
         contact_email: str | None = None,
         origin: str = "manual",
         profil: dict[str, Any] | None = None,
+        ansvarig_anvandare: str | None = None,
     ) -> dict[str, Any]:
         """Ingången till hela leads-pipelinen. Utan den här fanns inget sätt
-        att skapa ett prospekt alls — research/outreach kunde aldrig köras."""
+        att skapa ett prospekt alls — research/outreach kunde aldrig köras.
+
+        `ansvarig_anvandare` (migration 196): användaren leadet hör till. Utan
+        värde blir det begärans skapare (`omfang.skapare()`), alltså den som
+        lade till bolaget eller startade körningen; autopiloten ger ingen."""
         ...
 
     async def get_prospect(self, tenant_id: str, prospect_id: str) -> dict[str, Any] | None: ...

@@ -22,7 +22,7 @@ from typing import Any, Sequence
 
 import asyncpg
 
-from .. import kunskapsluckor
+from .. import kunskapsluckor, omfang
 from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
 
@@ -102,6 +102,8 @@ _PROSPEKT_LASKOLUMNER = frozenset(
         "jev", "lagesbeskrivning", "signaler", "webbrevision", "arkiverad_at", "synk_andrad_at",
         # Migration 158: påfyllnadens märkning (Antons regel 2026-11-24).
         "pafylld", "pafylld_skal",
+        # Produkten (195) och den ansvariga (196, planen P11).
+        "produkt_id", "ansvarig_anvandare",
     }
     | _PROSPEKT_PROFILFALT
 )
@@ -154,6 +156,71 @@ _SENAST_ANVAND_S = 300.0
 #: mirror_meta-kolumner som synken skapar själv och som därför kan saknas i en
 #: äldre spegel (se spegel_info). Ordningen är svarets ordning.
 _SPEGEL_VALFRIA = ("lage", "synkad_at", "senaste_forsok_at", "senaste_utfall", "senaste_antal")
+
+
+# -- Omfånget (planen P11 steg 3, app/omfang.py) ---------------------------
+# Varje läsning av prospekt, trådar, meddelanden, kö och körningar som en
+# användares begäran kan nå lägger till villkoret nedan. Utan aktivt omfång
+# (ägare, admin, schemaläggaren, ett jobb) blir villkoret tomt och frågan är
+# densamma som förut. Registret över läsningar som med flit inte filtreras står
+# i storage/omfangsregister.py, och tests/invariants/test_inv_sec_019.py fäller
+# en ny läsning som varken filtrerar eller står där.
+
+
+def _omfang_prospekt(alias: str, nasta: int) -> tuple[str, list[Any]]:
+    """Villkoret på ett prospekt (`alias.produkt_id`, `alias.ansvarig_anvandare`)
+    och dess argument, numrerade från `$nasta`. Ett lead utan produkt syns inte
+    för den som har valda produkter."""
+    o = omfang.aktivt()
+    if o is None:
+        return "", []
+    villkor: list[str] = []
+    args: list[Any] = []
+    if o.produkter is not None:
+        villkor.append(f"{alias}.produkt_id = any(${nasta}::uuid[])")
+        args.append(sorted(o.produkter))
+        nasta += 1
+    if o.bara_tilldelade:
+        villkor.append(f"{alias}.ansvarig_anvandare::text = ${nasta}")
+        args.append(o.anvandare)
+    return "".join(f" and {v}" for v in villkor), args
+
+
+def _omfang_via_prospekt(kolumn: str, nasta: int) -> tuple[str, list[Any]]:
+    """Villkoret för en rad som pekar på ett prospekt (`kolumn` är id:t)."""
+    villkor, args = _omfang_prospekt("omf_p", nasta)
+    if not villkor:
+        return "", []
+    return f" and exists (select 1 from prospects omf_p where omf_p.id = {kolumn}{villkor})", args
+
+
+def _omfang_via_trad(kolumn: str, nasta: int) -> tuple[str, list[Any]]:
+    """Villkoret för en rad som pekar på en tråd (`kolumn` är trådens id)."""
+    villkor, args = _omfang_prospekt("omf_p", nasta)
+    if not villkor:
+        return "", []
+    return (
+        " and exists (select 1 from outreach_threads omf_t join prospects omf_p on omf_p.id = omf_t.prospect_id"
+        f" where omf_t.id = {kolumn}{villkor})"
+    ), args
+
+
+def _omfang_korning(nasta: int) -> tuple[str, list[Any]]:
+    """Villkoret på en körning i leads_job_ledger: körningens produkt och, vid
+    bara tilldelade, den som startade den (`korning.startad_av`)."""
+    o = omfang.aktivt()
+    if o is None:
+        return "", []
+    villkor: list[str] = []
+    args: list[Any] = []
+    if o.produkter is not None:
+        villkor.append(f"korning ->> 'produkt_id' = any(${nasta}::text[])")
+        args.append(sorted(o.produkter))
+        nasta += 1
+    if o.bara_tilldelade:
+        villkor.append(f"korning ->> 'startad_av' = ${nasta}")
+        args.append(o.anvandare)
+    return "".join(f" and {v}" for v in villkor), args
 
 
 def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
@@ -1611,6 +1678,7 @@ class PostgresStorage:
             )
 
     async def get_outreach_thread(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        villkor, args = _omfang_prospekt("p", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
@@ -1619,9 +1687,10 @@ class PostgresStorage:
                 from outreach_threads t
                 left join prospects p on p.id = t.prospect_id
                 where t.tenant_id = $1 and t.id = $2
-                """,
+                """ + villkor,
                 tenant_id,
                 thread_id,
+                *args,
             )
         return _row(record)
 
@@ -1812,21 +1881,22 @@ class PostgresStorage:
             )
 
     async def get_send_queue_item(self, tenant_id: str, item_id: str) -> dict[str, Any] | None:
+        villkor, args = _omfang_via_trad("send_queue.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                "select * from send_queue where tenant_id = $1 and id = $2", tenant_id, item_id
+                "select * from send_queue where tenant_id = $1 and id = $2" + villkor, tenant_id, item_id, *args
             )
         return _avkoda_jsonb(_row(record), "gate_checks") if record else None
 
     async def senaste_ko_for_trad(self, tenant_id: str, thread_id: str) -> dict[str, Any] | None:
+        villkor, args = _omfang_via_trad("send_queue.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                """
-                select * from send_queue where tenant_id = $1 and thread_id = $2
-                order by scheduled_at desc limit 1
-                """,
+                "select * from send_queue where tenant_id = $1 and thread_id = $2" + villkor
+                + " order by scheduled_at desc limit 1",
                 tenant_id,
                 thread_id,
+                *args,
             )
         return _avkoda_jsonb(_row(record), "gate_checks") if record else None
 
@@ -1845,16 +1915,17 @@ class PostgresStorage:
     async def get_pending_outreach_message(
         self, tenant_id: str, thread_id: str
     ) -> dict[str, Any] | None:
+        villkor, args = _omfang_via_trad("outreach_messages.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
                 """
                 select * from outreach_messages
                 where tenant_id = $1 and thread_id = $2 and direction = 'outbound'
                   and sent_at is null and kasserad_at is null
-                order by created_at desc, id desc limit 1
-                """,
+                """ + villkor + " order by created_at desc, id desc limit 1",
                 tenant_id,
                 thread_id,
+                *args,
             )
         return _avkoda_jsonb(_row(record), "mote_data")
 
@@ -2153,6 +2224,18 @@ class PostgresStorage:
                 produkt_id,
                 bara_tom,
             )
+
+    async def satt_ansvarig(
+        self, tenant_id: str, prospect_id: str, anvandare: str | None
+    ) -> dict[str, Any] | None:
+        async with self._scoped(tenant_id) as conn:
+            record = await conn.fetchrow(
+                "update prospects set ansvarig_anvandare = $3::uuid where tenant_id = $1 and id = $2 returning *",
+                tenant_id,
+                prospect_id,
+                anvandare,
+            )
+        return _avkoda_prospekt(_row(record)) if record else None
 
     async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
         async with self._scoped(tenant_id) as conn:
@@ -2532,6 +2615,7 @@ class PostgresStorage:
     async def demobesok(
         self, tenant_id: str, *, limit: int = 200, slag: str = "demo"
     ) -> list[dict[str, Any]]:
+        villkor, args = _omfang_prospekt("p", 4)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -2551,6 +2635,7 @@ class PostgresStorage:
                   left join prospects p on p.id = t.prospect_id
                   left join offers o on o.id = t.offer_id
                  where d.tenant_id = $1 and d.slag = $3
+                """ + villkor + """
                  group by t.id, t.prospect_id, p.company_name, p.contact_name, p.contact_email, o.name, t.struktur
                  order by max(h.created_at) desc
                  limit $2
@@ -2558,6 +2643,7 @@ class PostgresStorage:
                 tenant_id,
                 limit,
                 slag,
+                *args,
             )
         return [_row(r) for r in records]
 
@@ -2586,6 +2672,7 @@ class PostgresStorage:
         # list_notismottagare: profiles och auth.users går bara att läsa utan
         # tenant-kontext (074), och snajp_app läser bara id och email ur
         # auth.users (126), så kontots ålder kommer ur profiles.created_at.
+        villkor, args = _omfang_prospekt("p", 2)
         async with self._scoped(tenant_id) as conn:
             mottagare = await conn.fetch(
                 """
@@ -2595,9 +2682,9 @@ class PostgresStorage:
                   join prospects p on p.id = t.prospect_id
                  where d.tenant_id = $1 and d.slag = 'demo'
                    and coalesce(p.contact_email, '') <> ''
-                 group by lower(p.contact_email)
-                """,
+                """ + villkor + " group by lower(p.contact_email)",
                 tenant_id,
+                *args,
             )
         if not mottagare:
             return set()
@@ -2641,15 +2728,14 @@ class PostgresStorage:
     ) -> dict[str, Any] | None:
         # Samma fråga som läsdelen i ensure_outreach_thread nedan — men utan
         # skapandet. Se base.py för varför en GET aldrig får lämna spår.
+        villkor, args = _omfang_via_prospekt("outreach_threads.prospect_id", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                """
-                select * from outreach_threads
-                where tenant_id = $1 and prospect_id = $2
-                order by created_at limit 1
-                """,
+                "select * from outreach_threads where tenant_id = $1 and prospect_id = $2" + villkor
+                + " order by created_at limit 1",
                 tenant_id,
                 prospect_id,
+                *args,
             )
         return _row(record) if record else None
 
@@ -2729,6 +2815,8 @@ class PostgresStorage:
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         if not prospect_ids:
             return {"kontaktade": 0, "uppfoljningar": 0, "svar": 0, "moten": 0}
+        villkor, args = _omfang_via_prospekt("t.prospect_id", 3)
+        villkor_mote, args_mote = _omfang_via_prospekt("lead_moten.prospect_id", 3)
         async with self._scoped(tenant_id) as conn:
             rad = await conn.fetchrow(
                 """
@@ -2739,6 +2827,7 @@ class PostgresStorage:
                     from outreach_threads t
                     join outreach_messages m on m.thread_id = t.id and m.tenant_id = t.tenant_id
                    where t.tenant_id = $1 and t.prospect_id = any($2::uuid[])
+                """ + villkor + """
                    group by t.id
                 )
                 select count(*) filter (where skickade > 0)::int as kontaktade,
@@ -2748,6 +2837,7 @@ class PostgresStorage:
                 """,
                 tenant_id,
                 [str(p) for p in prospect_ids],
+                *args,
             )
             # Bokade möten (del G punkt 8): leads med ett möte som räknas som bokat (moten.BOKADE).
             moten = await conn.fetchval(
@@ -2756,9 +2846,10 @@ class PostgresStorage:
                   from lead_moten
                  where tenant_id = $1 and prospect_id = any($2::uuid[])
                    and lage in ('bekraftad', 'inbjuden', 'accepterad', 'genomford')
-                """,
+                """ + villkor_mote,
                 tenant_id,
                 [str(p) for p in prospect_ids],
+                *args_mote,
             )
         return {"kontaktade": rad["kontaktade"], "uppfoljningar": rad["uppfoljningar"], "svar": rad["svar"],
                 "moten": int(moten or 0)}
@@ -2789,6 +2880,7 @@ class PostgresStorage:
             )
 
     async def list_outreach_threads(self, tenant_id: str) -> list[dict[str, Any]]:
+        villkor, args = _omfang_prospekt("p", 2)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -2821,9 +2913,11 @@ class PostgresStorage:
                 left join outreach_messages m on m.thread_id = t.id
                 left join send_queue q on q.thread_id = t.id
                 where t.tenant_id = $1
+                """ + villkor + """
                 group by t.id, p.company_name, p.contact_email, p.origin, p.status, p.arkiverad_at
                 """,
                 tenant_id,
+                *args,
             )
         return [_row(r) for r in records]
 
@@ -2852,16 +2946,17 @@ class PostgresStorage:
         return int(resultat.split()[-1])
 
     async def list_pending_sends(self, tenant_id: str, thread_id: str) -> list[dict[str, Any]]:
+        villkor, args = _omfang_via_trad("send_queue.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
                 select * from send_queue
                 where tenant_id = $1 and thread_id = $2
                   and status in ('queued', 'awaiting_review')
-                order by created_at, scheduled_at
-                """,
+                """ + villkor + " order by created_at, scheduled_at",
                 tenant_id,
                 thread_id,
+                *args,
             )
         return [_avkoda_jsonb(_row(r), "gate_checks") for r in records]
 
@@ -3254,6 +3349,7 @@ class PostgresStorage:
         return [_avkoda_jsonb(_row(r), "detalj") for r in records]
 
     async def list_notiser(self, tenant_id: str, *, limit: int = 30) -> list[dict[str, Any]]:
+        villkor, args = _omfang_via_prospekt("h.prospect_id", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -3261,11 +3357,13 @@ class PostgresStorage:
                   from lead_handelser h
                   left join prospects p on p.id = h.prospect_id
                  where h.tenant_id = $1 and h.notis
+                """ + villkor + """
                  order by h.created_at desc, h.id desc
                  limit $2
                 """,
                 tenant_id,
                 limit,
+                *args,
             )
         return [_avkoda_jsonb(_row(r), "detalj") for r in records]
 
@@ -3297,6 +3395,7 @@ class PostgresStorage:
         return int(resultat.split()[-1])
 
     async def konversationstradar(self, tenant_id: str) -> list[dict[str, Any]]:
+        villkor, args = _omfang_prospekt("p", 2)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -3336,8 +3435,9 @@ class PostgresStorage:
                    and p.arkiverad_at is null and p.origin <> 'example'
                    and (t.last_inbound_at is not null or coalesce(h.manuell, false)
                         or p.status in ('meeting', 'won'))
-                """,
+                """ + villkor,
                 tenant_id,
+                *args,
             )
         return [_row(r) for r in records]
 
@@ -3362,11 +3462,13 @@ class PostgresStorage:
             )
 
     async def aterkom_datum(self, tenant_id: str) -> dict[str, Any]:
+        villkor, args = _omfang_via_prospekt("outreach_threads.prospect_id", 2)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 "select prospect_id, aterkom_datum from outreach_threads "
-                "where tenant_id = $1 and aterkom_datum is not null",
+                "where tenant_id = $1 and aterkom_datum is not null" + villkor,
                 tenant_id,
+                *args,
             )
         return {str(r["prospect_id"]): r["aterkom_datum"] for r in records}
 
@@ -3408,6 +3510,7 @@ class PostgresStorage:
         # mejlkroppar. Väntande meddelande först (osänt, icke-kasserat),
         # därefter det senaste; created_at kom med 107, och äldre rader har
         # samma värde — sent_at och id bryter den oavgjorda ordningen.
+        villkor, args = _omfang_via_prospekt("t.prospect_id", 4)
         text_kolumner = ", m.id as message_id, m.subject, m.body" if med_text else ""
         text_join = (
             """
@@ -3479,11 +3582,13 @@ class PostgresStorage:
                  where t.tenant_id = $1
                    and ($2::uuid is null or t.prospect_id = $2::uuid)
                    and ($3::uuid[] is null or t.prospect_id = any($3::uuid[]))
+                   {villkor}
                  order by t.prospect_id, t.created_at
                 """,
                 tenant_id,
                 prospect_id,
                 bara,
+                *args,
             )
         return {str(r["prospect_id"]): _avkoda_jsonb(_row(r), "gate_checks") for r in records}
 
@@ -3760,6 +3865,7 @@ class PostgresStorage:
         contact_email: str | None = None,
         origin: str = "manual",
         profil: dict[str, Any] | None = None,
+        ansvarig_anvandare: str | None = None,
     ) -> dict[str, Any]:
         # Profilfälten (migration 031) sätts i SAMMA insert och inte med en
         # efterföljande update. En prospektrad som existerar utan sin ort och
@@ -3770,8 +3876,10 @@ class PostgresStorage:
             for namn, värde in (profil or {}).items()
             if namn in _PROSPEKT_PROFILFALT and värde is not None
         }
-        kolumner = ", ".join(extra)
-        platshallare = ", ".join(f"${i}" for i in range(6, 6 + len(extra)))
+        # Den som startade körningen eller lade till bolaget blir ansvarig
+        # (migration 196, planen P11). Autopiloten och schemaläggaren har ingen.
+        if ansvarig := (omfang.som_uuid(ansvarig_anvandare) or omfang.skapare()):
+            extra["ansvarig_anvandare"] = ansvarig
 
         async with self._scoped(tenant_id) as conn:
             if origin not in ("example", "test"):
@@ -3787,23 +3895,24 @@ class PostgresStorage:
                     tenant_id,
                 ):
                     if upptagna.samma_bolag(dict(rad), company_name, extra.get("orgnr")):
-                        return {**_avkoda_prospekt(_row(rad)), "fanns_redan": True}
+                        befintlig = _avkoda_prospekt(_row(rad))
+                        return omfang.dubblett_utanfor(befintlig, company_name) or {**befintlig, "fanns_redan": True}
+            record = None
+            if "ansvarig_anvandare" in extra:
+                try:
+                    async with conn.transaction():
+                        record = await self._skapa_prospektrad(
+                            conn, tenant_id, company_name, contact_name, contact_email, origin, extra
+                        )
+                except asyncpg.UndefinedColumnError:
+                    # Migration 196 är inte körd: prospektet skapas utan ansvarig.
+                    logger.warning("prospects.ansvarig_anvandare saknas (migration 196 är inte körd).")
+                    extra.pop("ansvarig_anvandare")
             try:
-                record = await conn.fetchrow(
-                    f"""
-                    insert into prospects
-                      (tenant_id, company_name, contact_name, contact_email, origin
-                       {", " + kolumner if extra else ""})
-                    values ($1, $2, $3, $4, $5{", " + platshallare if extra else ""})
-                    returning *
-                    """,
-                    tenant_id,
-                    company_name,
-                    contact_name,
-                    contact_email,
-                    origin,
-                    *extra.values(),
-                )
+                if record is None:
+                    record = await self._skapa_prospektrad(
+                        conn, tenant_id, company_name, contact_name, contact_email, origin, extra
+                    )
             except asyncpg.UndefinedColumnError:
                 # Migration 039 är inte körd i den här databasen ännu.
                 #
@@ -3839,19 +3948,45 @@ class PostgresStorage:
                 )
         return _avkoda_prospekt(_row(record))
 
+    @staticmethod
+    async def _skapa_prospektrad(
+        conn: asyncpg.Connection, tenant_id: str, company_name: str, contact_name: str | None,
+        contact_email: str | None, origin: str, extra: dict[str, Any],
+    ) -> asyncpg.Record:
+        kolumner = ", ".join(extra)
+        platshallare = ", ".join(f"${i}" for i in range(6, 6 + len(extra)))
+        return await conn.fetchrow(
+            f"""
+            insert into prospects
+              (tenant_id, company_name, contact_name, contact_email, origin
+               {", " + kolumner if extra else ""})
+            values ($1, $2, $3, $4, $5{", " + platshallare if extra else ""})
+            returning *
+            """,
+            tenant_id,
+            company_name,
+            contact_name,
+            contact_email,
+            origin,
+            *extra.values(),
+        )
+
     async def get_prospect(self, tenant_id: str, prospect_id: str) -> dict[str, Any] | None:
+        villkor, args = _omfang_prospekt("prospects", 3)
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                "select * from prospects where tenant_id = $1 and id = $2", tenant_id, prospect_id
+                "select * from prospects where tenant_id = $1 and id = $2" + villkor, tenant_id, prospect_id, *args
             )
         return _avkoda_prospekt(_row(record))
 
     async def get_prospects(self, tenant_id: str, prospect_ids: list[str]) -> list[dict[str, Any]]:
+        villkor, args = _omfang_prospekt("prospects", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                "select * from prospects where tenant_id = $1 and id = any($2::uuid[])",
+                "select * from prospects where tenant_id = $1 and id = any($2::uuid[])" + villkor,
                 tenant_id,
                 list(prospect_ids),
+                *args,
             )
         return [_avkoda_prospekt(_row(r)) for r in records]
 
@@ -3864,14 +3999,17 @@ class PostgresStorage:
         kolumner: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
         urval = _prospektkolumner(kolumner)
+        villkor, args = _omfang_prospekt("prospects", 4)
         async with self._scoped(tenant_id) as conn:
             # id som andra nyckel: lika created_at (en flytt skapar hundratals
             # samma sekund) får en fast ordning, annars glider sidorna.
             records = await conn.fetch(
-                f"select {urval} from prospects where tenant_id = $1 order by created_at desc, id limit $2 offset $3",
+                f"select {urval} from prospects where tenant_id = $1{villkor}"
+                " order by created_at desc, id limit $2 offset $3",
                 tenant_id,
                 limit,
                 offset,
+                *args,
             )
         return [_avkoda_prospekt(_row(r)) for r in records]
 
@@ -4560,11 +4698,13 @@ class PostgresStorage:
             return {"bokad": True, "forbrukat": forbrukat}
 
     async def get_leads_job_status(self, tenant_id: str, job_id: str) -> str | None:
+        villkor, args = _omfang_korning(3)
         async with self._scoped(tenant_id) as conn:
             return await conn.fetchval(
-                "select status from leads_job_ledger where job_id = $1 and tenant_id = $2",
+                "select status from leads_job_ledger where job_id = $1 and tenant_id = $2" + villkor,
                 job_id,
                 tenant_id,
+                *args,
             )
 
     _KORNING_SQL = """
@@ -4605,6 +4745,7 @@ class PostgresStorage:
     """
 
     async def list_prospekt_i_research(self, tenant_id: str) -> set[str]:
+        villkor, args = _omfang_via_prospekt("leads_job_ledger.prospect_id", 2)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -4612,21 +4753,23 @@ class PostgresStorage:
                  where tenant_id = $1 and prospect_id is not null
                    and status in ('queued', 'processing')
                    and scope in ('research', 'research_and_draft')
-                """,
+                """ + villkor,
                 tenant_id,
+                *args,
             )
         return {str(r["prospect_id"]) for r in records}
 
     async def utkastjobb_lage(self, tenant_id: str) -> dict[str, dict[str, Any]]:
+        villkor, args = _omfang_via_prospekt("leads_job_ledger.prospect_id", 2)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
                 select distinct on (prospect_id) prospect_id, status, error
                   from leads_job_ledger
                  where tenant_id = $1 and prospect_id is not null and scope = 'utkast'
-                 order by prospect_id, created_at desc
-                """,
+                """ + villkor + " order by prospect_id, created_at desc",
                 tenant_id,
+                *args,
             )
         return {str(r["prospect_id"]): {"status": r["status"], "error": r["error"]} for r in records}
 
@@ -4648,13 +4791,14 @@ class PostgresStorage:
             if sammandrag
             else self._KORNING_SQL_LATT
         )
+        villkor, args = _omfang_korning(6)
         sql += (
             " and ($3::text is null or status = $3) and ($4::text is null or job_id <> $4)"
             " and ($5::text is null or korning ->> 'produkt_id' = $5)"
-        )
+        ) + villkor
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                sql + " order by created_at desc limit $2", tenant_id, limit, status, utom, produkt_id
+                sql + " order by created_at desc limit $2", tenant_id, limit, status, utom, produkt_id, *args
             )
         return [_avkoda_jsonb(_row(r), "korning") for r in records]
 
@@ -4740,16 +4884,18 @@ class PostgresStorage:
         self, tenant_id: str, job_id: str, *, arbetsminne: bool = True
     ) -> dict[str, Any] | None:
         sql = self._KORNING_SQL if arbetsminne else self._KORNING_SQL_LATT
+        villkor, args = _omfang_korning(3)
         async with self._scoped(tenant_id) as conn:
-            record = await conn.fetchrow(sql + " and job_id = $2", tenant_id, job_id)
+            record = await conn.fetchrow(sql + " and job_id = $2" + villkor, tenant_id, job_id, *args)
         return _avkoda_jsonb(_row(record), "korning")
 
     async def get_korning_styrning(self, tenant_id: str, job_id: str) -> str | None:
+        villkor, args = _omfang_korning(3)
         async with self._scoped(tenant_id) as conn:
             return await conn.fetchval(
                 "select korning ->> 'styrning' from leads_job_ledger"
-                " where tenant_id = $1 and job_id = $2 and scope in ('batch', 'lista')",
-                tenant_id, job_id,
+                " where tenant_id = $1 and job_id = $2 and scope in ('batch', 'lista')" + villkor,
+                tenant_id, job_id, *args,
             )
 
     # -- Leadslistor (tillägget 'leadlists', migration 060) -----------------
@@ -5974,6 +6120,7 @@ class PostgresStorage:
 
     async def list_replies(self, tenant_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         limit = max(1, min(limit, 200))
+        villkor, args = _omfang_prospekt("p", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -5984,16 +6131,19 @@ class PostgresStorage:
                   join prospects p on p.id = t.prospect_id and p.tenant_id = m.tenant_id
                  where m.tenant_id = $1
                    and m.direction = 'inbound'
+                """ + villkor + """
                  order by m.sent_at desc nulls last
                  limit $2
                 """,
                 tenant_id,
                 limit,
+                *args,
             )
         return [_row(r) for r in records]
 
     async def list_skickade(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         limit = max(1, min(limit, 500))
+        villkor, args = _omfang_prospekt("p", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -6007,11 +6157,13 @@ class PostgresStorage:
                  where m.tenant_id = $1
                    and m.direction = 'outbound'
                    and m.sent_at is not null
+                """ + villkor + """
                  order by m.sent_at desc
                  limit $2
                 """,
                 tenant_id,
                 limit,
+                *args,
             )
         return [_row(r) for r in records]
 
@@ -6036,6 +6188,7 @@ class PostgresStorage:
     async def list_konversationer(self, tenant_id: str, thread_ids: list[str]) -> list[dict[str, Any]]:
         if not thread_ids:
             return []
+        villkor, args = _omfang_via_trad("m.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -6045,28 +6198,27 @@ class PostgresStorage:
                    and m.thread_id = any($2::uuid[])
                    and m.sent_at is not null
                    and m.kasserad_at is null
-                 order by m.thread_id, m.sent_at, m.created_at, m.id
-                """,
+                """ + villkor + " order by m.thread_id, m.sent_at, m.created_at, m.id",
                 tenant_id,
                 list(thread_ids),
+                *args,
             )
         return [_row(r) for r in records]
 
     async def list_outreach_messages(
         self, tenant_id: str, thread_id: str
     ) -> list[dict[str, Any]]:
+        villkor, args = _omfang_via_trad("outreach_messages.thread_id", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
-                """
-                select * from outreach_messages
-                where tenant_id = $1 and thread_id = $2
-                -- created_at (107), inte id: id är ett slumpmässigt uuid, och
-                -- "senaste meddelandet" var därför slumpen. Rader från före
-                -- 107 har samma created_at; sent_at ordnar dem.
-                order by created_at, sent_at nulls last, id
-                """,
+                "select * from outreach_messages where tenant_id = $1 and thread_id = $2" + villkor
+                # created_at (107), inte id: id är ett slumpmässigt uuid, och
+                # "senaste meddelandet" var därför slumpen. Rader från före
+                # 107 har samma created_at; sent_at ordnar dem.
+                + " order by created_at, sent_at nulls last, id",
                 tenant_id,
                 thread_id,
+                *args,
             )
         return [_avkoda_jsonb(_row(r), "mote_data") for r in records]
 
@@ -6280,6 +6432,7 @@ class PostgresStorage:
         return _row(record)
 
     async def list_review_queue(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        villkor, args = _omfang_prospekt("p", 3)
         async with self._scoped(tenant_id) as conn:
             records = await conn.fetch(
                 """
@@ -6303,6 +6456,7 @@ class PostgresStorage:
                   order by om.created_at desc, om.id desc limit 1
                 ) m on true
                 where q.tenant_id = $1 and q.status = 'awaiting_review'
+                """ + villkor + """
                 -- Nyaste utkastet först (Sebbe 2026-10-29). Förut kom de äldsta
                 -- först och gränsen klippte bort de nya, så att en ny körnings
                 -- utkast bara syntes under Körningar.
@@ -6311,6 +6465,7 @@ class PostgresStorage:
                 """,
                 tenant_id,
                 limit,
+                *args,
             )
         return [_row(r) for r in records]
 

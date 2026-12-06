@@ -1,0 +1,158 @@
+"""Migration 196: roller och insyn (planen P11, docs/plan-buddy/p11.md).
+
+Kör mot en riktig databas som webbens roll, och hoppas över utan
+WEB_DATABASE_URL och ADMIN_DATABASE_URL (samma mönster som
+test_invite_write_policies.py, vars varningar om falska avslag gäller här
+också: medlemmen flyttas uttryckligen till ägarens arbetsyta, och varje
+avslag har en positivkontroll bredvid sig).
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+
+import asyncpg
+import pytest
+
+WEB_URL = os.environ.get("WEB_DATABASE_URL", "")
+ADMIN_URL = os.environ.get("ADMIN_DATABASE_URL", "")
+
+pytestmark = pytest.mark.skipif(
+    not (WEB_URL and ADMIN_URL),
+    reason="Kräver WEB_DATABASE_URL (snajp_web) och ADMIN_DATABASE_URL (ägarroll).",
+)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def _agare(admin: asyncpg.Connection) -> tuple[str, str]:
+    row = await admin.fetchrow("select id, workspace_id from public.profiles where role = 'owner' limit 1")
+    if row is None:
+        pytest.skip("Kräver minst en ägare i databasen.")
+    return str(row["id"]), str(row["workspace_id"])
+
+
+async def _medlem(admin: asyncpg.Connection, workspace_id: str, roll: str) -> tuple[str, str]:
+    medlem_id = str(uuid.uuid4())
+    adress = f"kim-{medlem_id[:8]}@exempelbolaget.test"
+    await admin.execute(
+        "insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, jsonb_build_object('full_name', 'Kim Exempel'))",
+        medlem_id, adress,
+    )
+    await admin.execute(
+        "update public.profiles set workspace_id = $1, role = $3 where id = $2", workspace_id, medlem_id, roll
+    )
+    return medlem_id, adress
+
+
+async def _bort(admin: asyncpg.Connection, *ids: str) -> None:
+    for i in ids:
+        await admin.execute("delete from public.profiles where id = $1", i)
+        await admin.execute("delete from auth.users where id = $1", i)
+
+
+@pytest.mark.anyio
+async def test_admin_bjuder_in_men_ingen_bjuder_in_en_agare():
+    admin = await asyncpg.connect(ADMIN_URL)
+    web = await asyncpg.connect(WEB_URL)
+    medlem_id = None
+    try:
+        _, arbetsyta = await _agare(admin)
+        medlem_id, _ = await _medlem(admin, arbetsyta, "admin")
+        tx = web.transaction()
+        await tx.start()
+        try:
+            await web.execute("select set_config('app.user_id', $1, true)", medlem_id)
+            assert await web.fetchval("select public.current_workspace_id() = $1::uuid", arbetsyta)
+            await web.execute(
+                "insert into public.workspace_invites (email, workspace_id, role) values ($1, $2, 'saljare')",
+                f"ny-{uuid.uuid4().hex[:8]}@exempelbolaget.test", arbetsyta,
+            )
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await web.execute(
+                    "insert into public.workspace_invites (email, workspace_id, role) values ($1, $2, 'owner')",
+                    f"ny-{uuid.uuid4().hex[:8]}@exempelbolaget.test", arbetsyta,
+                )
+        finally:
+            await tx.rollback()
+    finally:
+        if medlem_id:
+            await _bort(admin, medlem_id)
+        await web.close()
+        await admin.close()
+
+
+@pytest.mark.anyio
+async def test_rollbytet_provas_i_databasen():
+    admin = await asyncpg.connect(ADMIN_URL)
+    web = await asyncpg.connect(WEB_URL)
+    ids: list[str] = []
+    try:
+        agare_id, arbetsyta = await _agare(admin)
+        saljare_id, _ = await _medlem(admin, arbetsyta, "saljare")
+        ids.append(saljare_id)
+        lasare_id, _ = await _medlem(admin, arbetsyta, "viewer")
+        ids.append(lasare_id)
+        tx = web.transaction()
+        await tx.start()
+        try:
+            # Säljaren hanterar inte teamet.
+            await web.execute("select set_config('app.user_id', $1, true)", saljare_id)
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'admin')", lasare_id) == "nekad"
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'admin')", saljare_id) == "nekad"
+
+            await web.execute("select set_config('app.user_id', $1, true)", agare_id)
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'owner')", lasare_id) == "okand_roll"
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'admin')", agare_id) == "sig_sjalv"
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'admin')", str(uuid.uuid4())) == "finns_inte"
+            assert await web.fetchval("select public.satt_medlemsroll($1, 'saljare')", lasare_id) == "ok"
+            # Positivkontrollen, i samma transaktion så att inget lämnas kvar.
+            assert await web.fetchval("select role from public.profiles where id = $1", lasare_id) == "saljare"
+        finally:
+            await tx.rollback()
+    finally:
+        await _bort(admin, *ids)
+        await web.close()
+        await admin.close()
+
+
+@pytest.mark.anyio
+async def test_insynen_lases_av_medlemmen_och_skrivs_av_den_som_hanterar_teamet():
+    admin = await asyncpg.connect(ADMIN_URL)
+    web = await asyncpg.connect(WEB_URL)
+    ids: list[str] = []
+    try:
+        agare_id, arbetsyta = await _agare(admin)
+        saljare_id, saljare_adress = await _medlem(admin, arbetsyta, "saljare")
+        ids.append(saljare_id)
+        annan_id, annan_adress = await _medlem(admin, arbetsyta, "saljare")
+        ids.append(annan_id)
+        tx = web.transaction()
+        await tx.start()
+        try:
+            await web.execute("select set_config('app.user_id', $1, true)", agare_id)
+            for adress in (saljare_adress, annan_adress):
+                await web.execute(
+                    "insert into public.medlemsinsyn (workspace_id, email, produkter, bara_tilldelade) values ($1, $2, $3, true)",
+                    arbetsyta, adress, [str(uuid.uuid4())],
+                )
+            await web.execute("select set_config('app.user_id', $1, true)", saljare_id)
+            # Den egna raden syns, den andras inte.
+            synliga = await web.fetch("select email from public.medlemsinsyn where workspace_id = $1", arbetsyta)
+            assert [r["email"] for r in synliga] == [saljare_adress]
+            # Säljaren skriver inte sin egen insyn. RLS ger noll rader, inte ett fel.
+            status = await web.execute(
+                "update public.medlemsinsyn set produkter = null where workspace_id = $1 and email = $2",
+                arbetsyta, saljare_adress,
+            )
+            assert status.endswith(" 0"), status
+        finally:
+            await tx.rollback()
+    finally:
+        await _bort(admin, *ids)
+        await web.close()
+        await admin.close()
