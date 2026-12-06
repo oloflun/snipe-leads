@@ -4,6 +4,7 @@ import { besoksgrans, type Atkomstsvar } from "@/lib/agentsajt-besok";
 import { skapaBokforingsBiljett } from "@/lib/bokforing/sso";
 import { resolveDashboardState } from "@/lib/data/dashboard";
 import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { supportatkomstKravs } from "@/lib/snajp/supportatkomst";
 import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
 
@@ -63,7 +64,7 @@ export async function GET(
       let besok: { v: true; t: number } | null = null;
       if (tenant.impersonerar) {
         const till = besoksgrans({
-          atkomst: await lasAtkomst(backend, tenant.apiKey),
+          atkomst: await lasAtkomst(backend, tenant),
           kravsWebb: supportatkomstKravs(),
           nu: Date.now()
         });
@@ -94,13 +95,17 @@ export async function GET(
 }
 
 /**
- * Kundens supportåtkomst ur backenden, med kundens egen nyckel. `null` när svaret
+ * Kundens supportåtkomst ur backenden, med kundens egen nyckel och användarens
+ * omfång (INV-SEC-021; ett kundbesök bär ägarens). `null` när svaret
  * inte går att läsa: besoksgrans ger då ingen biljett med tvånget på.
  */
-async function lasAtkomst(backend: string, nyckel: string): Promise<Atkomstsvar | null> {
+async function lasAtkomst(
+  backend: string,
+  tenant: Parameters<typeof omfangsrubriker>[0] & { apiKey: string }
+): Promise<Atkomstsvar | null> {
   try {
     const svar = await fetch(`${backend.replace(/\/$/, "")}/api/sakerhet/supportatkomst`, {
-      headers: { "X-API-Key": nyckel },
+      headers: { "X-API-Key": tenant.apiKey, ...omfangsrubriker(tenant) },
       cache: "no-store",
       signal: AbortSignal.timeout(5_000)
     });
