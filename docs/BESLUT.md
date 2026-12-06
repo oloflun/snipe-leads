@@ -7,6 +7,57 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-06 — P3 och P4 efter granskningen: orkestratörens beslut och agentens val
+
+En oberoende granskning av P3 och P4 hittade två saker som måste rättas och sex som också
+skulle rättas. Orkestratören beslutade; agenten byggde, test först, en commit per fynd.
+Det här ersätter tre av valen i avsnittet nedan (markerade där).
+
+**Orkestratörens beslut:**
+
+- **List-Unsubscribe bara på utskick till leadet** (M1). Sändaren läste förut mejltexten och
+  satte huvudena på varje mejl med en länk av fotens form, också plattformens egna mejl till
+  kunden. Nu bygger sändarens väg (`scheduler._behandla_post`, den enda som skickar till ett
+  lead) huvudena ur `publik_bas_url` och mottagarens kod; inget annat mejl får dem. Skäl: ett
+  one-click-klick i kundens provmejl eller i kopian av leadets svar hade avregistrerat leadet.
+- **Provmejlet och kopian bär en provlänk** (M1), `/a/prov`, en tvåspråkig sida som säger att
+  det är ett prov och aldrig avregistrerar. Skäl: samma som ovan, fast för länken i texten.
+- **Ett öppet ärende per kund och krav** (M2, granskarens A3) som räknar stopp och dygn, med
+  högst en händelse per dygn (S3), och som **stängs av sig självt** när kravet är uppfyllt.
+  Ersätter "ett ärende per kund, krav och dygn" och "stängs inte av sig självt" nedan. Skäl:
+  ett ärende per dygn fyllde adminlistan (gräns 200) och trängde ut kundernas felrapporter,
+  också ur den kodande agentens runda. Adminlistan och rundan läser därför kundernas
+  rapporter för sig.
+- **GET på `/api/avregistrera/<kod>` svarar 303 till sidan `/a/<kod>`** (S4). Ersätter "GET
+  svarar 405" nedan: en mottagare vars e-postprogram öppnar huvudets adress i webbläsaren ska
+  komma till sidan med knappen, inte till ett fel. Sidan avregistrerar fortfarande bara på
+  ett klick (POST).
+
+**Agentens val:**
+
+- **Räknarna bor i ärendets `lage`** (migration 180), ingen ny migration. Adminvyn visar dem
+  som `stopp` och döljer `lage` för stoppärenden.
+- **Ärendet stängs när beredskapen läses** (de uppfyllda kraven, testläget när kunden inte
+  längre är i det) **och när ett utskick går ut** (kraven det passerade). En negativ cache per
+  kund i tio minuter gör att en beredskapsläsning utan öppna ärenden inte kostar en
+  listläsning varje gång.
+- **Ett ärende som är ute i main eller kundgodkänt räknas inte upp**: ett nytt öppnas.
+- **Testläget blir ett ärende, som beslutet nedan säger** (S1): i sändaren, i Godkänn och
+  skicka och på API:ts sju utskicksvägar (`testlage.sparr_utskick`, samma 403 plus anmälan).
+  Beslutet behölls i stället för att strykas: en testkund som försöker skicka är en kund som
+  kanske vill starta provperioden, och det är just den signalen Snajp vill ha. Ett utkast
+  skrivet före lyftet är inget krav och blir inget ärende.
+- **Köläggningen och utskicken i mängd anmäler också** (S2), så att en kund på autopilot utan
+  mejlval inte fastnar osedd.
+- **Fråga Snajp lägger en osänd fråga i Hjälprutans fält** (A4: planen säger "med sidans
+  nyckel"). Frågan nämner kraven med beredskapens egna rubriker; sidan följer redan med
+  rutan. Den skickas inte av sig själv: knappen skickar fortfarande inga uppgifter
+  (INV-HJALP-001/002), och kunden ser vad som går till Snajp innan det går.
+- **Den engelska raden bär `?l=en`** (S5), så att sidan den leder till är engelsk oavsett
+  webbläsarens språk. Server-åtgärden bär språket vidare till kvittot.
+- **`PUBLIC_BASE_URL` ska vara en ren origin**; `scripts/publik_bas_url.py` vägrar annat och
+  `DEPLOY.md` säger varför (regel 2 godtar bara länken på den värden).
+
 ## 2026-12-06 — P3 och P4: agentens val (avregistreringen och kundens hinder)
 
 Planen 2026-12-04 (P3 och P4) bestämde vad som byggs. De här valen gjorde agenten där
@@ -20,7 +71,8 @@ planen inte sa något; stegspecen står i `docs/plan-buddy/p3.md` och `p4.md`.
 - **Den korta länken känns igen på formen**, inte på ordet avregistrera: värden, `/a/` och en
   kod (16 tecken base32 eller en äldre på 32 hex), skiftlägeskänsligt och inget mer i
   sökvägen. Gamla länkar godtas som förut.
-- **Ett klick utan bekräftelse finns bara som POST** (RFC 8058). GET svarar 405 och sidan
+- **Ett klick utan bekräftelse finns bara som POST** (RFC 8058). GET svarar 405 (*ersatt
+  samma dag: GET svarar 303 till sidan, se avsnittet ovan*) och sidan
   behåller knappen: e-postskydd följer länkar i mejl. En okänd kod får samma 200 som en känd,
   så att adressen inte går att pröva.
 - **Huvudena byggs ur textdelens länk**, så att ett mejl utan fot (supportsvar, notiser)
@@ -35,7 +87,8 @@ planen inte sa något; stegspecen står i `docs/plan-buddy/p3.md` och `p4.md`.
   att en post som köas om varje minut inte fyller ärendet med händelser. Ett nekat
   Godkänn och skicka räknar upp per klick, eftersom köposten inte skrivs där.
 - **Inget mejl till Snajp per ärende**; listan Stoppade utskick räcker. Ärendet stängs inte av
-  sig självt när kunden åtgärdat kravet.
+  sig självt när kunden åtgärdat kravet (*ersatt samma dag: ett ärende per kund och krav som
+  stängs av sig självt, se avsnittet ovan*).
 - **Adminen stänger ärendet utan meddelande** (som en demoförfrågan): ingen kund läser det,
   och ingen kodande agent tar det.
 - **Alla krav i `SPARR_KRAV` blir ärenden, också testläget**, som planen säger.

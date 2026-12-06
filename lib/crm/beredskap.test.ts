@@ -12,6 +12,7 @@ import {
   beredskapForKo,
   beredskapStart,
   beredskapSvar,
+  fragaOmKrav,
   komIgangKrav,
   kravHref,
   kravUrDetalj,
@@ -411,7 +412,46 @@ test("felraden har Fråga Snajp bredvid Åtgärda, och knappen öppnar Hjälprut
   const ram = las("components/crm/app/CrmRam.tsx");
   assert.match(ram, /<HjalpOppnare varde=\{hjalp \? oppnaHjalp : null\}>/);
   const oppnare = las("components/crm/app/HjalpOppnare.tsx");
-  assert.match(oppnare, /createContext<\(\(\) => void\) \| null>\(null\)/);
+  assert.match(oppnare, /createContext<\(\(utkast\?: string\) => void\) \| null>\(null\)/);
   // Knappen skickar inga uppgifter: rutan går som förut genom hjälpens egna vägar (INV-HJALP-001/002).
   assert.doesNotMatch(oppnare, /fetch\(/);
+});
+
+// ---------------------------------------------------------------------------
+// Fråga Snajp öppnar rutan med kravet (granskningen 2026-12-06, A4)
+// ---------------------------------------------------------------------------
+
+test("kravlänken bär kravets rubrik när svaret har den, och felsvaret läser den", () => {
+  const medRubrik: Kravsvar = { ...mejlval, rubrik: L("Hur ni skickar mejl") };
+  assert.deepEqual(kravlank(medRubrik, "/dashboard", ["leads"], true)?.rubrik, L("Hur ni skickar mejl"));
+  assert.deepEqual(kravlank(medRubrik, "/dashboard", ["leads"], false)?.rubrik, L("Hur ni skickar mejl"));
+  assert.equal(kravlank(mejlval, "/dashboard", ["leads"], true)?.rubrik, undefined);
+  const detail = { krav: { ...mejlval, rubrik: L("Hur ni skickar mejl") } };
+  assert.deepEqual(kravUrDetalj(detail)?.rubrik, L("Hur ni skickar mejl"));
+  assert.equal(kravUrDetalj({ krav: { ...mejlval, rubrik: "text" } })?.rubrik, undefined);
+});
+
+test("frågan till Snajp nämner kraven med deras rubriker, på båda språken, och står osänd i fältet", () => {
+  const a = kravlank({ ...mejlval, rubrik: { sv: "Hur ni skickar mejl", en: "How you send email" } }, "/dashboard", ["leads"], true)!;
+  const b = kravlank({ nyckel: "fot", atgardas_av: "snajp", atgard: null, rubrik: { sv: "Den lagstadgade foten", en: "The legal footer" } }, "/dashboard", ["leads"], true)!;
+  const fraga = fragaOmKrav([a, b]);
+  assert.match(fraga.sv, /"Hur ni skickar mejl", "Den lagstadgade foten"/);
+  assert.match(fraga.en, /"How you send email", "The legal footer"/);
+  assert.doesNotMatch(fraga.en, /[åäöÅÄÖ]/);
+  // Utan rubrik: en allmän fråga, aldrig en tom ruta eller kravets interna nyckel.
+  const allman = fragaOmKrav([{ nyckel: "mejlval", etikett: L("x"), href: null, not: null }]);
+  assert.ok(allman.sv.length > 10 && !allman.sv.includes("mejlval"));
+  const las = (v: string) => readFileSync(new URL(`../../${v}`, import.meta.url), "utf8");
+  // Knappen ger rutan frågan, ramen ger den till rutan, rutan lägger den i fältet utan att skicka.
+  assert.match(las("components/crm/app/Kravlankar.tsx"), /onClick=\{\(\) => oppnaHjalp\(text\(fragaOmKrav\(lankar\)\)\)\}/);
+  const ram = las("components/crm/app/CrmRam.tsx");
+  assert.match(ram, /<HjalpRuta utkast=\{hjalpUtkast\} onStang=/);
+  // Ramen ger aldrig `start`: med `start` blir rutans kort lokala (förhandsvisningen), och samtalet tappas.
+  assert.doesNotMatch(ram, /<HjalpRuta[^>]*start=/);
+  const ruta = las("components/snajp/HjalpRuta.tsx");
+  assert.match(ruta, /hjalpUtkast=\{utkast\}/);
+  const chat = las("components/snajp/SupportChat.tsx");
+  const effekt = chat.slice(chat.indexOf("// Fråga Snajp i felraden"), chat.indexOf("// Fråga Snajp i felraden") + 500);
+  assert.match(effekt, /setInput\(\(nu\) => nu \|\| hjalpUtkast\)/);
+  assert.doesNotMatch(effekt, /send\(/);
 });

@@ -471,6 +471,12 @@ async def utskicksberedskap(
     krav.append(_krav("autopilot", uppfyllt=bool(ap.get("pa")), stoppar=None, galler=galler(None, True), lage=_autopilottext(ap)))
 
     redo = not any(k["stoppar"] == ALLA for k in krav)
+    # Kundens öppna ärenden om stoppade utskick för krav som nu är uppfyllda stängs
+    # (P4, granskningen 2026-12-06 A3). Testläget står bara med när det gäller.
+    from . import stoppat_utskick
+
+    uppfyllda = [k["nyckel"] for k in krav if k["uppfyllt"]] + ([] if i_testlage else ["testlage"])
+    await stoppat_utskick.stang_uppfyllda(storage, tenant_id, uppfyllda)
     return {"redo": redo, "krav": krav}
 
 

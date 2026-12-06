@@ -391,6 +391,13 @@ blockerat varje kallmejl. Värdet ska peka på **Next-appen** (webben), inte på
 API:t: det är webben som renderar `/avregistrera/<token>`. I `development`:
 `https://web-development-6c85.up.railway.app`.
 
+**En ren origin, inget annat (sedan P3, 2026-12-06).** Foten skriver den korta
+länken `<PUBLIC_BASE_URL>/a/<kod>`, regel 2 i send_guard godtar bara den värden,
+och `List-Unsubscribe` byggs av samma adress. Värdet ska därför vara
+`https://<värd>` utan sökväg, fråga eller ankare: med `https://x.se/app`
+stoppar regel 2 varje kallmejl. `scripts/publik_bas_url.py` vägrar en sådan
+adress och varnar när den som står i Railway är en.
+
 ## Kundernas avsändare: `SNAJP_AVSANDARDOMAN` (P2, 2026-12-05) ▸ Anton
 
 Sedan P2 går ett leadsmejl aldrig från plattformens adress (INV-AVS-001). Varje kund

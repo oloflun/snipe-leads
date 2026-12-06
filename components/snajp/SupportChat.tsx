@@ -266,6 +266,8 @@ export type SupportChatProps = {
   renderHjalpKort?: (id: string) => React.ReactNode;
   /** Bara i hjalpMode: en fråga som skickas vid monteringen. */
   hjalpStartFraga?: string;
+  /** Bara i hjalpMode: en fråga som står osänd i fältet (Fråga Snajp i felraden). */
+  hjalpUtkast?: string;
   /** Bara i hjalpMode: rutans genvägar ovanför fältet när samtalet har innehåll. */
   hjalpVerktyg?: React.ReactNode;
 };
@@ -422,6 +424,7 @@ export function SupportChat({
   hjalpKort,
   renderHjalpKort,
   hjalpStartFraga,
+  hjalpUtkast,
   hjalpVerktyg
 }: SupportChatProps = {}) {
   // Demons varumärke och exempelfrågor gäller demon. På en kunds supportsida är
@@ -1053,6 +1056,13 @@ export function SupportChat({
     startFragaSkickadRef.current = true;
     void send(hjalpStartFraga);
   }, [hjalpMode, hjalpStartFraga, send]);
+
+  // Fråga Snajp i felraden: frågan om kravet står i fältet men skickas inte. Kunden
+  // skickar den själv, eller skriver om den; det kunden redan skrivit skrivs inte över.
+  useEffect(() => {
+    if (!hjalpMode || !hjalpUtkast) return;
+    setInput((nu) => nu || hjalpUtkast);
+  }, [hjalpMode, hjalpUtkast]);
 
   const onFile = useCallback(async (file: File | undefined) => {
     if (!file) {

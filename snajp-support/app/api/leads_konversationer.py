@@ -381,7 +381,7 @@ async def spara_utkast(
     return {"message_id": str(meddelande["id"]), "handlingar": konversation.handlingspastaenden(payload.brodtext)}
 
 
-@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka(
     request: Request, thread_id: str, payload: SkickaRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:

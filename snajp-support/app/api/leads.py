@@ -2411,7 +2411,7 @@ async def _skriv_korningens_utkast(request: Request, job_id: str, tenant: dict) 
     return {"count": len(jobs), "jobs": jobs}
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_korningens_utkast(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2430,7 +2430,7 @@ async def skicka_korningens_utkast(
     )
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr_utskick)])
 async def starta_korningens_utskick(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2607,6 +2607,14 @@ async def kraev_redo_att_skicka(storage: Any, tenant: dict) -> None:
     stopp = next((k for k in svar["krav"] if k["stoppar"] == ALLA and k["nyckel"] != "testlage"), None)
     if stopp is None:
         return
+    # Utskicket i mängd når aldrig sändaren, så stoppet når Snajp härifrån
+    # (P4, granskningen 2026-12-06 S2). Kastar aldrig.
+    from ..leads import stoppat_utskick
+    from ..leads.beredskap import SPARR_KRAV
+
+    par = next((p for p in SPARR_KRAV if p.krav == stopp["nyckel"]), None)
+    if par is not None:
+        await stoppat_utskick.anmal(storage, tenant["tenant_id"], par.regel, par.orsak, now=datetime.now(timezone.utc))
     raise HTTPException(
         status_code=409,
         detail={
@@ -2697,7 +2705,7 @@ def _besked(utfall: str, skal: str | None, skal_en: str | None, med_skal: tuple[
     return sv, en
 
 
-@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr_utskick)])
 async def approve_queue_item(
     request: Request, item_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2793,7 +2801,7 @@ async def tillbaka_till_iris(
     return {"count": len(prospekt), "jobs": []}
 
 
-@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Skicka nu ur kön (Anton 2026-10-10): det vanliga flödet går via kön och
     sändfönstret, men ur kön kan en människa välja att skicka direkt, även

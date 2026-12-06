@@ -9,14 +9,17 @@ import { createContext, useContext, type ReactNode } from "react";
  * bara när det finns en ruta att öppna.
  *
  * Bara öppningen: rutan själv går som förut genom hjälpens egna vägar, med identiteten ur
- * sessionen (INV-HJALP-001/002). Knappen skickar inga uppgifter.
+ * sessionen (INV-HJALP-001/002). Knappen skickar inga uppgifter. `utkast` är en fråga
+ * som står osänd i rutans fält (Fråga Snajp: kravet med beredskapens rubrik,
+ * lib/crm/beredskap.ts `fragaOmKrav`; granskningen 2026-12-06, A4). Kunden skickar den
+ * själv, eller skriver om den.
  */
-const Oppnare = createContext<(() => void) | null>(null);
+const Oppnare = createContext<((utkast?: string) => void) | null>(null);
 
-export function HjalpOppnare({ varde, children }: Readonly<{ varde: (() => void) | null; children: ReactNode }>) {
+export function HjalpOppnare({ varde, children }: Readonly<{ varde: ((utkast?: string) => void) | null; children: ReactNode }>) {
   return <Oppnare.Provider value={varde}>{children}</Oppnare.Provider>;
 }
 
-export function useHjalpOppnare(): (() => void) | null {
+export function useHjalpOppnare(): ((utkast?: string) => void) | null {
   return useContext(Oppnare);
 }

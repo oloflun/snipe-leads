@@ -589,7 +589,9 @@ async def _anmal_stopp(
     if par is None:
         return {}
     marke = stoppat_utskick.markning(now, par.krav)
-    if (item.get("gate_checks") or {}).get("stopp_anmalt") != marke:
+    # _grindar och inte item["gate_checks"]: Postgres ger jsonb som text, och en
+    # anropare med en rad direkt ur kön hade fått AttributeError (granskningen 2026-12-06).
+    if _grindar(item).get("stopp_anmalt") != marke:
         await stoppat_utskick.anmal(storage, tenant_id, regel, orsak, now=now)
     return {"stopp_anmalt": marke}
 
@@ -877,6 +879,9 @@ async def _behandla_post(
         hall = await testlage.halls_vid_sandning(storage, tenant_id, message=message, godkant=godkant)
         if hall is not None:
             regel, skal, skal_en = hall
+            # Testläget är ett krav i SPARR_KRAV och når Snajp (granskningen
+            # 2026-12-06, S1); ett utkast från före lyftet är inget krav.
+            anmalt = await _anmal_stopp(storage, tenant_id, item, regel, None, now)
             await storage.update_send_queue_status(
                 tenant_id, item["id"], status="awaiting_review",
                 gate_checks={
@@ -884,6 +889,7 @@ async def _behandla_post(
                     "send_guard_regel": regel,
                     "send_guard_skal": skal,
                     "send_guard_skal_en": skal_en,
+                    **anmalt,
                 },
             )
             logger.info("Utkast %s hålls av testläget (%s).", item.get("id"), regel)
@@ -1121,6 +1127,12 @@ async def _behandla_post(
             tradning = tradningsheaders(await storage.list_outreach_messages(tenant_id, item["thread_id"]))
             if tradning:
                 extra["headers"] = tradning
+            # List-Unsubscribe (RFC 8058, P3) bara här, där mottagaren är
+            # leadet: ur den publika adressen och koden för samma mottagare,
+            # aldrig ur mejlets text (granskningen 2026-12-06, M1).
+            avregistrering = await _avregistreringshuvuden(storage, tenant_id, svarsadress.mottagare(thread))
+            if avregistrering:
+                extra["headers"] = {**(extra.get("headers") or {}), **avregistrering}
         # Mötets bekräftelse bär kalenderfilen (planen 2026-12-04, del E steg
         # 10). Bekräftelsen prövas igen precis före utskicket: håller den inte
         # (tiden har passerat, mötet är avbokat) går mejlet till granskning i
@@ -1219,6 +1231,15 @@ async def _behandla_post(
             tenant_id, message["id"], now, avsandare=avsandaren.sparas(leverantorens_id)
         )
         await satt_status(status="sent", gate_checks={"decision": decision.reason}, behall_sandfel=False)
+        # Ett utskick som gått ut visar att kraven som stoppar alla utskick är
+        # uppfyllda (och policylänken vid en personlig adress): kundens öppna
+        # ärenden om stoppade utskick för dem stängs (P4, granskningen 2026-12-06 A3).
+        from . import stoppat_utskick
+
+        await stoppat_utskick.stang_uppfyllda(
+            storage, tenant_id,
+            [k for k in stoppat_utskick.STOPPKRAV if k != "policylank" or _ar_personlig(svarsadress.mottagare(thread))],
+        )
         # Våra tidsförslag sparas och en bekräftelse gör mötet bekräftat först
         # när mejlet gått ut (del E steg 7 och 8). Kastar aldrig.
         if moten.ar_motesutskick(message):
@@ -1270,6 +1291,26 @@ async def _behandla_post(
     await satt_status(status="queued", gate_checks={"decision": decision.reason}
     )
     return "requeued"
+
+
+async def _avregistreringshuvuden(storage: Storage, tenant_id: str, mottagare: str) -> dict[str, str]:
+    """List-Unsubscribe för ett utskick till leadet: den publika adressen och
+    avregistreringskoden för mottagaren (idempotent per kund och adress, samma
+    kod som fotens länk när foten byggdes för samma adress). Inga huvuden utan
+    adress eller när koden inte går att läsa: foten bär länken ändå, och ett
+    huvud får aldrig stoppa utskicket."""
+    from ..config import get_settings
+    from .send_provider import avregistreringshuvuden
+
+    bas = get_settings().publik_bas_url
+    if not bas or "@" not in (mottagare or ""):
+        return {}
+    try:
+        kod = await storage.avregistreringstoken(tenant_id, email=mottagare)
+    except Exception:  # noqa: BLE001 — huvudet är ett tillägg till fotens länk
+        logger.warning("Avregistreringskoden gick inte att läsa för %s; utskicket går utan List-Unsubscribe.", tenant_id)
+        return {}
+    return avregistreringshuvuden(bas, kod)
 
 
 async def avbryt_utskick_for_prospekt(storage: Storage, tenant_id: str, prospect_id: str) -> int:
@@ -1404,9 +1445,20 @@ async def skicka_godkant(
 
     En kund i testläge får 403 `testlage` (app/testlage.py) innan något läses
     eller skrivs: varje Godkänn och skicka, enskilt eller i mängd, går hit."""
+    from fastapi import HTTPException
+
     from .. import testlage
 
-    await testlage.kraev_ej_testlage(storage, tenant_id)
+    try:
+        await testlage.kraev_ej_testlage(storage, tenant_id)
+    except HTTPException as fel:
+        # Testläget når Snajp som ett ärende (granskningen 2026-12-06, S1). Per
+        # klick, som de andra nekade godkännandena: köposten skrivs inte här.
+        if fel.status_code == 403:
+            from . import stoppat_utskick
+
+            await stoppat_utskick.anmal(storage, tenant_id, testlage.REGEL, None, now=now)
+        raise
     # Hela läs-godkänn-skicka under postens sändlås: ett dubbelklick hade
     # annars läst 'awaiting_review', väntat ut det första anropet och sedan
     # skrivit tillbaka 'queued' över 'sent'.

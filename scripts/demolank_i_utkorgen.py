@@ -70,7 +70,7 @@ signatur = _ladda("signatur")
 
 #: Avregistreringslänken i en fot: värden, `/a/<kod>` (16 tecken base32, P3) eller den
 #: äldre `/avregistrera/<kod>` (32 hex), och inget mer i sökvägen. Samma form som
-#: snajp-support/app/leads/send_provider.py:_AVREGISTRERINGSLANK.
+#: snajp-support/app/leads/utskicksfot.py:_KODLANK.
 _AVREGISTRERINGSLANK = re.compile(
     r"(?P<origin>https?://[^\s/]+)/(?:a|avregistrera)/(?:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])"
 )

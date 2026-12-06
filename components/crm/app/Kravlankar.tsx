@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { useHjalpOppnare } from "@/components/crm/app/HjalpOppnare";
-import { kravlank, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
+import { fragaOmKrav, kravlank, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
 import { farValjaMejlvag } from "@/lib/crm/mejl";
 import { useLocale } from "@/lib/i18n";
 
@@ -32,8 +32,9 @@ export function useKravlank(bas: string): (krav: Kravsvar | null | undefined) =>
  * beskedet när ingen länk hjälper. Står under skälen i felraden på varje väg som
  * godkänner och skickar: leadslistan, utkasten, körningen, kampanjen och
  * konversationen (granskningen av P1, 2026-12-05). En per krav
- * (`unikaKravlankar`). Sist Fråga Snajp (P4), som öppnar Hjälprutan där den finns;
- * Snajp har då redan fått stoppet som ett ärende (snajp-support/app/leads/stoppat_utskick.py).
+ * (`unikaKravlankar`). Sist Fråga Snajp (P4), som öppnar Hjälprutan där den finns, med en
+ * osänd fråga om kraven i fältet (`fragaOmKrav`); Snajp har då redan fått stoppet som ett
+ * ärende (snajp-support/app/leads/stoppat_utskick.py).
  */
 export function Kravlankar({ lankar }: Readonly<{ lankar?: readonly Kravlank[] | null }>) {
   const { text } = useLocale();
@@ -50,7 +51,7 @@ export function Kravlankar({ lankar }: Readonly<{ lankar?: readonly Kravlank[] |
           </span>
         ) : null
       )}
-      {oppnaHjalp ? <Button size="sm" variant="ghost" label={text({ sv: "Fråga Snajp", en: "Ask Snajp" })} onClick={oppnaHjalp} /> : null}
+      {oppnaHjalp ? <Button size="sm" variant="ghost" label={text({ sv: "Fråga Snajp", en: "Ask Snajp" })} onClick={() => oppnaHjalp(text(fragaOmKrav(lankar)))} /> : null}
     </span>
   );
 }

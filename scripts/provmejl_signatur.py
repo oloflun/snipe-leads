@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,6 +78,19 @@ Snajp är personuppgiftsansvarig för dina uppgifter. Du har rätt att invända 
 Hur Snajp behandlar personuppgifter: https://www.snajp.se/integritetspolicy
 
 Vill du inte få fler mejl från oss: https://web-production-1fe2c.up.railway.app/avregistrera/00000000000000000000000000000000"""
+
+#: Fotens avregistreringslänk på Snajps publika adress: den korta `/a/<kod>` (P3, med
+#: språket `?l=en` på engelska) eller den gamla `/avregistrera/<kod>`. Granskningen
+#: 2026-12-06 (S6): kontrollen letade bara efter den gamla och avbröt varje körning efter P3.
+_REN_AVREGISTRERING = re.compile(
+    r"https://www\.snajp\.se/(?:a|avregistrera)/(?:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])"
+)
+
+
+def ren_avregistreringsadress(text: str) -> bool:
+    """Bär texten en avregistreringslänk på www.snajp.se (och inte på Railway-adressen)?"""
+    return bool(_REN_AVREGISTRERING.search(text or ""))
+
 
 #: Det som läses ur Railway när provet ska skickas. Bara namn, aldrig värden, skrivs ut.
 SANDVARIABLER = ("RESEND_API_KEY", "EMAIL_PROVIDER", "SMTP_FROM", "SMTP_FROM_NAME")
@@ -134,7 +148,7 @@ async def kor(till: str, skicka: bool) -> int:
         "en signatur, den nya": text.count("Sebastian Bergman") == 1 and "Grundare & VD" in text,
         "gamla titeln och adressen borta": "Snajp Support |" not in text and "snajpsupport@gmail.com" not in text,
         "ingen Railway-adress": "railway.app" not in text,
-        "ren avregistreringsadress": "https://www.snajp.se/avregistrera/" in text,
+        "ren avregistreringsadress": ren_avregistreringsadress(text),
         "kort GDPR-fot": "Ändamålet är att" not in text and "personuppgiftsansvarig" in text,
     }
     html = bygg_html(text, normalisera(SIGNATUR))

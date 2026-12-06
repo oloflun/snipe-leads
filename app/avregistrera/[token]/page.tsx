@@ -5,7 +5,8 @@ import { losIn } from "@/lib/avregistrering";
 import { Avregistrering } from "./Avregistrering";
 
 export const metadata: Metadata = {
-  title: "Avregistrera dig från utskick",
+  // Båda språken: den gamla adressen bär inget språk (granskningen 2026-12-06, småsak).
+  title: "Avregistrera dig / Unsubscribe",
   // Länken ligger i ett mejl till en namngiven person. Den ska inte hamna i
   // ett sökindex, och en sökmotor som följer den hade dessutom kunnat råka
   // utlösa avregistreringen om den varit ett GET-anrop — se nedan.

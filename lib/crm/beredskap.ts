@@ -88,10 +88,13 @@ export function kravHref(krav: Pick<Krav, "atgard" | "atgardas_av">, bas: string
  * godkänner och skickar bär det: enskilt, i mängd, Skicka nu, körningens och kampanjens
  * utskick och konversationens svar.
  */
-export type Kravsvar = Pick<Krav, "nyckel" | "atgard" | "atgardas_av">;
+export type Kravsvar = Pick<Krav, "nyckel" | "atgard" | "atgardas_av"> & { rubrik?: Localized };
 
-/** Det ytan visar för ett krav: en länk till fältet, eller ett besked när ingen länk hjälper. */
-export type Kravlank = { nyckel: string; etikett: Localized; href: string | null; not: Localized | null };
+/**
+ * Det ytan visar för ett krav: en länk till fältet, eller ett besked när ingen länk hjälper.
+ * `rubrik` (kravets namn ur beredskapen) när svaret bar den: Fråga Snajp nämner kravet med den.
+ */
+export type Kravlank = { nyckel: string; etikett: Localized; href: string | null; not: Localized | null; rubrik?: Localized };
 
 /**
  * Beskedet till den som inte får åtgärda ett krav som bara ägaren åtgärdar (tillägg A
@@ -124,10 +127,32 @@ const adminnot = (nyckel: string): Localized => (nyckel === "mejlval" ? ADMIN_VA
 export function kravlank(krav: Kravsvar | null | undefined, bas: string, produkter: readonly string[], farValja: boolean): Kravlank | null {
   if (!krav) return null;
   const etikett = krav.atgard?.etikett ?? { sv: "", en: "" };
-  if (krav.atgardas_av === "agare" && !farValja) return { nyckel: krav.nyckel, etikett, href: null, not: adminnot(krav.nyckel) };
-  if (krav.atgardas_av === "snajp") return { nyckel: krav.nyckel, etikett, href: null, not: SNAJP_ORDNAR };
+  const rubrik = krav.rubrik ? { rubrik: krav.rubrik } : {};
+  if (krav.atgardas_av === "agare" && !farValja) return { nyckel: krav.nyckel, etikett, href: null, not: adminnot(krav.nyckel), ...rubrik };
+  if (krav.atgardas_av === "snajp") return { nyckel: krav.nyckel, etikett, href: null, not: SNAJP_ORDNAR, ...rubrik };
   const href = kravHref(krav, bas, produkter);
-  return href && krav.atgard ? { nyckel: krav.nyckel, etikett, href, not: null } : null;
+  return href && krav.atgard ? { nyckel: krav.nyckel, etikett, href, not: null, ...rubrik } : null;
+}
+
+/**
+ * Frågan som Fråga Snajp lägger i Hjälprutans fält, osänd (granskningen 2026-12-06, A4:
+ * planen säger att knappen öppnar rutan "med sidans nyckel"). Den nämner kraven med
+ * beredskapens egna rubriker; sidan följer redan med rutan (HjalpRuta: `sida`). Utan
+ * rubrik en allmän fråga, aldrig kravets interna nyckel.
+ */
+export function fragaOmKrav(lankar: readonly Kravlank[]): Localized {
+  const rubriker = lankar.map((l) => l.rubrik).filter((r): r is Localized => Boolean(r?.sv && r?.en));
+  if (!rubriker.length) {
+    return {
+      sv: "Ett utskick stoppades. Vad behöver jag göra för att det ska gå iväg?",
+      en: "An email was stopped. What do I need to do for it to go out?"
+    };
+  }
+  const lista = (sprak: "sv" | "en") => rubriker.map((r) => `"${r[sprak]}"`).join(", ");
+  return {
+    sv: `Ett utskick stoppades av ${rubriker.length > 1 ? "kraven" : "kravet"} ${lista("sv")}. Vad behöver jag göra?`,
+    en: `An email was stopped by the ${rubriker.length > 1 ? "requirements" : "requirement"} ${lista("en")}. What do I need to do?`
+  };
 }
 
 /** En länk per krav, i den ordning kraven kom: tjugo stopp av samma skäl ger en väg, inte tjugo. */
@@ -157,8 +182,11 @@ export function kravUrDetalj(detail: unknown): Kravsvar | null {
   if (typeof nyckel !== "string" || !nyckel) return null;
   const a = atgard && typeof atgard === "object" && !Array.isArray(atgard) ? (atgard as Kravatgard) : null;
   const giltig = a && typeof a.sektion === "string" && a.etikett && typeof a.etikett.sv === "string" && typeof a.etikett.en === "string";
+  const r = (k as { rubrik?: unknown }).rubrik;
+  const rubrik = r && typeof r === "object" && typeof (r as Localized).sv === "string" && typeof (r as Localized).en === "string" ? { rubrik: r as Localized } : {};
   return {
     nyckel,
+    ...rubrik,
     atgard: giltig ? { etikett: a.etikett, sektion: a.sektion, flik: typeof a.flik === "string" ? a.flik : null, ankare: typeof a.ankare === "string" ? a.ankare : null } : null,
     atgardas_av: atgardas_av === "agare" || atgardas_av === "snajp" ? atgardas_av : "kund"
   };

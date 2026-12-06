@@ -377,7 +377,12 @@ function Ram({
   const [palett, setPalett] = useState(false);
   const [hopfalld, setHopfalld] = useState(false);
   const [hjalpOppen, setHjalpOppen] = useState(false);
-  const oppnaHjalp = useCallback(() => setHjalpOppen(true), []);
+  // Fråga Snajp i felraden ger en osänd fråga om kravet (HjalpOppnare.tsx); Hjälp i menyn ingen.
+  const [hjalpUtkast, setHjalpUtkast] = useState<string | undefined>(undefined);
+  const oppnaHjalp = useCallback((utkast?: string) => {
+    setHjalpUtkast(typeof utkast === "string" && utkast ? utkast : undefined);
+    setHjalpOppen(true);
+  }, []);
   const [dialog, setDialog] = useState<Skaldialog>(null);
   // Rutan Välj hur ni skickar går före frågan om autopiloten (ValjMejlvag: onLage).
   const [mejlruta, setMejlruta] = useState<Mejlrutelage>("okand");
@@ -496,7 +501,7 @@ function Ram({
                             tema={temaNu}
                             valjTema={valjTema}
                             oppna={setDialog}
-                            oppnaHjalp={hjalp ? () => setHjalpOppen(true) : undefined}
+                            oppnaHjalp={hjalp ? () => oppnaHjalp() : undefined}
                             hjalpVantar={hjalpVantar}
                             bas={bas}
                             publikDemo={publikDemo}
@@ -611,7 +616,7 @@ function Ram({
               {publikDemo ? null : mejlruta === "stangd" ? <AutopilotForslag bas={bas} /> : null}
               {/* Rutan Välj hur ni skickar, för ägaren som inte valt än (tillägg A 2026-12-04). Aldrig i den publika demon. */}
               {publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}
-              {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
+              {hjalp && hjalpOppen ? <HjalpRuta utkast={hjalpUtkast} onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
             </HjalpOppnare>
             </TestlageKalla>

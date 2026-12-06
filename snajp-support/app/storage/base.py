@@ -3266,11 +3266,23 @@ class Storage(Protocol):
         anroparen innan bilden lämnas ut."""
         ...
 
+    async def rakna_upp_stopp(self, arende_id: str, *, dag: str) -> dict[str, Any] | None:
+        """Räknar ett stoppat utskick i ärendets räknare (`lage`, P4 efter
+        granskningen 2026-12-06): `stopp_antal` +1, `stopp_dygn` +1 när `dag`
+        (svensk kalenderdag, ISO) är ett nytt dygn, `stopp_idag` stoppen det
+        dygnet, `stopp_forst` och `stopp_senast`. I ETT steg, så att samtidiga
+        anrop räknas rätt. None när ärendet saknas eller är stängt. Returnerar
+        räknarna; `stopp_idag == 1` betyder att dygnet är nytt."""
+        ...
+
     async def list_plattformsarenden(
-        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
+        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200,
+        kalla: str | None = None, oppna: bool = False,
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så).
+        alla (bara adminvägen gör så). `kalla` ('kund' eller 'system') väljer
+        källan i frågan, så att systemets ärenden aldrig tränger ut kundernas
+        ur fönstret (granskningen 2026-12-06, M2); `oppna` utesluter stängda.
 
         SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
         plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.

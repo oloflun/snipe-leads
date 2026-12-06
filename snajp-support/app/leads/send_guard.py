@@ -256,6 +256,31 @@ _OPT_OUT_MONSTER = re.compile(
     re.IGNORECASE,
 )
 
+#: De två formerna var för sig: den med ordet (vilken värd som helst, som förut) och den
+#: korta, med värden fångad så att regel 2 kan kräva den publika adressens värd.
+_OPT_OUT_ORD = re.compile(r"https?://\S*(avregistrera|avanmal|unsubscribe|optout|opt-out)\S*", re.IGNORECASE)
+_OPT_OUT_KORT = re.compile(
+    r"https?://(?P<vard>[^\s/]+)/a/(?-i:[a-z2-7]{16}|[0-9a-f]{32})(?![A-Za-z0-9/])", re.IGNORECASE
+)
+
+
+def har_avregistreringslank(text: str, bas_url: str | None = None) -> bool:
+    """Bär texten en avregistreringslänk? Den korta formen `/a/<kod>` godtas bara på
+    den publika adressens värd (`publik_bas_url`, granskningen 2026-12-06): formen
+    ensam släppte igenom vilken länk som helst, till exempel en artikel på
+    `medium.com/a/<16 bokstäver>`. Utan `bas_url` läses inställningen; är den tom
+    finns ingen värd att jämföra med och formen räcker, som förut."""
+    if _OPT_OUT_ORD.search(text or ""):
+        return True
+    if bas_url is None:
+        from ..config import get_settings
+
+        bas_url = get_settings().publik_bas_url
+    from urllib.parse import urlsplit
+
+    var = urlsplit(str(bas_url or "").strip()).netloc.lower()
+    return any(not var or m.group("vard").lower() == var for m in _OPT_OUT_KORT.finditer(text or ""))
+
 #: Länken till avsändarens integritetspolicy. Två sätt att träffa: ett
 #: policyord i själva URL:en (integritetspolicy, privacy, …), eller ordet
 #: "personuppgift" på SAMMA rad som en länk — det senare för kunder vars
@@ -294,7 +319,7 @@ def _regel_2_avregistrering(*, avsandare, utskick, historik, nu) -> GuardBeslut 
     obligatoriska LÄNKAR i varje mejl; en tenant utan `policy_url` i
     kundregistret (migration 073) får sitt utskick blockerat här, med besked.
     """
-    if not _OPT_OUT_MONSTER.search(utskick.brodtext):
+    if not har_avregistreringslank(utskick.brodtext):
         return GuardBeslut(
             BLOCKERA,
             "2_avregistrering",

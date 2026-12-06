@@ -15,7 +15,7 @@
  * inte att öppna utan kunden: backenden har ingen adminväg som hämtar ett ärende
  * över alla kunder, bara antalet per kund (`GET /api/admin/tenants`, `escalated`).
  */
-import { passarFilter, sorteraArenden, type Arendestatus, type Filter } from "../admin/plattformsarenden.ts";
+import { passarFilter, sorteraArenden, type Arendestatus, type Filter, type Stoppvy } from "../admin/plattformsarenden.ts";
 
 /** Parametern i mejlet om en ny felrapport eller demoförfrågan: `/admin?felrapport=<id>`. */
 export const FELRAPPORT_PARAM = "felrapport";
@@ -49,12 +49,22 @@ export function delaArenden<T extends { demoforfragan?: boolean; stoppat_utskick
 }
 
 /**
- * Kravet och dagen ur ett stoppat utskicks rad (`gjorde`, byggd av
- * stoppat_utskick._gjorde). Bara det: ärendet bär aldrig mottagaren eller texten.
+ * Raden för ett stoppat utskick: kravet, dess rubrik och räknarna ur backendens `stopp`
+ * (snajp-support/app/leads/stoppat_utskick.py: stoppvy). Rubriken kommer ur beredskapens
+ * egna rubriker, inte ur en kopia här (granskningen 2026-12-06). Ett äldre ärende (ett per
+ * dygn, före rättningen) saknar räknarna: kravet och dagen läses då ur `gjorde`. Ärendet
+ * bär aldrig mottagaren eller texten.
  */
-export function stoppetsKrav(gjorde: string): { krav: string | null; dag: string | null } {
-  const m = /kravet ([a-z_]+) \((\d{4}-\d{2}-\d{2})\)/.exec(gjorde);
-  return m ? { krav: m[1], dag: m[2] } : { krav: null, dag: null };
+export function stoppetsRad(x: { gjorde: string; stopp?: Stoppvy | null }): {
+  krav: string | null;
+  rubrik: { sv: string; en: string } | null;
+  antal: number;
+  dygn: number;
+  senast: string | null;
+} {
+  if (x.stopp) return { krav: x.stopp.krav, rubrik: x.stopp.rubrik, antal: x.stopp.antal, dygn: x.stopp.dygn, senast: x.stopp.senast };
+  const m = /kravet ([a-z_]+)(?: \((\d{4}-\d{2}-\d{2})\))?\./.exec(x.gjorde);
+  return { krav: m ? m[1] : null, rubrik: null, antal: 1, dygn: 1, senast: m?.[2] ?? null };
 }
 
 /**

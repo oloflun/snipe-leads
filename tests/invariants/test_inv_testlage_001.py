@@ -11,7 +11,8 @@ gemensamma lagret för varje sändväg OCH i ändpunkten. Testet fäller på tv�
    genom en spärrad väg. En ny sändväg som inte frågar fäller här.
 2. **Ändpunkten.** Varje route som godkänner eller skickar (sökvägen slutar på
    approve, skicka, skicka-nu eller skicka-jobb) har `testlage.sparr` i sitt
-   beroendeträd.
+   beroendeträd, eller `testlage.sparr_utskick`: samma spärr, som också anmäler
+   det nekade utskicket till Snajp (P4, granskningen 2026-12-06 S1).
 """
 
 from __future__ import annotations
@@ -106,6 +107,10 @@ def _alla_routes() -> list:
     return ut
 
 
+#: Testlägets spärrar; `sparr_utskick` är `sparr` plus anmälan till Snajp.
+SPARRAR = {testlage.sparr, testlage.sparr_utskick}
+
+
 def test_varje_sandande_route_har_sparren():
     # Adminvägarna (master-nyckeln) skickar inget för en kunds räkning: flytten
     # till main är ett paket mellan miljöerna.
@@ -116,7 +121,7 @@ def test_varje_sandande_route_har_sparren():
     assert len(sandande) >= 8, [r.path for r in sandande]
     saknar = [
         r.path for r in sandande
-        if testlage.sparr not in _beroenden(r.dependant)
+        if not SPARRAR & set(_beroenden(r.dependant))
     ]
     assert not saknar, (
         "De här vägarna godkänner eller skickar utan testlägets spärr (INV-TESTLAGE-001): "
