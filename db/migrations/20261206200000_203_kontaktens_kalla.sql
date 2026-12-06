@@ -42,10 +42,14 @@ alter table public.prospects add column if not exists kontakt_profil_url text;
 -- foten (app/leads/utskicksfot.py: KALLOR), så att källan aldrig skrivs utan att
 -- den kan sägas.
 --
--- Checkarna läggs `not valid` och valideras sedan för sig: en vanlig `add
--- constraint … check` går igenom hela prospects under ACCESS EXCLUSIVE, medan
--- `validate constraint` bara tar SHARE UPDATE EXCLUSIVE (läsning och skrivning
--- går under tiden). Alla befintliga rader har null och klarar båda.
+-- Checkarna läggs `not valid` och valideras sedan för sig. Var för sig hade
+-- `add constraint` tagit ACCESS EXCLUSIVE bara ett ögonblick och `validate
+-- constraint` gått igenom raderna under SHARE UPDATE EXCLUSIVE. Men
+-- scripts/railway_migrate.py kör filen i en transaktion: `add column` och `add
+-- constraint` tar ACCESS EXCLUSIVE på prospects och håller det till commit, så
+-- genomgången går under det tabellåset (granskningen av samlat, småsak 7).
+-- Den är kort: kolumnerna är nya och null på varje rad. Formen står kvar så att
+-- satserna går att köra var för sig om tabellen växer.
 alter table public.prospects drop constraint if exists prospects_kontakt_kalla_check;
 alter table public.prospects add constraint prospects_kontakt_kalla_check
   check (kontakt_kalla is null or kontakt_kalla in ('kaspr')) not valid;

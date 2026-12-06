@@ -63,8 +63,9 @@ def test_gallringen_raderar_prospektet_hela_raden():
 
 def test_checkarna_laggs_utan_langt_las_och_valideras_sedan():
     """Granskningen 2026-12-06: `add constraint … check` validerar hela prospects under
-    ACCESS EXCLUSIVE. `not valid` följt av `validate constraint` håller bara det korta
-    låset när checken läggs."""
+    ACCESS EXCLUSIVE. `not valid` följt av `validate constraint` delar upp det, men i en
+    transaktion (railway_migrate.py kör filen i en) hålls tabellåset till commit ändå;
+    kommentaren i migrationen säger det (granskningen av samlat, småsak 7)."""
     sql = _sql().lower()
     for namn in re.findall(r"add constraint (\w+)", sql):
         lagg = re.search(rf"add constraint {namn}\s+check\s*\((.*?)\)\s*not valid;", sql, re.S)

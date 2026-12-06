@@ -44,8 +44,10 @@ alter table public.prospects add constraint prospects_handelser_lista
 alter table public.prospects drop constraint if exists prospects_handelser_utfall_objekt;
 alter table public.prospects add constraint prospects_handelser_utfall_objekt
   check (handelser_utfall is null or jsonb_typeof(handelser_utfall) = 'object') not valid;
--- Som 203: not valid och sedan validate, så att checkerna inte låser prospects
--- under hela genomgången. Kolumnerna är nya, alla rader har null.
+-- Som 203: not valid och sedan validate. Filen körs i en transaktion, så
+-- tabellåset (ACCESS EXCLUSIVE) från `add column` och `add constraint` gäller
+-- också under valideringen. Genomgången är kort: kolumnerna är nya, och alla
+-- rader har null.
 alter table public.prospects validate constraint prospects_handelser_lista;
 alter table public.prospects validate constraint prospects_handelser_utfall_objekt;
 
