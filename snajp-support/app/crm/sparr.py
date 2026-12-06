@@ -392,13 +392,23 @@ def _tolka(slag: str, varde: Any, falt_: str) -> str:
 async def _ur_listan(
     storage: Any, tenant_id: str, *, kanal: str, adress: str | None, nummer: str | None, nyckel: str | None,
 ) -> list[dict[str, Any]]:
-    sokta = {("epost", adress), ("doman", adress.rsplit("@", 1)[1] if adress else None),
-             ("telefon", nummer), ("orgnr", nyckel)}
+    sokta = {("epost", adress), ("telefon", nummer), ("orgnr", nyckel)}
     sokta = {(s, v) for s, v in sokta if v}
+    kanaler = list(_kanaler_som_galler(kanal))
     rader = await lagring._valj(storage, tenant_id, _TABELL, lika={"havd_at": None},
-                                bland={"varde": sorted({v for _, v in sokta}),
-                                       "kanal": list(_kanaler_som_galler(kanal))})
-    return [r for r in rader if (r["slag"], r["varde"]) in sokta]
+                                bland={"varde": sorted({v for _, v in sokta}), "kanal": kanaler})
+    traffar = [r for r in rader if (r["slag"], r["varde"]) in sokta]
+    if adress:
+        # Domänen prövas med sändspärrens regel (`upptagna.doman_listad`, P10):
+        # `kund.se` spärrar också `vd@mail.kund.se`, skriven som punycode eller
+        # inte. Svaret här ska vara detsamma som utskicket möter
+        # (sammanslagningen, p10.md 3f).
+        from ..leads.upptagna import doman_listad
+
+        domaner = await lagring._valj(storage, tenant_id, _TABELL, lika={"havd_at": None, "slag": "doman"},
+                                      bland={"kanal": kanaler})
+        traffar += [r for r in domaner if doman_listad(adress, [r["varde"]])]
+    return traffar
 
 
 async def _ur_posterna(

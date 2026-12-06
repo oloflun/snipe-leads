@@ -203,7 +203,8 @@ def koppla(v1: Any) -> APIRouter:
     @router.post("/suppressions/check", summary="Is a contact blocked anywhere in Snajp?")
     async def kontrollera(request: Request, kropp: CheckIn, tenant: dict = Depends(kraev("crm:las"))) -> dict:
         """Reads every source together: the suppression list (including domain
-        and `all` blocks), records marked do-not-contact (every private person
+        and `all` blocks; a blocked domain also blocks its subdomains, written
+        as punycode or not, the same rule the send guard uses), records marked do-not-contact (every private person
         is), unsubscribed addresses (email only) and leads that asked not to be
         contacted, matched on email, organisation number or phone number.
         `sources` says which ones blocked: `suppression_list`,

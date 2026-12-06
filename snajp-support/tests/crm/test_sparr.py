@@ -102,7 +102,15 @@ async def test_en_domansparr_stoppar_varje_adress_pa_domanen(buddy, storage):
         for adress in ("vd@konkurrent.se", "info@KONKURRENT.se"):
             assert (await _kolla(k, channel="email", email=adress))["blocked"] is True
         assert (await _kolla(k, channel="email", email="vd@annan.se"))["blocked"] is False
-        assert (await _kolla(k, channel="email", email="vd@sub.konkurrent.se"))["blocked"] is False
+        # Underdomänen spärras som i sändspärren (upptagna.doman_listad, P10):
+        # API:t och utskicket ger samma svar (sammanslagningen, p10.md 3f).
+        assert (await _kolla(k, channel="email", email="vd@sub.konkurrent.se"))["blocked"] is True
+        assert (await _kolla(k, channel="email", email="vd@konkurrent.se.example"))["blocked"] is False
+        assert (await _kolla(k, channel="email", email="vd@intekonkurrent.se"))["blocked"] is False
+        # Punycode åt båda hållen.
+        await _sparra(k, channel="email", kind="domain", value="åkeri.se")
+        assert (await _kolla(k, channel="email", email="vd@xn--keri-poa.se"))["blocked"] is True
+        assert (await _kolla(k, channel="email", email="vd@post.åkeri.se"))["blocked"] is True
     # Sändspärren prövar domänen innan något annat om mottagaren.
     beslut = await scheduler._kor_send_guard(storage, buddy.id, {"prospect_email": "Ny@konkurrent.se"}, {},
                                              now=datetime.now(timezone.utc))
