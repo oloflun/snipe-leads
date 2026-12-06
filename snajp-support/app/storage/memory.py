@@ -195,6 +195,8 @@ class MemoryStorage:
         # Kundnotiser (176): arbetsytans användare per kund sätts av tester
         # (samma fält som Postgres-frågan), utskicken speglar notis_utskick.
         self.notismottagare: dict[str, list[dict[str, Any]]] = {}
+        # Medlemmarna i kundens arbetsyta (profiles i Postgres), per kund: användarnas id.
+        self.medlemmar: dict[str, set[str]] = {}
         self.notis_utskick: list[dict[str, Any]] = []
         self.customers: dict[str, dict[str, Any]] = {}
         # (tenant_id, typ, värde) → customer_id: samma e-post kan finnas hos flera tenants.
@@ -697,6 +699,9 @@ class MemoryStorage:
             if (rad["workspace_id"], typ) not in self.trial_paminnelser:
                 rader.append(dict(rad))
         return rader
+
+    async def ar_medlem(self, tenant_id: str, anvandare: str) -> bool:
+        return str(anvandare) in self.medlemmar.get(tenant_id, set())
 
     async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
         return [copy.deepcopy(r) for r in self.notismottagare.get(tenant_id, []) if r.get("email")]

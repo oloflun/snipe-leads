@@ -936,6 +936,25 @@ class PostgresStorage:
             )
         return [dict(r) for r in records]
 
+    async def ar_medlem(self, tenant_id: str, anvandare: str) -> bool:
+        """Är användaren medlem i en arbetsyta som pekar på kunden?
+        (granskningen S11). OSKOPAD som list_notismottagare: profiles läses
+        bara utan tenant-kontext (074)."""
+        async with self.pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    """
+                    select exists (
+                      select 1 from workspaces w
+                        join profiles p on p.workspace_id = w.id
+                       where w.ss_tenant_id = $1::uuid and p.id = $2::uuid
+                    )
+                    """,
+                    tenant_id,
+                    anvandare,
+                )
+            )
+
     async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
         # OSKOPAD, som list_trial_paminnelse_kandidater: profiles och
         # auth.users läses bara utan tenant-kontext (074), och

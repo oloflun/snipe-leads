@@ -2810,9 +2810,9 @@ async def satt_ansvarig(
 ) -> dict:
     """Byter leadets ansvariga (planen P11). Handlingen `ansvarig` (ägare och
     admin) prövas i `require_tenant` genom roller.SKRIVHANDLINGAR. Demonyckeln
-    och kundbesöket nekas av `require_skrivande_tenant`. Att användaren hör
-    till kundens arbetsyta prövar webben, som har medlemslistan; ett id här
-    som inte är en medlem ger bara ett lead som ingen säljare ser."""
+    och kundbesöket nekas av `require_skrivande_tenant`. Användaren ska vara
+    medlem i kundens arbetsyta (granskningen S11): annars 422 `inte_medlem`,
+    och leadet står orört."""
     kraev_uuid(prospect_id, "Prospektet")
     anvandare = None
     if payload.ansvarig_anvandare:
@@ -2822,6 +2822,12 @@ async def satt_ansvarig(
                 status_code=422,
                 detail={"code": "ogiltig_anvandare", "message": "The user id is not valid.",
                         "meddelande": "Användarens id är inte giltigt."},
+            )
+        if not await request.app.state.storage.ar_medlem(tenant["tenant_id"], anvandare):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "inte_medlem", "message": "The user is not a member of the workspace.",
+                        "meddelande": "Användaren är inte medlem i arbetsytan."},
             )
     updated = await request.app.state.storage.satt_ansvarig(tenant["tenant_id"], prospect_id, anvandare)
     if not updated:
