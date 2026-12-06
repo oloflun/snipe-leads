@@ -359,7 +359,7 @@ class _Forlopp:
     def _ta_emot(self, forlopp: dict) -> None:
         self._senaste = forlopp
         if self._uppgift is None or self._uppgift.done():
-            self._uppgift = self._loop.create_task(self._skriv())
+            self._uppgift = self._loop.create_task(omfang.bakgrund(self._skriv()))
 
     async def _skriv(self) -> None:
         while self._senaste is not None:

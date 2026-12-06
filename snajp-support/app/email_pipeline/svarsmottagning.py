@@ -60,6 +60,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..config import get_settings
+from .. import omfang
 from ..leads import avsandare as avsandarval
 from ..storage.base import ar_svarskod
 from . import processor
@@ -471,7 +472,7 @@ async def _okant(storage: Any) -> None:
             vantade="Att varje svar bär en kod som pekar ut en tråd.",
         ).model_dump()
         arende = await storage.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
-        uppgift = asyncio.create_task(_mejla_om_arende(storage, arende["nummer"], arende["id"]))
+        uppgift = asyncio.create_task(omfang.bakgrund(_mejla_om_arende(storage, arende["nummer"], arende["id"])))
         _pagaende.add(uppgift)
         uppgift.add_done_callback(_pagaende.discard)
     except Exception as fel:  # noqa: BLE001 — ärendet får aldrig fälla mottagningen

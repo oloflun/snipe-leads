@@ -1200,7 +1200,9 @@ def starta_efter_korning(app_state: Any, tenant_id: str, k: dict[str, Any], batc
     if not any(r.get("spar") in ("ring", "ej_kvalificerad") for r in k.get("listspar") or []):
         return
     k["efterkontroll_startad"] = True
-    uppgift = asyncio.create_task(svep_efter_korning(app_state, tenant_id, batch_id))
+    from .. import omfang
+
+    uppgift = asyncio.create_task(omfang.bakgrund(svep_efter_korning(app_state, tenant_id, batch_id)))
     # En referens tills uppgiften är klar: händelseloopen håller bara svaga.
     _SVEP.add(uppgift)
     uppgift.add_done_callback(_SVEP.discard)
@@ -1339,4 +1341,6 @@ def starta_dagligt_svep(app_state: Any) -> None:
     pagar = _DAGLIGT[0]
     if (pagar is not None and not pagar.done()) or not _dagligt_ska_kora(dag):
         return
-    _DAGLIGT[0] = asyncio.create_task(dagligt_svep(app_state))
+    from .. import omfang
+
+    _DAGLIGT[0] = asyncio.create_task(omfang.bakgrund(dagligt_svep(app_state)))

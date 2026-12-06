@@ -30,8 +30,11 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "list_andra_korningars_bolag": "Dubblettskyddet: en körning får aldrig ta ett bolag en annan körning har, vems den än är.",
     "lista_upptagna_bolag": "Dubblettskyddet vid import: bara bolagsnycklar lämnar, aldrig rader.",
     "last_contact_with_company": "Utskicksspärren: senaste kontakt med bolaget, oavsett vem som skickade.",
+    "efterkontroll_urval": "Efterkontrollens svep (P8) väljer bland kundens rader; schemaläggaren och körningens eget svep, ingen begäran.",
+    "kund_har_mejlat": "Svarsmottagningen (P2) prövar om avsändaren är någon kunden mejlat; ett ja eller nej, ingen rad lämnar.",
     "create_prospect": "Dubblettgrinden läser alla prospekt; ett bolag utanför omfånget döljs av omfang.dubblett_utanfor.",
     # Räkningar utan rader.
+    "efterkontroll_antal_sedan": "Efterkontrollens dygnstak (P8) räknar kundens kontroller; ett tal.",
     "count_sent_outreach": "Räknar dagens utskick mot kundens tak; ett tal.",
     "storsta_dagsvolym": "Utskickstaktens största dagsvolym; ett tal.",
     "leveransutfall": "Leveransens utfall i procent för kunden; tal.",

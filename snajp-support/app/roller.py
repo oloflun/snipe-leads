@@ -86,6 +86,10 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^\w+ /api/(bookkeeping|kvitton)(/|$)", "foretag"),
     (r"^\w+ /api/leads/(config|soul|context-docs|autopilot/forslag|profil/tolka-om|onboarding/chat)$", "foretag"),
     (r"^POST /api/leads/prospects/radera$", "foretag"),
+    # Kundens egna uppgifter i utskicken (P1): företagsnamn, org.nr, adress och
+    # policylänk. Det är vem bolaget säger sig vara; p1.md fråga om rollen: P11
+    # begränsar det till ägare och admin, som mejlvalet.
+    (r"^\w+ /api/kunduppgifter(/|$)", "foretag"),
     # Köra Iris: körningar, research, import, listor och kampanjer.
     (r"^POST /api/leads/runs/", "kora_iris"),
     (r"^POST /api/leads/research/step$", "kora_iris"),
