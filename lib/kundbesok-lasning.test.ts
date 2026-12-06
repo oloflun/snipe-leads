@@ -29,9 +29,11 @@ test("kundbesöket och läsrollen läser produkterna utan att flytta listan", as
 
 test("proxyn skickar användarens omfång till backenden (planen P11)", async () => {
   await vag({ roll: "viewer" }, "/api/leads/korningar");
+  // Läsaren utan rad i medlemsinsyn har ingen insyn, och rubriken säger det (granskningen S1).
   assert.deepEqual((globalThis as { __senasteOmfang?: unknown }).__senasteOmfang, {
     "X-Snajp-User": "u1",
-    "X-Snajp-Roll": "lasare"
+    "X-Snajp-Roll": "lasare",
+    "X-Snajp-Insyn": JSON.stringify({ produkter: [], tilldelade: false, kor_iris: false })
   });
   await vag({ impersonerar: true }, "/api/leads/korningar");
   assert.deepEqual((globalThis as { __senasteOmfang?: unknown }).__senasteOmfang, {
