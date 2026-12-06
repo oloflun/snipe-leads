@@ -61,10 +61,36 @@ async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
     regel 1 med hela listan över vad som saknas, vilket är det besked som går
     att åtgärda.
     """
-    return await lagstadgad_fot(outreach.storage, outreach.tenant_id, outreach.prospect_email, brodtext)
+    return await lagstadgad_fot(
+        outreach.storage,
+        outreach.tenant_id,
+        outreach.prospect_email,
+        brodtext,
+        kontakt_kalla=await _kontaktens_kalla(outreach),
+    )
 
 
-async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, brodtext: str) -> str:
+async def _kontaktens_kalla(outreach: OutreachContext) -> str | None:
+    """Leadets `kontakt_kalla` (migration 203), via tråden. None när tråden eller
+    prospektet inte går att läsa: då gäller fotens vanliga källa."""
+    try:
+        trad = await outreach.storage.get_outreach_thread(outreach.tenant_id, outreach.thread_id)
+        if not trad or not trad.get("prospect_id"):
+            return None
+        prospekt = await outreach.storage.get_prospect(outreach.tenant_id, str(trad["prospect_id"]))
+    except Exception:  # noqa: BLE001 — foten ska aldrig fälla köningen
+        return None
+    return (prospekt or {}).get("kontakt_kalla")
+
+
+async def lagstadgad_fot(
+    storage,
+    tenant_id: str,
+    prospect_email: str | None,
+    brodtext: str,
+    *,
+    kontakt_kalla: str | None = None,
+) -> str:
     """Foten för en brödtext, eller texten oförändrad när underlaget saknas
     (se _med_lagstadgad_fot). Också Godkänn och skicka går hit
     (scheduler.skicka_godkant): ett utkast skrivet innan kundregistret var
@@ -77,6 +103,7 @@ async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, br
     per (tenant, adress) så länken i tidigare mejl fortsätter gälla."""
     from ..config import get_settings  # lokalt: undviker cirkulär import vid modulladdning
     from ..leads.sources.base import Prospect
+    from ..leads.utskicksfot import fotkalla
 
     bas_url = get_settings().publik_bas_url
     tenant = await storage.get_tenant(tenant_id) or {}
@@ -102,6 +129,8 @@ async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, br
             # policyrad och send_guard regel 2 blockerar med besked — samma
             # fail-closed-mönster som resten av underlaget.
             policy_url=str(tenant.get("policy_url") or "").strip(),
+            # Varifrån kontakten kom (migration 203, P12): Kaspr sägs vid namn.
+            kalla=fotkalla(kontakt_kalla),
             # Samma bedömning som send_guard regel 4 får i scheduler.
             personlig=Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
         ),

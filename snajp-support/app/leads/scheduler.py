@@ -421,7 +421,9 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # Alltid, inte bara när foten saknas: lagstadgad_fot byter en föråldrad
     # fot (byggd innan kundregistret fylldes, utan policyrad) mot den
     # aktuella. Idempotent — samma underlag ger samma text.
-    ny = await lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny)
+    ny = await lagstadgad_fot(
+        storage, tenant_id, svarsadress.mottagare(thread), ny, kontakt_kalla=prospekt.get("kontakt_kalla")
+    )
     if ny != message["body"]:
         await storage.update_outreach_message_text(
             tenant_id, message["id"], subject=message.get("subject") or "", body=ny

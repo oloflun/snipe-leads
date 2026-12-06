@@ -1,0 +1,320 @@
+"""P12, Kaspr: infrastrukturen byggs, källan slås inte på (docs/plan-buddy/p12.md).
+
+Det som prövas här, utan ett enda anrop mot Kaspr eller LinkedIn:
+
+* anropet följer Kasprs dokumentation (fälten i docs/plan-buddy/p12.md) och ber bara om
+  jobbadressen;
+* svaret läses så att bara en jobbadress på bolagets domän blir kvar: aldrig
+  `personalEmails`, aldrig telefon;
+* brytaren per kund är av som standard, kunden kan inte slå på den genom sina
+  inställningar, och den kräver också nyckeln och att policyn nämner leverantören;
+* bolagets egen sajt har företräde: ett lead med kontakt frågas aldrig;
+* kontaktens källa, datum och profil sparas på prospektet, och foten säger källan.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from app.leads.sources import kaspr
+from app.storage.memory import MemoryStorage
+
+APP = Path(__file__).resolve().parents[2] / "app"
+NU = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+PROFIL = "https://www.linkedin.com/in/kim-exempel"
+
+#: Dokumentationens exempelsvar i form (Stoplight, POST /profile/linkedin, v2), med våra påhittade värden.
+SVAR = {
+    "profile": {
+        "id": "kim-exempel",
+        "name": "Kim Exempel",
+        "firstName": "Kim",
+        "lastName": "Exempel",
+        "professionalEmails": ["kim@annat-bolag.test", "kim.exempel@exempelbolaget.test"],
+        "starryProfessionalEmail": "kim.exempel@exempelbolaget.test",
+        "personalEmails": ["kim.privat@gmail.com"],
+        "starryPersonalEmail": "kim.privat@gmail.com",
+        "phones": ["+46701740601"],
+        "starryPhone": "+46701740601",
+        "title": "VD",
+        "companyName": "Exempelbolaget AB",
+        "company": {"domains": ["exempelbolaget.test"]},
+    }
+}
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+# -- Anropet ----------------------------------------------------------------
+
+
+def test_anropet_foljer_dokumentationen_och_ber_bara_om_jobbadressen():
+    url, huvuden, kropp = kaspr.anrop(PROFIL, "Kim Exempel", nyckel="hemlig")
+    assert url == "https://api.developers.kaspr.io/profile/linkedin"
+    assert huvuden == {
+        "authorization": "Bearer hemlig",
+        "accept-version": "v2.0",
+        "Content-Type": "application/json",
+    }
+    assert kropp == {
+        "id": PROFIL,
+        "name": "Kim Exempel",
+        "dataToGet": ["workEmail"],
+        "requiredData": ["workEmail"],
+    }
+
+
+@pytest.mark.parametrize(
+    "adress",
+    [
+        "https://www.linkedin.com/sales/lead/ACwAA,NAME_SEARCH",  # Sales Navigator tas inte av API:t
+        "https://www.linkedin.com/company/exempelbolaget",  # ett bolag, ingen person
+        "https://exempel.test/in/kim",
+        "javascript:alert(1)",
+        "",
+    ],
+)
+def test_bara_en_personprofil_pa_linkedin_ar_ett_giltigt_id(adress):
+    assert not kaspr.giltig_profil(adress)
+    with pytest.raises(ValueError):
+        kaspr.anrop(adress, "Kim Exempel", nyckel="hemlig")
+
+
+def test_en_personprofil_ar_giltig():
+    assert kaspr.giltig_profil(PROFIL)
+    assert kaspr.giltig_profil("https://linkedin.com/in/kim-exempel/")
+    assert kaspr.giltig_profil("https://se.linkedin.com/in/kim-exempel")
+
+
+# -- Svaret -----------------------------------------------------------------
+
+
+def test_svaret_ger_bara_en_jobbadress_pa_bolagets_doman():
+    kontakt = kaspr.tolka(SVAR, webb="https://www.exempelbolaget.test")
+    assert kontakt == kaspr.Kontakt(namn="Kim Exempel", roll="VD", epost="kim.exempel@exempelbolaget.test")
+
+
+def test_svaret_ger_aldrig_en_privat_adress_eller_telefon():
+    bara_privat = {"profile": {**SVAR["profile"], "professionalEmails": [], "starryProfessionalEmail": None}}
+    assert kaspr.tolka(bara_privat, webb="https://www.exempelbolaget.test") is None
+    # En "jobbadress" på en allmän e-postdomän är ingen jobbadress.
+    gmail = {"profile": {**SVAR["profile"], "professionalEmails": ["kim@gmail.com"], "starryProfessionalEmail": "kim@gmail.com"}}
+    assert kaspr.tolka(gmail, webb="https://www.exempelbolaget.test") is None
+    # En jobbadress på ett annat bolags domän är inte kontaktens hos det här bolaget.
+    annat = {"profile": {**SVAR["profile"], "professionalEmails": ["kim@annat-bolag.test"], "starryProfessionalEmail": None}}
+    assert kaspr.tolka(annat, webb="https://www.exempelbolaget.test") is None
+    # Varken numret eller den privata adressen finns i det som lämnas.
+    kontakt = kaspr.tolka(SVAR, webb="https://www.exempelbolaget.test")
+    assert "gmail" not in repr(kontakt) and "4670" not in repr(kontakt)
+
+
+@pytest.mark.parametrize("svar", [None, {}, {"profile": None}, {"profile": {"professionalEmails": "inte en lista"}}, [], "text"])
+def test_ett_svar_i_okand_form_ger_ingen_kontakt(svar):
+    assert kaspr.tolka(svar, webb="https://www.exempelbolaget.test") is None
+
+
+def test_utan_webbplats_godtas_ingen_adress():
+    """Bolagets webbplats avgör vad som är bolagets domän. Utan den går en jobbadress
+    inte att knyta till bolaget, och då används den inte."""
+    assert kaspr.tolka(SVAR, webb=None) is None
+
+
+# -- Brytaren och kraven ----------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_brytaren_ar_av_som_standard_och_kraver_nyckel_och_policy(monkeypatch):
+    storage = MemoryStorage()
+    tid = (await storage.list_tenants())[0]["id"]
+    monkeypatch.delenv("KASPR_API_KEY", raising=False)
+    assert await kaspr.saknas(storage, tid) == ["brytare", "nyckel", "policy"]
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde=True)
+    assert await kaspr.saknas(storage, tid) == ["nyckel", "policy"]
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    assert await kaspr.saknas(storage, tid) == ["policy"]
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.POLICYKRAV, varde=True)
+    assert await kaspr.saknas(storage, tid) == []
+    # Ett värde som inte är exakt True slår inte på något.
+    await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde="true")
+    assert await kaspr.saknas(storage, tid) == ["brytare"]
+
+
+@pytest.mark.anyio
+async def test_kunden_kan_inte_sla_pa_brytaren_genom_sina_installningar():
+    storage = MemoryStorage()
+    tid = (await storage.list_tenants())[0]["id"]
+    await storage.set_agent_settings(
+        tid, agent_type="leads", settings={kaspr.BRYTARE: True, kaspr.POLICYKRAV: True, "automation": {}}
+    )
+    sparat = await storage.get_agent_settings(tid, agent_type="leads")
+    assert kaspr.BRYTARE not in sparat and kaspr.POLICYKRAV not in sparat
+
+
+def test_ingen_kod_slar_pa_brytaren_i_den_har_omgangen():
+    """Brytaren finns men går inte att slå på i gränssnittet (instruktionen, tillägg C).
+    Ingen väg i appen skriver nycklarna; det enda sättet är en människa med databasen."""
+    traffar = []
+    for fil in APP.rglob("*.py"):
+        text = fil.read_text(encoding="utf-8")
+        for m in re.finditer(r"satt_agent_installning\(([^)]*)\)", text, re.S):
+            if "BRYTARE" in m.group(1) or "POLICYKRAV" in m.group(1) or "kaspr" in m.group(1).lower():
+                traffar.append(fil.relative_to(APP).as_posix())
+    assert traffar == []
+    from app.storage.base import RIKTADE_INSTALLNINGAR
+
+    assert kaspr.BRYTARE in RIKTADE_INSTALLNINGAR and kaspr.POLICYKRAV in RIKTADE_INSTALLNINGAR
+
+
+def test_modulen_anropar_bara_kaspr_och_aldrig_linkedin():
+    """Inga LinkedIn-anrop: profiladressen är bara ett värde som skickas till Kaspr."""
+    kalla = (APP / "leads" / "sources" / "kaspr.py").read_text(encoding="utf-8")
+    trad = ast.parse(kalla)
+    strangar = [n.value for n in ast.walk(trad) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    adresser = {s for s in strangar if re.match(r"https?://", s)}
+    assert adresser == {"https://api.developers.kaspr.io"}
+    # Koden (inte dokumentationen, som nämner ScrapeGraph för att säga att den inte används).
+    moduler = [a.name for n in ast.walk(trad) if isinstance(n, ast.Import) for a in n.names]
+    moduler += [n.module or "" for n in ast.walk(trad) if isinstance(n, ast.ImportFrom)]
+    namn = [n.id for n in ast.walk(trad) if isinstance(n, ast.Name)] + [n.attr for n in ast.walk(trad) if isinstance(n, ast.Attribute)]
+    assert not [m for m in moduler + namn if "scrapegraph" in m.lower() or "linkedin" in m.lower()]
+    assert not [m for m in moduler if m.split(".")[-1] in ("discovery_scrape", "scrape", "playwright")]
+
+
+# -- Berikningen -------------------------------------------------------------
+
+
+class Klient:
+    """Nätet, stubbat: inget anrop lämnar testet."""
+
+    def __init__(self, status: int = 200, svar=SVAR):
+        self.anrop: list[tuple] = []
+        self.status, self.svar = status, svar
+
+    async def __call__(self, url, huvuden, kropp):
+        self.anrop.append((url, huvuden, kropp))
+        return self.status, self.svar
+
+
+async def _kund_med_lead(storage, *, kontakt: str | None = None, pa: bool = True):
+    tid = (await storage.list_tenants())[0]["id"]
+    if pa:
+        await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.BRYTARE, varde=True)
+        await storage.satt_agent_installning(tid, agent_type="leads", nyckel=kaspr.POLICYKRAV, varde=True)
+    p = await storage.create_prospect(tid, company_name="Exempelbolaget AB", contact_email=kontakt)
+    await storage.update_prospect(tid, p["id"], website="https://www.exempelbolaget.test")
+    return tid, p["id"]
+
+
+@pytest.mark.anyio
+async def test_berikningen_sparar_kallan_datumet_och_profilen(monkeypatch):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage)
+    klient = Klient()
+    ut = await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU)
+    assert ut is not None and len(klient.anrop) == 1
+    p = await storage.get_prospect(tid, pid)
+    assert p["contact_email"] == "kim.exempel@exempelbolaget.test"
+    assert p["contact_name"] == "Kim Exempel" and p["contact_role"] == "VD"
+    assert p["kontakt_kalla"] == "kaspr" and p["kontakt_profil_url"] == PROFIL
+    assert p["kontakt_hamtad_at"] == NU
+
+
+@pytest.mark.anyio
+async def test_bolagets_sajt_har_foretrade_och_ingen_fraga_stalls(monkeypatch):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage, kontakt="info@exempelbolaget.test")
+    klient = Klient()
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    assert klient.anrop == []
+    p = await storage.get_prospect(tid, pid)
+    assert p["contact_email"] == "info@exempelbolaget.test" and not p.get("kontakt_kalla")
+
+
+@pytest.mark.anyio
+async def test_med_brytaren_av_stalls_ingen_fraga(monkeypatch):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage, pa=False)
+    klient = Klient()
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    assert klient.anrop == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status,svar", [(402, {"message": "No credits left"}), (429, {"message": "Too many requests"}), (404, None), (200, {"profile": {"professionalEmails": []}})])
+async def test_ett_svar_utan_jobbadress_andrar_inget(monkeypatch, status, svar):
+    monkeypatch.setenv("KASPR_API_KEY", "hemlig")
+    storage = MemoryStorage()
+    tid, pid = await _kund_med_lead(storage)
+    klient = Klient(status, svar)
+    assert await kaspr.berika(storage, tid, pid, profil_url=PROFIL, namn="Kim Exempel", klient=klient, nu=NU) is None
+    assert len(klient.anrop) == 1
+    p = await storage.get_prospect(tid, pid)
+    assert not p.get("contact_email") and not p.get("kontakt_kalla")
+
+
+# -- Foten ------------------------------------------------------------------
+
+
+def test_foten_sager_kaspr_och_klarar_sandspärren():
+    from app.leads.send_guard import SKICKA, Avsandare, Leveransutfall, TenantHistorik, Utskick, check_send_guard
+    from app.leads.utskicksfot import avregistreringslank, bygg_fot, fotkalla
+
+    assert fotkalla(None) == "offentliga företagsuppgifter"
+    assert fotkalla("kaspr").startswith("Kaspr, en leverantör av yrkesmässiga kontaktuppgifter")
+    fot = bygg_fot(
+        foretagsnamn="Exempelbolaget AB",
+        orgnr="556000-0000",
+        postadress="Exempelgatan 1, 111 11 Stockholm",
+        lank=avregistreringslank("https://snajp.se", "a" * 32),
+        policy_url="https://exempelbolaget.test/integritet",
+        kalla=fotkalla("kaspr"),
+    )
+    assert "hämtad ur Kaspr, en leverantör av yrkesmässiga kontaktuppgifter, och vi vill ta en första affärskontakt" in fot
+    beslut = check_send_guard(
+        avsandare=Avsandare(foretagsnamn="Exempelbolaget AB", orgnr="556000-0000", postadress="Exempelgatan 1, 111 11 Stockholm"),
+        utskick=Utskick(
+            mottagare="kim.exempel@kund.test",
+            amne="En fråga",
+            brodtext="Hej,\n\nEtt kort erbjudande.\n\n" + fot,
+            foretagsnyckel="kund.test",
+            personlig_adress=True,
+        ),
+        historik=TenantHistorik(
+            skickade_totalt=50, skickade_idag=0, tenant_alder_dagar=400, storsta_dagsvolym=100,
+            leverans=Leveransutfall(skickade=0, studsade=0, klagomal=0), senaste_kontakt_med_foretaget=None,
+            suppressions=frozenset(), tidigare_kontaktade=frozenset(), egna_kunder=frozenset(),
+        ),
+        nu=datetime(2026, 8, 25, 8, 0, tzinfo=timezone.utc),
+    )
+    assert beslut.atgard == SKICKA, beslut.skal
+
+
+@pytest.mark.anyio
+async def test_den_lagstadgade_foten_laser_leadets_kalla(monkeypatch):
+    from app.agent.leads_tools import lagstadgad_fot
+
+    monkeypatch.setenv("PUBLIK_BAS_URL", "https://snajp.se")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        storage = MemoryStorage()
+        tid = (await storage.list_tenants())[0]["id"]
+        utan = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.")
+        med = await lagstadgad_fot(storage, tid, "kim.exempel@kund.test", "Hej,\n\nText.", kontakt_kalla="kaspr")
+    finally:
+        get_settings.cache_clear()
+    if utan == "Hej,\n\nText.":
+        pytest.skip("demokunden saknar underlaget för en fot i MemoryStorage")
+    assert "Kaspr" not in utan and "Kaspr, en leverantör av yrkesmässiga kontaktuppgifter" in med

@@ -3535,6 +3535,9 @@ class PostgresStorage:
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         # Dynamisk SET-lista: en PATCH ska kunna sätta ETT fält utan att nolla
@@ -3553,6 +3556,10 @@ class PostgresStorage:
             "contact_role": contact_role,
             "contact_level": contact_level,
             "contact_form_url": contact_form_url,
+            # Kontaktens källa (migration 203, P12): sätts bara av sources/kaspr.berika.
+            "kontakt_kalla": kontakt_kalla,
+            "kontakt_hamtad_at": kontakt_hamtad_at,
+            "kontakt_profil_url": kontakt_profil_url,
         }
         fields = {name: value for name, value in updates.items() if value is not None}
         if not fields:

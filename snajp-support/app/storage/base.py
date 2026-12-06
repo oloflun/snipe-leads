@@ -114,7 +114,7 @@ LISTRAD_JSONB = ("webbrevision", "kallor")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
-RIKTADE_INSTALLNINGAR = ("testlage",)
+RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad")
 
 
 class Storage(Protocol):
@@ -2033,6 +2033,9 @@ class Storage(Protocol):
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         """Fas B:s bedömning (icp_fit, qualified, disqualifiers) landar här,
@@ -2050,6 +2053,11 @@ class Storage(Protocol):
         skrapade källmaterialet och kan hitta en namngiven person där den
         breda `hitta_bolag()`-sökningen bara verifierade en rollbaserad
         adress. Se `app/agent/leads_agent.py::_uppgradera_kontakt`.
+
+        `kontakt_kalla`/`kontakt_hamtad_at`/`kontakt_profil_url` (migration 203,
+        P12): varifrån kontakten kom när det inte är bolagets sajt eller
+        registret. Bara `sources/kaspr.berika` skriver dem; foten och
+        leadpanelen läser källan.
 
         `status_kalla` (migration 086): när `status` ändrar prospektets status
         skrivs en rad i `prospect_status_logg` med `kalla` — här och bara här,
