@@ -5782,6 +5782,27 @@ class PostgresStorage:
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) -----------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        # agent_configs har tvingad RLS och snajp_app är nobypassrls (010): en
+        # fråga utan app.tenant_id ser inga rader. Därför en anslutning och en
+        # transaktion där kontexten sätts om per kund, i stället för en
+        # scoped anslutning per kund (granskningen 2026-12-06, N+1).
+        ut: dict[str, dict[str, Any]] = {}
+        if not tenant_ids:
+            return ut
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                for tid in tenant_ids:
+                    await conn.fetchval("select set_config('app.tenant_id', $1, true)", str(tid))
+                    v = await conn.fetchval(
+                        "select settings from agent_configs where tenant_id = $1 and agent_type = $2",
+                        str(tid),
+                        agent_type,
+                    )
+                    if v is not None:
+                        ut[str(tid)] = json.loads(v) if isinstance(v, str) else dict(v)
+        return ut
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         async with self._scoped(tenant_id) as conn:
             value = await conn.fetchval(

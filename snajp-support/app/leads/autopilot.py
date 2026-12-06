@@ -169,13 +169,19 @@ def _logga_en_gang(skal: str, tid: str, nu: datetime, antal: int, kvar: int) -> 
     )
 
 
-def adminlage(regler: dict[str, Any], *, aktiv: bool, testlage: bool) -> dict[str, Any]:
+def adminlage(
+    regler: dict[str, Any], *, aktiv: bool, testlage: bool, aktiv_kund: bool = True, spegel: bool = False
+) -> dict[str, Any]:
     """Ren funktion: autopilotens läge för Admin › Kunder (tillägg E i
     docs/plan-buddy/00-INSTRUKTION.md), så att det syns vem som får körningar
-    innan `LEADS_AUTOPILOT` ändras. Samma lås och samma ordning som `lage()`,
-    utan dagens detaljer:
+    innan `LEADS_AUTOPILOT` ändras. Samma lås som `svep()`, utan dagens detaljer
+    (granskningen 2026-12-06: listan sa "på" om kunder svepet aldrig ser):
 
       av        kundens autopilot är av
+      pausad    kunden är pausad eller avstängd (ss_tenants.active = false): svepet
+                läser bara aktiva kunder (storage.list_tenants)
+      spegel    miljön är en spegel (development): svepet startar inget här, main
+                kör och synken för över körningarna
       testlage  kunden är i testläge: ingen körning, inte heller när låset slås på
       avstangd  på hos kunden, men miljöns lås är av: startar när LEADS_AUTOPILOT=1
       pa        på hos kunden och i miljön: kunden får dagens körning
@@ -183,6 +189,10 @@ def adminlage(regler: dict[str, Any], *, aktiv: bool, testlage: bool) -> dict[st
     per_dag = regler["autopilot"]["leads_per_dag"]
     if not regler["autopilot"]["pa"]:
         return {"lage": "av", "leads_per_dag": per_dag}
+    if not aktiv_kund:
+        return {"lage": "pausad", "leads_per_dag": per_dag}
+    if spegel:
+        return {"lage": "spegel", "leads_per_dag": per_dag}
     if testlage:
         return {"lage": "testlage", "leads_per_dag": per_dag}
     return {"lage": "pa" if aktiv else "avstangd", "leads_per_dag": per_dag}

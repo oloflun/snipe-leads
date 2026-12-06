@@ -56,7 +56,7 @@ async function adminFetch<T>(path: string, fallback: T): Promise<T | AdminUnavai
   return (body[key] as T) ?? fallback;
 }
 
-export type Autopilotrad = { lage: "pa" | "avstangd" | "testlage" | "av" | "okant"; leads_per_dag?: number };
+export type Autopilotrad = { lage: "pa" | "avstangd" | "testlage" | "pausad" | "spegel" | "av" | "okant"; leads_per_dag?: number };
 
 export type TenantRow = {
   id: string;

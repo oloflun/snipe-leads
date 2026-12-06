@@ -11,6 +11,7 @@ import { test } from "node:test";
 import {
   agentUr,
   autopilotcell,
+  autopilotkort,
   autopilotsummering,
   andradeKunduppgifter,
   bladdring,
@@ -238,5 +239,31 @@ test("tillägg E: summeringen räknar vem som får körningar nu och vem som få
     { autopilot: { lage: "okant" as const } },
     {}
   ];
-  assert.deepEqual(autopilotsummering(rader), { nu: 1, narLasetSlasPa: 3, okanda: 2 });
+  assert.deepEqual(autopilotsummering(rader), { nu: 1, narLasetSlasPa: 3, okanda: 2, spegel: 0 });
+});
+
+test("granskningen 2026-12-06: en pausad kund och spegeln säger vad svepet gör, på båda språken", () => {
+  const pausad = autopilotcell({ lage: "pausad", leads_per_dag: 7 });
+  assert.equal(pausad.ton, "av");
+  assert.deepEqual(pausad.text, { sv: "Av", en: "Off" });
+  assert.deepEqual(pausad.under, { sv: "inaktiv", en: "inactive" });
+  const spegel = autopilotcell({ lage: "spegel", leads_per_dag: 7 });
+  assert.equal(spegel.ton, "spegel");
+  assert.deepEqual(spegel.text, { sv: "Kör inte här", en: "Not run here" });
+  assert.deepEqual(spegel.under, { sv: "körs i main", en: "in main" });
+  // Summeringen: en pausad kund får inga körningar, inte heller när låset slås på; spegeln räknas för sig.
+  const rader = [
+    { autopilot: { lage: "pausad" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "spegel" as const, leads_per_dag: 5 } },
+    { autopilot: { lage: "spegel" as const, leads_per_dag: 5 } }
+  ];
+  assert.deepEqual(autopilotsummering(rader), { nu: 0, narLasetSlasPa: 0, okanda: 0, spegel: 2 });
+});
+
+test("granskningen 2026-12-06: mobilraden bär förklaringen som desktopcellen har i title", () => {
+  assert.deepEqual(autopilotkort({ lage: "avstangd", leads_per_dag: 10 }), { sv: "autopilot: väntar (av globalt)", en: "autopilot: waiting (off globally)" });
+  assert.deepEqual(autopilotkort({ lage: "pausad", leads_per_dag: 10 }), { sv: "autopilot: av (inaktiv)", en: "autopilot: off (inactive)" });
+  assert.deepEqual(autopilotkort({ lage: "av", leads_per_dag: 10 }), { sv: "autopilot: av", en: "autopilot: off" });
+  // Antalet per dag hör till tabellen, inte till den korta raden.
+  assert.deepEqual(autopilotkort({ lage: "pa", leads_per_dag: 7 }), { sv: "autopilot: på", en: "autopilot: on" });
 });

@@ -345,8 +345,11 @@ export function redanFlyttade(flyttade: readonly { ref_id: string; resultat: str
 
 type Tvasprakig = { sv: string; en: string };
 
-/** `pa` får körningar nu, `vantar` får dem när miljöns lås slås på, `av` får inga, `okant` gick inte att läsa. */
-export type Autopilotton = "pa" | "vantar" | "av" | "okant";
+/**
+ * `pa` får körningar nu, `vantar` får dem när miljöns lås slås på, `av` får inga, `spegel` får
+ * dem i main men inte i den här miljön (development), `okant` gick inte att läsa.
+ */
+export type Autopilotton = "pa" | "vantar" | "av" | "spegel" | "okant";
 
 /**
  * Kolumnen Autopilot i Admin › Kunder: backendens läge (`autopilot.adminlage`) i ord. Ingen
@@ -364,6 +367,13 @@ export function autopilotcell(ap: Autopilotrad | null | undefined): { ton: Autop
       return { ton: "vantar", text: { sv: "Väntar", en: "Waiting" }, under: { sv: "av globalt", en: "off globally" } };
     case "testlage":
       return { ton: "av", text: { sv: "Testläge", en: "Test mode" }, under: { sv: "startar inget", en: "starts nothing" } };
+    case "pausad":
+      // Pausad eller avstängd (active = false): svepet läser bara aktiva kunder (granskningen
+      // 2026-12-06). Samma ord som kundens märke Inaktiv.
+      return { ton: "av", text: { sv: "Av", en: "Off" }, under: { sv: "inaktiv", en: "inactive" } };
+    case "spegel":
+      // Svepet startar inget i en spegel; main kör och synken för över körningarna.
+      return { ton: "spegel", text: { sv: "Kör inte här", en: "Not run here" }, under: { sv: "körs i main", en: "in main" } };
     case "av":
       return { ton: "av", text: { sv: "Av", en: "Off" }, under: null };
     default:
@@ -372,18 +382,32 @@ export function autopilotcell(ap: Autopilotrad | null | undefined): { ton: Autop
 }
 
 /**
- * Hur många kunder får körningar nu, och hur många när `LEADS_AUTOPILOT` är på (de som får
- * nu och de som väntar på låset). Okända räknas för sig.
+ * Mobilradens korta form, med förklaringen som desktopcellen bär (granskningen 2026-12-06:
+ * "väntar" utan "av globalt" säger inget på pekskärm). Antalet per dag hör till tabellen.
  */
-export function autopilotsummering(rader: readonly { autopilot?: Autopilotrad | null }[]): { nu: number; narLasetSlasPa: number; okanda: number } {
+export function autopilotkort(ap: Autopilotrad | null | undefined): Tvasprakig {
+  const c = autopilotcell(ap);
+  const forklaring = c.ton === "pa" ? null : c.under;
+  const del = (sprak: "sv" | "en") => `autopilot: ${c.text[sprak].toLowerCase()}${forklaring ? ` (${forklaring[sprak]})` : ""}`;
+  return { sv: del("sv"), en: del("en") };
+}
+
+/**
+ * Hur många kunder får körningar nu, och hur många när `LEADS_AUTOPILOT` är på (de som får
+ * nu och de som väntar på låset). Okända räknas för sig, och i en spegel de som har den på
+ * (de får sina körningar i main).
+ */
+export function autopilotsummering(rader: readonly { autopilot?: Autopilotrad | null }[]): { nu: number; narLasetSlasPa: number; okanda: number; spegel: number } {
   let nu = 0;
   let vantar = 0;
   let okanda = 0;
+  let spegel = 0;
   for (const r of rader) {
     const ton = autopilotcell(r.autopilot).ton;
     if (ton === "pa") nu += 1;
     else if (ton === "vantar") vantar += 1;
+    else if (ton === "spegel") spegel += 1;
     else if (ton === "okant") okanda += 1;
   }
-  return { nu, narLasetSlasPa: nu + vantar, okanda };
+  return { nu, narLasetSlasPa: nu + vantar, okanda, spegel };
 }

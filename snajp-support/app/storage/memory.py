@@ -4372,6 +4372,13 @@ class MemoryStorage:
 
     # -- Agentkonfiguration (autonomi + ICP) --------------------------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        onskade = {str(t) for t in tenant_ids}
+        return {
+            str(tid): dict(v) for (tid, typ), v in self.agent_settings.items()
+            if typ == agent_type and str(tid) in onskade
+        }
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         return dict(self.agent_settings.get((tenant_id, agent_type), {}))
 

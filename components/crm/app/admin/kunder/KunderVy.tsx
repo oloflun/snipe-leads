@@ -37,7 +37,7 @@ import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { berikaAlla, type BerikadTenant } from "@/lib/admin/exempeldata";
 import { ADMIN, a } from "@/lib/admin/sprak";
 import { beraknaKundstatistik } from "@/lib/admin/statistik";
-import { autopilotcell, autopilotsummering, iTestlage, idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
+import { autopilotcell, autopilotkort, autopilotsummering, iTestlage, idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { navpost } from "@/lib/crm/navigering";
 import type { TenantRow } from "@/lib/data/admin";
@@ -118,14 +118,18 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
   );
 
   // Tillägg E: autopilotens läge per kund, backendens `autopilot.adminlage` i ord (lib/crm/adminkunder.ts).
-  const AUTOPILOTPRICK = { pa: "bg-moss", vantar: "bg-ochre", av: "bg-ink/25", okant: "bg-ink/25" } as const;
+  const AUTOPILOTPRICK = { pa: "bg-moss", vantar: "bg-ochre", av: "bg-ink/25", spegel: "bg-ink/25", okant: "bg-ink/25" } as const;
+  const AUTOPILOTTITEL = {
+    vantar: { sv: "På hos kunden, men LEADS_AUTOPILOT är av: inga körningar startar förrän den slås på.", en: "On for the customer, but LEADS_AUTOPILOT is off: no runs start until it is switched on." },
+    spegel: { sv: "Den här miljön är en spegel av main: autopiloten startar inga körningar här. Main kör, och synken för över körningarna.", en: "This environment mirrors main: the autopilot starts no runs here. Main runs them, and the sync brings them over." }
+  } as const;
   const autopilot = (r: BerikadTenant) => {
     const c = autopilotcell(r.autopilot);
     return (
-      <span className="flex min-w-0 items-start gap-2" title={c.ton === "vantar" ? text({ sv: "På hos kunden, men LEADS_AUTOPILOT är av: inga körningar startar förrän den slås på.", en: "On for the customer, but LEADS_AUTOPILOT is off: no runs start until it is switched on." }) : undefined}>
+      <span className="flex min-w-0 items-start gap-2" title={c.ton === "vantar" || c.ton === "spegel" ? text(AUTOPILOTTITEL[c.ton]) : undefined}>
         <span aria-hidden className={`mt-[0.4rem] size-2 shrink-0 rounded-full ${AUTOPILOTPRICK[c.ton]}`} />
         <span className="flex min-w-0 flex-col">
-          <span className={c.ton === "av" || c.ton === "okant" ? "text-ink-muted" : "font-semibold text-ink2"}>{text(c.text)}</span>
+          <span className={c.ton === "av" || c.ton === "okant" || c.ton === "spegel" ? "text-ink-muted" : "font-semibold text-ink2"}>{text(c.text)}</span>
           {c.under ? <span className="truncate text-[0.8125rem] text-ink-muted">{text(c.under)}</span> : null}
         </span>
       </span>
@@ -259,7 +263,7 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
             under={[
               r.slug ?? a("saknas", locale),
               // Tillägg E: före datumen, så att raden aldrig klipper bort den.
-              text({ sv: `autopilot: ${autopilotcell(r.autopilot).text.sv.toLowerCase()}`, en: `autopilot: ${autopilotcell(r.autopilot).text.en.toLowerCase()}` }),
+              text(autopilotkort(r.autopilot)),
               text({ sv: `kund sedan ${dag(r.kund_sedan)}`, en: `customer since ${dag(r.kund_sedan)}` }),
               p?.text
             ].filter(Boolean).join(" · ")}
@@ -540,9 +544,17 @@ function Autopilotrad({ kunder }: Readonly<{ kunder: readonly BerikadTenant[] }>
   const s = autopilotsummering(kunder);
   const vantar = s.narLasetSlasPa - s.nu;
   const kund = (n: number) => (n === 1 ? { sv: "1 kund", en: "1 customer" } : { sv: `${tal(n)} kunder`, en: `${tal(n)} customers` });
-  const delar: { sv: string; en: string }[] = [
-    { sv: `Autopiloten: ${kund(s.nu).sv} får körningar nu.`, en: `Autopilot: ${kund(s.nu).en} get runs now.` }
-  ];
+  // I en spegel (development) startar svepet inget: meningen säger det i stället för
+  // "får körningar nu" (granskningen 2026-12-06).
+  const delar: { sv: string; en: string }[] =
+    s.spegel > 0 && s.nu === 0
+      ? [
+          {
+            sv: `Autopiloten kör inte i den här miljön, som är en spegel av main: ${kund(s.spegel).sv} har den på och får sina körningar i main.`,
+            en: `The autopilot does not run in this environment, which mirrors main: ${kund(s.spegel).en} have it on and get their runs in main.`
+          }
+        ]
+      : [{ sv: `Autopiloten: ${kund(s.nu).sv} får körningar nu.`, en: `Autopilot: ${kund(s.nu).en} get runs now.` }];
   if (vantar > 0) {
     delar.push({
       sv: `${kund(vantar).sv} har den på men får inga förrän LEADS_AUTOPILOT=1.`,

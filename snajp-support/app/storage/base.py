@@ -2339,6 +2339,13 @@ class Storage(Protocol):
 
     # -- Agentkonfiguration (autonomi + ICP, migration 023) ------------------
 
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        """De givna kundernas inställningar för agenten, tenant_id → settings,
+        över en anslutning. Bara för plattformsadmin (Admin › Kunder läser
+        autopilotens läge för alla kunder; granskningen 2026-12-06, N+1). Kunder
+        utan rad saknas i svaret."""
+        ...
+
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         """agent_configs.settings, eller {} om raden saknas. En saknad rad är
         inte ett fel — den betyder att kunden aldrig rört inställningarna, och

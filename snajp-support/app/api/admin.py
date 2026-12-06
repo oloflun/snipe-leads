@@ -79,7 +79,8 @@ async def list_tenants(request: Request) -> dict:
     slås upp.
 
     `autopilot` (tillägg E): `{lage, leads_per_dag}` ur `autopilot.adminlage`,
-    samma lås som autopiloten själv (kundens val, testläget, `LEADS_AUTOPILOT`),
+    samma lås som svepet (kundens val, kundens status, spegeln, testläget,
+    `LEADS_AUTOPILOT`),
     så att det syns vem som får körningar innan miljöns lås ändras. Går
     kundens inställningar inte att läsa blir läget `okant`, och listan står."""
     from .. import testlage
@@ -88,6 +89,18 @@ async def list_tenants(request: Request) -> dict:
     storage = request.app.state.storage
     rader = await storage.list_tenants_with_stats()
     miljon = autopilot.aktiv()
+    # Svepets övriga lås (granskningen 2026-12-06): spegeln och kundens status.
+    # Inställningarna läses för alla kunder över en anslutning, inte en per kund.
+    try:
+        spegel = bool(await storage.spegel_info())
+    except Exception:  # noqa: BLE001 — markören går inte att läsa: visa som main
+        spegel = False
+    try:
+        installningar: dict[str, dict] | None = await storage.alla_agent_settings(
+            [str(r.get("id")) for r in rader], agent_type="leads"
+        )
+    except Exception:  # noqa: BLE001 — en läsning som fallerar fäller inte listan
+        installningar = None
     for rad in rader:
         if testlage.ar_testkund_slug(rad.get("slug")):
             try:
@@ -96,11 +109,15 @@ async def list_tenants(request: Request) -> dict:
                 rad["testlage"] = True
         else:
             rad["testlage"] = False
+        if installningar is None:
+            rad["autopilot"] = {"lage": "okant"}
+            continue
         try:
-            regler = automation.normalisera(
-                (await storage.get_agent_settings(str(rad.get("id")), agent_type="leads")).get("automation")
+            regler = automation.normalisera((installningar.get(str(rad.get("id"))) or {}).get("automation"))
+            rad["autopilot"] = autopilot.adminlage(
+                regler, aktiv=miljon, testlage=bool(rad["testlage"]),
+                aktiv_kund=rad.get("active") is not False, spegel=spegel,
             )
-            rad["autopilot"] = autopilot.adminlage(regler, aktiv=miljon, testlage=bool(rad["testlage"]))
         except Exception:  # noqa: BLE001 — en kund som inte går att läsa fäller inte listan
             rad["autopilot"] = {"lage": "okant"}
     return {"tenants": rader}
