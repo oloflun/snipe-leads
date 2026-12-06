@@ -68,7 +68,25 @@ async def create_domain(storage, tenant_id: str, *, domain: str, from_local_part
 
 #: Leverantörens besked att en domän inte längre gäller. Bara de tar en
 #: verifierad domän ur bruk.
-_GALLER_INTE = frozenset({"failed", "temporary_failure"})
+_GALLER_INTE = frozenset({"failed", "temporary_failure", "partially_failed", "deleted"})
+#: De statusar leverantören sätter på en domän. Annat (till exempel "updated"
+#: ur händelsetypen när data saknar status) skrivs aldrig.
+_KANDA = frozenset({"not_started", "pending", "verified", "partially_verified"}) | _GALLER_INTE
+
+
+def ny_domanstatus(nuvarande: object, rapporterad: object) -> str | None:
+    """Domänens status efter leverantörens besked, samma regel för Kontrollera
+    och webhooken (andra rättningsrundan av P2 2026-12-06): en verifierad
+    domän behåller sin status, och därmed kundens avsändare, tills leverantören
+    uttryckligen säger att den inte längre gäller (`_GALLER_INTE`); då syns
+    det för kunden som ett fel under Inställningar › Mejl. None när beskedet
+    inte är en status."""
+    rapporterad = str(rapporterad or "").strip()
+    if rapporterad not in _KANDA:
+        return None
+    if nuvarande == "verified" and rapporterad not in _GALLER_INTE:
+        return "verified"
+    return rapporterad
 
 
 async def verify_domain(storage, tenant_id: str) -> dict:
@@ -93,8 +111,7 @@ async def verify_domain(storage, tenant_id: str) -> dict:
     if isinstance((las or {}).get("records"),list):
         cfg["dns_records"]=las["records"]
     if cfg.get("status")=="verified":
-        if status in _GALLER_INTE:
-            cfg["status"]=status
+        cfg["status"]=ny_domanstatus("verified",status) or "verified"
     else:
         cfg["status"]=status if status and status!="not_started" else "pending"
     return await save_config(storage,tenant_id,cfg)
@@ -103,12 +120,19 @@ async def apply_domain_event(storage, payload: dict) -> bool:
     data=payload.get("data") or {}; domain_id=data.get("id") or data.get("domain_id")
     if not domain_id:return False
     status=data.get("status") or payload.get("type","").removeprefix("domain.")
+    # Samma regel som Kontrollera (ny_domanstatus): pending och not_started
+    # sänker aldrig en verifierad domän, bara ett uttryckligt fel gör det.
+    if ny_domanstatus(None,status) is None:return False
     if hasattr(storage,"pool"):
       async with storage.pool.acquire() as conn:
-       done=await conn.execute("update ss_sending_domains set status=$1,updated_at=now() where resend_domain_id=$2",status,domain_id)
+       # Regeln i själva uppdateringen: en samtidig Kontrollera hinner inte emellan.
+       done=await conn.execute(
+        "update ss_sending_domains set status=case when status = 'verified' and not ($1 = any($3::text[])) "
+        "then status else $1 end,updated_at=now() where resend_domain_id=$2",
+        status,domain_id,sorted(_GALLER_INTE))
       return not done.endswith(" 0")
     for cfg in getattr(storage,"_sending_domains",{}).values():
-      if cfg.get("resend_domain_id")==domain_id: cfg["status"]=status;return True
+      if cfg.get("resend_domain_id")==domain_id: cfg["status"]=ny_domanstatus(cfg.get("status"),status);return True
     return False
 
 def verify_webhook(raw: bytes, headers: dict[str,str]) -> bool:
