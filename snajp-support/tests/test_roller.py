@@ -53,3 +53,25 @@ def test_webbens_tabell_ar_samma_som_backendens():
     assert block, "lib/auth/roller.ts saknar blocket mellan markörerna"
     webben = json.loads(block.group(1))
     assert webben == {"roller": list(roller.ROLLER), "lagrat": roller.LAGRAT, "tabell": {h: sorted(r) for h, r in roller.TABELL.items()}}
+
+
+def test_det_som_startar_utkastkedjan_ar_kora_iris_inte_arbeta():
+    """Granskningen av samlingsgrenen, S2: en väg som lägger ett utkastjobb
+    (kostar modellanrop) kräver körrätt, som `processa-om`. Fångaren
+    `arbeta` gäller säljarens eget arbete: godkänna, ringa, svara."""
+    for metod, sokvag in (
+        ("POST", "/api/leads/prospects/processa-om"),
+        ("POST", "/api/leads/prospects/{prospect_id}/gor-till-lead"),
+        ("POST", "/api/leads/prospects/{id}/gor-till-lead"),
+        ("POST", "/api/leads/outreach/draft"),
+        ("POST", "/api/leads/korningar/{job_id}/utkast/skriv"),
+        ("POST", "/api/leads/listor/{list_id}/utkast"),
+    ):
+        assert roller.skrivhandling(metod, sokvag) == "kora_iris", sokvag
+    # Säljarens eget arbete står kvar under arbeta.
+    for metod, sokvag in (
+        ("POST", "/api/leads/queue/{item_id}/approve"),
+        ("POST", "/api/leads/konversationer/{thread_id}/utkast/generera"),
+        ("POST", "/api/leads/listor/{list_id}/items/{item_id}/koa"),
+    ):
+        assert roller.skrivhandling(metod, sokvag) == "arbeta", sokvag
