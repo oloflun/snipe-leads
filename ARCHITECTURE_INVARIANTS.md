@@ -1023,6 +1023,21 @@ Referens: `docs/UTKASTKEDJAN-REFERENS-2026-10-16.md`.
 Test: snajp-support/tests/leads/test_utkastfacit_2026_10_16.py
 Införd: 2026-10-16 · Upphävs endast genom waiver
 
+### INV-LEADS-UPPLAGG-001 — Ett eget mejlupplägg är data i ärendet, och A och B är låsta
+Ett eget upplägg (`leads_upplagg.bas = 'eget'`, planen P6) byggs till ett
+promptblock av `app/leads/upplagg.py:block` ur fält med fasta val. Reglerna är
+vår text. Kundens instruktion och förebild läggs sist, inramade med
+`wrap_untrusted_content`, och blocket går bara in i ärendet (`case_context`)
+för utkaststeget och humanizern, aldrig i en systemprompt. Uppläggets namn
+står aldrig i prompten. A och B bygger inget block ur fälten: de skrivs av
+`erbjudanden.block` och `utkaststruktur.block` med oförändrad text, och ett
+utkast i A eller B får tecken för tecken samma anrop till modellen som före
+uppläggen. Varför: kundens fritext är opålitlig (INV-SEC-009), och nivån i A
+och B är låst av INV-LEADS-UTKAST-002; en kund som bygger ett eget upplägg får
+varken styra reglerna eller flytta A och B.
+Test: snajp-support/tests/agent/test_utkast_upplagg.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
 ### INV-SVAR-001 — En avregistrering spärrar alltid avsändarens adress
 När ett svar på ett utskick klassas som avregistrering, eller som ett andra nej,
 spärrar `app/leads/svar.py:hantera_prospektsvar` mejlets avsändare
@@ -1313,6 +1328,59 @@ knapparna, men det skyddar inte ett direkt anrop.
 Test: tests/invariants/test_inv_sec_015.py
 Införd: 2026-11-29 · Upphävs endast genom waiver
 
+### INV-SEC-016 — Varje läsning utan kundens omfång av 029:s tabeller är registrerad
+Migration 029 låter `snajp_app` läsa `agent_runs`, `ss_tickets`, `platform_events`,
+`ss_emails`, `send_queue`, `outreach_threads`, `outreach_messages` och `prospects` över
+alla kunder när `app.tenant_id` är tom. Varje metod i `PostgresStorage` som läser någon av
+dem på en anslutning direkt ur poolen (`self.pool.acquire()` eller `self.pool.fetch*`, inte
+`self._scoped(tenant_id)`) står i `snajp-support/app/storage/oskopat.py:OSKOPADE_LASNINGAR`
+med tabellerna, skälet och varje fil under `snajp-support/app` som anropar den; detsamma
+gäller en funktion i en annan fil som tar poolen ur lagringen (`storage.pool`), som skrivs
+`fil:funktion`. Testet läser koden med `ast` och fäller en ny oskopad läsning utan rad, en
+rad som inte längre stämmer och ett anrop från en fil som inte står bland anroparna. Det ser
+poolen under ett annat namn, en anslutning tagen utan `with`, citerade tabellnamn,
+kommajoin och underfrågor. Det ser inte ett tabellnamn som byggs i koden eller en
+hjälpfunktion som lämnar ut en anslutning ur poolen: sådana läsningar granskas för hand
+(`test_testets_blinda_flackar_star_skrivna` håller den här meningen sann). Radnivåskyddets täckning
+(varje kundtabell har skydd och policy, approllen med en kund satt ser ingen annans rader)
+prövas mot databasen i `snajp-support/tests/db/test_rls_tackning.py`.
+Varför: planen P10 (Agentens val 5). Undantaget stängs inte före en release, eftersom en
+miss ger noll rader utan fel för alla kunder. I stället ska varje ny väg till en läsning
+över alla kunder, kanske från en kundvänd route, synas och granskas.
+Test: snajp-support/tests/invariants/test_inv_sec_029.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-SEC-017 — En skyddad kundlista bär aldrig klartext
+En skyddad uteslutningslista (`lead_lists.skyddad`, migration 200) lagras bara som
+HMAC-SHA256-summor (`uteslutning_summor`, varje summa 64 hextecken, villkor i tabellen),
+räknade i webbläsaren (`lib/leads/uteslutning.ts`) med kundens salt. Saltet ligger i en egen
+tabell (`uteslutning_salt`), aldrig i listans eller summornas rad, och approllen kan inte
+byta det. `POST /api/leads/uteslutning` har `extra=forbid` i varje led, så ett fält i
+klartext ger 422 och sparas aldrig; vägarna loggar aldrig kroppen. Listan kan inte läsas rad
+för rad eller exporteras, `/finns` tar högst sex summor (ett bolag), demonyckeln och
+kundbesöket nekas, och listan, summorna och saltet speglas aldrig till development
+(`scripts/railway_synk.py`). Webbrollen har ingen rättighet på tabellerna.
+Varför: planen P10. Organisationsnummer, namn och domän i en skyddad lista når aldrig
+servern i klartext, inte heller loggarna.
+Test: snajp-support/tests/leads/test_skyddad_lista.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-SEC-018 — Supportåtkomsten ges bara av kunden
+`PUT /api/sakerhet/supportatkomst` (`snajp-support/app/api/sakerhet.py`) är den enda vägen
+som skriver `ss_supportatkomst`, och den nekar demonyckeln och kundbesöket (`is_test`):
+Snajp kan inte ge sig själv åtkomst. En annan kunds nyckel når inte raden
+(radnivåskyddet). Med `SUPPORTATKOMST_KRAVS` på frågar kundbesöket
+`supportatkomst_galler` (migration 201) innan nyckeln hämtas (`lib/snajp/tenant.ts`,
+`lib/actions/vy.ts`), och adminvägarna till kundens innehåll (`api/admin.py:KUNDINNEHALL`)
+har beroendet `kraev_supportatkomst`; utan gällande åtkomst svarar båda 403
+`supportatkomst_saknas`, och en fråga som inte går att ställa ger nej. Under ett kundbesök
+skrivs varje läsning och ändring i kundens åtkomstlogg (`lib/snajp/kundbesokslogg.ts`), och
+kunden ser sina rader utan adminens id.
+Varför: planen P10. Kunden ska avgöra om Snajps personal får öppna arbetsytan och kunna se
+när det skett.
+Test: snajp-support/tests/api/test_sakerhet.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
 ### INV-AUTH-002 — En inloggad yta utan session går till inloggningen, aldrig till en felsida
 Varje autentiserat prefix i proxyns matcher (`proxy.ts`, exporten `config`)
 finns bland `protectedRoutePrefixes` i `lib/routes.ts`; bara `/login` och
@@ -1395,6 +1463,124 @@ kundens nyckel (INV-HJALP-001 och 002): talen hämtas på kundens egen väg och
 lämnas vidare orörda.
 Test: snajp-support/tests/invariants/test_inv_hjalp_004.py
 Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-SPARR-001 — Varje sändspärr som beror på kundens uppgifter har ett krav i beredskapen
+Varje blockerande `GuardBeslut` i `snajp-support/app/leads/send_guard.py`,
+`scheduler.py`, `testlage.py`, `kalender/utskick.py` och `motesautomatik.py`, som
+paret (regel, orsak), står i `beredskap.SPARR_KRAV` med kravet och fältet som
+åtgärdar det, eller i `beredskap.UTAN_KRAV` med skälet till att det inte beror på
+kundens uppgifter. Regel 1 och 2 bär alltid sin orsak. Varje par i registren finns
+i koden, och varje krav i `SPARR_KRAV` finns i `beredskap.KRAV`. Testet läser källan
+med `ast` och visar att ett planterat par fälls.
+Sedan 2026-12-05 (granskningen av P1) fångas fler former: beslut skrivna med
+nyckelord, en regel som skrivs direkt på köposten (`send_guard_regel`) och varje
+beslut vars åtgärd, regel eller orsak inte går att läsa ut (en variabel eller ett
+villkor) fäller testet. Mejlvalet, avsändaren och svarsvägen (P2) har sina par.
+Varför: Buddy (2026-12-04) fastnade på en spärr som ingen yta nämnde: policylänken
+krävdes, men fältet fanns bara i adminens kundregister och texten pekade dit.
+Beredskapen (`GET /api/leads/beredskap`) är det Kom igång, Godkänn-knappen och
+felraden läser, och P4 avgör med samma register vilka stopp som blir ett
+plattformsärende. En spärr utan par hade stoppat utskick som ingen kan se orsaken till.
+Test: snajp-support/tests/invariants/test_inv_sparr_001.py
+Införd: 2026-12-04 · Upphävs endast genom waiver
+
+### INV-AVS-001 — Ett utskick för en kund går aldrig från plattformens adress
+Sändaren (`snajp-support/app/leads/scheduler.py: _process_due_item`) lämnar alltid
+`from_email` till leverantören, och adressen är kundens egen avsändare ur
+`app/leads/avsandare.py` (`ss_avsandare`, migration 186). Finns ingen avsändare
+skickas ingenting, också när plattformens adress (`SMTP_FROM`) är satt: den är
+aldrig en reserv. Varje riktig sändare tar `from_email`, `from_name` och
+`reply_to`, och en sändare som levererar utan att ta avsändare får aldrig ett
+kundutskick. Sändarens och provmejlets källa nämner varken `smtp_from` eller
+sändarens egen standardadress, och avsändardomänens namn står inte i koden: det
+läses ur `SNAJP_AVSANDARDOMAN`. En kopplad inkorg eller en egen domän blir From
+bara på kundens egen verifierade sändningsdomän: avsändardomänen, svarsdomänen
+och plattformens domän är aldrig en kunds (`avsandare.reserverade_domaner`, den
+enda funktionen i modulen som får läsa `smtp_from`), och kopplingen av en inkorg
+på dem nekas med 422 `reserverad_doman` (granskningen av P2 2026-12-05).
+Varför: Serventus leadsmejl gick 2026-12-04 från Snajps adress. Mottagaren såg
+fel avsändare, svaren kom till Snajp och gick inte att knyta till kunden, och
+plattformens domän bar ryktet för en kunds utskick. Ett svar knyts i stället
+till kund och tråd genom koden i svarsadressen, aldrig genom innehållet
+(`email_pipeline/svarsmottagning.py`).
+Test: snajp-support/tests/invariants/test_inv_avs_001.py
+Införd: 2026-12-05 · Upphävs endast genom waiver
+
+### INV-SEC-019 — Varje läsning och skrivning av kunddata följer användarens insyn
+Tabellerna tas ur migrationerna: `prospects`, varje tabell med en kolumn
+`prospect_id`, och varje tabell som pekar på en sådan (granskningen M2). Varje
+metod i `snajp-support/app/storage/postgres.py` som läser eller skriver dem
+anropar ett av omfångsvillkoren (`_omfang_...`) eller står i
+`app/storage/omfangsregister.py` (`OSKOPADE_LASNINGAR`, `OSKOPADE_SKRIVNINGAR`)
+med skäl. Egen SQL utanför lagringen (CRM:ets tidslinje och kundlista) filtrerar
+likadant eller står i `EGEN_SQL_UTAN_INSYN`. Minneslagrets tvilling till en
+filtrerande metod filtrerar likadant (`_omfangsfilter`, eller prövar omfånget
+själv). Omfånget kommer ur
+`require_tenant` och `require_crm_nyckel` (rubrikerna `X-Snajp-User`,
+`X-Snajp-Roll`, `X-Snajp-Insyn`, bara med en nyckel med fullt omfång) och står i en kontextvariabel
+(`app/omfang.py`); utan användare ser anropet hela kunden som förut.
+Varför: planen P11. En säljare med insyn i produkt A ska aldrig få en rad ur
+produkt B, på någon väg. Filtret sitter i lagringen och inte i vägarna,
+eftersom omkring 150 anropsplatser i 30 moduler läser tabellerna; en ny väg i
+morgon ska inte kunna glömma det.
+Test: snajp-support/tests/invariants/test_inv_sec_019.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-020 — Varje skrivväg har en handling i rolltabellen, och varje jobb säger vilket omfång det har
+Varje skrivande kundväg (POST, PUT, PATCH, DELETE under `require_tenant`
+eller `require_crm_nyckel`, alltså också CRM-API:t, granskningen M1) hör till
+en handling i `app/roller.py:SKRIVHANDLINGAR`. En läsare får 403
+`lasroll` på varje skrivning, en roll utan handlingen 403 `roll_saknar_ratt`,
+och ett id utanför insynen 404 `finns_inte` (samma svar som ett id som inte
+finns). Varje `create_task`/`ensure_future` i `app/` lindar jobbet i
+`omfang.bakgrund(...)` (motorns arbete, utan begärans filter men med dess
+skapare) eller `omfang.med_omfang(...)` (arbete på begärans data, med dess
+roll och insyn; `jobs/bakgrund.starta` går den vägen), eller står i
+`omfang.BAKGRUND_REGISTER` med skäl. Filtret slås av bara i
+`with omfang.utan_filter():`, aldrig direkt.
+Rolltabellen står i både `app/roller.py` och `lib/auth/roller.ts`, och
+`tests/test_roller.py` kräver att de är lika.
+Varför: planen P11. Rollen ska tvingas i backenden, inte i menyn: ett anrop
+förbi gränssnittet får inte göra mer än knappen. Ett jobb som ärver begärans
+filter hade sett bara säljarens leads, och dubblettskyddet hade släppt igenom
+bolag som redan är leads hos en kollega. Ett jobb som verkställer något
+åt användaren (ett utskick) och går utan filter hade däremot rört det
+användaren inte ser (andra granskningen, RM1).
+Test: snajp-support/tests/invariants/test_inv_sec_020.py
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-021 — Webben når backenden med kundens nyckel bara med användarens omfång
+Varje fil under `app/`, `lib/` och `components/` som anropar backenden med
+kundens nyckel (`"X-API-Key":`, `proxyWithApiKey(`, `vidarebefordraMedNyckel(`)
+skickar rubrikerna ur `lib/snajp/omfangsrubriker.ts:omfangsrubriker(tenant)`,
+använder bara master-nyckeln, eller står i testets register med skäl. Proxyn
+tar inte längre ett bart användar-id. Kundbesöket och demovyn får ägarens
+omfång (skrivspärrarna för dem står kvar), hjälpen säljarens.
+Varför: backenden ser hela kunden när rubrikerna saknas, för maskinanrop.
+En webbväg som glömmer dem hade gett en säljare eller läsare allt, och en
+läsare skrivrätt, utan att något i backenden märkte det.
+Test: lib/snajp/omfangsrubriker.test.ts
+Införd: 2026-12-06 · Upphävs endast genom waiver
+
+### INV-SEC-022 — Varje serveråtgärd och skrivande route handler prövar rollen
+Varje exporterad åtgärd i en `"use server"`-fil under `lib/actions/` och varje
+POST, PUT, PATCH och DELETE i `app/**/route.ts` prövar rollen, själv eller
+genom en funktion i samma fil, med en kontroll som avgör: prövningen står i
+ett villkor som avbryter med `return` eller `throw` (andra granskningen; ett
+namn som bara loggas räknas inte). Kontrollerna är rolltabellen (`farHandling` ur
+`lib/auth/lasroll.ts`, `far`, `rollUr`), plattformsadmin (`getPlatformAdmin`),
+eller ett anrop till backenden med användarens omfång (`proxyAsTenant`,
+`omfangsrubriker`), där INV-SEC-020 gäller. Annars står den i testets register
+med skäl (läsningar, egna inställningar, publika vägar). `arLasare` ensam
+räknas inte. Databasfunktionerna som onboardingen skriver med
+(`set_workspace_products`, `set_workspace_name`) prövar rollen själva
+(migration 196, tests/test_migration_196.py).
+Varför: granskningen M4. En serveråtgärd är en POST-endpoint som varje
+inloggad användare når med åtgärdens id. `sparaAffarskontext` och
+onboardingens `saveBusinessContext` stängde bara läsaren, så en säljare kunde
+skriva om hela kundens affärskontext, paket och namn.
+Test: lib/auth/serveratgarder.test.ts
+Införd: 2026-12-06 · Upphävs endast genom waiver
 
 ## Roadmap
 

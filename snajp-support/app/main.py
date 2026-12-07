@@ -30,6 +30,8 @@ from .api import (
     admin_plattformsarenden,
     admin_profil,
     analytics,
+    beredskap,
+    mejl,
     bookkeeping,
     chat,
     chattar,
@@ -39,6 +41,7 @@ from .api import (
     demoforfragningar,
     drafts,
     drift,
+    efterkontroll,
     felrapporter,
     hjalp,
     inbox,
@@ -54,12 +57,14 @@ from .api import (
     leads,
     leads_autopilot,
     leads_kampanjer,
+    leads_produkter,
     leads_konversationer,
     leads_massatgard,
     leads_suite,
     leads_uppfoljningar,
     plattformsarenden,
     rules,
+    sakerhet,
     sending_domains_api,
     support_config,
     support_oversikt,
@@ -67,6 +72,7 @@ from .api import (
     tickets,
     triage,
     usage,
+    uteslutning,
 )
 from .api.events import install_exception_handler
 from .config import DEFAULT_TENANT_ID, get_settings
@@ -191,6 +197,20 @@ async def lifespan(app: FastAPI):
         logger.info("Lagring: in-memory (demo-läge)")
     app.state.storage = storage
 
+    # Webbplatshämtningar (app/api/kb.py) körs som uppgifter i den här
+    # processen och överlever ingen omstart. En rad som står som pågående nu
+    # hålls inte av någon: den avslutas som fel med skälet, så att kunden ser
+    # vad som hände och kan starta om direkt (P7, rättning 2.7). Före det stod
+    # raden kvar och spärrade nya hämtningar i en halvtimme.
+    try:
+        from .api import kb as kb_api
+
+        avbrutna = await kb_api.avbryt_vid_uppstart(storage)
+        if avbrutna:
+            logger.info("Webbplatshämtningar som avbröts av omstarten: %s avslutade med skäl.", avbrutna)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna webbplatshämtningar (%s).", error)
+
     jobs = None
     if settings.redis_url:
         try:
@@ -202,6 +222,17 @@ async def lifespan(app: FastAPI):
         jobs = MemoryJobStore()
         logger.info("Jobbkö: in-memory")
     app.state.jobs = jobs
+
+    # Granskningen av gränssnitten 2026-12-06 (S3): ett svep efter en körning som stod som
+    # pågående när processen startade hålls inte av någon; det avslutas med skälet.
+    try:
+        from .leads import efterkontroll as _efterkontroll
+
+        avbrutna_svep = await _efterkontroll.avbryt_vid_uppstart(app.state)
+        if avbrutna_svep:
+            logger.info("Svep efter körning som avbröts av omstarten: %s avslutade med skäl.", avbrutna_svep)
+    except Exception as error:  # noqa: BLE001 — städningen får aldrig fälla uppstarten
+        logger.warning("Kunde inte avsluta avbrutna svep efter körning (%s).", error)
 
     # Fas R2 (bd snipe-cku): embeddingcache + semantisk svarscache mot
     # Redis. EGEN klient, INTE jobs.client: den senare har
@@ -457,6 +488,11 @@ app = FastAPI(title="Snajp-Support", version="0.1.0", lifespan=lifespan)
 from .matning import Matning  # noqa: E402
 
 app.add_middleware(Matning)
+# Roller och insyn (planen P11): omfånget nollas runt varje begäran, så att en
+# testklient som kör appen i testets egen uppgift inte bär det vidare.
+from .omfang import OmfangsMiddleware  # noqa: E402
+
+app.add_middleware(OmfangsMiddleware)
 # Ytterst (läggs till sist): id:t ska finnas innan något annat loggar, och
 # sättas på svaret även när ett inre lager svarar. Se app/sparning.py.
 app.add_middleware(Sparning)
@@ -492,8 +528,21 @@ app.include_router(keys.router)
 app.include_router(kb.router)
 # Det versionerade API:t ovanpå kunskapsbasen (docs/PLAN-KUNSKAPS-API-2026-12-01.md).
 app.include_router(kunskap_v1.router)
+# Före leads.router: Redo att skicka (P1), GET /api/leads/beredskap och
+# kundens egna uppgifter i utskicken (/api/kunduppgifter).
+app.include_router(beredskap.router)
+# Inställningar › Mejl och rutan Välj hur ni skickar (P2): /api/mejl.
+app.include_router(mejl.router)
+# Produkter, upplägg och test (planen P6, migration 195). Före leads.router.
+app.include_router(leads_produkter.router)
 app.include_router(leads.router)
 app.include_router(leads_suite.router)
+# Gör till lead: ett ringbolag blir ett Iris-lead på kundens klick (P8, regel 24).
+app.include_router(efterkontroll.router)
+# Skyddad uteslutningslista (P10, migration 200): bara kontrollsummor tas emot.
+app.include_router(uteslutning.router)
+# Supportåtkomsten och kundens åtkomstlogg (P10, migration 201).
+app.include_router(sakerhet.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).

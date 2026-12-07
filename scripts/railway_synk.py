@@ -83,7 +83,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -136,7 +136,13 @@ SYNK: dict[str, str] = {
     "outreach_threads": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "outreach_messages": f"x.thread_id in ({_TEST_TRADAR})",
     "send_queue": f"x.thread_id in ({_TEST_TRADAR})",
-    "lead_lists": "x.is_test",
+    # En skyddad uteslutningslista (migration 200) speglas aldrig: kundens
+    # kundlista ska inte finnas i testmiljön, inte heller som antal och titel.
+    # Kolumnen läses ur radens JSON, så att villkoret går också mot en miljö
+    # där migrationen inte körts än. Summorna och saltet (uteslutning_summor,
+    # uteslutning_salt) står med flit inte här: det som inte står i SYNK
+    # kopieras inte (tests/test_railway_synk.py).
+    "lead_lists": "(x.is_test or coalesce((to_jsonb(x.*) ->> 'skyddad')::boolean, false))",
     "lead_list_items": "x.list_id in (select id from public.lead_lists where is_test)",
     "lead_samtal": f"x.prospect_id in ({_TEST_PROSPEKT})",
     "lead_anteckningar": f"x.prospect_id in ({_TEST_PROSPEKT})",
@@ -150,6 +156,91 @@ SYNK: dict[str, str] = {
     "leads_job_ledger": "x.is_test",
     "agent_runs": "x.is_test",
 }
+
+# -- Main är sanningen i allt (Antons beslut 2026-12-07, docs/BESLUT.md) ----------
+#
+# Development ska visa samma kunder, inställningar, siffror och leads som main,
+# så att en ändring kan provas på en riktig kunds konto utan att nå kunden.
+# Tre saker ändrades:
+#
+# * Kunderna: varje kund i main speglas, inte bara de som redan fanns i båda
+#   miljöerna. Tidigare fick development aldrig kunder som skapats i main efter
+#   seedningen 2026-10-04.
+# * Kundens uppsättning: tabellerna i KONFIG (inställningar, kunskapsbas, CRM,
+#   produkter m.m.) speglas som körningarna i SYNK.
+# * Ändringar i development är tillfälliga: en rad som ändrats eller skapats i
+#   development står kvar i TTL_TIMMAR (räknat från ändringen), eller så länge
+#   kunden har en förlängning i developments `spegel_behall`
+#   (scripts/spegel_behall.py, högst MAX_BEHALL_DAGAR). Därefter skriver main
+#   över den, eller raderar den om den bara finns i development. En kund som
+#   bara finns i development raderas på samma sätt. "Flytta till main"
+#   (admin_flytt) fungerar som förut inom fönstret.
+
+#: Hur länge en ändring i development står kvar utan förlängning.
+TTL_TIMMAR = 48
+#: Längsta förlängning som spegel_behall.py tar emot.
+MAX_BEHALL_DAGAR = 14
+
+#: Kundens uppsättning: speglas main → development. Villkoret är som i SYNK
+#: (ingen av tabellerna har provrader).
+KONFIG: dict[str, str] = {t: "false" for t in (
+    "ss_tenants",
+    # Arbetsytan och dess nyckel mot backenden (2026-12-07): utan dem syns en
+    # ny main-kund inte i Byt kund, och arbetsytan kan inte anropa sin kund.
+    "workspaces", "workspace_tenant_keys",
+    "ss_customer_details", "ss_customer_contacts", "ss_category_rules", "ss_channel_configs",
+    "ss_gallringspolicy", "ss_sending_domains",
+    "ss_knowledge_base", "ss_kb_version", "ss_kb_forslag", "ss_kb_skanningar",
+    "agent_configs", "agent_context_docs", "agent_feedback",
+    "ab_variants", "ab_results", "offers", "lead_vyer",
+    "crm_bolag", "crm_personer", "crm_affarer", "crm_affarssteg", "crm_aktiviteter",
+    "crm_anteckningar", "crm_bilagor", "crm_externa_id", "crm_handelser", "crm_sparrar", "crm_uppgifter",
+    "bk_underlag", "bk_verifikat", "bk_verifikat_rad",
+    # Tabeller från planen 2026-12-04 (migration 186–205). De finns i main
+    # först efter releasen; till dess hoppas de över (tabellen saknas i main).
+    # medlemsinsyn (migration 196) står i EJ_SPEGLAS: den saknar tenant_id.
+    "ss_avsandare", "leads_produkter", "leads_upplagg", "leads_tester",
+)}
+
+#: Kundens nyckelkolumn, där den inte heter tenant_id.
+TENANTKOLUMN: dict[str, str] = {"ss_tenants": "id", "workspaces": "ss_tenant_id", "workspace_tenant_keys": "ss_tenant_id"}
+
+#: KONFIG-tabeller utan synk_andrad_at (migration 206 täcker dem inte): main
+#: skriver över en ändring i development vid nästa synk, utan 48-timmarsfönster.
+UTAN_FONSTER = {"workspaces", "workspace_tenant_keys"}
+
+#: Kundtabeller som ALDRIG speglas, med skälet. En kundtabell i main som varken
+#: står här, i SYNK eller i KONFIG ger en varning vid varje synk.
+EJ_SPEGLAS: dict[str, str] = {
+    # Hemligheter och kopplingar: development ska aldrig kunna läsa en kunds
+    # brevlåda, anropa kundens system eller logga in med kundens nycklar.
+    "ss_mailboxes": "inkorgens lösenord", "ss_integrations": "krypterade hemligheter",
+    "ss_channel_connections": "krypterade hemligheter", "kalenderkopplingar": "kalenderns token",
+    "kalender_tillstand": "kalenderns synkläge", "crm_anslutningar": "kundens externa CRM",
+    "crm_webhooks": "kundens webhookadresser", "ss_api_keys": "API-nycklar",
+    # Utskick och spår som bara gäller den miljö de skapades i.
+    "kalender_utskick": "utskick", "notis_utskick": "utskick", "crm_webhook_leveranser": "utskick",
+    "crm_idempotens": "miljöns egen", "crm_synkkorningar": "miljöns egen",
+    "ss_channel_contacts": "kanalens kontakter, hör till kopplingen",
+    "ss_channel_inbound_seen": "miljöns egen", "ss_chat_state": "miljöns egen",
+    "kvitto_mejl_lasta": "miljöns egen", "dev_flytt_ko": "miljöns egen",
+    "ss_avregistreringslankar": "avregistreringens koder hör till main",
+    "ss_demolankar": "demolänkens koder", "ss_demolank_handelser": "demolänkens besök",
+    # Loggar och cache.
+    "audit_logs": "logg", "platform_events": "logg", "ss_gallringslogg": "logg",
+    "leads_sidcache": "cache", "agent_evals": "mätningar",
+    # Den skyddade kundlistan (P10) och dess summor speglas aldrig.
+    "uteslutning_summor": "skyddad lista", "uteslutning_salt": "skyddad lista",
+    "ss_supportatkomst": "kundens eget beslut om Snajps åtkomst",
+    # Medlemmarnas insyn hänger på workspace_id och auth.users, inte på
+    # tenant_id. Arbetsytor och användare speglas inte, så raderna hade pekat
+    # på medlemmar som inte finns i development. Den stod i KONFIG och fällde
+    # synken (x.tenant_id saknas) när migration 196 kördes i main 2026-12-06.
+    "medlemsinsyn": "medlemmarnas insyn, hör till arbetsytan och dess användare",
+}
+
+#: Allt som speglas efter första synken.
+SPEGLAS: dict[str, str] = {**SYNK, **KONFIG}
 
 
 def pk(cur, tabell: str) -> list[str]:
@@ -251,24 +342,27 @@ def rader(
         "and table_name = %s and column_name = 'synk_andrad_at')", (tabell,),
     )
     andrad = "x.synk_andrad_at" if cur.fetchone()[0] else "null::timestamptz"
+    tk = TENANTKOLUMN.get(tabell, "tenant_id")
+    villkor = SPEGLAS[tabell]
     if utan:
         cur.execute(
             f"""select {nyckeluttryck(kolumner)}, {andrad},
                        md5(((to_jsonb(x) - 'synk_andrad_at') - %s::text[])::text),
-                       to_jsonb(x)->>'provider_message_id'
+                       to_jsonb(x)->>'provider_message_id', x.{tk}::text
                   from public.{tabell} x
-                 where x.tenant_id = any(%s::uuid[]) and not coalesce(({SYNK[tabell]}), false)""",
+                 where x.{tk} = any(%s::uuid[]) and not coalesce(({villkor}), false)""",
             (list(utan), tenants),
         )
     else:
         cur.execute(
             f"""select {nyckeluttryck(kolumner)}, {andrad},
-                       md5((to_jsonb(x) - 'synk_andrad_at')::text), to_jsonb(x)->>'provider_message_id'
+                       md5((to_jsonb(x) - 'synk_andrad_at')::text), to_jsonb(x)->>'provider_message_id',
+                       x.{tk}::text
                   from public.{tabell} x
-                 where x.tenant_id = any(%s::uuid[]) and not coalesce(({SYNK[tabell]}), false)""",
+                 where x.{tk} = any(%s::uuid[]) and not coalesce(({villkor}), false)""",
             (tenants,),
         )
-    return {k: {"andrad": a, "hash": h, "pmid": pm} for k, a, h, pm in cur.fetchall()}
+    return {k: {"andrad": a, "hash": h, "pmid": pm, "tenant": tn} for k, a, h, pm, tn in cur.fetchall()}
 
 
 def raderingar(cur, tabell: str) -> dict[str, datetime]:
@@ -281,28 +375,82 @@ def raderingar(cur, tabell: str) -> dict[str, datetime]:
 
 def planera(
     dev: dict[str, dict], main: dict[str, dict], rad_main: dict[str, datetime], *, forsta: bool,
+    kvar=None,
 ) -> dict[str, list]:
     """Ren funktion: nycklarna som ska skrivas och raderas i varje miljö.
-    Main skrivs bara av första synken; därefter är main sanningen."""
+    Main skrivs bara av första synken; därefter är main sanningen.
+
+    `kvar(rad)` säger om en developmentrad ligger inom sitt fönster (ändrad
+    inom TTL_TIMMAR eller kunden förlängd, 2026-12-07). Med `kvar` står en
+    ändring gjord i development kvar tills fönstret gått ut, och en rad som
+    bara finns i development raderas när det gått ut. Utan `kvar` gäller den
+    gamla regeln: main vinner varje skillnad direkt och developments egna
+    rader står kvar tills de flyttas."""
     plan: dict[str, list] = {"till_main": [], "till_dev": [], "radera_main": [], "radera_dev": []}
     for k in dev.keys() | main.keys():
         d, m = dev.get(k), main.get(k)
         if d and m:
             if d["hash"] != m["hash"]:
-                plan["till_main" if forsta else "till_dev"].append(k)
+                if forsta:
+                    plan["till_main"].append(k)
+                elif kvar is not None and _nyare(d, m) and kvar(d):
+                    continue  # ändrad i development efter main, inom fönstret
+                else:
+                    plan["till_dev"].append(k)
         elif d:
             if forsta:
                 plan["till_main"].append(k)
             elif k in rad_main:
                 plan["radera_dev"].append(k)
-            # annars: en körning gjord i development, flyttas med Flytta till main
+            elif kvar is not None and not kvar(d):
+                plan["radera_dev"].append(k)
+            # annars: gjord i development, står kvar (eller flyttas till main)
         else:
             plan["till_dev"].append(k)
     return plan
 
 
+def _nyare(d: dict, m: dict) -> bool:
+    """Är developmentraden ändrad efter main-raden? Utan tid i main (tabellen
+    saknar synk_andrad_at där) räknas en tid i development som nyare."""
+    if d.get("andrad") is None:
+        return False
+    return m.get("andrad") is None or d["andrad"] > m["andrad"]
+
+
+def fonster(nu: datetime, behall: dict, ttl_timmar: int = TTL_TIMMAR):
+    """Ren funktion: kvar(rad) för planera. En rad står kvar om den ändrats
+    inom ttl_timmar, eller om dess kund (eller alla kunder, nyckeln None) är
+    förlängd till en tid som inte passerats."""
+    grans = nu - timedelta(hours=ttl_timmar)
+    alla = behall.get(None)
+
+    def kvar(rad: dict) -> bool:
+        if alla and alla > nu:
+            return True
+        egen = behall.get(rad.get("tenant"))
+        if egen and egen > nu:
+            return True
+        andrad = rad.get("andrad")
+        return andrad is not None and andrad > grans
+
+    return kvar
+
+
 #: Rader per parti i skriv: en hämtning, en borttagning och en insert.
 PARTI = 100
+
+#: Egna kolumner som bara gäller så länge en annan kolumn är oförändrad
+#: (granskningen 2026-12-06, K5). Kontaktens källa (migration 203) hör till
+#: adressen: skriver synken över contact_email från main behålls källan, tiden
+#: och profilen bara om målets adress är densamma som källans.
+BUNDNA_EGNA: dict[str, dict[str, str]] = {
+    "prospects": {
+        "kontakt_kalla": "contact_email",
+        "kontakt_hamtad_at": "contact_email",
+        "kontakt_profil_url": "contact_email",
+    },
+}
 
 
 def skriv(
@@ -347,10 +495,17 @@ def skriv(
         # Målets egna värden läses innan raden tas bort, och läggs ovanpå
         # källans rad i databasen (jsonb, så att tal och tider inte tolkas om
         # på vägen genom Python).
-        par = ", ".join(f"{_sqltext(k)}, x.{_citera(k)}" for k in egna)
+        bundna = BUNDNA_EGNA.get(tabell, {})
+        par = ", ".join(
+            f"{_sqltext(k)}, case when x.{_citera(bundna[k])} is not distinct from "
+            f"(s.rad ->> {_sqltext(bundna[k])}) then x.{_citera(k)} end"
+            if k in bundna
+            else f"{_sqltext(k)}, x.{_citera(k)}"
+            for k in egna
+        )
         cur.execute(
-            f"select {nyckel}, ((%s::jsonb -> ({nyckel})) || jsonb_build_object({par}))::text "
-            f"from public.{tabell} x where {flera}",
+            f"select {nyckel}, (s.rad || jsonb_build_object({par}))::text "
+            f"from public.{tabell} x, lateral (select %s::jsonb -> ({nyckel}) as rad) s where {flera}",
             ("{" + ",".join(f"{_jsontext(k)}:{rad}" for k, rad in parti) + "}", [k for k, _ in parti]),
         )
         sammanslagna = dict(cur.fetchall())
@@ -466,10 +621,12 @@ def _ersatt_krock(cur, tabell: str, kolumner: list[str], kol: str, en: str, k: s
         return False
 
 
-def kopiera_tabeller(cur, schema: str) -> None:
+def kopiera_tabeller(cur, schema: str, tabeller=None) -> None:
     cur.execute(f"create schema if not exists {schema}")
-    for t in SYNK:
-        cur.execute(f"create table {schema}.{t} as table public.{t}")
+    for t in (tabeller or SYNK):
+        cur.execute("select to_regclass('public.' || %s) is not null", (t,))
+        if cur.fetchone()[0]:
+            cur.execute(f"create table {schema}.{t} as table public.{t}")
 
 
 def kontrollera(dc, mc, *, skriver: bool, forsta: bool = False) -> list[str]:
@@ -644,10 +801,85 @@ def skriv_begransningar(dc, rader_: list[dict] | None) -> list[str]:
     return []
 
 
+def las_behall(dc, *, skriver: bool) -> dict:
+    """Developments förlängningar: kund (None = alla) → senaste behall_till.
+    Tabellen bor bara i development och skapas här, som mirror_meta."""
+    if skriver:
+        dc.execute(
+            """create table if not exists public.spegel_behall (
+                 id bigserial primary key,
+                 tenant_id uuid,
+                 behall_till timestamptz not null,
+                 satt_av text,
+                 skal text,
+                 satt_at timestamptz not null default now())"""
+        )
+        dc.connection.commit()
+    dc.execute("select to_regclass('public.spegel_behall') is not null")
+    if not dc.fetchone()[0]:
+        return {}
+    dc.execute("select tenant_id::text, max(behall_till) from public.spegel_behall group by tenant_id")
+    return {k: t for k, t in dc.fetchall()}
+
+
+def oklassade_tabeller(mc) -> list[str]:
+    """Kundtabeller i main som varken speglas eller står i EJ_SPEGLAS."""
+    mc.execute(
+        """select c.table_name from information_schema.columns c
+             join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+            where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE'"""
+    )
+    return sorted(r[0] for r in mc.fetchall() if r[0] not in SPEGLAS and r[0] not in EJ_SPEGLAS)
+
+
+def utgangna_kunder(dc, bara_dev: list[str], kvar) -> list[str]:
+    """Kunder som bara finns i development och vars fönster gått ut: skapade
+    eller senast ändrade före fönstret, och utan förlängning."""
+    if not bara_dev:
+        return []
+    dc.execute(
+        """select x.id::text,
+                  greatest((to_jsonb(x)->>'created_at')::timestamptz, (to_jsonb(x)->>'synk_andrad_at')::timestamptz)
+             from public.ss_tenants x where x.id = any(%s::uuid[])""",
+        (bara_dev,),
+    )
+    return sorted(k for k, t in dc.fetchall() if not kvar({"tenant": k, "andrad": t}))
+
+
+def radera_foraldralosa_arbetsytor(dc) -> int:
+    """Arbetsytor (och deras nycklar) i development vars kund inte finns:
+    rester efter kunder som raderats. De gav "Ogiltig API-nyckel" i Byt kund
+    (2026-12-07). Arbetsytor utan kund (plattformens egna) rörs inte."""
+    villkor = "x.ss_tenant_id is not null and not exists (select 1 from public.ss_tenants t where t.id = x.ss_tenant_id)"
+    dc.execute(f"delete from public.workspace_tenant_keys x where {villkor}")
+    dc.execute(f"delete from public.workspaces x where {villkor}")
+    return dc.rowcount
+
+
+def radera_kunder(dc, kunder: list[str]) -> int:
+    """Raderar kundernas rader i varje tabell i development som bär tenant_id,
+    och sist kunden själv. Körs i replica-läge (inga främmande nycklar, ingen
+    raderingslogg). Returnerar antalet raderade rader."""
+    dc.execute(
+        """select c.table_name from information_schema.columns c
+             join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+            where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE'
+            order by 1"""
+    )
+    antal = 0
+    for (t,) in dc.fetchall():
+        dc.execute(f"delete from public.{_citera(t)} where tenant_id = any(%s::uuid[])", (kunder,))
+        antal += dc.rowcount
+    dc.execute("delete from public.ss_tenants where id = any(%s::uuid[])", (kunder,))
+    return antal + dc.rowcount
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--forsta", action="store_true", help="första synken: development vinner varje konflikt")
+    ap.add_argument("--kopia", action="store_true",
+                    help="spara en kopia av de speglade tabellerna i development (schemat spegel_kopia_<tid>) före skrivningen")
     args = ap.parse_args()
 
     main_url, dev_url, railway = anslutningar()
@@ -701,8 +933,24 @@ def synka(args, dev, mn, dc, mc) -> int:
           f"senast synkad: {synkad or 'aldrig'}")
 
     dc.execute("select id::text from public.ss_tenants")
+    dev_kunder = {r[0] for r in dc.fetchall()}
     mc.execute("select id::text from public.ss_tenants")
-    gemensamma = sorted({r[0] for r in dc.fetchall()} & {r[0] for r in mc.fetchall()})
+    main_kunder = {r[0] for r in mc.fetchall()}
+    gemensamma = sorted(dev_kunder & main_kunder)
+    # Main är sanningen i allt (2026-12-07): varje kund i main speglas. Första
+    # synken (som skriver till main) håller sig till de gemensamma som förut.
+    kunder = gemensamma if forsta else sorted(main_kunder)
+    tabeller = SYNK if forsta else SPEGLAS
+    nu = datetime.now(timezone.utc)
+    behall = las_behall(dc, skriver=args.apply)
+    kvar = None if forsta else fonster(nu, behall)
+    if not forsta:
+        print(f"kunder: {len(main_kunder)} i main, {len(main_kunder - dev_kunder)} saknas i development; "
+              f"{len(dev_kunder - main_kunder)} bara i development; fönster {TTL_TIMMAR} h, "
+              f"förlängda: {len([k for k, t in behall.items() if t > nu])}")
+        oklassade = oklassade_tabeller(mc)
+        if oklassade:
+            print("VARNING: kundtabeller i main som varken speglas eller står i EJ_SPEGLAS: " + ", ".join(oklassade))
 
     mc.execute("select provider_message_id from public.ss_emails where provider_message_id is not null")
     dc.execute("select provider_message_id from public.ss_emails where provider_message_id is not null")
@@ -714,10 +962,14 @@ def synka(args, dev, mn, dc, mc) -> int:
     # annars går raden inte att spegla, och det sägs före första skrivningen.
     stopp = sys.exit if args.apply else (lambda text: print("VARNING:", text.removeprefix("AVBRYT: ")))
     egna: dict[str, list[str]] = {}
-    for t in SYNK:
+    i_bada: list[str] = []
+    for t in tabeller:
         dk, mk = tabellkolumner(dc, t), tabellkolumner(mc, t)
         if not dk or not mk:
+            # Tabellen finns bara i den ena miljön (en migration som inte nått
+            # main än): inget att jämföra, och developments rader rörs inte.
             continue
+        i_bada.append(t)
         bara_dev, bara_main, olika = jamfor_kolumner(dk, mk)
         if bara_main:
             stopp(f"AVBRYT: {t} har kolumner i main som development saknar ({', '.join(bara_main)}). "
@@ -733,16 +985,20 @@ def synka(args, dev, mn, dc, mc) -> int:
 
     planer: dict[str, tuple[list[str], dict]] = {}
     print(f"{'tabell':26} {'→ main':>7} {'→ dev':>7} {'rad main':>9} {'rad dev':>8}")
-    for t in SYNK:
+    for t in i_bada:
         kol = pk(dc, t)
-        d, m = rader(dc, t, kol, gemensamma, utan=egna.get(t)), rader(mc, t, kol, gemensamma)
-        plan = planera(d, m, raderingar(mc, t), forsta=forsta)
+        d, m = rader(dc, t, kol, kunder, utan=egna.get(t)), rader(mc, t, kol, kunder)
+        plan = planera(d, m, raderingar(mc, t), forsta=forsta, kvar=kvar)
         if t == "ss_emails":
             plan["till_dev"] = [k for k in plan["till_dev"] if not (m[k]["pmid"] in mejl_dev and k not in d)]
         planer[t] = (kol, plan)
         if any(plan.values()):
             print(f"{t:26} {len(plan['till_main']):>7} {len(plan['till_dev']):>7} "
                   f"{len(plan['radera_main']):>9} {len(plan['radera_dev']):>8}")
+
+    utgangna = [] if forsta else utgangna_kunder(dc, sorted(dev_kunder - main_kunder), kvar)
+    if not forsta:
+        print(f"kunder bara i development vars fönster gått ut (raderas): {len(utgangna)}")
 
     begransningar = las_begransningar(mc)
     print(f"behandlingsbegransningar: {'kan inte läsas i main' if begransningar is None else len(begransningar)}"
@@ -757,6 +1013,10 @@ def synka(args, dev, mn, dc, mc) -> int:
         for c in (dc, mc):
             kopiera_tabeller(c, f"synk_kopia_{stampel}")
         print(f"kopia sparad i schemat synk_kopia_{stampel} i båda databaserna")
+    elif args.kopia:
+        kopiera_tabeller(dc, f"spegel_kopia_{stampel}", list(tabeller))
+        dev.commit()
+        print(f"kopia sparad i schemat spegel_kopia_{stampel} i development")
 
     fel: list[str] = []
     for c in replikamal(dc, mc, forsta=forsta):
@@ -778,6 +1038,11 @@ def synka(args, dev, mn, dc, mc) -> int:
                 (gemensamma,),
             )
             print(f"godkand_i → main på {c.rowcount} köade utkast i {'development' if c is dc else 'main'}")
+    if utgangna:
+        print(f"raderat: {radera_kunder(dc, utgangna)} rader hos {len(utgangna)} kunder som bara fanns i development",
+              flush=True)
+    if not forsta:
+        print(f"raderat: {radera_foraldralosa_arbetsytor(dc)} arbetsytor i development vars kund inte finns", flush=True)
     for c in replikamal(dc, mc, forsta=forsta):
         c.execute("set session_replication_role = origin")
     fel += skriv_begransningar(dc, begransningar)

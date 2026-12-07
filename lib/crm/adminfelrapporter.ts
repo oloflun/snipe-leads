@@ -15,7 +15,7 @@
  * inte att öppna utan kunden: backenden har ingen adminväg som hämtar ett ärende
  * över alla kunder, bara antalet per kund (`GET /api/admin/tenants`, `escalated`).
  */
-import { passarFilter, sorteraArenden, type Arendestatus, type Filter } from "../admin/plattformsarenden.ts";
+import { passarFilter, sorteraArenden, type Arendestatus, type Filter, type Stoppvy } from "../admin/plattformsarenden.ts";
 
 /** Parametern i mejlet om en ny felrapport eller demoförfrågan: `/admin?felrapport=<id>`. */
 export const FELRAPPORT_PARAM = "felrapport";
@@ -24,7 +24,7 @@ export const FELRAPPORT_PARAM = "felrapport";
 export const ARENDE_PARAM = "arende";
 
 /** Ankarna på översikten som talen leder till. */
-export const ANKARE = { felrapporter: "felrapporter", demo: "demoforfragningar", eskalerade: "eskalerade" } as const;
+export const ANKARE = { felrapporter: "felrapporter", stoppade: "stoppade-utskick", demo: "demoforfragningar", eskalerade: "eskalerade" } as const;
 
 /** Så många rader står i varje lista innan "Visa alla". Kortet står bredvid frågerutan och ska inte bli en hel sida. */
 export const VISA_FORST = 5;
@@ -32,15 +32,39 @@ export const VISA_FORST = 5;
 type Arendedel = { id: string; status: Arendestatus; created_at: string; updated_at: string; demoforfragan?: boolean };
 
 /**
- * Felrapporterna och demoförfrågningarna ligger i samma lista i backenden
- * (plattformsärenden), men är två saker: en demoförfrågan har ingen kund som läser ett
- * meddelande och räknas för sig (`demoforfragan`, snajp-support/app/demoforfragan.py).
+ * Felrapporterna, de stoppade utskicken och demoförfrågningarna ligger i samma lista i
+ * backenden (plattformsärenden), men är tre saker: en demoförfrågan har ingen kund som
+ * läser ett meddelande (`demoforfragan`, snajp-support/app/demoforfragan.py), och ett
+ * stoppat utskick är systemets anmälan att en kund fastnat på ett krav
+ * (`stoppat_utskick`, snajp-support/app/leads/stoppat_utskick.py, P4).
  */
-export function delaArenden<T extends { demoforfragan?: boolean }>(arenden: readonly T[]): { felrapporter: T[]; demo: T[] } {
+export function delaArenden<T extends { demoforfragan?: boolean; stoppat_utskick?: boolean }>(
+  arenden: readonly T[]
+): { felrapporter: T[]; stoppade: T[]; demo: T[] } {
   const felrapporter: T[] = [];
+  const stoppade: T[] = [];
   const demo: T[] = [];
-  for (const x of arenden) (x.demoforfragan === true ? demo : felrapporter).push(x);
-  return { felrapporter, demo };
+  for (const x of arenden) (x.demoforfragan === true ? demo : x.stoppat_utskick === true ? stoppade : felrapporter).push(x);
+  return { felrapporter, stoppade, demo };
+}
+
+/**
+ * Raden för ett stoppat utskick: kravet, dess rubrik och räknarna ur backendens `stopp`
+ * (snajp-support/app/leads/stoppat_utskick.py: stoppvy). Rubriken kommer ur beredskapens
+ * egna rubriker, inte ur en kopia här (granskningen 2026-12-06). Ett äldre ärende (ett per
+ * dygn, före rättningen) saknar räknarna: kravet och dagen läses då ur `gjorde`. Ärendet
+ * bär aldrig mottagaren eller texten.
+ */
+export function stoppetsRad(x: { gjorde: string; stopp?: Stoppvy | null }): {
+  krav: string | null;
+  rubrik: { sv: string; en: string } | null;
+  antal: number;
+  dygn: number;
+  senast: string | null;
+} {
+  if (x.stopp) return { krav: x.stopp.krav, rubrik: x.stopp.rubrik, antal: x.stopp.antal, dygn: x.stopp.dygn, senast: x.stopp.senast };
+  const m = /kravet ([a-z_]+)(?: \((\d{4}-\d{2}-\d{2})\))?\./.exec(x.gjorde);
+  return { krav: m ? m[1] : null, rubrik: null, antal: 1, dygn: 1, senast: m?.[2] ?? null };
 }
 
 /**

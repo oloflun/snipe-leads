@@ -333,7 +333,10 @@ async def kor(
         return []
     nu = nu or datetime.now(timezone.utc)
     arenden = [
-        a for a in await storage.list_plattformsarenden(limit=200)
+        # Bara kundens egna, öppna ärenden ur frågan, inte de 200 senaste av alla:
+        # systemets ärenden (stoppade utskick) trängde förut ut kundens rapporter ur
+        # fönstret (granskningen 2026-12-06, M2).
+        a for a in await storage.list_plattformsarenden(limit=200, kalla="kund", oppna=True)
         if a.get("kalla") == "kund" and far_lamnas_till_agent(a) and a.get("status") != "stangd"
     ]
     if not arenden:

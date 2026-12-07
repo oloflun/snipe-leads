@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BookOpen, CalendarClock, CalendarPlus, CalendarX2, Globe, Plus, SearchX, Tag, Upload } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -21,11 +22,14 @@ import { OsparatSkydd } from "@/components/crm/app/installningar/Osparat";
 import { ArtikelPanel, harGattUt } from "@/components/crm/app/installningar/kunskapsbas/ArtikelPanel";
 import { NyArtikel } from "@/components/crm/app/installningar/kunskapsbas/NyArtikel";
 import { Uppladdning, type Uppladdningsutfall } from "@/components/crm/app/installningar/kunskapsbas/Uppladdning";
+import { LaggTillSida, startbesked } from "@/components/crm/app/installningar/kunskapsbas/LaggTillSida";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Webbplatsforslag, useSkanning } from "@/components/crm/app/installningar/kunskapsbas/Webbplatsforslag";
 import { KATEGORI, vard } from "@/components/settings/WebbplatsForslag";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel, dagtext } from "@/lib/crm/api";
-import { kb, kbFeltext, type Artikel, type Sparsvar } from "@/lib/crm/foretaget";
+import { arOgranskad, kb, kbFeltext, type Artikel, type Sparsvar } from "@/lib/crm/foretaget";
+import { slagnamn } from "@/lib/crm/saljfakta";
 import { useLocale, type Localized } from "@/lib/i18n";
 // .crm-uppgiftstitel och .crm-tabellram, också när sidan öppnas direkt.
 import "@/components/crm/app/crm-vyer.css";
@@ -44,10 +48,21 @@ import "@/components/crm/app/crm-vyer.css";
  *   Läget hämtas här, så att antalet står i vyvalet och förloppet följs medan
  *   man står på Artiklar.
  *
+ * Säljfakta är ingen egen flik sedan 2026-12-07 (Antons ord): Lägg till sida står
+ *   under Ny artikel, och hämtningens förlopp och utfall under Förslag.
+ *
+ * Märket "från webbplatsen" (P7): säljfakta som onboardingens första hämtning
+ * lade till direkt, ogranskade, bär märket i listan och i panelen, och en ruta
+ * över listan säger hur många de är och visar bara dem (`?urval=webbplats`),
+ * så att kunden kan läsa dem och ta bort det som inte stämmer. Det är kravet
+ * för att `KB_SALJ_DIREKT_TILLAGG` får stå på (docs/plan-buddy/p7.md).
+ *
  * Det som inte finns: att ändra en artikel. Backenden har bara lägg till och ta
  * bort (`POST /kb`, `DELETE /kb/{id}`).
  */
 
+// Säljfakta är ingen egen flik sedan 2026-12-07 (Antons ord: den tillför inget annat än förvirring).
+// Sidorna läggs till under Ny artikel, och utfallet står under Förslag.
 type Flik = "artiklar" | "forslag";
 
 const UPPLADDNING_NYCKEL = "snajp.crm.kb.uppladdning";
@@ -91,7 +106,7 @@ function Innehall() {
   const [artiklar, setArtiklar] = useState<Artikel[] | null>(null);
   const [laddfel, setLaddfel] = useState<unknown>(null);
   const [sok, setSok] = useState("");
-  const [dialog, setDialog] = useState<"ny" | "ladda" | "senaste" | null>(null);
+  const [dialog, setDialog] = useState<"ny" | "sida" | "ladda" | "senaste" | null>(null);
   const [tasBort, setTasBort] = useState<Artikel | null>(null);
   const [tarBort, setTarBort] = useState(false);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
@@ -101,8 +116,11 @@ function Innehall() {
 
   const { lage: skanning, fel: skanningsfel, ladda: laddaSkanning } = useSkanning();
 
-  const flik: Flik = params?.get("flik") === "forslag" ? "forslag" : "artiklar";
+  const onskad = params?.get("flik");
+  const flik: Flik = onskad === "forslag" ? "forslag" : "artiklar";
   const artikelId = params?.get("artikel") ?? null;
+  // Bara artiklarna från webbplatsen (märket), från rutan över listan eller hämtningens utfall.
+  const baraWebbplats = params?.get("urval") === "webbplats";
   const satt = useCallback(
     (andra: Record<string, string | null>) => {
       const fraga = new URLSearchParams(params?.toString() ?? "");
@@ -135,9 +153,13 @@ function Innehall() {
 
   const fraga = sok.trim().toLocaleLowerCase(locale === "sv" ? "sv-SE" : "en-GB");
   const rader = useMemo(
-    () => (artiklar ?? []).filter((a) => !fraga || a.title.toLocaleLowerCase().includes(fraga) || a.content.toLocaleLowerCase().includes(fraga)),
-    [artiklar, fraga]
+    () =>
+      (artiklar ?? []).filter(
+        (a) => (!baraWebbplats || arOgranskad(a)) && (!fraga || a.title.toLocaleLowerCase().includes(fraga) || a.content.toLocaleLowerCase().includes(fraga))
+      ),
+    [artiklar, fraga, baraWebbplats]
   );
+  const ogranskade = (artiklar ?? []).filter(arOgranskad).length;
   const exempel = (artiklar ?? []).filter((a) => a.is_placeholder).length;
   const harKalla = rader.some((a) => a.source_url);
   const harSlutdag = rader.some((a) => a.giltig_till);
@@ -205,7 +227,15 @@ function Innehall() {
           </span>
         ) : null}
       </span>
-      <span className="truncate text-[0.8125rem] text-ink-muted">{a.content}</span>
+      {/* Märket står på andra raden, så att rubriken får hela bredden. Säljfaktans punktlista läses som en rad. */}
+      <span className="flex min-w-0 items-center gap-2">
+        {arOgranskad(a) ? (
+          <span className="shrink-0">
+            <Badge variant="blue" label={text({ sv: "Från webbplatsen", en: "From the website" })} />
+          </span>
+        ) : null}
+        <span className="min-w-0 truncate text-[0.8125rem] text-ink-muted">{a.content.replace(/^\s*[-*]\s+/gm, "").replace(/\s*\n\s*/g, " ")}</span>
+      </span>
     </span>
   );
 
@@ -215,7 +245,16 @@ function Innehall() {
       key: "category",
       header: <Kolumnrubrik ikon={Tag}>{text({ sv: "Kategori", en: "Category" })}</Kolumnrubrik>,
       width: pixel(204),
-      renderCell: (a) => (a.category && KATEGORI[a.category] ? <Badge variant="neutral" label={text(KATEGORI[a.category])} /> : null)
+      renderCell: (a) =>
+        a.category && KATEGORI[a.category] ? (
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <Badge variant="neutral" label={text(KATEGORI[a.category])} />
+            {/* Säljfaktans slag och produkt under kategorin: "Bevis · Mobil växel". */}
+            {a.slag && slagnamn(a.slag) ? (
+              <span className="max-w-full truncate text-[0.8125rem] text-ink-muted">{`${text(slagnamn(a.slag)!)} · ${a.produkt ?? text({ sv: "Hela företaget", en: "The whole company" })}`}</span>
+            ) : null}
+          </span>
+        ) : null
     },
     ...(harKalla
       ? [
@@ -266,22 +305,29 @@ function Innehall() {
       onClick={() => setDialog("ladda")}
     />
   );
+  // Ny artikel: skriv en själv, eller lägg till en sida från webbplatsen (Antons ord 2026-12-07).
+  // Samma meny på Artiklar och Förslag, eftersom huvudet är gemensamt.
   const nyArtikel = (
-    <Button
-      variant="primary"
-      label={text({ sv: "Ny artikel", en: "New article" })}
-      icon={<Icon icon={Plus} size="sm" />}
-      isDisabled={!skriv.far}
-      tooltip={skriv.skal ?? undefined}
-      onClick={() => setDialog("ny")}
+    <DropdownMenu
+      button={{
+        label: text({ sv: "Ny artikel", en: "New article" }),
+        variant: "primary",
+        icon: <Icon icon={Plus} size="sm" />,
+        isDisabled: !skriv.far,
+        tooltip: skriv.skal ?? undefined
+      }}
+      items={[
+        { label: text({ sv: "Skriv en artikel", en: "Write an article" }), onClick: () => setDialog("ny") },
+        { label: text({ sv: "Lägg till sida från webbplatsen", en: "Add a page from the website" }), onClick: () => setDialog("sida") }
+      ]}
     />
   );
 
   const flikar: { v: Flik; namn: string; antal?: string }[] = [
     { v: "artiklar", namn: text({ sv: "Artiklar", en: "Articles" }), antal: artiklar ? tal(artiklar.length) : undefined },
-    { v: "forslag", namn: text({ sv: "Förslag", en: "Suggestions" }), antal: antalForslag ? tal(antalForslag) : undefined }
+    { v: "forslag", namn: text({ sv: "Förslag", en: "Suggestions" }), antal: antalForslag ? tal(antalForslag) : undefined },
   ];
-  const byt = (ny: Flik) => satt({ flik: ny === "artiklar" ? null : ny, artikel: null });
+  const byt = (ny: Flik) => satt({ flik: ny === "artiklar" ? null : ny, artikel: null, urval: null });
 
   const vyrad = (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -333,6 +379,11 @@ function Innehall() {
             <span className="crm-raknefot-etikett">{artiklar?.length === 1 ? text({ sv: " artikel", en: " article" }) : text({ sv: " artiklar", en: " articles" })}</span>
           </>
         )}
+        {ogranskade && !baraWebbplats ? (
+          <span className="crm-raknefot-etikett">
+            {ogranskade === 1 ? text({ sv: ", 1 från webbplatsen", en: ", 1 from the website" }) : text({ sv: `, ${tal(ogranskade)} från webbplatsen`, en: `, ${tal(ogranskade)} from the website` })}
+          </span>
+        ) : null}
         {exempel ? (
           <span className="crm-raknefot-etikett">
             {exempel === 1 ? text({ sv: ", 1 är exempel", en: ", 1 is an example" }) : text({ sv: `, ${tal(exempel)} är exempel`, en: `, ${tal(exempel)} are examples` })}
@@ -362,7 +413,14 @@ function Innehall() {
     </div>
   );
 
-  const tomt = fraga ? (
+  const tomt = baraWebbplats && !fraga ? (
+    <EmptyState
+      icon={<Icon icon={Globe} size="lg" color="secondary" />}
+      title={text({ sv: "Inga artiklar från webbplatsen väntar på granskning", en: "No articles from the website are waiting for review" })}
+      description={text({ sv: "De är borttagna, eller ersatta av ändringar ni godkänt.", en: "They have been deleted, or replaced by changes you approved." })}
+      actions={<Button variant="secondary" label={text({ sv: "Visa alla artiklar", en: "Show all articles" })} onClick={() => satt({ urval: null })} />}
+    />
+  ) : fraga ? (
     <EmptyState
       icon={<Icon icon={SearchX} size="lg" color="secondary" />}
       title={text({ sv: `Ingen artikel matchar ”${sok.trim()}”`, en: `No article matches “${sok.trim()}”` })}
@@ -385,6 +443,35 @@ function Innehall() {
       }
     />
   );
+
+  // Säljfakta som lades till direkt ur webbplatsen, ogranskade: kunden ska se vilka de är och kunna ta bort dem.
+  const webbplatsruta =
+    artiklar && (ogranskade > 0 || baraWebbplats) ? (
+      <div className="pt-2">
+        <Banner
+          status="info"
+          container="card"
+          title={
+            ogranskade === 0
+              ? text({ sv: "Inga ogranskade säljfakta från webbplatsen är kvar", en: "No unreviewed sales facts from the website remain" })
+              : ogranskade === 1
+              ? text({ sv: "1 säljfaktum från er webbplats är inte granskat", en: "1 sales fact from your website has not been reviewed" })
+              : text({ sv: `${tal(ogranskade)} säljfakta från er webbplats är inte granskade`, en: `${tal(ogranskade)} sales facts from your website have not been reviewed` })
+          }
+          description={text({
+            sv: "De lades till direkt när ni kom igång. Iris får dem märkta som ogranskade, och supportagenten söker inte i dem. Läs dem och ta bort det som inte stämmer.",
+            en: "They were added directly when you got started. Iris gets them marked as unreviewed, and the support agent does not search them. Read them and delete what is wrong."
+          })}
+          endContent={
+            baraWebbplats ? (
+              <Button size="sm" variant="secondary" label={text({ sv: "Visa alla artiklar", en: "Show all articles" })} onClick={() => satt({ urval: null })} />
+            ) : (
+              <Button size="sm" variant="secondary" label={text({ sv: "Visa dem", en: "Show them" })} onClick={() => satt({ urval: "webbplats", artikel: null })} />
+            )
+          }
+        />
+      </div>
+    ) : null;
 
   const artikelvy = laddfel && !artiklar ? (
     <div className="pt-2">
@@ -409,7 +496,17 @@ function Innehall() {
                 {a.title}
               </span>
             }
-            description={[a.category && KATEGORI[a.category] ? text(KATEGORI[a.category]) : null, a.is_placeholder ? text({ sv: "Exempel", en: "Example" }) : null, harGattUt(a) ? text({ sv: "Har slutat gälla", en: "No longer valid" }) : null].filter(Boolean).join(" · ") || undefined}
+            description={
+              [
+                a.category && KATEGORI[a.category] ? text(KATEGORI[a.category]) : null,
+                a.slag && slagnamn(a.slag) ? text(slagnamn(a.slag)!) : null,
+                arOgranskad(a) ? text({ sv: "Från webbplatsen", en: "From the website" }) : null,
+                a.is_placeholder ? text({ sv: "Exempel", en: "Example" }) : null,
+                harGattUt(a) ? text({ sv: "Har slutat gälla", en: "No longer valid" }) : null
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
             onClick={() => satt({ artikel: a.id })}
           />
         ))}
@@ -451,13 +548,35 @@ function Innehall() {
         {besked ? text(besked.text) : ""}
       </p>
       {flik === "artiklar" ? (
-        artikelvy
+        <>
+          {webbplatsruta}
+          {artikelvy}
+        </>
       ) : (
-        <Webbplatsforslag skanning={skanning} skanningsfel={skanningsfel} laddaOm={laddaSkanning} skriv={skriv} tillagt={() => void hamta()} />
+        <Webbplatsforslag
+          skanning={skanning}
+          skanningsfel={skanningsfel}
+          laddaOm={laddaSkanning}
+          skriv={skriv}
+          tillagt={() => void hamta()}
+          visaArtiklar={() => satt({ flik: null, urval: "webbplats", artikel: null })}
+        />
       )}
 
       <ArtikelPanel artikel={oppen} stang={() => satt({ artikel: null })} taBort={(a) => setTasBort(a)} skriv={skriv} />
       <NyArtikel oppen={dialog === "ny"} stang={() => setDialog(null)} sparad={sparad} skriv={skriv} />
+      <LaggTillSida
+        oppen={dialog === "sida"}
+        vard={skanning?.skanning?.webbplats ? vard(skanning.skanning.webbplats) : null}
+        skriv={skriv}
+        stang={() => setDialog(null)}
+        startad={(svar, antal) => {
+          // Förloppet och utfallet står under Förslag, där hämtningens rad visas (regeln 2026-10-10).
+          setBesked(startbesked(svar, antal));
+          void laddaSkanning();
+          satt({ flik: "forslag", artikel: null, urval: null });
+        }}
+      />
       <Uppladdning
         oppen={dialog === "ladda" || dialog === "senaste"}
         visa={dialog === "senaste" ? senaste : null}

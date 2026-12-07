@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import {
   NOTIS_STANDARD,
   ROLLER,
+  STANDARDINSYN,
+  insynstext,
+  kanAndras,
+  provaInsyn,
   arEpostfel,
   crmbesked,
   hamtaNotisval,
@@ -19,6 +23,7 @@ import {
   produktnamn,
   provaInbjudan,
   rollAv,
+  teamlage,
   teamrakning,
   teamratt,
   tillaggsrader,
@@ -31,14 +36,16 @@ const vanlig = { lasare: false, besok: false, demovy: false, publikDemo: false }
 // ---- Team ------------------------------------------------------------------
 
 test("inbjudan: samma regler som servern, med felet vid rätt fält", () => {
-  assert.deepEqual(provaInbjudan("kim@exempelbolaget.test", "member"), {});
-  assert.equal(provaInbjudan("", "member").epost?.sv, "Skriv personens e-postadress.");
-  assert.equal(provaInbjudan("   ", "member").epost?.sv, "Skriv personens e-postadress.");
+  assert.deepEqual(provaInbjudan("kim@exempelbolaget.test", "saljare"), {});
+  assert.equal(provaInbjudan("", "saljare").epost?.sv, "Skriv personens e-postadress.");
+  assert.equal(provaInbjudan("   ", "saljare").epost?.sv, "Skriv personens e-postadress.");
   // Servern kräver bara ett @ (lib/actions/team.ts); vyn kräver inte mer än servern.
-  assert.equal(provaInbjudan("kim.exempelbolaget.test", "member").epost?.sv, "Skriv en giltig e-postadress.");
-  assert.equal(provaInbjudan("kim@exempelbolaget.test", "admin").roll?.sv, "Okänd roll.");
+  assert.equal(provaInbjudan("kim.exempelbolaget.test", "saljare").epost?.sv, "Skriv en giltig e-postadress.");
+  // Ingen bjuds in som ägare (migration 196), och det äldre medlemsvärdet bjuds inte in längre.
+  assert.equal(provaInbjudan("kim@exempelbolaget.test", "owner").roll?.sv, "Okänd roll.");
+  assert.equal(provaInbjudan("kim@exempelbolaget.test", "member").roll?.sv, "Okänd roll.");
   for (const roll of ROLLER) assert.deepEqual(provaInbjudan("a@b.test", roll), {}, roll);
-  for (const fel of [provaInbjudan("", "x"), provaInbjudan("x", "member")]) {
+  for (const fel of [provaInbjudan("", "x"), provaInbjudan("x", "saljare")]) {
     for (const t of Object.values(fel)) assert.ok(t.en && t.en !== t.sv, "varje fel har sitt engelska par");
   }
 });
@@ -47,13 +54,59 @@ test("adressen skickas som servern sparar den", () => {
   assert.equal(normaliseraEpost("  Kim@Exempelbolaget.TEST "), "kim@exempelbolaget.test");
 });
 
-test("rollerna: medlem först (standard), okänd roll visas som medlem som i dag", () => {
-  assert.deepEqual([...ROLLER], ["member", "owner", "viewer"]);
+test("rollerna: säljare först (standard), medlem är admin och en saknad roll eller ett okänt värde läsare (rolltabellen)", () => {
+  assert.deepEqual([...ROLLER], ["saljare", "admin", "viewer"]);
   assert.equal(rollAv("owner"), "owner");
   assert.equal(rollAv("viewer"), "viewer");
-  assert.equal(rollAv("member"), "member");
-  assert.equal(rollAv(null), "member");
-  assert.equal(rollAv("något annat"), "member");
+  assert.equal(rollAv("saljare"), "saljare");
+  assert.equal(rollAv("admin"), "admin");
+  assert.equal(rollAv("member"), "admin");
+  // En saknad roll är läsare, som i rolltabellen och backenden (andra granskningen av P11).
+  assert.equal(rollAv(null), "viewer");
+  assert.equal(rollAv(undefined), "viewer");
+  assert.equal(rollAv(""), "viewer");
+  assert.equal(rollAv("något annat"), "viewer");
+});
+
+test("insynen: valda produkter kräver minst en, och raden säger vad som gäller", () => {
+  assert.equal(provaInsyn(STANDARDINSYN), null);
+  assert.equal(provaInsyn({ ...STANDARDINSYN, produkter: ["p1"] }), null);
+  const fel = provaInsyn({ ...STANDARDINSYN, produkter: [] });
+  assert.ok(fel && fel.sv && fel.en && fel.en !== fel.sv);
+  const produkter = [
+    { id: "p1", namn: "Växeln" },
+    { id: "p2", namn: "Kassan" },
+    { id: "p3", namn: "Appen" }
+  ];
+  assert.deepEqual(insynstext("admin", null, produkter), { sv: "Allt", en: "Everything" });
+  // Utan rad: ingen insyn, aldrig alla produkter (granskningen S1).
+  assert.deepEqual(insynstext("saljare", null, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("viewer", { produkter: [], tilldelade: false, korIris: false }, produkter), { sv: "Ingen insyn ännu", en: "No access yet" });
+  assert.deepEqual(insynstext("saljare", { produkter: null, tilldelade: false, korIris: false }, produkter), { sv: "Alla produkter", en: "All products" });
+  assert.deepEqual(insynstext("saljare", { produkter: ["p1"], tilldelade: true, korIris: true }, produkter), {
+    sv: "Växeln, bara tilldelade, kör Iris",
+    en: "Växeln, assigned only, runs Iris"
+  });
+  // Läsaren kör aldrig Iris, vad raden än säger.
+  assert.deepEqual(insynstext("viewer", { produkter: ["p1", "p2", "p3"], tilldelade: false, korIris: true }, produkter), {
+    sv: "3 produkter",
+    en: "3 products"
+  });
+  // En produkt som inte längre finns räknas, men namnges inte.
+  assert.deepEqual(insynstext("saljare", { produkter: ["borta"], tilldelade: false, korIris: false }, produkter), {
+    sv: "1 produkt",
+    en: "1 product"
+  });
+});
+
+test("vilka rader som går att ändra", () => {
+  assert.equal(kanAndras({ id: "m", label: "Kim", role: "owner", status: "member" }), false);
+  assert.equal(kanAndras({ id: "m", label: "Kim", role: "admin", status: "member", sjalv: true }), false);
+  assert.equal(kanAndras({ id: "m", label: "Robin", role: "member", status: "member" }), true);
+  assert.equal(kanAndras({ id: "m", label: "Sam", role: "viewer", status: "member" }), true);
+  // En inbjudans roll byts inte (ta bort och bjud in igen), men en säljares och läsares insyn gör det.
+  assert.equal(kanAndras({ id: "i", label: "ny@exempelbolaget.test", role: "saljare", status: "invited" }), true);
+  assert.equal(kanAndras({ id: "i", label: "ny@exempelbolaget.test", role: "admin", status: "invited" }), false);
 });
 
 test("räkningen skiljer medlemmar och väntande inbjudningar", () => {
@@ -64,6 +117,16 @@ test("räkningen skiljer medlemmar och väntande inbjudningar", () => {
   ];
   assert.deepEqual(teamrakning(lista), { medlemmar: 2, inbjudna: 1 });
   assert.deepEqual(teamrakning([]), { medlemmar: 0, inbjudna: 0 });
+});
+
+test("läget: en utgången inbjudan och en utan länkens token skickas igen (andra granskningen)", () => {
+  const rad = (status: "member" | "invited", inbjudan: "utgangen" | "utan_token" | null = null) => ({ id: "x", label: "x", role: "viewer", status, inbjudan });
+  assert.deepEqual(teamlage(rad("member")), { text: { sv: "Aktiv", en: "Active" }, ton: "mossa", skickaIgen: false });
+  assert.deepEqual(teamlage(rad("invited")), { text: { sv: "Inbjuden, väntar", en: "Invited, waiting" }, ton: "ockra", skickaIgen: false });
+  assert.deepEqual(teamlage(rad("invited", "utgangen")), { text: { sv: "Utgången, bjud in igen", en: "Expired, invite again" }, ton: "fara", skickaIgen: true });
+  assert.deepEqual(teamlage(rad("invited", "utan_token")), { text: { sv: "Behöver skickas igen", en: "Needs to be sent again" }, ton: "fara", skickaIgen: true });
+  assert.equal(teamlage(rad("member", "utgangen")).skickaIgen, false, "en medlem skickas aldrig igen");
+  assert.deepEqual(kontobesked("Inbjudan finns inte."), { sv: "Inbjudan finns inte.", en: "The invite does not exist." });
 });
 
 test("vem som får göra vad i Team", () => {
@@ -77,6 +140,9 @@ test("vem som får göra vad i Team", () => {
   assert.deepEqual(teamratt({ ...vanlig, besok: true, lasare: true }), { far: false, skal: "besok", lasa: false });
   // Den publika demon visar exempeldatan men lovar ingen ändring.
   assert.deepEqual(teamratt({ ...vanlig, publikDemo: true }), { far: false, skal: "demo", lasa: true });
+  // Ägare och admin hanterar teamet; en säljare ser listan men ändrar inget (planen P11).
+  assert.deepEqual(teamratt({ ...vanlig, hanterarTeam: true }), { far: true, skal: null, lasa: true });
+  assert.deepEqual(teamratt({ ...vanlig, hanterarTeam: false }), { far: false, skal: "roll", lasa: true });
 });
 
 test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", () => {
@@ -97,6 +163,17 @@ test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", 
     assert.ok(!/loggar in|sign in/i.test(t), "inloggningen lägger inte till ett befintligt konto");
   }
   assert.equal(kontobesked("ny@exempelbolaget.test har redan en inbjudan som väntar.").en, "ny@exempelbolaget.test already has an invite waiting.");
+  // Inbjudan mejlas sedan P11, och kvittot säger om mejlet gick.
+  const mejlad = kontobesked("ny@exempelbolaget.test är inbjuden och har fått ett mejl med länken.");
+  assert.match(mejlad.sv, /skapar sitt konto/);
+  assert.match(mejlad.en, /^ny@exempelbolaget\.test is invited and has been emailed the link\./);
+  // Inbjudan löses bara in med länkens token (granskningen S3): kvittot lovar inte att adressen räcker.
+  assert.match(mejlad.sv, /genom länken i mejlet/);
+  assert.match(mejlad.en, /through the link in the email/);
+  assert.ok(!/med adressen|with the address/.test(mejlad.sv + mejlad.en), "adressen ensam löser inte in inbjudan");
+  const omejlad = kontobesked("ny@exempelbolaget.test är inbjuden, men mejlet gick inte iväg. Ta bort inbjudan och bjud in igen.");
+  assert.match(omejlad.sv, /mejlet gick inte iväg/);
+  assert.match(omejlad.en, /the email was not sent/);
   for (const sv of [
     "Skriv en giltig e-postadress.",
     "Okänd roll.",
@@ -105,6 +182,16 @@ test("serverns meningar får sitt engelska par, och inget tankstreck når vyn", 
     "Går inte att ändra i demo- eller kundvy.",
     "Bara arbetsytans ägare kan bjuda in nya medlemmar.",
     "Bara arbetsytans ägare kan ta bort inbjudningar.",
+    "Bara arbetsytans ägare och admin kan bjuda in nya medlemmar.",
+    "Bara arbetsytans ägare och admin kan ta bort inbjudningar.",
+    "Bara arbetsytans ägare och admin kan ändra roller och insyn.",
+    "Ägarens roll går inte att byta.",
+    "Du kan inte byta din egen roll.",
+    "Medlemmen finns inte i arbetsytan.",
+    "Välj minst en produkt, eller alla produkter.",
+    "Ägare och admin ser alltid allt.",
+    "Rollen och insynen är sparade.",
+    "En inbjudans roll går inte att byta. Ta bort inbjudan och bjud in igen.",
     "Inbjudan borttagen.",
     "Kunde inte hämta teamet.",
     "Kunde inte spara."

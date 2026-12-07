@@ -1,5 +1,8 @@
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
+import { medTestflagga } from "@/lib/crm/testflagga";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
 import { proxyWithApiKey } from "./_lib";
 
@@ -20,6 +23,14 @@ export const IDENTITET_HUVUD = "X-Snajp-Identitet";
  */
 export const UTSKICK_VAGAR =
   /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
+
+/**
+ * Läsningar som annars skriver (granskningen av P6): GET /api/leads/produkter
+ * flyttar kundens gamla produktlista till tabellen. En läsning som kunden inte
+ * gör själv (kundbesök, läsrollen) får `is_test`, och backenden flyttar då
+ * inget. Bara de här vägarna: `is_test` på en annan GET gömmer skarpa rader.
+ */
+export const LASNING_UTAN_FLYTT = /^\/api\/leads\/produkter(\?|$)/;
 
 /**
  * Varje svar bär identiteten, även felsvaren: en utgången session svarar 401,
@@ -103,23 +114,41 @@ async function vidarebefordra(path: string, init: RequestInit) {
       // Admin som tittar som kund: allt som SKRIVS är test. Läsning måste
       // visa kundens riktiga inkorg — annars gömmer `?is_test=true` på GET
       // de skarpa ärendena och admin tror att profilen är tom.
-      // Query-parametern täcker leads/prospects; JSON-kroppen chat, batch, mock.
-      if (!backendPath.includes("is_test=")) {
-        backendPath += (backendPath.includes("?") ? "&" : "?") + "is_test=true";
+      // Frågesträngen bär märket på VARJE skrivning, och ett `is_test` som
+      // klienten själv skrivit (`is_test=false`) ersätts: backenden nekar
+      // kundens egna vägar på det (snajp-support/app/api/deps.py:
+      // `neka_kundbesok`). JSON-kroppen får fältet för chat, batch och mock.
+      backendPath = medTestflagga(backendPath); // lib/crm/testflagga.ts
+      const kropp = kundbesoksKropp(begaran.body);
+      if (kropp === null) {
+        // En kropp som inte är ett JSON-objekt går inte att märka. Förut gick den
+        // vidare orörd, och backenden (Pythons json.loads läser också UTF-16) tog
+        // emot den som kundens egen skrivning (granskningen av P10 2026-12-06).
+        return NextResponse.json(
+          {
+            detail: {
+              code: "impersonation_unreadable_body",
+              message: "You are viewing as the customer. A request whose body is not a JSON object cannot be marked as a test, so it is not sent.",
+              meddelande: "Du tittar som kunden. Ett anrop vars kropp inte är ett JSON-objekt går inte att märka som test, så det skickas inte."
+            }
+          },
+          { status: 403 }
+        );
       }
-      if (typeof begaran.body === "string" && begaran.body.length > 0) {
-        try {
-          const parsed: unknown = JSON.parse(begaran.body);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            begaran = { ...begaran, body: JSON.stringify({ ...parsed, is_test: true }) };
-          }
-        } catch {
-          // Inte JSON — lämna kroppen orörd.
-        }
-      }
+      if (kropp !== undefined) begaran = { ...begaran, body: kropp };
     }
 
-    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, tenant.userId, tenant.isDemo);
+    if (!arSkrivning && (tenant.impersonerar || tenant.roll === LASROLL) && LASNING_UTAN_FLYTT.test(backendPath)) {
+      // Samma hjälpare som skrivningarna: en befintlig `is_test`, hur den än stavas,
+      // ersätts (lib/crm/testflagga.ts), så att `?is_test=false` aldrig låter läsningen flytta.
+      backendPath = medTestflagga(backendPath);
+    }
+
+    // Kundbesöket: varje anrop som når backenden blir en rad i kundens åtkomstlogg
+    // (planen P10, steg 7). Ett nekat anrop ovan når aldrig hit och loggas inte.
+    await loggaOmKundbesok(tenant, metod, backendPath);
+
+    return await proxyWithApiKey(backendPath, begaran, tenant.apiKey, omfangsrubriker(tenant), tenant.isDemo);
   } catch (error) {
     if (error instanceof SnajpTenantError) {
       // `kod` går med, så att gränssnittet kan skilja "inte aktiverad ännu"
@@ -131,4 +160,24 @@ async function vidarebefordra(path: string, init: RequestInit) {
     }
     throw error;
   }
+}
+
+/**
+ * Kroppen under ett kundbesök: `undefined` när det inte finns någon kropp (märket
+ * i frågesträngen räcker), ett JSON-objekt med `is_test: true` som text, eller
+ * `null` när kroppen inte går att märka (inte text, inte JSON, eller JSON som
+ * inte är ett objekt). `null` nekas av anroparen.
+ */
+export function kundbesoksKropp(body: RequestInit["body"]): string | null | undefined {
+  if (body === undefined || body === null || body === "") return undefined;
+  if (typeof body !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return JSON.stringify({ ...(parsed as Record<string, unknown>), is_test: true });
+    }
+  } catch {
+    // Inte JSON.
+  }
+  return null;
 }

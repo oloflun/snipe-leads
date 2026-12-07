@@ -24,7 +24,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, useRollenSer, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { CrmFel, crmAnrop, type Leverans, type Webhook } from "@/lib/crm/api";
 import { useLocale, type Localized } from "@/lib/i18n";
@@ -115,8 +115,31 @@ function Senaste({ w }: Readonly<{ w: Webhook }>) {
  * en panel som följer adressen (`?webhook=<id>`). Loggen hämtas om var tredje
  * sekund medan en leverans väntar, så att ett testanrop syns där det skickades;
  * utfallet ligger kvar i API:t efter en omladdning.
+ *
+ * Webhookarnas adresser är hemliga och läses bara av ägaren och admin
+ * (granskningen RS2): en säljare och en läsare får rubriken och skälet, och
+ * vyn hämtar ingenting. Servern svarar 403 `roll_saknar_ratt` på samma sak.
  */
 export function Webhooks() {
+  const { text } = useLocale();
+  const ser = useRollenSer("foretag");
+  if (ser) return <WebhooksLista />;
+  return (
+    <section id="webhooks" aria-labelledby="crm-webhooks" className="flex scroll-mt-4 flex-col gap-0.5">
+      <h2 id="crm-webhooks" className="crm-delrubrik">
+        {text({ sv: "Webhooks", en: "Webhooks" })}
+      </h2>
+      <span className="text-[0.8125rem] text-ink-muted">
+        {text({
+          sv: "Webhooks och deras adresser hanteras av ägaren och admin.",
+          en: "Webhooks and their addresses are managed by the owner and admins."
+        })}
+      </span>
+    </section>
+  );
+}
+
+function WebhooksLista() {
   const { text, locale } = useLocale();
   const visa = useToast();
   const smal = useSmal();

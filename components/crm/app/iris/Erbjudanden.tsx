@@ -93,8 +93,24 @@ const motenText = (n: number, tal: (n: number) => string, text: Texta) => (n ===
  *
  * Inget här har ett testläge: sparningen ändrar kundens riktiga inställning och
  * är stängd under ett kundbesök och i läsrollen (`useSkrivratt()`).
+ *
+ * **Sedan planen P6 steg 8 monteras sidan bara inbäddad i produkten.** KampanjerVy leder
+ * `?vy=erbjudanden` till Leads › Produkter, fliken Erbjudanden. Sidformen utan `produkt` (med
+ * jämförelsen av struktur A och B) står kvar orörd tills den beslutats bort; den nås inte längre
+ * ur menyn.
+ *
+ * **Inbäddad i produkten** (planen P6 steg 7, ProduktVy.tsx, fliken Erbjudanden): med `produkt`
+ * ritas ingen egen sida. Knapparna står överst i fliken, formuläret och panelen visar bara
+ * villkoren för produkten (de andra produkternas villkor sparas orörda), och avsnittet om
+ * utkastens struktur A/B utgår: produktens upplägg och test står under fliken Mejl.
+ * Erbjudandena och måtten är kundens, för alla produkter, och fliken säger det.
  */
-export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{ vyval: React.ReactNode; antal?: string; bas?: string }>) {
+export function ErbjudandenSida({
+  vyval,
+  antal,
+  bas = "/dashboard",
+  produkt
+}: Readonly<{ vyval?: React.ReactNode; antal?: string; bas?: string; produkt?: string }>) {
   const { text, locale } = useLocale();
   const smal = useSmal();
   const params = useSearchParams();
@@ -258,15 +274,10 @@ export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{
   );
 
   const valt = rader.find((r) => r.nyckel === oppen) ?? null;
+  // Produktens fält när vyn är inbäddad i en produkt som har villkorsfält, annars alla.
+  const visadeProdukter = produkt && data?.produkter.includes(produkt) ? [produkt] : (data?.produkter ?? []);
 
-  return (
-    <>
-      <Sida
-        objekt="kampanjer"
-        rubrik={text({ sv: "Kampanjer", en: "Campaigns" })}
-        // Sidhuvudet räknar kampanjerna i båda vyerna; erbjudandena räknas i vyraden och räknefoten.
-        antal={antal}
-        atgarder={
+  const knappar = (
           <>
             <Button
               label={webb.lage ? text({ sv: "Länk i mejlen", en: "Link in the emails" }) : text({ sv: "Demolänk", en: "Demo link" })}
@@ -276,11 +287,11 @@ export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{
               isDisabled={!data}
               onClick={() => setDemoOppen(true)}
             />
-            <Button label={text({ sv: "Nytt erbjudande", en: "New offer" })} variant="primary" icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far || !data} tooltip={skriv.skal ?? undefined} onClick={nyttErbjudande} />
+            <Button label={text({ sv: "Nytt erbjudande", en: "New offer" })} variant={produkt ? "secondary" : "primary"} icon={<Icon icon={Plus} size="sm" />} isDisabled={!skriv.far || !data} tooltip={skriv.skal ?? undefined} onClick={nyttErbjudande} />
           </>
-        }
-        vyrad={vyval}
-      >
+  );
+
+  const innehall = (
         <div className="crm-bolag">
           <div role="status" className="sr-only">
             {statusbesked}
@@ -295,6 +306,12 @@ export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{
               sv: "Iris fördelar de påslagna erbjudandena mellan bolagen efter vikten och mäter vad som ger svar. Erbjudandet styr hela mejlet, och mejlet lovar bara det som står i villkoren. Ändringar gäller nya utkast.",
               en: "Iris spreads the offers that are switched on across companies by weight and measures what gets replies. The offer shapes the whole email, and the email only promises what the terms say. Changes apply to new drafts."
             })}
+            {produkt
+              ? ` ${text({
+                  sv: `Villkoren här gäller ${produkt}. Ett erbjudande utan villkor för produkten används inte för den. Påslaget, vikten och måtten gäller alla era produkter.`,
+                  en: `The terms here are for ${produkt}. An offer without terms for the product is not used for it. On or off, the weight and the measures apply to all your products.`
+                })}`
+              : null}
           </p>
           {fel && !data ? (
             <div className="p-4 sm:p-6">
@@ -333,15 +350,36 @@ export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{
             </div>
           )}
 
-          {data ? <Strukturer data={data} /> : null}
+          {/* Planen P6: i produkten står uppläggen och testet under fliken Mejl, inte strukturen A/B här. */}
+          {data && !produkt ? <Strukturer data={data} /> : null}
           {data && webb.lage ? <WebbBesokare lage={webb.lage} bas={bas} /> : null}
         </div>
-      </Sida>
+  );
+
+  return (
+    <>
+      {produkt ? (
+        <>
+          <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-3 sm:px-6">{knappar}</div>
+          {innehall}
+        </>
+      ) : (
+        <Sida
+          objekt="kampanjer"
+          rubrik={text({ sv: "Kampanjer", en: "Campaigns" })}
+          // Sidhuvudet räknar kampanjerna i båda vyerna; erbjudandena räknas i vyraden och räknefoten.
+          antal={antal}
+          atgarder={knappar}
+          vyrad={vyval}
+        >
+          {innehall}
+        </Sida>
+      )}
 
       <ErbjudandePanel
         rad={valt}
         arm={valt ? armar.get(valt.nyckel) : undefined}
-        produkter={data?.produkter ?? []}
+        produkter={visadeProdukter}
         namn={valt ? visatNamn(valt) : ""}
         skriv={skriv}
         stang={stang}
@@ -355,6 +393,7 @@ export function ErbjudandenSida({ vyval, antal, bas = "/dashboard" }: Readonly<{
           ny={formular.ny}
           slaPa={formular.slaPa ?? false}
           data={data}
+          bara={produkt}
           skriv={skriv}
           stang={() => setFormular(null)}
           spara={async (r) => {
@@ -548,8 +587,19 @@ function ErbjudandeFormular({
   data,
   skriv,
   stang,
-  spara
-}: Readonly<{ rad: Erbjudanderad; ny: boolean; slaPa: boolean; data: Erbjudandesvar; skriv: Skrivratt; stang: () => void; spara: (r: Erbjudanderad) => Promise<string | null> }>) {
+  spara,
+  bara
+}: Readonly<{
+  rad: Erbjudanderad;
+  ny: boolean;
+  slaPa: boolean;
+  data: Erbjudandesvar;
+  skriv: Skrivratt;
+  stang: () => void;
+  spara: (r: Erbjudanderad) => Promise<string | null>;
+  /** Bara den här produktens villkor visas (inbäddad i produkten); de andras sparas orörda. */
+  bara?: string;
+}>) {
   const { text } = useLocale();
   const [rad, setRad] = useState<Erbjudanderad>(start);
   const [faltfel, setFaltfel] = useState<{ namn?: string; villkor?: string }>(() =>
@@ -557,7 +607,8 @@ function ErbjudandeFormular({
   );
   const [fel, setFel] = useState<string | null>(null);
   const [sparar, setSparar] = useState(false);
-  const produkter = faltnycklar(data);
+  const allaFalt = faltnycklar(data);
+  const produkter = bara && allaFalt.includes(bara) ? [bara] : allaFalt;
   const info = KATALOG[rad.nyckel];
   const stangOmFri = () => {
     if (!sparar) stang();

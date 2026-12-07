@@ -15,10 +15,10 @@
  *    gav annars den delade kundens data till vem som helst.
  */
 
-export type Kundnyckel = { apiKey?: string; backendUrl?: string; utfardad?: number };
+export type Kundnyckel = { apiKey?: string; backendUrl?: string; utfardad?: number; besok?: boolean; till?: number };
 
 export type Nyckelval =
-  | { slag: "kund"; nyckel: string; bas: string }
+  | { slag: "kund"; nyckel: string; bas: string; besok?: true }
   | { slag: "delad" }
   | { slag: "avvisad"; skal: "kundsession" | "oppen" };
 
@@ -44,12 +44,39 @@ export function valjNyckel(indata: {
       typeof kund.backendUrl === "string" &&
       typeof kund.utfardad === "number" &&
       nu - kund.utfardad < maxAlderMs &&
-      tillatna.includes(kund.backendUrl)
+      tillatna.includes(kund.backendUrl) &&
+      // Ett kundbesök lever högst till sitt slut (supportåtkomstens), och ett
+      // besök utan slut är inget besök (granskningen av P10 2026-12-06).
+      (!kund.besok || (typeof kund.till === "number" && nu < kund.till))
     ) {
-      return { slag: "kund", nyckel: kund.apiKey, bas: kund.backendUrl };
+      return kund.besok
+        ? { slag: "kund", nyckel: kund.apiKey, bas: kund.backendUrl, besok: true }
+        : { slag: "kund", nyckel: kund.apiKey, bas: kund.backendUrl };
     }
     return { slag: "avvisad", skal: "kundsession" };
   }
   if (produktion && !vaggPa) return { slag: "avvisad", skal: "oppen" };
   return { slag: "delad" };
+}
+
+/**
+ * Ett anrop under ett kundbesök (planen P10; granskningen 2026-12-06, fynd 1b).
+ *
+ * - `las`: en skrivning. Portalen har inget testläge, så under ett besök skrivs
+ *   ingenting i kundens namn (403 `kundbesok_las`).
+ * - `stangd`: kunden har stängt supportåtkomsten medan tvånget är på, eller
+ *   svaret gick inte att läsa. Sessionen tas bort (401).
+ * - `ok`: läsningen går vidare.
+ *
+ * `atkomst` är backendens GET /api/sakerhet/supportatkomst med kundens nyckel.
+ */
+export function besoksbeslut(indata: {
+  metod: string;
+  atkomst: { kravs?: boolean; aktiv?: boolean } | null;
+}): "ok" | "las" | "stangd" {
+  const metod = indata.metod.toUpperCase();
+  if (metod !== "GET" && metod !== "HEAD") return "las";
+  const { atkomst } = indata;
+  if (!atkomst || (atkomst.kravs && !atkomst.aktiv)) return "stangd";
+  return "ok";
 }

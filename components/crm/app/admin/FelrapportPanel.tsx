@@ -93,6 +93,9 @@ export function FelrapportPanel({
   const smal = useSmal();
   const ETIKETT = smal ? ETIKETT_SMAL : ETIKETT_BRED;
   const demo = arende?.demoforfragan === true;
+  // Ett stoppat utskick (P4) är systemets anmälan: ingen kund läser ett meddelande på det och ingen rättning ska göras i kod.
+  const stoppat = arende?.stoppat_utskick === true;
+  const utanKund = demo || stoppat;
   const ikon = (i: typeof Clock) => <Icon icon={i} size="sm" color="inherit" />;
   const tid = (v: string) => <Timestamp value={v} format="relative" />;
 
@@ -117,9 +120,9 @@ export function FelrapportPanel({
   }, [id]);
 
   const valdAtgard = vald ? atgard(vald) : null;
-  const atgarder = arende ? atgarderFor(arende.status, demo) : [];
+  const atgarder = arende ? atgarderFor(arende.status, utanKund) : [];
   // En demoförfrågan har ingen kund som läser ett meddelande: atgarderFor kräver inget, och fältet heter Anteckning.
-  const meddelandeEtikett = demo
+  const meddelandeEtikett = utanKund
     ? text({ sv: "Anteckning, bara Snajp ser den", en: "Note, only Snajp sees it" })
     : a(valdAtgard?.kraverMeddelande ? "frMeddelande" : "frMeddelandeValfritt", locale);
 
@@ -158,6 +161,7 @@ export function FelrapportPanel({
                 <span className="mt-1 inline-flex flex-wrap items-center gap-2">
                   <Lagesetikett status={arende.status} />
                   {demo ? <Badge variant="neutral" label={text({ sv: "Demoförfrågan", en: "Demo request" })} /> : null}
+                  {stoppat ? <Badge variant="neutral" label={text({ sv: "Stoppat utskick", en: "Stopped email" })} /> : null}
                   {arende.besok_av_admin ? <Badge variant="red" label={a("frBesokAvAdmin", locale)} /> : null}
                 </span>
               ) : undefined
@@ -228,7 +232,7 @@ export function FelrapportPanel({
                       </div>
                     ) : null}
 
-                    {demo ? null : <KodandeAgenten key={arende.id} arende={arende} uppdatera={uppdatera} />}
+                    {utanKund ? null : <KodandeAgenten key={arende.id} arende={arende} uppdatera={uppdatera} />}
 
                     <Handelser arende={arende} />
 
@@ -284,7 +288,9 @@ export function FelrapportPanel({
                         <p className="text-[0.8125rem] text-ink-muted">
                           {demo
                             ? text({ sv: "Ingen kund får något: besökaren kontaktas på adressen i förfrågan, från Snajps inkorg.", en: "No customer is told anything: the visitor is contacted at the address in the request, from Snajp's inbox." })
-                            : text({ sv: "Läget och ditt meddelande visas för kunden i Hjälprutan.", en: "The status and your message are shown to the customer in the Help box." })}
+                            : stoppat
+                              ? text({ sv: "Kunden ser inte ärendet. Hör av dig till kunden om kravet, så stänger du ärendet här.", en: "The customer does not see this ticket. Contact the customer about the requirement, then close the ticket here." })
+                              : text({ sv: "Läget och ditt meddelande visas för kunden i Hjälprutan.", en: "The status and your message are shown to the customer in the Help box." })}
                         </p>
                       )}
                     </section>

@@ -2,7 +2,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Building2, Download, FilePen, Link2, ListFilter, MessageSquareText, Phone, RefreshCw, SearchX, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, Building2, Download, FilePen, Link2, ListFilter, MessageSquareText, Phone, RefreshCw, Route, SearchX, ShieldCheck, UserRound } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -20,6 +20,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { SIDSTORLEK, useSida, useSidaFor } from "@/components/leads/sidindelning";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
 import { LeadPanel } from "@/components/crm/app/iris/LeadPanel";
+import { Sparrad } from "@/components/crm/app/iris/Kontaktspar";
 import { Kolumnrubrik, Lankpiller, Postchip, Prick, Tabellskelett, Vyval, tonFor, tonklass, useMedel, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
@@ -27,6 +28,7 @@ import { EXPORT_SKAL, useTestlageratt } from "@/components/crm/app/testlage/ratt
 import { CrmFel } from "@/lib/crm/api";
 import { LEADS_UPPDATERADE, PANELENS_KALLA, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import { UTAN_UTKAST, UTKASTTON, utkastText, type Lead } from "@/lib/crm/iris/lead";
+import { utkastSkal } from "@/lib/leads/utkast";
 import {
   AVTALSFACK,
   INGET_FILTER,
@@ -309,7 +311,7 @@ export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?:
       const ton = UTKASTTON[status];
       const klass = ton === "varning" ? "text-warning" : ton === "mossa" ? "text-moss" : ton === "fara" ? "text-danger" : "text-ink-muted";
       return (
-        <span className={`block truncate text-[0.875rem] ${klass}`} title={rad.utkast_status.utkast_skal ?? undefined}>
+        <span className={`block truncate text-[0.875rem] ${klass}`} title={utkastSkal(rad.utkast_status, locale) ?? undefined}>
           {etikett}
         </span>
       );
@@ -327,6 +329,8 @@ export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?:
     return {
       kontakt: ingen((r) => r.contact_name || r.contact_role || r.contact_email),
       telefon: ingen((r) => r.contact_phone),
+      // Efterkontrollens spår (P8): bara listspårets listor (ringlistan, ej kvalificerade) bär det.
+      kontroll: ingen((r) => r.kontaktspar),
       niva: ingen((r) => kontaktniva(r, locale)),
       signal: ingen((r) => signaltext(r, lista, text, locale)),
       // Utkastkolumnen behövs också medan Iris skriver, då raderna visar läget innan de har ett utkast.
@@ -381,6 +385,12 @@ export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?:
         header: <Kolumnrubrik ikon={Phone}>{text({ sv: "Telefon", en: "Phone" })}</Kolumnrubrik>,
         width: pixel(150),
         renderCell: (r) => (r.contact_phone ? <Lankpiller slag="telefon" varde={r.contact_phone} etikett={text({ sv: `Ring ${r.company_name}`, en: `Call ${r.company_name}` })} /> : <span className="text-ink-muted">-</span>)
+      },
+      {
+        key: "kontroll",
+        header: <Kolumnrubrik ikon={Route}>{text({ sv: "Kontrollen", en: "The check" })}</Kolumnrubrik>,
+        width: proportional(1, { minWidth: 180 }),
+        renderCell: (r) => (r.kontaktspar ? <Sparrad spar={r.kontaktspar} bolag={r.company_name || okant} kompakt /> : <span className="text-[0.8125rem] text-ink-muted">-</span>)
       },
       {
         key: "niva",
@@ -680,6 +690,7 @@ export function ListaVy({ id, bas = "/dashboard" }: Readonly<{ id: string; bas?:
                             <span className="text-[0.8125rem] text-ink-muted">{[[r.contact_name, r.contact_role].filter(Boolean).join(", ") || r.contact_email, r.ort].filter(Boolean).join(" · ") || "-"}</span>
                             {stangdRad(r) ? <span className="text-[0.8125rem] text-ink-muted">{stangdKort}</span> : null}
                             {s ? <span className="text-[0.8125rem] text-ink2">{s}</span> : null}
+                            {r.kontaktspar ? <Sparrad spar={r.kontaktspar} bolag={namn} statisk={Boolean(atgarder && !stangdRad(r))} /> : null}
                             {r.contact_phone ? (
                               <span onClick={(e) => e.stopPropagation()}>
                                 <Lankpiller slag="telefon" varde={r.contact_phone} etikett={text({ sv: `Ring ${namn}`, en: `Call ${namn}` })} />

@@ -56,6 +56,8 @@ async function adminFetch<T>(path: string, fallback: T): Promise<T | AdminUnavai
   return (body[key] as T) ?? fallback;
 }
 
+export type Autopilotrad = { lage: "pa" | "avstangd" | "testlage" | "pausad" | "spegel" | "av" | "okant"; leads_per_dag?: number };
+
 export type TenantRow = {
   id: string;
   slug: string | null;
@@ -100,6 +102,13 @@ export type TenantRow = {
    * avgör sluggens prefix `testkund-` (lib/admin/statistik.ts: `arTestyta`).
    */
   testlage?: boolean;
+  /**
+   * Autopilotens läge (tillägg E, snajp-support/app/leads/autopilot.py:adminlage): `pa` kunden
+   * får körningar, `avstangd` på hos kunden men miljöns `LEADS_AUTOPILOT` är av, `testlage`
+   * startar inget, `av`, och `okant` när backenden inte kunde läsa kundens inställningar.
+   * Saknas i äldre backendsvar.
+   */
+  autopilot?: Autopilotrad | null;
   /** Namnet på arbetsytan som är kopplad till kunden (app/tenants/arbetsytekoppling.py). */
   arbetsyta?: string | null;
   /**
@@ -126,6 +135,11 @@ export type RunRow = {
   prospect_id?: string | null;
   /** Systemlagrens text per hash (prompt_lager), bara på GET /runs/{id}. */
   lagertexter?: Record<string, string>;
+  /**
+   * Sant när innehållet (input, output, step_log) är bortlyft: flaggan
+   * SUPPORTATKOMST_KRAVS är på och kunden har inte tillåtit supportåtkomst (P10).
+   */
+  innehall_dolt?: boolean;
   /**
    * Bara i sammandraget (`?sammandrag=true`), som saknar step_log: om
    * körningen var Kvittohanterarens chatt. Räknas i databasen.

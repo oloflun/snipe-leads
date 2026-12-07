@@ -12,6 +12,8 @@ from uuid import UUID
 
 from fastapi import Header, HTTPException, Request
 
+from .. import omfang as omfang_modul
+from .. import roller
 from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
@@ -90,7 +92,101 @@ async def require_tenant(
             status_code=403,
             detail="Nyckeln gäller bara CRM-API:t under /api/crm/v1.",
         )
+    # Roller och insyn (planen P11, app/omfang.py). Här och i
+    # require_crm_nyckel, så att ingen kundväg kan glömma dem.
+    await _satt_anvandaromfang(request, tenant)
     return tenant
+
+
+async def _satt_anvandaromfang(request: Request, tenant: dict) -> None:
+    """Användarens roll och insyn ur rubrikerna, för en nyckel med fullt
+    omfång. Nyckeln finns bara på servern (webbens proxy): rubrikerna kan bara
+    begränsa det den ger. Utan rubriker (schemaläggaren, en integration med
+    egen nyckel) gäller hela kunden, som före P11."""
+    anvandaromfang = omfang_modul.ur_rubriker(request.headers)
+    omfang_modul.satt(anvandaromfang)
+    if anvandaromfang is not None:
+        tenant["anvandaromfang"] = anvandaromfang
+        _prova_skrivratt(request, anvandaromfang)
+        await _prova_adressens_id(request, tenant["tenant_id"])
+
+
+def _nekad(status: int, code: str, message: str, meddelande: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message, "meddelande": meddelande})
+
+
+def _vagens_mall(request: Request) -> str:
+    rutt = request.scope.get("route")
+    return str(getattr(rutt, "path", None) or request.url.path)
+
+
+def _prova_skrivratt(request: Request, o: "omfang_modul.Omfang") -> None:
+    """En läsare skriver aldrig, och en skrivning kräver sin handling i
+    rolltabellen (app/roller.py:SKRIVHANDLINGAR). En väg utan handling
+    släpps bara för ägare och admin; INV-SEC-020 kräver att varje väg har en."""
+    metod = request.method.upper()
+    if metod in ("GET", "HEAD", "OPTIONS"):
+        return
+    if o.roll == "lasare":
+        raise _nekad(403, "lasroll",
+                     "Your account can read but not change anything.",
+                     "Ditt konto har läsbehörighet: du kan följa allt men inte ändra något.")
+    handling = roller.skrivhandling(metod, _vagens_mall(request))
+    tillats = o.roll in ("agare", "admin") if handling is None else o.far(handling)
+    if not tillats:
+        raise _nekad(403, "roll_saknar_ratt",
+                     "Your role does not allow this. Ask an owner or admin.",
+                     "Din roll får inte göra det här. Be en ägare eller admin.")
+
+
+#: Adressens id som prövas mot insynen före vägen: (parameter, vägprefix eller
+#: None för alla vägar, vad som slås upp). Ett id utanför insynen och ett id som
+#: inte finns ger samma 404, så att svaret inte säger att raden finns.
+_ADRESSENS_ID: tuple[tuple[str, str | None, str], ...] = (
+    ("prospect_id", None, "prospekt"),
+    ("thread_id", None, "trad"),
+    ("item_id", "/api/leads/queue/", "ko"),
+    ("job_id", "/api/leads/korningar/", "korning"),
+    ("task_id", "/api/leads/uppgifter/", "uppgift"),
+)
+
+
+async def _prova_adressens_id(request: Request, tenant_id: str) -> None:
+    if omfang_modul.aktivt() is None:
+        return
+    storage = request.app.state.storage
+    mall = _vagens_mall(request)
+    for parameter, prefix, slag in _ADRESSENS_ID:
+        varde = request.path_params.get(parameter)
+        if varde is None or (prefix and not mall.startswith(prefix)):
+            continue
+        try:
+            UUID(str(varde))
+        except (ValueError, TypeError):
+            raise _finns_inte() from None
+        if slag == "prospekt":
+            rad = await storage.get_prospect(tenant_id, str(varde))
+        elif slag == "trad":
+            rad = await storage.get_outreach_thread(tenant_id, str(varde))
+        elif slag == "ko":
+            rad = await storage.get_send_queue_item(tenant_id, str(varde))
+        elif slag == "uppgift":
+            # Utan `klar` läser metoden bara uppgiften, filtrerad på insynen.
+            rad = await storage.update_lead_task(tenant_id, str(varde))
+        else:
+            rad = await storage.get_leads_korning(tenant_id, str(varde), arbetsminne=False)
+        if rad is None:
+            raise _finns_inte()
+
+
+def _finns_inte() -> HTTPException:
+    return _nekad(404, "finns_inte", "Not found.", "Finns inte.")
+
+
+def finns_inte() -> HTTPException:
+    """Samma 404 som adressens id utanför insynen, för vägar som slår upp
+    själva (en rad utanför insynen ska inte gå att skilja från en som saknas)."""
+    return _finns_inte()
 
 
 async def require_crm_nyckel(
@@ -115,6 +211,11 @@ async def require_crm_nyckel(
             status_code=403,
             detail="Master-nyckeln är administrativ och kan inte användas mot kunddata.",
         )
+    # Webbens proxy når CRM-API:t med kundens nyckel med fullt omfång och den
+    # inloggades rubriker: samma roller och insyn som kundvägarna (granskningen
+    # M1). En nyckel med begränsat omfång är en integration och bär inga.
+    if "*" in tenant.get("omfang", ["*"]):
+        await _satt_anvandaromfang(request, tenant)
     return tenant
 
 
@@ -131,6 +232,63 @@ async def require_master_key(
 
     await logga_masteranrop(request)
     return tenant
+
+
+async def kraev_supportatkomst(request: Request) -> None:
+    """Adminvägarna som läser en kunds INNEHÅLL (inkorgen, utkasten,
+    leadsunderlaget, bolagets kedja, kunskapsbasprovet): med flaggan
+    SUPPORTATKOMST_KRAVS på nekas de tills kunden själv har tillåtit åtkomst
+    (app/api/sakerhet.py, migration 201). Av som standard: då gör beroendet
+    ingenting.
+
+    Läggs på vägen EFTER routerns `require_master_key`, så att också ett
+    nekat försök står i åtkomstloggen (INV-SEC-013)."""
+    if not get_settings().supportatkomst_kravs:
+        return
+    from .. import supportatkomst
+    from .adminlogg import _uuid
+
+    tenant_id = _uuid((request.path_params or {}).get("tenant_id")) or _uuid(request.query_params.get("tenant_id"))
+    if tenant_id and await supportatkomst.galler(request.app.state.storage, tenant_id):
+        return
+    raise HTTPException(status_code=403, detail=supportatkomst.SAKNAS)
+
+
+#: Det FastAPI läser som falskt i en bool-parameter. Allt annat som står i
+#: `is_test` räknas som kundbesök (andra rättningsrundan av P2 2026-12-06):
+#: FastAPI läser yes, on, t och y som sant, och ägarkontrollen godtog förut
+#: bara true och 1, så en annan stavning nådde ägarkontrollen.
+_FALSKT = frozenset({"0", "off", "f", "false", "n", "no"})
+
+
+def ar_kundbesok(request: Request) -> bool:
+    """Bär anropet kundbesökets märke i frågesträngen? Proxyn
+    (app/api/snajp-support/_auth.ts) lägger `is_test=true` på varje skrivning
+    under ett kundbesök, och ersätter då ett `is_test` som klienten själv skrivit.
+    Varje värde prövas: `?is_test=false&is_test=true` är ett kundbesök, och
+    varje värde som inte är uttryckligen falskt (`_FALSKT`) räknas.
+
+    En definition: spår D och spår A hade var sin, och den senare skuggade den
+    förra (granskningen av samlat, småsak 1). Den som gällde, A:s strängare,
+    står kvar."""
+    return any(str(v).strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
+
+
+def neka_kundbesok(meddelande: str, message: str):
+    """Beroende för en väg som bara kunden själv får använda (P10): nekar med 403
+    `kundbesok` när frågesträngen bär kundbesökets märke.
+
+    Kroppens `is_test` räcker inte ensam. Proxyn kan bara lägga fältet i en kropp
+    som är ett JSON-objekt, och Pythons json.loads läser också UTF-16: en sådan
+    kropp gick förbi proxyn orörd och togs här emot som kundens egen skrivning
+    (granskningen 2026-12-06, fynd 1a). Frågesträngen sätts av proxyn på varje
+    skrivning, oavsett kropp. Vägarna prövar kroppens fält också."""
+
+    async def _neka(request: Request) -> None:
+        if ar_kundbesok(request):
+            raise HTTPException(status_code=403, detail={"code": "kundbesok", "meddelande": meddelande, "message": message})
+
+    return _neka
 
 
 async def require_bookkeeping_tenant(
@@ -154,4 +312,87 @@ async def require_bookkeeping_tenant(
     products = await request.app.state.storage.get_tenant_products(tenant["tenant_id"])
     if products is not None and "bookkeeping" not in products:
         raise HTTPException(status_code=404, detail="Sidan finns inte.")
+    return tenant
+
+
+#: Felkoderna från `require_mejlratt`, med text på båda språken i samma form som
+#: vägarnas egna fel (`detail.code`, `meddelande`, `message`, `message_en`).
+_AGARFEL: dict[str, tuple[str, str]] = {
+    "demo": ("I demon ändras ingenting.", "Nothing is changed in the demo."),
+    "kundbesok": (
+        "Under ett kundbesök ändras inte kundens mejlinställningar.",
+        "The customer's email settings are not changed during a customer visit.",
+    ),
+    # Koden heter som förut (gränssnittet och förhandsvisningen läser den), men
+    # sedan beslutet 2026-12-06 släpper den igenom ägare och admin.
+    "bara_agare": (
+        "Bara arbetsytans ägare och admin kan ändra hur ni skickar mejl.",
+        "Only the workspace owner and admins can change how you send email.",
+    ),
+}
+
+
+def _agarfel(kod: str) -> HTTPException:
+    sv, en = _AGARFEL[kod]
+    return HTTPException(
+        status_code=403, detail={"kod": kod, "code": kod, "message": en, "message_en": en, "meddelande": sv}
+    )
+
+
+async def _ar_testkund(request: Request, tenant: dict) -> bool:
+    """Bär kunden en testkunds slug (`testlage.ar_testkund_slug`)? Sluggen ur nyckelns
+    uppslag, annars ur kundraden. Ett läsfel ger nej: demospärren står då kvar."""
+    from .. import testlage
+
+    slug = testlage.slug_ur(tenant)
+    if slug is None:
+        try:
+            rad = await request.app.state.storage.get_tenant(tenant["tenant_id"])
+        except Exception:  # noqa: BLE001 - spärren står kvar
+            return False
+        slug = (rad or {}).get("slug")
+    return testlage.ar_testkund_slug(slug)
+
+
+async def require_mejlratt(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    x_snajp_user: str | None = Header(default=None),
+    x_snajp_demo: str | None = Header(default=None),
+) -> dict:
+    """Kundens nyckel, och den inloggade får handlingen `mejl` i rolltabellen:
+    ägare och admin (P2, tillägg A punkt 2; P11; orkestratörens beslut
+    2026-12-06, docs/BESLUT.md). För vägarna som ändrar hur kunden skickar:
+    mejlvalet, avsändarna och egen domän. Säljare och läsare nekas.
+
+    Rollen läses som de nyare vägarna läser den inloggade: Next-proxyn sätter
+    X-Snajp-User ur sessionen (aldrig från klienten), och huvudet når hit bara
+    med kundens egen nyckel, som bara webbservern har. Rollen slås upp i
+    arbetsytan (`list_notismottagare`, samma uppslag som kalenderns värdar).
+    Rollen räknas ur det lagrade värdet med `roller.roll_ur` (`member` är admin),
+    så att rubriken från proxyn aldrig höjer den. Utan huvud, med ett okänt id
+    eller en roll utan `mejl`: 403.
+
+    Aldrig med demonyckeln (den står som standardvärde i källkoden), aldrig i
+    en demoarbetsyta (X-Snajp-Demo) och aldrig under ett kundbesök (proxyn
+    lägger `is_test=true` på varje skrivning då)."""
+    if x_api_key and hmac.compare_digest(x_api_key, get_settings().snajp_demo_api_key):
+        raise _agarfel("demo")
+    tenant = await require_tenant(request, x_api_key)
+    if (x_snajp_demo or "").strip().lower() == "true" and not await _ar_testkund(request, tenant):
+        # En testkund bär X-Snajp-Demo tills provperioden startar (migration 040 och 172) men
+        # är en riktig kund som väljer hur den skickar (Antons fynd 2026-12-06). I testläget
+        # skickas ändå ingenting (docs/crm/TESTLAGE.md § 1.2). Demokontot nekas som förut.
+        raise _agarfel("demo")
+    if ar_kundbesok(request):
+        raise _agarfel("kundbesok")
+    try:
+        anvandare = str(UUID((x_snajp_user or "").strip()))
+    except ValueError:
+        raise _agarfel("bara_agare") from None
+    medlemmar = await request.app.state.storage.list_notismottagare(tenant["tenant_id"])
+    if not any(
+        str(m.get("user_id")) == anvandare and roller.far(roller.roll_ur(m.get("roll")), "mejl") for m in medlemmar
+    ):
+        raise _agarfel("bara_agare")
     return tenant

@@ -239,7 +239,7 @@ function koppla(kropp: Record<string, unknown>): Response {
 function synka(): Response {
   const aktiva = INKORGAR.filter((m) => m.status !== "disabled");
   if (!aktiva.length) {
-    return json({ fetched: 0, processed: 0, connected: false, processing: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Inkorgar." });
+    return json({ fetched: 0, processed: 0, connected: false, processing: false, error: "Ingen inkorg är kopplad ännu. Koppla er Gmail, Outlook eller iCloud under Inställningar → Mejl." });
   }
   if (lage("hamtning") === "fel") return json({ detail: "Hämtningen gick inte att starta just nu." }, 502);
   const tidpunkt = new Date().toISOString();
@@ -262,6 +262,12 @@ function synka(): Response {
   return json({ fetched: hamtade, processed: 0, connected: true, processing: hamtade > 0, error: fel.join(" ") || null });
 }
 
+/** De aktiva inkorgarnas adresser, som mejlinställningarna läser dem (svar/mejl.ts). `?inkorgar=tom`: ingen. */
+export function forhandsInkorgar(): string[] {
+  if (lage("inkorgar") === "tom" || lage("inkorgar") === "fel") return [];
+  return INKORGAR.filter((m) => m.status === "active" && m.address).map((m) => m.address.toLowerCase());
+}
+
 function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string, unknown>): Promise<Response> | null {
   if (v === "/inbox/mailboxes/upptack" && metod === "GET") {
     const adress = (url.searchParams.get("adress") ?? "").trim().toLowerCase();
@@ -269,7 +275,8 @@ function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string,
   }
   if (v === "/inbox/mailboxes" && metod === "GET") {
     if (lage("inkorgar") === "fel") return vanta(() => json({ detail: "Inkorgarna gick inte att läsa just nu. Ladda om sidan om en stund." }, 503));
-    const rader = lage("inkorgar") === "tom" ? [] : INKORGAR;
+    // Som backenden: en nekad inloggning betyder att inkorgen behöver kopplas om. Exemplets fel är alltid en sådan.
+    const rader = (lage("inkorgar") === "tom" ? [] : INKORGAR).map((m) => ({ ...m, behover_kopplas_om: m.last_error != null }));
     return vanta(() => json({ mailboxes: rader, kan_synka: rader.some((m) => m.kan_synka) }));
   }
   if (v === "/inbox/mailboxes" && metod === "POST") return vanta(() => koppla(kropp), 1400);

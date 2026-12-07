@@ -158,6 +158,22 @@ async def sokrunda(
         icp, antal, uteslut_namn=uteslut, profil=profil, ring=ring, listspar=listspar, bortval=bortval,
         bred=bool(korning.get("bred")),
     )
+    # Kundens kunder och spärrade bolag (app/leads/upptagna.py, P10): källans
+    # egen sållning jämför namn och organisationsnummer. Här prövas också
+    # domänen, innan bolaget kostar en hämtning eller en Jev-fråga och innan
+    # det läggs i webbpoolen. Ett bolag ur kundlistan ska inte lämna körningen
+    # på någon väg, inte heller som en rad på bolagsnivå.
+    from . import upptagna
+
+    def _fri(rad: dict[str, Any]) -> bool:
+        if not upptagna.upptagen_rad(uteslut, rad):
+            return True
+        korning["tratt"].append({"namn": rad.get("company_name"), "steg": "dubblett",
+                                 "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
+        return False
+
+    listspar[:] = [rad for rad in listspar if _fri(rad)]
+    fynd = [kandidat for kandidat in fynd if _fri(kandidat)]
     # Registrets bortval (filtret och Jev i sources/merinfo.sok) står i
     # tratten, så att nästa runda inte bedömer dem igen: annars började varje
     # runda om på samma fällda bolag och körningen tog slut långt under målet.
@@ -354,6 +370,8 @@ def sammanfatta(korning: dict[str, Any]) -> str:
     if f["tak"]:
         text += f", {f['tak']} stoppade av sidtaket (prövas om)"
     text += "."
+    if korning.get("listspar_fel"):
+        text += " Ringlistan och listan över ej kvalificerade gick inte att spara; felet är loggat."
     if korning["levererade"] < korning["mal"] and korning.get("flaskhals"):
         text += f" Det som strypte mest: {korning['flaskhals'].lower()}."
     if korning.get("bred"):
@@ -431,6 +449,8 @@ def sammanfatta_en(korning: dict[str, Any]) -> str:
     if f["tak"]:
         text += f", {f['tak']} stopped by the page limit (retried)"
     text += "."
+    if korning.get("listspar_fel"):
+        text += " The call list and the list of companies not qualified could not be saved; the error has been logged."
     if korning["levererade"] < korning["mal"] and korning.get("flaskhals"):
         text += f" What held it back most: {_skal_en(korning['flaskhals'])}."
     if korning.get("bred"):

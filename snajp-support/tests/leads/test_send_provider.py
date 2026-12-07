@@ -237,7 +237,8 @@ async def test_resend_skickar_och_kastar_vid_fel(monkeypatch):
     m = ResendMailer(api_key="re_hemlig", avsandare="hej@snajp.se", avsandarnamn="Snajp")
     await m.send(to="kund@example.com", subject="Hej", body="Text")
     assert skickat["json"]["to"] == ["kund@example.com"]
-    assert skickat["json"]["from"] == "Snajp <hej@snajp.se>"
+    # Namnet inom citattecken: ett komma eller en punkt i namnet blir aldrig en adresslista.
+    assert skickat["json"]["from"] == '"Snajp" <hej@snajp.se>'
     assert skickat["headers"]["Authorization"].startswith("Bearer ")
 
     skickat["_kod"] = 422

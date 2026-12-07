@@ -42,6 +42,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from .. import omfang
 from ..leads import upptagna
 from . import falt, handelser, lagring
 
@@ -111,20 +112,26 @@ async def _svarade(storage: Any, tenant_id: str, adresser: list[str]) -> list[st
     if not adresser:
         return []
     if lagring._ar_postgres(storage):
+        from ..storage.postgres import _omfang_via_prospekt
+
+        villkor, args = _omfang_via_prospekt("prospect_id", 3)
         try:
             async with storage._scoped(tenant_id) as conn:
                 rader = await conn.fetch(
                     "select distinct prospect_id from outreach_threads where tenant_id = $1::text::uuid "
-                    "and prospect_id is not null and lower(svarsadress) = any($2::text[])", tenant_id, adresser)
+                    "and prospect_id is not null and lower(svarsadress) = any($2::text[])" + villkor,
+                    tenant_id, adresser, *args)
         except Exception as fel:
             if lagring._saknar_tabell(fel):
                 return []
             raise
         return [str(r["prospect_id"]) for r in rader]
+    synliga = {str(p["id"]) for p in getattr(storage, "prospects", {}).get(tenant_id, []) if omfang.syns_prospekt(p)}
     return sorted({
         str(t.get("prospect_id"))
         for t in getattr(storage, "outreach_threads", {}).get(tenant_id, {}).values()
         if t.get("svarsadress") and t.get("prospect_id") and str(t["svarsadress"]).lower() in adresser
+        and str(t["prospect_id"]) in synliga
     })
 
 
@@ -135,6 +142,10 @@ async def _prospekt(storage: Any, tenant_id: str, *, nycklar: list[str], adresse
         return []
     svarade = await _svarade(storage, tenant_id, adresser)
     if lagring._ar_postgres(storage):
+        from ..storage.postgres import _omfang_prospekt
+
+        # Insynen i frågan, som lagringens läsningar (granskningen M1).
+        villkor, args = _omfang_prospekt("prospects", 5)
         try:
             async with storage._scoped(tenant_id) as conn:
                 rader = await conn.fetch(
@@ -142,8 +153,8 @@ async def _prospekt(storage: Any, tenant_id: str, *, nycklar: list[str], adresse
 f"select {', '.join(PROSPEKTFALT)} from prospects "
                     "where tenant_id = $1::text::uuid and coalesce(origin, '') not in ('example', 'test') "
                     "and (foretagsnyckel = any($2::text[]) or lower(contact_email) = any($3::text[]) "
-                    "or id = any($4::uuid[])) "
-                    f"order by created_at limit {MAX_PROSPEKT}", tenant_id, nycklar, adresser, svarade)
+                    "or id = any($4::uuid[]))" + villkor + " "
+                    f"order by created_at limit {MAX_PROSPEKT}", tenant_id, nycklar, adresser, svarade, *args)
         except Exception as fel:
             if lagring._saknar_tabell(fel):
                 return []
@@ -151,7 +162,7 @@ f"select {', '.join(PROSPEKTFALT)} from prospects "
         return [{**dict(r), "id": str(r["id"])} for r in rader]
     ut = []
     for p in getattr(storage, "prospects", {}).get(tenant_id, []):
-        if p.get("origin") in ("example", "test"):
+        if p.get("origin") in ("example", "test") or not omfang.syns_prospekt(p):
             continue
         if (_minnesnyckel(p) in nycklar or str(p.get("contact_email") or "").lower() in adresser
                 or str(p.get("id")) in svarade):

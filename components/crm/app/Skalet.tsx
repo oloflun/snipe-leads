@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { loggaUtOchOppna, oppnaEfterIdentitetsbyte } from "@/components/dashboard/DashboardContext";
-import { bytVy } from "@/lib/actions/vy";
+import { bytVy, supportatkomstFor } from "@/lib/actions/vy";
 
 /**
  * Skalets åtgärder som byter vem eller vad man tittar som: vyväxeln Admin och
@@ -19,6 +19,11 @@ import { bytVy } from "@/lib/actions/vy";
 export type Skalatgarder = {
   /** `admin`, `demo` eller `kund:<slug>`. Svarar falskt om inget byttes (inte plattformsadmin, ogiltig slug). */
   bytVy: (varde: string) => Promise<boolean>;
+  /**
+   * Har kunden tillåtit supportåtkomst (planen P10)? Frågas av Öppna och Byt kund före
+   * kundbesöket, så att ett nej kan förklaras. Flaggan SUPPORTATKOMST_KRAVS av: alltid ja.
+   */
+  kanBesoka: (slug: string) => Promise<boolean>;
   loggaUt: () => Promise<void>;
 };
 
@@ -42,11 +47,15 @@ async function bytVyICrm(varde: string): Promise<boolean> {
   formular.set("vy", varde);
   const { url } = await bytVy(formular);
   if (!url) return false;
-  oppnaEfterIdentitetsbyte(window.location.pathname);
+  // Ett kundbesök som startas från adminytan (Öppna i Kunder) ska öppna kundens arbetsyta:
+  // att ladda om adminsidan lämnade admin på kundlistan med besöksbanderollen (sett inloggat
+  // i development 2026-12-06). Annars stannar man på sidan man står på, som förut.
+  const fran = window.location.pathname;
+  oppnaEfterIdentitetsbyte(varde.startsWith("kund:") && fran.startsWith("/admin") ? url : fran);
   return true;
 }
 
-const SKARPA: Skalatgarder = { bytVy: bytVyICrm, loggaUt: loggaUtOchOppna };
+const SKARPA: Skalatgarder = { bytVy: bytVyICrm, kanBesoka: supportatkomstFor, loggaUt: loggaUtOchOppna };
 
 const Kontext = createContext<Skalvarde>({ ...SKARPA, vybyte: null, bytVyMedBesked: () => {}, glomVybyte: () => {} });
 

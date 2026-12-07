@@ -1,4 +1,5 @@
 import { getPlatformAdmin } from "@/lib/auth/admin";
+import { rollUr, type Roll } from "@/lib/auth/roller";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { hasDatabase, sqlAsUser } from "@/lib/db";
 import { SCOPE_COOKIE, arVilande, isProductKey, productKeys, type ProductKey, type Scope } from "@/lib/routes";
@@ -6,7 +7,8 @@ import { isAddonKey, type AddonKey } from "@/lib/addons";
 import { hamtaTillagg } from "@/lib/actions/tillagg";
 import { listTenants, unwrap } from "@/lib/data/admin";
 import { DEMO_ARBETSYTA, aktivVy, type Vy } from "@/lib/vy";
-import { snajpIdentitet } from "@/lib/snajp/tenant";
+import { egenInsyn, snajpIdentitet } from "@/lib/snajp/tenant";
+import type { Insyn } from "@/lib/snajp/omfangsrubriker";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -78,6 +80,14 @@ export type DashboardState = {
    * som okänt. Spärren sitter i serveråtgärden, inte här.
    */
   arAgare?: boolean;
+  /**
+   * Rolltabellens roll i den egna arbetsytan (planen P11, lib/auth/roller.ts).
+   * Menyn och knapparna följer den; spärren sitter i backenden. Saknas den
+   * (kundbesöket, demon, förhandsvisningen) gäller lägets egna regler.
+   */
+  roll?: Roll;
+  /** Säljarens och läsarens insyn (`medlemsinsyn`); null för ägare och admin. Säljarens körrätt står här. */
+  insyn?: Insyn | null;
   /**
    * Arbetsytan skapades som testkund (sluggen `testkund-…`, eller den delade `testkund`),
    * läst ur samma arbetsyterad, utan något eget anrop. Testläget (steg 7) låser bara en
@@ -311,8 +321,11 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
     isPlatformAdmin: arAdmin,
     vy,
     impersonation: null,
-    arLasare: (context.profile.role ?? "") === "viewer",
+    // En saknad roll är läsare, som i rolltabellen (andra granskningen av P11).
+    arLasare: rollUr(context.profile.role) === "lasare",
     arAgare: context.profile.role === "owner",
+    roll: rollUr(context.profile.role),
+    insyn: await insynForRollen(rollUr(context.profile.role), context.user.id, context.workspace.id),
     arTestkund: context.workspace.slug === "testkund" || Boolean(context.workspace.slug?.startsWith("testkund-")),
     initialScope: await scopeFranCookie(synliga)
   };
@@ -336,3 +349,17 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
  * saknas underlaget står det överst. En sida som döljer siffrorna för att de är
  * noll döljer också att de är noll.
  */
+
+/**
+ * Säljarens och läsarens insyn till gränssnittet. Ett fel ger ingen insyn
+ * (null): knapparna faller då tillbaka på rollen ensam, och backenden tvingar
+ * ändå den riktiga insynen på varje anrop.
+ */
+async function insynForRollen(roll: Roll, userId: string, workspaceId: string): Promise<Insyn | null> {
+  if (roll !== "saljare" && roll !== "lasare") return null;
+  try {
+    return await egenInsyn(userId, workspaceId);
+  } catch {
+    return null;
+  }
+}

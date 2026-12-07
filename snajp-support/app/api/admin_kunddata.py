@@ -33,6 +33,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import avtalsgrind
+from ..leads import kunduppgifter
 from ..storage.base import KUNDDATA_FALT
 from .deps import kraev_uuid, require_master_key
 from .schemas import KontaktRequest, KunddataRequest
@@ -61,6 +62,13 @@ async def _harledd_orgnr(storage, tenant_id: str) -> str | None:
     return traff.group(1) if traff else None
 
 
+async def _far_lasa_innehall(storage, tenant_id: str) -> bool:
+    from .. import supportatkomst
+    from ..config import get_settings
+
+    return not get_settings().supportatkomst_kravs or await supportatkomst.galler(storage, tenant_id)
+
+
 @router.get("/tenants/{tenant_id}/kunddata")
 async def hamta_kunddata(request: Request, tenant_id: str) -> dict:
     """Registerraden med härledda värden pålagda, plus kontaktpersonerna."""
@@ -73,7 +81,10 @@ async def hamta_kunddata(request: Request, tenant_id: str) -> dict:
         varde = detaljer.get(namn)
         falt[namn] = {"varde": varde, "kalla": "manuell" if varde is not None else None}
 
-    if falt["orgnr"]["varde"] is None:
+    # Registret är Snajps eget (fakturering) och visas alltid. Affärskontexten är
+    # kundens innehåll: med flaggan SUPPORTATKOMST_KRAVS på härleds numret ur den
+    # bara när kunden tillåtit åtkomst (granskningen av P10 2026-12-06, fynd 1d).
+    if falt["orgnr"]["varde"] is None and await _far_lasa_innehall(storage, tenant_id):
         harledd = await _harledd_orgnr(storage, tenant_id)
         if harledd:
             falt["orgnr"] = {"varde": harledd, "kalla": "onboarding"}
@@ -115,6 +126,17 @@ async def spara_kunddata(
     kraver_avtal = falt.pop("kraver_avtal", None)
     if not falt and kraver_avtal is None:
         return {"sparat": []}
+
+    if falt.get("policy_url") is not None:
+        # Samma regler som kundens egen väg (leads/kunduppgifter.py): https://
+        # läggs till när det saknas, och något som inte är en webbadress
+        # nekas. En länk utan schema sparades förut som den stod, och spärren
+        # stoppade då varje mejl till en namngiven person (granskningen
+        # 2026-12-05).
+        try:
+            falt["policy_url"] = kunduppgifter.policy_url_ur(falt["policy_url"])
+        except kunduppgifter.Faltfel as fel:
+            raise HTTPException(status_code=422, detail=f"policy_url: {fel.sv}") from fel
 
     rad = None
     if falt:

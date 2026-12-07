@@ -100,6 +100,11 @@ const T = {
     sv: "Ingen kunds data delas med en annan kund. Varje arbetsyta ligger i en egen avgränsning i databasen, och avgränsningen är en spärr i databasen — inte en inställning i koden.",
     en: "No customer's data is shared with another customer. Each workspace is kept separate in the database, and that separation is enforced by the database itself, not by a setting in the code."
   },
+  // Antons beslut 2026-12-07: testmiljön är en spegel av tjänsten (villkoren, avsnittet om personuppgifter).
+  testmiljo: {
+    sv: "Vi har också en testmiljö, en kopia av tjänsten hos samma leverantör och i samma region, där vi prövar ändringar och felsöker innan de når kunderna. Samma skydd gäller där. Därifrån skickas inga mejl till dig, och det som ändras där skrivs över med uppgifterna i tjänsten inom 48 timmar, senast efter 14 dagar vid ett längre test. Raderar vi dina uppgifter i tjänsten raderas de också där.",
+    en: "We also have a test environment, a copy of the service with the same provider and in the same region, where we try changes and troubleshoot before they reach our customers. The same protection applies there. No emails are sent to you from it, and whatever is changed there is overwritten with the data in the service within 48 hours, or after 14 days at the latest during a longer test. If we delete your data in the service, it is deleted there too."
+  },
   lagring1: { sv: "Vi sparar uppgifterna i", en: "We keep the data for" },
   manader: { sv: "24 månader", en: "24 months" },
   lagring2: {
@@ -326,6 +331,7 @@ export function IntegritetspolicySida() {
         ))}
       </ul>
       <p>{text(T.isolering)}</p>
+      <p>{text(T.testmiljo)}</p>
 
       <h2 id="lagring">{text(T.lagring)}</h2>
       <p>

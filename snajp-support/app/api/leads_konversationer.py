@@ -381,7 +381,7 @@ async def spara_utkast(
     return {"message_id": str(meddelande["id"]), "handlingar": konversation.handlingspastaenden(payload.brodtext)}
 
 
-@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka(
     request: Request, thread_id: str, payload: SkickaRequest, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -391,7 +391,7 @@ async def skicka(
     granskning, så att godkännandet har något att godkänna."""
     from ..leads.scheduler import skicka_godkant
     from ..leads.send_provider import get_send_provider
-    from .leads import _UTFALL_TEXT
+    from .leads import _UTFALL_TEXT, _krav_ur
 
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
@@ -411,9 +411,10 @@ async def skicka(
     post = poster[-1] if poster else await storage.ny_granskningspost(
         tenant_id, thread_id, scheduled_at=datetime.now(timezone.utc)
     )
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         storage, tenant_id, str(post["id"]), get_send_provider(), now=datetime.now(timezone.utc)
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
         raise HTTPException(status_code=404, detail="Utkastet finns inte.")
     besked = _UTFALL_TEXT.get(utfall, utfall)
@@ -431,7 +432,7 @@ async def skicka(
             kalla="manuell",
             detalj={"message_id": str(meddelande["id"]), "utfall": utfall, "bekraftat_handlingar": bool(handlingar)},
         )
-    return {"utfall": utfall, "besked": besked, "skal": skal}
+    return {"utfall": utfall, "besked": besked, "skal": skal, "krav": _krav_ur(godkannande)}
 
 
 @router.post("/api/leads/konversationer/{thread_id}/utkast/kassera")

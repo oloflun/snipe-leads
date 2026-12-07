@@ -39,6 +39,7 @@ from typing import Any
 
 from . import webbrevision
 from .webbrevision import doman
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.leads.webbpool")
 
@@ -47,7 +48,7 @@ POOLFALT = ("website", "company_name", "orgnr", "ort", "postnr", "lan", "sni", "
             "forsta_kalla_typ", "bedomd_at")
 #: Fält i en kandidat som ALDRIG får nå poolen. Testet läser listan.
 PERSONFALT = ("contact_name", "contact_email", "contact_phone", "contact_role", "vd_namn", "personer", "telefon",
-              "epost")
+              "epost", "kontakt_profil_url")
 FARSK = timedelta(days=30)
 LEADNIVAER = ("akut", "dalig")
 _dagens: dict[date, int] = {}
@@ -120,6 +121,44 @@ async def far_se(storage: Any, tenant_id: str | None) -> bool:
 
 def dolj(rad: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in rad.items() if k not in DOLDA_FALT}
+
+
+#: Poängsättningen under huven: förbedömningens (Jevs) triage och klassning, med
+#: förbedömningen 0-3, sannolikheten för ett bra lead, prioriteten och stödraden.
+#: Antons ord 2026-12-06: poängsättningen ska aldrig visas för kunden. Bara
+#: plattformsadmin (adminbeviset, `drift`) får den.
+POANGFALT = ("jev",)
+
+
+def for_kund(rad: Any, far_se_webb: bool, drift: bool = False) -> Any:
+    """Prospektraden så som kunden får se den: utan bedömningen när kunden
+    inte får se den, och spåret alltid utan driftens kostnad och, för den
+    som inte får se bedömningen, utan koderna som härleds ur den
+    (efterkontroll.spar_for_kund). Varje väg som svarar med en prospektrad
+    går hit eller genom `listrad_for_kund`. `drift` (adminbeviset,
+    app/api/adminbevis.py) behåller spårets kostnad och poängsättningen
+    (`POANGFALT`), inget annat."""
+    if not isinstance(rad, dict):
+        return rad
+    if not far_se_webb:
+        rad = dolj(rad)
+    if not drift:
+        rad = {k: v for k, v in rad.items() if k not in POANGFALT}
+    if "kontaktspar" in rad:
+        from .efterkontroll import spar_for_kund
+
+        rad = {**rad, "kontaktspar": spar_for_kund(rad["kontaktspar"], far_se_webb=far_se_webb, drift=drift)}
+    return rad
+
+
+def listrad_for_kund(rad: Any, lista: dict[str, Any] | None, far_se_webb: bool, drift: bool = False) -> Any:
+    """Listraden så som kunden får se den (som `for_kund`, och webbpoolens skäl
+    och källa döljs som i `dolj_listrad`)."""
+    if not isinstance(rad, dict):
+        return rad
+    if not far_se_webb:
+        rad = dolj_listrad(rad, lista)
+    return for_kund(rad, far_se_webb, drift)
 
 
 def dolj_listrad(rad: dict[str, Any], lista: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -382,7 +421,8 @@ async def _lagg_i_lista(storage: Any, tenant: dict[str, Any], rader: list[dict[s
     sedda = await upptagna.hamta(storage, tenant_id)
     nya = []
     for rad in rader:
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        # Också på domänen (P10): mottagarens kund kan heta något annat i registret.
+        if upptagna.upptagen_rad(sedda, rad) or upptagna.upptagen(sedda, None, None, webbplats=rad.get("doman")):
             continue
         sedda |= upptagna.bolagsnycklar([rad])
         nya.append(rad)
@@ -457,7 +497,8 @@ _bakatfyll: dict[str, Any] = {}
 
 async def _kandidater_per_kund(storage: Any) -> dict[str, list[dict[str, Any]]]:
     """Poolrader för varje kunds leads och listrader med webbplats, per
-    källkund. Webbyråer och mottagare är aldrig källa (utesluten_kalla)."""
+    källkund. Webbyråer och mottagare är aldrig källa (utesluten_kalla), och
+    kundens kundlista och skyddade listor är det aldrig heller."""
     ut: dict[str, list[dict[str, Any]]] = {}
     kolumner = ["company_name", "website", "orgnr", "ort", "postnr", "lan", "sni"]
     for tenant in await storage.list_tenants():
@@ -476,7 +517,10 @@ async def _kandidater_per_kund(storage: Any) -> dict[str, list[dict[str, Any]]]:
                 break
             offset += 500
         for lista in await storage.list_lead_lists(tid, limit=500):
-            if lista.get("kalla") == "webbpool":
+            # Webbpoolens egna listor är inte kundens fynd. Kundlistan (`crm`) och en
+            # skyddad lista är kundens egna kunder, kundens spärr: de lämnar aldrig
+            # kunden, inte heller som bolagsnivå (granskningen av P10 2026-12-06).
+            if lista.get("kalla") in ("webbpool", "crm") or lista.get("skyddad"):
                 continue
             for item in await storage.list_lead_list_items(tid, str(lista["id"]), med_flyttade=True):
                 rad = bolagsrad(item, "lista")
@@ -554,7 +598,7 @@ async def bakatfyll(storage: Any, *, apply: bool, max_bedom: int | None = None,
 
     _bakatfyll.clear()
     _bakatfyll.update(pagar=True, startad_at=datetime.now(UTC).isoformat(), mal=antal, bedomda=0, fel=None)
-    asyncio.create_task(_bakatfyll_kor(storage, antal))
+    asyncio.create_task(omfang.bakgrund(_bakatfyll_kor(storage, antal)))
     lage.update(startad=True, korning=dict(_bakatfyll))
     return lage
 

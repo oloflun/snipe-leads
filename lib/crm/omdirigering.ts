@@ -138,8 +138,9 @@ export function leadsMal(fraga: URLSearchParams): string {
       if (del === "kunder" || sok.get("crm") === "1") return med("leads/listor", sok, { vy: "kunder" });
       return med("leads/listor", sok);
     }
+    // Erbjudandena står per produkt sedan planen P6 (Leads › Produkter, fliken Erbjudanden).
     case "erbjudanden":
-      return med("leads/kampanjer", sok);
+      return med("leads/produkter", sok, { flik: "erbjudanden" });
     default:
       return med("leads", sok);
   }
@@ -158,7 +159,8 @@ export const INSTALLNINGSSLUGGAR: Readonly<Record<string, string>> = {
   soul: "rost",
   leads: "iris",
   regler: "kundtjanst",
-  mailboxes: "inkorgar",
+  // Inkorgar står på sidan Mejl sedan P2 (planen 2026-12-04).
+  mailboxes: "mejl",
   team: "team",
   billing: "plan",
   addons: "tillagg",
@@ -394,8 +396,8 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/settings/soul", till: "/dashboard/installningar/rost" },
   { fran: "/settings/leads", till: "/dashboard/installningar/iris" },
   { fran: "/settings/regler", till: "/dashboard/installningar/kundtjanst" },
-  { fran: "/settings/mailboxes", till: "/dashboard/installningar/inkorgar" },
-  { fran: "/settings/mailboxes?kod=ok", till: "/dashboard/installningar/inkorgar?kod=ok" },
+  { fran: "/settings/mailboxes", till: "/dashboard/installningar/mejl" },
+  { fran: "/settings/mailboxes?kod=ok", till: "/dashboard/installningar/mejl?kod=ok" },
   { fran: "/settings/team", till: "/dashboard/installningar/team" },
   { fran: "/settings/billing", till: "/dashboard/installningar/plan" },
   { fran: "/settings/addons", till: "/dashboard/installningar/tillagg" },
@@ -441,7 +443,7 @@ export const OMDIRIGERINGAR: readonly { fran: string; till: string | null; crmTi
   { fran: "/dashboard/leads?vy=listor&del=saljlista", till: "/dashboard/leads/listor?vy=saljlista" },
   { fran: "/dashboard/leads?vy=listor&del=kunder", till: "/dashboard/leads/listor?vy=kunder" },
   { fran: "/dashboard/leads?vy=listor&crm=1", till: "/dashboard/leads/listor?vy=kunder" },
-  { fran: "/dashboard/leads?vy=erbjudanden", till: "/dashboard/leads/kampanjer" },
+  { fran: "/dashboard/leads?vy=erbjudanden", till: "/dashboard/leads/produkter?flik=erbjudanden" },
   { fran: "/dashboard/leads?vy=korningar&utm_source=mejl", till: "/dashboard/leads/korningar?utm_source=mejl" },
   { fran: "/dashboard/leads/listor", till: null },
   { fran: "/dashboard/leads/kontroll", till: "/dashboard/installningar/iris" },
@@ -550,7 +552,9 @@ const LEADSVY_IDAG: Readonly<Record<string, string>> = {
   uppfoljningar: "uppfoljningar",
   samtal: "samtal",
   listor: "listor",
-  kampanjer: "erbjudanden"
+  kampanjer: "erbjudanden",
+  // Planen P6: produkterna finns inte i dagens app; erbjudandena är det närmaste.
+  produkter: "erbjudanden"
 };
 
 /** Dagens app har de här underleden under `/dashboard/leads` (WorkspaceSection.tsx: `gammal`). */

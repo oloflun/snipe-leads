@@ -14,6 +14,9 @@
  * Allt är påhittat (Exempelbolaget AB, domänen .test), märkt som exempel här och
  * bara här. Skrivningar ändrar datan tills sidan laddas om, så att flödet går att följa.
  */
+import { forhandsMejl } from "./mejl";
+
+import { arPublikDemo } from "@/lib/crm/forhandsvisning";
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu - timmar * 36e5).toISOString();
@@ -80,7 +83,7 @@ const KONFIG = {
     } as Record<string, { utkast_auto: boolean; uppfoljning_dagar: number }>,
     jev_bortval: true,
     autopilot: { pa: false, leads_per_dag: 10 },
-    struktur: "a" as "a" | "b"
+    struktur: "produkt" as "produkt" | "a" | "b"
   },
   crm_synk: { leverantor: "hubspot" as "hubspot" | "pipedrive" | null, integration_id: "00000000-0000-4000-9000-000000000001" as string | null },
   signatur: {
@@ -125,13 +128,19 @@ function signatur() {
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== "aktiv" && typeof v === "string" && v.trim() && !(k === "logotyp_url" && !v.startsWith("https://"))));
 }
 
+/** `?automationsval=a|b` i förhandsvisningen: automationen har ett sparat A eller B (testvyns rad, granskningen av P6, T1). */
+function automation() {
+  const val = typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("automationsval");
+  return val === "a" || val === "b" ? { ...KONFIG.automation, struktur: val } : KONFIG.automation;
+}
+
 function svarskonfig() {
   return {
     autonomy: KONFIG.autonomy,
     autonomy_description: BESKRIVNING[KONFIG.autonomy],
     icp: KONFIG.icp,
     eskalering: KONFIG.eskalering,
-    automation: KONFIG.automation,
+    automation: automation(),
     crm_synk: KONFIG.crm_synk,
     signatur: signatur(),
     moten: KONFIG.moten
@@ -154,8 +163,9 @@ function helkonfig() {
 /** PUT /leads/config: samma prövningar som backenden (icp.validate_icp, schemas.py, kan_aktivera_auto_send). */
 function sparaKonfig(k: Record<string, unknown>): Response {
   if (typeof k.autonomy === "string") {
-    if (k.autonomy === "auto_send") {
-      return json({ detail: "Automatiskt utskick går inte att aktivera än. Avsändardomänen är inte ifylld. Utskicket skulle gå från fel avsändare och avregistreringslänken peka på fel varumärke." }, 422);
+    // Backendens grind (autonomy.kan_aktivera_auto_send): utan en avsändare som är klar går automatiskt utskick inte att slå på.
+    if (k.autonomy === "auto_send" && forhandsMejl().idag.hinder) {
+      return json({ detail: "Automatiskt utskick går inte att aktivera än. Ingen avsändare är klar. Välj hur ni skickar under Inställningar › Mejl." }, 422);
     }
     KONFIG.autonomy = k.autonomy as Autonomi;
   }
@@ -173,7 +183,7 @@ function sparaKonfig(k: Record<string, unknown>): Response {
   }
   if (k.eskalering && typeof k.eskalering === "object") KONFIG.eskalering = { ...KONFIG.eskalering, ...(k.eskalering as object) };
   if (k.automation && typeof k.automation === "object") {
-    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "a" | "b" };
+    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "produkt" | "a" | "b" };
     for (const [typ, falt] of Object.entries(a.per_typ ?? {})) KONFIG.automation.per_typ[typ] = { ...KONFIG.automation.per_typ[typ], ...falt };
     if (typeof a.jev_bortval === "boolean") KONFIG.automation.jev_bortval = a.jev_bortval;
     if (a.struktur) KONFIG.automation.struktur = a.struktur;

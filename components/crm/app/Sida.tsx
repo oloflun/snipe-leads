@@ -68,6 +68,7 @@ export function Sida({
   rubrik,
   antal,
   atgarder,
+  flikar,
   vyrad,
   vyradHoger,
   verktyg,
@@ -78,6 +79,8 @@ export function Sida({
   rubrik: string;
   antal?: string | number;
   atgarder?: React.ReactNode;
+  /** Flikraden (Flikrad.tsx) för vyer som delar en menypost, mellan sidhuvudet och vyraden. */
+  flikar?: React.ReactNode;
   vyrad?: React.ReactNode;
   vyradHoger?: React.ReactNode;
   /** Äldre namn på vyradens innehåll. Ritas i vyraden över hela bredden. */
@@ -92,6 +95,7 @@ export function Sida({
       header={
         <LayoutHeader padding={0}>
           <Sidhuvud objekt={objekt} rubrik={rubrik} antal={antal} atgarder={atgarder} />
+          {flikar}
           {harVyrad ? (
             verktyg != null && vyrad == null && vyradHoger == null ? (
               <div className="border-t border-ink/[0.08] px-4 pt-2 sm:px-6">{verktyg}</div>

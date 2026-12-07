@@ -3,8 +3,9 @@ import {
   KUND_KAKA,
   dekrypteraKundsession,
   krypteraKundsession,
+  sessionUrBiljett,
   tillatnaBackends,
-  type Kundsession
+  type Biljett
 } from "@/lib/kundsession";
 import { basUrl } from "@/lib/session";
 
@@ -20,14 +21,6 @@ import { basUrl } from "@/lib/session";
 export const runtime = "nodejs";
 
 const BILJETT_MAX_MS = 60_000;
-
-type Biljett = {
-  k: string; // tenantens API-nyckel
-  b: string; // backend-URL
-  s: string; // slug
-  n: string; // arbetsytans namn
-  exp: number; // epoch-ms
-};
 
 export async function GET(request: NextRequest) {
   const bas = basUrl(request);
@@ -51,21 +44,18 @@ export async function GET(request: NextRequest) {
 
   if (!giltig || !biljett) return till("/logga-in?fel=sso");
 
-  const session: Kundsession = {
-    apiKey: biljett.k,
-    backendUrl: backend,
-    slug: String(biljett.s ?? ""),
-    namn: String(biljett.n ?? biljett.s ?? ""),
-    utfardad: Date.now()
-  };
+  // Ett kundbesök (biljettens `v`) ger en session som bara läser och som lever
+  // högst till besökets slut (`t`); utan slut ingen session (lib/kundsession.ts).
+  const ut = sessionUrBiljett(biljett, backend, Date.now());
+  if (!ut) return till("/logga-in?fel=sso");
 
   const svar = till("/");
-  svar.cookies.set(KUND_KAKA, await krypteraKundsession(session, hemlighet), {
+  svar.cookies.set(KUND_KAKA, await krypteraKundsession(ut.session, hemlighet), {
     httpOnly: true,
     secure: bas.startsWith("https:"),
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 12
+    maxAge: ut.maxAgeS
   });
   return svar;
 }

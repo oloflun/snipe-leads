@@ -7,13 +7,16 @@
  * `totalt`) och till sist utfallet. En hämtning som faller hoppas över:
  * utskicket går vidare på servern ändå.
  */
+import type { Kravsvar } from "@/lib/crm/beredskap";
 import { kroppsbesked, readJsonBody } from "@/lib/http/json";
+import { JobbFel, UTSKICK_FOLL, UTSKICK_FORLOPP, UTSKICK_PAGAR, jobbfel, utskicksstartfel } from "@/lib/leads/felkoder";
 import { taligHamtning } from "@/lib/leads/pollning";
 
 export type Utskicksutfall = {
   skickade: number;
   vantar_pa_fonstret: number;
-  stoppade: { company_name: string | null; skal: string | null }[];
+  /** `krav`: kravet bakom stoppet (mejlvalet, företagsnamnet), med vägen till fältet. */
+  stoppade: { company_name: string | null; skal: string | null; krav?: Kravsvar | null }[];
 };
 
 export type Utskicksforlopp = { klara: number; totalt: number };
@@ -23,20 +26,16 @@ type Jobbsvar = {
   forlopp?: Utskicksforlopp | null;
   result?: Partial<Utskicksutfall> | null;
   error?: string | null;
+  error_kod?: string | null;
   detail?: string;
 };
 
 /** Startar utskicket. `vag` är backendens väg under /api/snajp-support. */
 export async function startaUtskick(vag: string): Promise<string> {
   const response = await fetch(`/api/snajp-support${vag}`, { method: "POST", cache: "no-store" });
-  const kropp = await readJsonBody<{ job_id?: string; error?: string; detail?: string }>(response);
-  if (!response.ok || !kropp?.job_id) {
-    throw new Error(
-      (typeof kropp?.error === "string" && kropp.error) ||
-        (typeof kropp?.detail === "string" && kropp.detail) ||
-        "Utskicket kunde inte starta. Försök igen om en stund. / The send could not start. Try again shortly."
-    );
-  }
+  const kropp = await readJsonBody<{ job_id?: string; error?: string; detail?: unknown }>(response);
+  // Ett stopp före start (409 `krav`: mejlvalet är inte gjort) bär texten på båda språken (lib/leads/felkoder.ts).
+  if (!response.ok || !kropp?.job_id) throw new JobbFel(utskicksstartfel(kropp));
   return kropp.job_id;
 }
 
@@ -50,7 +49,7 @@ export async function foljUtskick(
       cache: "no-store"
     });
     const kropp = await readJsonBody<Jobbsvar>(response);
-    if (!response.ok) throw new Error(kroppsbesked(kropp) ?? "Förloppet gick inte att hämta. / The progress could not be fetched.");
+    if (!response.ok) throw new JobbFel(jobbfel(null, kroppsbesked(kropp), UTSKICK_FORLOPP));
     return kropp ?? {};
   });
   // En timme: ett utskick på flera hundra mejl ryms med marginal.
@@ -65,16 +64,11 @@ export async function foljUtskick(
       };
     }
     if (jobb?.status === "failed") {
-      throw new Error(
-        jobb.error ??
-          "Utskicket gick inte att slutföra. Det som hann skickas är skickat. / The send could not be completed. What was already sent stays sent."
-      );
+      throw new JobbFel(jobbfel(jobb.error_kod, jobb.error, UTSKICK_FOLL));
     }
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(
-    "Utskicket pågår fortfarande. Ladda om sidan för att se läget. / The send is still running. Reload the page to see where it stands."
-  );
+  throw new JobbFel(UTSKICK_PAGAR);
 }
 
 /** Jobb-id:t för ett pågående utskick, så att förloppet finns kvar efter en omladdning. */

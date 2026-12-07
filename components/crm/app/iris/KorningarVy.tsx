@@ -17,11 +17,12 @@ import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core
 import { useToast } from "@astryxdesign/core/Toast";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { KorIris } from "@/components/crm/app/iris/KorIris";
-import { Kolumnrubrik, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Kolumnrubrik, MedSkal, Objektikon, Prick, Tabellskelett, Vyval, useBestallning, useRollenSer, useRollratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { autopilotbesked, type Autopilotlage } from "@/lib/crm/iris/autopilot";
-import { LAGE, arbetar, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
+import { LAGE, arbetar, felText, korningsTyp, lage, utfallText, type Jobbsvar, type KorningsRad, type Startad } from "@/lib/crm/iris/korning";
+import { LeadsGenvag } from "@/components/crm/app/Flikrad";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
 
@@ -45,6 +46,14 @@ export function Korningsstatus({ rad }: Readonly<{ rad: KorningsRad }>) {
 
 /** Nyckeln för körningen som startades härifrån och ännu söker, per identitet (INV-SEC-014). */
 const startnyckel = (identitet: string | null | undefined) => `crm-iris-start:${identitet ?? "kund"}`;
+
+/**
+ * En körning startad någon annanstans (Kör Iris för produkten, planen P6) lämnas hit: den
+ * följs här med samma förlopp och utfall som en start härifrån, också efter en omladdning.
+ */
+export function lamnaStart(identitet: string | null | undefined, s: Startad) {
+  sparaStart(startnyckel(identitet), s);
+}
 function lasStart(nyckel: string): Startad | null {
   try {
     const s = JSON.parse(window.localStorage.getItem(nyckel) ?? "null") as Startad | null;
@@ -93,7 +102,9 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const router = useRouter();
   const { identitet } = useDashboard();
   // Agenternas körningar: under ett kundbesök märks de som test, läsrollen startar inget.
-  const skriv = useSkrivratt("test");
+  // Kör Iris: rolltabellens kora_iris (planen P11) ovanpå läsrollen och kundbesöket.
+  const skriv = useRollratt("kora_iris", "test");
+  const serInstallningar = useRollenSer("foretag");
   const sprak = locale === "sv" ? "sv-SE" : "en-GB";
   const tal = useCallback((n: number) => n.toLocaleString(sprak), [sprak]);
   const vag = (id: string) => `${bas}/leads/korningar/${encodeURIComponent(id)}`;
@@ -220,7 +231,7 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
           }
           if (!aktuell()) return;
           if (!svar) return slut({ fas: "fel", s, fel: text({ sv: "Körningen tog för lång tid.", en: "The run took too long." }) });
-          if (svar.status === "failed") return slut({ fas: "fel", s, fel: svar.error ?? text({ sv: "Sökningen hittade inga bolag.", en: "The search found no companies." }) });
+          if (svar.status === "failed") return slut({ fas: "fel", s, fel: svar.error ? felText(svar.error, text) : text({ sv: "Sökningen hittade inga bolag.", en: "The search found no companies." }) });
           if (svar.result?.korning) return slut({ fas: "igang", s });
           barn = (svar.result?.jobs ?? []).map((j) => j.job_id);
           if (!barn.length) return slut({ fas: "fel", s, fel: text({ sv: "Inga bolag matchade målgruppen. Prova en bredare sökning.", en: "No companies matched the target group. Try a broader search." }) });
@@ -321,7 +332,10 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const typ = useCallback(
     (r: KorningsRad): string => {
       if (!r.korning && r.scope === "batch" && start?.s.jobbId === r.job_id && !start.s.egna) {
-        return start.s.scope === "research_and_draft" ? text({ sv: `Research och utkast, ${start.s.struktur.toUpperCase()}`, en: `Research and drafts, ${start.s.struktur.toUpperCase()}` }) : text({ sv: "Research", en: "Research" });
+        if (start.s.scope !== "research_and_draft") return text({ sv: "Research", en: "Research" });
+        // Äldre starter bär A eller B; sedan planen P6 följer upplägget produkten, som syns när den valts.
+        const tillagg = start.s.struktur ? `, ${start.s.struktur.toUpperCase()}` : start.s.produkt ? `, ${start.s.produkt}` : "";
+        return text({ sv: `Research och utkast${tillagg}`, en: `Research and drafts${tillagg}` });
       }
       return text(korningsTyp(r));
     },
@@ -400,7 +414,12 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
 
   // ---- Delarna ---------------------------------------------------------------------------
   const korIrisRef = useRef<HTMLButtonElement>(null);
-  const korIris = <Button ref={korIrisRef} variant="primary" label={text({ sv: "Kör Iris", en: "Run Iris" })} icon={<Icon icon={Radar} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />;
+  // Skälet står som text bredvid en avstängd knapp, vid alla bredder (granskningen S4).
+  const korIris = (
+    <MedSkal ratt={skriv}>
+      <Button ref={korIrisRef} variant="primary" label={text({ sv: "Kör Iris", en: "Run Iris" })} icon={<Icon icon={Radar} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setNy(true)} />
+    </MedSkal>
+  );
   // Stäng tar bort raden som hade fokus: fokus går till Kör Iris, annars till listans första körning.
   const stangStart = () => {
     setStart(null);
@@ -412,7 +431,8 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   };
   const laddar = rader == null;
 
-  const startrad = start ? (
+  // Medan listan laddas står bara skelettet: en sökning som följs visas när raderna finns.
+  const startrad = start && !(laddar && start.fas === "soker") ? (
     <div className="px-4 pt-4 sm:px-6">
       {start.fas === "soker" || start.fas === "barn" ? (
         <Banner
@@ -429,13 +449,15 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
           }
           description={
             <div className="flex flex-col gap-2 pt-1">
-              <ProgressBar
-                label={text({ sv: "Startens förlopp", en: "Progress of the start" })}
-                isLabelHidden
-                value={start.fas === "barn" ? start.klara + start.misslyckade : 0}
-                max={Math.max(start.s.antal, 1)}
-                isIndeterminate={start.fas === "soker"}
-              />
+              {/* Under sökningen finns inget att mäta: körningens rad i listan visar läget. */}
+              {start.fas === "barn" ? (
+                <ProgressBar
+                  label={text({ sv: "Startens förlopp", en: "Progress of the start" })}
+                  isLabelHidden
+                  value={start.klara + start.misslyckade}
+                  max={Math.max(start.s.antal, 1)}
+                />
+              ) : null}
               <span>
                 {start.fas === "barn"
                   ? start.misslyckade
@@ -528,8 +550,11 @@ export function KorningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       antal={rader ? tal(rader.length) : undefined}
       atgarder={
         <>
+          <LeadsGenvag bas={bas} />
           {/* Iris inställningar (steg 4.5) nås härifrån och ur arbetsyteväxlarens meny, inte som en egen post. */}
-          <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />
+          {serInstallningar ? (
+            <Button variant="ghost" label={text({ sv: "Iris inställningar", en: "Iris settings" })} icon={<Icon icon={SlidersHorizontal} size="sm" />} isIconOnly={smal} href={`${bas}/installningar/iris`} />
+          ) : null}
           {korIris}
         </>
       }

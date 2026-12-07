@@ -13,7 +13,6 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { Testlagesrad, useTaketText, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
 import { PROXYKODER, TESTLAGE_TEXT, testlagetext } from "@/lib/crm/felkoder";
@@ -22,7 +21,8 @@ import { kundfelkod } from "@/lib/leads/felkoder";
 import { lista, rader, type Overskrivningar, type Startad, type Startsvar } from "@/lib/crm/iris/korning";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { icpEtiketter, type IcpNyckel } from "@/lib/leads/icpLabels";
-import { lasStruktur, sparaStruktur, type Struktur } from "@/lib/leads/struktur";
+import { hamtaProdukter } from "@/lib/crm/iris/produktanrop";
+import type { Produkt } from "@/lib/crm/iris/produkter";
 
 type Falt = "antal" | IcpNyckel | "min" | "max" | "egna";
 type Omfattning = "research_and_draft" | "research";
@@ -36,6 +36,8 @@ const LEDTEXT: Partial<Record<IcpNyckel, Localized>> = {
 
 /** Högst så här många egna bolag per körning (schemas.py:LeadsBatchRequest.company_names). */
 const EGNA_TAK = 50;
+/** Produktvalets värde för Iris val per bolag (ingen produkt i beställningen). */
+const IRIS_VALJER = "__iris__";
 
 /**
  * Pydantics 422 är en lista med `loc` per fel. Felet hamnar vid sitt fält när
@@ -71,8 +73,13 @@ function serverfel(detail: unknown): { falt: Partial<Record<Falt, string>>; ovri
  * Kör Iris (LK-001 till LK-013, LK-135): dialogen som startar en körning, byggd
  * som BolagFormular. Samma fält, gränser och anrop som dagens formulär
  * (components/leads/LeadsRunForm.tsx): antal leverbara leads 1 till 200,
- * omfattning, utkastens struktur A eller B, och filtret som bara gäller den här
- * körningen (aldrig den sparade målgruppen), med egna bolag.
+ * omfattning, produkten, och filtret som bara gäller den här körningen (aldrig
+ * den sparade målgruppen), med egna bolag.
+ *
+ * Planen P6: valet av struktur A eller B är borta. Utkasten skrivs i produktens
+ * upplägg (dess test, annars dess standard). Produkten väljs bara när kunden har
+ * fler än en; "Iris väljer för varje bolag" är det som gällde före produkterna.
+ * Öppnad från en produkt (`produktId`) är produkten förvald.
  *
  * `POST /leads/runs/batch` svarar 202 innan sökningen börjar. Dialogen stängs
  * när körningen är överlämnad, och vyn bakom (KorningarVy) följer sökningen och
@@ -88,8 +95,9 @@ export function KorIris({
   stang,
   startad,
   test = false,
-  bas = "/dashboard"
-}: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void; test?: boolean; bas?: string }>) {
+  bas = "/dashboard",
+  produktId = null
+}: Readonly<{ oppen: boolean; stang: () => void; startad: (s: Startad) => void; test?: boolean; bas?: string; produktId?: string | null }>) {
   const { text, locale } = useLocale();
   const { impersonation } = useDashboard();
   const { lasOm } = useTestlage();
@@ -100,7 +108,9 @@ export function KorIris({
   const [antal, setAntal] = useState("3");
   // Utkast är standard: Iris levererar leads med utkast (Alunix 2026-09-29). Bara research är ett val.
   const [omfattning, setOmfattning] = useState<Omfattning>("research_and_draft");
-  const [struktur, setStruktur] = useState<Struktur>("a");
+  // Produkterna (planen P6). Valet visas bara när kunden har fler än en; "" är Iris val per bolag.
+  const [produkter, setProdukter] = useState<Produkt[] | null>(null);
+  const [produkt, setProdukt] = useState<string>(produktId ?? "");
   const [filterOppet, setFilterOppet] = useState(false);
   const [listor, setListor] = useState<Record<IcpNyckel, string>>({ industries: "", exclude_industries: "", geography: "", roles: "", must_have: "", deal_breakers: "" });
   const [min, setMin] = useState("");
@@ -116,10 +126,20 @@ export function KorIris({
     if (!oppen) return;
     setFel({});
     setAllmant(null);
-    setStruktur(lasStruktur());
+    setProdukt(produktId ?? "");
+    let levande = true;
+    void hamtaProdukter()
+      .then((l) => levande && setProdukter(l.produkter.filter((p) => p.id && !p.arkiverad)))
+      // Utan listan körs Iris som förut, med Iris val per bolag (eller den förvalda produkten).
+      .catch(() => levande && setProdukter([]));
     const t = window.setTimeout(() => rot.current?.querySelector<HTMLElement>('[data-falt="antal"] input')?.focus(), 60);
-    return () => window.clearTimeout(t);
-  }, [oppen]);
+    return () => {
+      levande = false;
+      window.clearTimeout(t);
+    };
+  }, [oppen, produktId]);
+  const valdProdukt = produkt ? (produkter?.find((p) => p.id === produkt) ?? null) : null;
+  const visaProduktval = (produkter?.length ?? 0) > 1;
 
   const egnaBolag = rader(egna);
   const tal = (v: string) => (v.trim() && Number.isFinite(Number(v.trim())) ? Number(v.trim()) : undefined);
@@ -189,8 +209,8 @@ export function KorIris({
         body: JSON.stringify({
           limit: n,
           scope: omfattning,
-          // Bara research skriver inga utkast: strukturen är då A, som i dagens formulär.
-          struktur: omfattning === "research_and_draft" ? struktur : "a",
+          // Planen P6: ingen struktur skickas, produkten avgör upplägget. Utan produkt väljer Iris per bolag.
+          ...(produkt ? { produkt_id: produkt } : {}),
           is_test: test,
           company_names: egnaBolag,
           ...(o ? { overrides: o } : {})
@@ -229,14 +249,13 @@ export function KorIris({
         setAllmant(text({ sv: "Körningen startade inte. Försök igen.", en: "The run did not start. Try again." }));
         return;
       }
-      if (omfattning === "research_and_draft") sparaStruktur(struktur);
       // En startad körning räknas mot testlägets tak: läs om läget (gör inget utanför testläget).
       lasOm();
       // `fase: soker`: ett sökjobb som vyn följer. Annars barnjobben direkt (äldre väg).
       startad(
         kropp?.fase === "soker"
-          ? { jobbId: jobb[0].job_id, antal: egnaBolag.length ? Math.min(egnaBolag.length, n) : n, egna: egnaBolag.length > 0, scope: omfattning, struktur: omfattning === "research_and_draft" ? struktur : "a" }
-          : { jobbId: jobb[0].job_id, antal: jobb.length, egna: true, scope: omfattning, struktur, barn: jobb.map((j) => j.job_id) }
+          ? { jobbId: jobb[0].job_id, antal: egnaBolag.length ? Math.min(egnaBolag.length, n) : n, egna: egnaBolag.length > 0, scope: omfattning, produkt: valdProdukt?.namn ?? null }
+          : { jobbId: jobb[0].job_id, antal: jobb.length, egna: true, scope: omfattning, produkt: valdProdukt?.namn ?? null, barn: jobb.map((j) => j.job_id) }
       );
     } catch {
       setAllmant(text({ sv: "Nätverksfel. Körningen startade inte. Försök igen.", en: "Network error. The run did not start. Try again." }));
@@ -249,10 +268,17 @@ export function KorIris({
   const antalFel = Object.values(fel).filter(Boolean).length;
 
   // Förhandsbeskedet: vad som händer när knappen trycks, i en mening (LK-013 innan start).
-  const omf = omfattning === "research_and_draft" ? text({ sv: `research och utkast i struktur ${struktur.toUpperCase()}`, en: `research and drafts in structure ${struktur.toUpperCase()}` }) : text({ sv: "bara research, inga utkast", en: "research only, no drafts" });
+  const omf =
+    omfattning === "research_and_draft"
+      ? valdProdukt
+        ? text({ sv: `research och utkast om ${valdProdukt.namn} i produktens upplägg`, en: `research and drafts about ${valdProdukt.namn} in the product's format` })
+        : text({ sv: "research och utkast i varje produkts upplägg", en: "research and drafts in each product's format" })
+      : text({ sv: "bara research, inga utkast", en: "research only, no drafts" });
   const malgrupp = overskrivningar()
     ? text({ sv: "med filtret nedan, bara för den här körningen", en: "with the filter below, for this run only" })
-    : text({ sv: "i den sparade målgruppen", en: "in the saved target group" });
+    : valdProdukt
+      ? text({ sv: "i produktens målgrupp", en: "in the product's target group" })
+      : text({ sv: "i den sparade målgruppen", en: "in the saved target group" });
   const besked = egnaBolag.length
     ? egnaBolag.length === 1
       ? text({ sv: `Iris researchar bolaget du skrivit in, ${omf}. Ingen sökning körs.`, en: `Iris researches the company you entered, ${omf}. No search runs.` })
@@ -346,10 +372,19 @@ export function KorIris({
                       width="100%"
                     />
                   </div>
-                  {omfattning === "research_and_draft" ? (
-                    <div data-falt="struktur" className="sm:col-span-2">
-                      {/* LK-135: A eller B, senaste valet minns per webbläsare. */}
-                      <StrukturVal value={struktur} onChange={setStruktur} />
+                  {visaProduktval ? (
+                    <div data-falt="produkt" className="sm:col-span-2">
+                      {/* Planen P6: produkten bär målgruppen, erbjudandena och upplägget. */}
+                      <Selector
+                        label={text({ sv: "Produkt", en: "Product" })}
+                        value={produkt || IRIS_VALJER}
+                        onChange={(v) => v && setProdukt(v === IRIS_VALJER ? "" : v)}
+                        options={[
+                          { value: IRIS_VALJER, label: text({ sv: "Iris väljer för varje bolag", en: "Iris chooses for each company" }), description: text({ sv: "Den produkt som passar bolaget bäst, i den sparade målgruppen", en: "The product that fits the company best, in the saved target group" }) },
+                          ...(produkter ?? []).map((p) => ({ value: p.id as string, label: p.namn, description: p.nytta || undefined }))
+                        ]}
+                        width="100%"
+                      />
                     </div>
                   ) : null}
                 </div>

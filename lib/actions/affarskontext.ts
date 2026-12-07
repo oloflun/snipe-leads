@@ -3,6 +3,8 @@
 import { SNAJP_SUPPORT_URL } from "@/app/api/snajp-support/_lib";
 import { readJson } from "@/lib/http/json";
 import { sparaBusinessContext } from "@/lib/data/business-context";
+import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
+import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant } from "@/lib/snajp/tenant";
 import { aktivVy } from "@/lib/vy";
 import { getBusinessContextForWorkspace, getWorkspaceContext } from "@/lib/workspace";
@@ -91,10 +93,12 @@ function franDokument(content: string): Affarskontextfalt {
 async function hamtaFranAgenten(): Promise<Affarskontextfalt | null> {
   try {
     const tenant = await requireSnajpTenant();
+    // Går förbi proxyn: kundbesöket loggas här, som där (planen P10, steg 7).
+    await loggaOmKundbesok(tenant, "GET", "/api/leads/context-docs");
     const response = await fetch(
       `${SNAJP_SUPPORT_URL}/api/leads/context-docs?kind=product_marketing`,
       {
-        headers: { "X-API-Key": tenant.apiKey },
+        headers: { "X-API-Key": tenant.apiKey, ...omfangsrubriker(tenant) },
         cache: "no-store",
         signal: AbortSignal.timeout(60_000)
       }
@@ -154,9 +158,14 @@ export async function sparaAffarskontext(
   if (!context) {
     return { success: false, error: "Du måste vara inloggad." };
   }
-  const { arLasare, LASROLL_FEL } = await import("@/lib/auth/lasroll");
+  const { arLasare, farHandling, LASROLL_FEL, ROLL_FEL } = await import("@/lib/auth/lasroll");
   if (arLasare(context)) {
     return { success: false, error: LASROLL_FEL };
+  }
+  // Affärskontexten är företagets: ägare och admin (rolltabellens `foretag`,
+  // granskningen M4). En säljare skriver inte om vad hela kunden säljer.
+  if (!farHandling(context, "foretag")) {
+    return { success: false, error: ROLL_FEL };
   }
 
   const produkt = input.product.trim();
@@ -216,9 +225,10 @@ async function skickaTillAgenten(
 
   try {
     const tenant = await requireSnajpTenant();
+    await loggaOmKundbesok(tenant, "POST", "/api/leads/context-docs");
     const response = await fetch(`${SNAJP_SUPPORT_URL}/api/leads/context-docs`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": tenant.apiKey },
+      headers: { "Content-Type": "application/json", "X-API-Key": tenant.apiKey, ...omfangsrubriker(tenant) },
       body: JSON.stringify({
         kind: "product_marketing",
         content: dokument,

@@ -53,6 +53,7 @@ import {
   type Samtalssvar,
   type Text
 } from "@/lib/crm/chatt";
+import { kvarAttFyllaI } from "@/lib/crm/larande";
 import { useLocale } from "@/lib/i18n";
 import { glomSessionsId, harSessionsId, sessionsId } from "@/lib/sessionslagring";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
@@ -932,6 +933,7 @@ function ForslagKortVy({
   const { text } = useLocale();
   const arbetar = kort.status === "oppnar" || kort.status === "sparar" || kort.status === "avfardar";
   const avgjort = kort.status === "arende" || kort.status === "sparat" || kort.status === "avfardat";
+  const kvar = kvarAttFyllaI(kort.brodtext);
   return (
     <div className="crm-kallkort flex w-full max-w-[min(90%,40rem)] flex-col gap-3 rounded-[16px] p-4 text-[0.875rem] leading-6">
       <div className="flex items-center gap-2">
@@ -959,7 +961,7 @@ function ForslagKortVy({
         {!avgjort ? (
           <>
             <Button variant="primary" size="sm" label={text({ sv: "Öppna som ärende", en: "Open as case" })} isLoading={kort.status === "oppnar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("arende")} />
-            <Button variant="secondary" size="sm" label={text({ sv: "Spara som kunskapsartikel", en: "Save as knowledge article" })} isLoading={kort.status === "sparar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("godkann")} />
+            <Button variant="secondary" size="sm" label={text({ sv: "Spara som kunskapsartikel", en: "Save as knowledge article" })} isLoading={kort.status === "sparar"} isDisabled={!far || arbetar || kvar} tooltip={!far ? skal : kvar ? text({ sv: "Fyll i det som står inom hakparentes i Lärande först.", en: "Fill in the parts in square brackets in Learning first." }) : undefined} onClick={() => onBeslut("godkann")} />
             <Button variant="ghost" size="sm" label={text({ sv: "Avfärda", en: "Dismiss" })} isLoading={kort.status === "avfardar"} isDisabled={!far || arbetar} tooltip={far ? undefined : skal} onClick={() => onBeslut("avfard")} />
           </>
         ) : null}

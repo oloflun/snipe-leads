@@ -15,6 +15,7 @@ en vanlig Context-instans i stället för att gå via verktygsprotokollet.
 import json
 import logging
 from datetime import datetime, timezone
+from typing import Any
 
 from agents import RunContextWrapper, function_tool
 
@@ -47,7 +48,13 @@ async def _mark_onboarding_done_impl(onboarding: OnboardingContext) -> str:
     return json.dumps({"done": True})
 
 
-async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
+#: Markör för "källan skickades inte in": då läses den via tråden.
+_LAS_KALLAN: Any = object()
+
+
+async def _med_lagstadgad_fot(
+    outreach: OutreachContext, brodtext: str, *, sprak: str = "sv", kontakt_kalla: Any = _LAS_KALLAN
+) -> str:
     """Lägger på avsändaridentifikation, ändamål, källa och avregistreringslänk.
 
     KODEN skriver den, inte modellen — se app/leads/utskicksfot.py för varför.
@@ -61,10 +68,40 @@ async def _med_lagstadgad_fot(outreach: OutreachContext, brodtext: str) -> str:
     regel 1 med hela listan över vad som saknas, vilket är det besked som går
     att åtgärda.
     """
-    return await lagstadgad_fot(outreach.storage, outreach.tenant_id, outreach.prospect_email, brodtext)
+    return await lagstadgad_fot(
+        outreach.storage,
+        outreach.tenant_id,
+        outreach.prospect_email,
+        brodtext,
+        sprak=sprak,
+        # Köningen har redan prospektet och skickar in källan (granskningen
+        # 2026-12-06: två läsningar per utkast i onödan); andra vägar läser den.
+        kontakt_kalla=await _kontaktens_kalla(outreach) if kontakt_kalla is _LAS_KALLAN else kontakt_kalla,
+    )
 
 
-async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, brodtext: str) -> str:
+async def _kontaktens_kalla(outreach: OutreachContext) -> str | None:
+    """Leadets `kontakt_kalla` (migration 203), via tråden. None när tråden eller
+    prospektet inte går att läsa: då gäller fotens vanliga källa."""
+    try:
+        trad = await outreach.storage.get_outreach_thread(outreach.tenant_id, outreach.thread_id)
+        if not trad or not trad.get("prospect_id"):
+            return None
+        prospekt = await outreach.storage.get_prospect(outreach.tenant_id, str(trad["prospect_id"]))
+    except Exception:  # noqa: BLE001 — foten ska aldrig fälla köningen
+        return None
+    return (prospekt or {}).get("kontakt_kalla")
+
+
+async def lagstadgad_fot(
+    storage,
+    tenant_id: str,
+    prospect_email: str | None,
+    brodtext: str,
+    *,
+    kontakt_kalla: str | None = None,
+    sprak: str = "sv",
+) -> str:
     """Foten för en brödtext, eller texten oförändrad när underlaget saknas
     (se _med_lagstadgad_fot). Också Godkänn och skicka går hit
     (scheduler.skicka_godkant): ett utkast skrivet innan kundregistret var
@@ -77,6 +114,7 @@ async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, br
     per (tenant, adress) så länken i tidigare mejl fortsätter gälla."""
     from ..config import get_settings  # lokalt: undviker cirkulär import vid modulladdning
     from ..leads.sources.base import Prospect
+    from ..leads.utskicksfot import fotkalla
 
     bas_url = get_settings().publik_bas_url
     tenant = await storage.get_tenant(tenant_id) or {}
@@ -102,8 +140,15 @@ async def lagstadgad_fot(storage, tenant_id: str, prospect_email: str | None, br
             # policyrad och send_guard regel 2 blockerar med besked — samma
             # fail-closed-mönster som resten av underlaget.
             policy_url=str(tenant.get("policy_url") or "").strip(),
-            # Samma bedömning som send_guard regel 4 får i scheduler.
-            personlig=Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
+            # Varifrån kontakten kom (migration 203, P12): Kaspr sägs vid namn.
+            kalla=fotkalla(kontakt_kalla),
+            # Samma bedömning som send_guard regel 4 får i scheduler. En kontakt
+            # med en registrerad källa (Kaspr) får alltid källmeningen, också
+            # till en adress som ser ut som en funktionsadress (granskningen K2).
+            personlig=bool(kontakt_kalla)
+            or Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
+            # Avregistreringsraden på utkastets språk (P3); resten av foten är svensk.
+            sprak=sprak,
         ),
     )
 
@@ -125,6 +170,10 @@ async def _queue_outreach_draft_impl(
     #: A-formens ordtak (erbjudanden.ORDTAK, Anton 2026-11-06), samma tak som
     #: kedjans stilgrind prövade; None = stilkontrollens eget.
     ordtak: int | None = None,
+    #: Uppläggets val för utkastet (app/leads/upplagg.Val, planen P6): grinden
+    #: prövar uppläggets regler, och valet sparas på tråden med första mejlet.
+    #: None = strukturen och taket ovan, som förut.
+    upplagg_val: object | None = None,
     #: Demolänken (app/leads/demolank.py) i utkastet. False bara för svar i
     #: ett levande samtal (app/leads/svar.py).
     demolank: bool = True,
@@ -209,10 +258,15 @@ async def _queue_outreach_draft_impl(
             if r.get("thread_id") != outreach.thread_id
         ]
         stilfynd = stil.kontrollera(
-            finalized_body, struktur=struktur, tak=ordtak, bolag=prospekt.get("company_name")
+            finalized_body, struktur=struktur, tak=ordtak, bolag=prospekt.get("company_name"),
+            regler=upplagg_val.upplagg.grindregler(ordtak) if upplagg_val else None,
         ).anmarkningar + stil.mot_andra(
             finalized_body, andra, struktur=struktur
         )
+        if upplagg_val:
+            from ..leads.upplagg import fynd_mot_upplagg
+
+            stilfynd += fynd_mot_upplagg(finalized_body, upplagg_val.upplagg)
         if stilfynd:
             force_review = True
             granskningsskal = "; ".join(
@@ -250,11 +304,22 @@ async def _queue_outreach_draft_impl(
     if stilkontroll and outreach.sequence_index == 0 and not kampanj_id:
         try:
             await outreach.storage.satt_trad_struktur(outreach.tenant_id, outreach.thread_id, struktur)
+            if upplagg_val:
+                # Upplägget och testets arm (migration 195), och produkten på
+                # leadet när körningen inte redan satt den.
+                from ..leads.upplagg import spara_val
+
+                await spara_val(outreach.storage, outreach.tenant_id, outreach.thread_id, upplagg_val)
+                if upplagg_val.produkt and trad.get("prospect_id"):
+                    await outreach.storage.satt_prospekt_produkt(
+                        outreach.tenant_id, str(trad["prospect_id"]), upplagg_val.produkt["id"], bara_tom=True
+                    )
         except Exception:  # noqa: BLE001 — mätningen får inte fälla köningen
             logging.getLogger("snajp-support.leads").exception("Kunde inte spara strukturen för tråd %s", outreach.thread_id)
 
-    finalized_body = await _med_lagstadgad_fot(outreach, finalized_body)
-
+    finalized_body = await _med_lagstadgad_fot(
+        outreach, finalized_body, sprak=sprak, kontakt_kalla=prospekt.get("kontakt_kalla")
+    )
     try:
         check_send_gate(language_state=language_state, humanizer_variant=humanizer_variant)
     except LanguageGateError as error:
@@ -323,6 +388,24 @@ async def _queue_outreach_draft_impl(
     else:
         action = allowed_action(agent_settings.get("autonomy"), outreach.sequence_index)
         queue_status = "queued" if action == "send" else "awaiting_review"
+
+    # Mejlvalet och avsändaren (tillägg A punkt 5, planen P2): utan gjort val
+    # eller utan avsändare köas inget utskick, på någon väg. Utkastet skrivs
+    # som vanligt och läggs för granskning med skälet, så att det syns och
+    # går att godkänna när valet är gjort.
+    if queue_status == "queued":
+        from ..leads.scheduler import SG_BLOCKERA, avsandarens_sparr
+
+        sparr, _ = await avsandarens_sparr(outreach.storage, outreach.tenant_id, outreach.thread_id)
+        if sparr is not None and sparr.atgard == SG_BLOCKERA:
+            queue_status = "awaiting_review"
+            granskningsskal = "; ".join([*([granskningsskal] if granskningsskal else []), sparr.skal])
+            # Utkastet når aldrig sändaren, så stoppet anmäls här: en kund på
+            # autopilot utan mejlval hade annars fastnat utan att Snajp såg det
+            # (P4, granskningen 2026-12-06 S2). Kastar aldrig.
+            from ..leads import stoppat_utskick
+
+            await stoppat_utskick.anmal(outreach.storage, outreach.tenant_id, sparr.regel, sparr.orsak, now=now)
 
     result = await outreach.storage.queue_outreach_message(
         outreach.tenant_id,

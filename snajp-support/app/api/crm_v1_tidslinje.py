@@ -191,6 +191,12 @@ def koppla(v1: Any) -> APIRouter:
         gets the change on the record itself."""
         await v1._avtal(request, tenant)
         bolag = await _post(request, tenant, "bolag", company_id)
+        if await utfall.leads_utanfor_insyn(request.app.state.storage, tenant["tenant_id"], bolag):
+            # Utfallet går vidare till bolagets leads: ett lead utanför insynen
+            # rörs inte (granskningen M1). Svaret är detsamma som för en post som
+            # inte finns, så att det inte avslöjar att bolaget är ett lead i en
+            # annan produkt (andra granskningen).
+            raise fel(404, "not_found", "The record does not exist.", "Posten finns inte.")
         try:
             svar = await utfall.registrera(
                 request.app.state.storage, tenant["tenant_id"], bolag, utfall=_UTFALL_IN[kropp.outcome],

@@ -40,7 +40,9 @@ STANDARD: dict[str, Any] = {
     # Utkastens struktur (A/B, app/leads/utkaststruktur.py) i körningar som
     # ingen startar med Kör Iris: autopiloten och Flytta/Pröva mot Iris
     # (Sebbe 2026-11-05: "alla knappar och funktioner för alternativ B").
-    "struktur": "a",
+    # Sedan planen P6: "produkt" = produktens standardupplägg eller dess test,
+    # och det är standard för den som aldrig valt. A och B står kvar som val.
+    "struktur": "produkt",
 }
 
 MAX_DAGAR = 60
@@ -54,7 +56,7 @@ def normalisera(ratt: Any) -> dict[str, Any]:
         return regler
     if isinstance(ratt.get("jev_bortval"), bool):
         regler["jev_bortval"] = ratt["jev_bortval"]
-    if ratt.get("struktur") in ("a", "b"):
+    if ratt.get("struktur") in ("a", "b", "produkt"):
         regler["struktur"] = ratt["struktur"]
     ap = ratt.get("autopilot")
     if isinstance(ap, dict):

@@ -14,6 +14,12 @@ regeln står här, i modulen som definierar vad en källa är, för att nästa
 implementation ska möta den innan den skrivs — inte i en handoff som ingen
 läser.
 
+Undantaget som är byggt men AVSLAGET (P9, tillägg D, 2026-12-06): `apify.py`
+läser inlägg på bolagets egen LinkedIn-BOLAGSSIDA via en skrapare hos Apify,
+aldrig personprofiler. LinkedIns villkor (8.2) förbjuder automatisk insamling
+också där, så brytaren (`linkedin_inlagg`) slås bara på med Antons beslut, och
+den här regeln skrivs då om med beslutet. Underlaget: docs/plan-buddy/apify.md.
+
 Lagliga vägar, i den ordning vi tar dem:
 
 1. **JobTech/Platsbanken** — Arbetsförmedlingens öppna API. Gratis,

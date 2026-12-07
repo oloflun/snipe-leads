@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, CircleCheck, CircleSlash, FilePen, Hash, Megaphone, MessageSquareReply, Plus, SearchX, Send, Tag, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -24,13 +24,15 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Bekraftelse } from "@/components/crm/app/iris/Bekraftelse";
-import { ErbjudandenSida } from "@/components/crm/app/iris/Erbjudanden";
-import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, Vyval, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kolumnrubrik, Objektikon, Postchip, Prick, Tabellskelett, useSkrivratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
+import { Kravlankar, useKravlank } from "@/components/crm/app/Kravlankar";
+import { unikaKravlankar, type Kravlank, type Kravsvar } from "@/lib/crm/beredskap";
+import { adress } from "@/lib/crm/adress";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { TIDSZON } from "@/components/crm/app/Tradvy";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { CrmFel } from "@/lib/crm/api";
-import { meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
+import { IrisFel, meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import {
   HOPPSKAL,
   KAMPANJSTATUS,
@@ -47,13 +49,6 @@ import {
 } from "@/lib/crm/iris/kampanjer";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { taligHamtning } from "@/lib/leads/pollning";
-
-/** Sidans två vyer, i adressen som `?vy=` (Kampanjer = ingen parameter). */
-export type Kampanjvy = "kampanjer" | "erbjudanden";
-const VYNAMN: Record<Kampanjvy, Localized> = {
-  kampanjer: { sv: "Kampanjer", en: "Campaigns" },
-  erbjudanden: { sv: "Erbjudanden", en: "Offers" }
-};
 
 /** Kampanjernas förlopp hämtas om så här ofta medan någon köar utkast eller ett utskick går (LU-161, som dagens vy). */
 const POLL_MS = 4000;
@@ -83,7 +78,8 @@ type Utskicksminne = {
   namn?: string;
   skickade?: number;
   vantar?: number;
-  stoppade?: { company_name: string | null; skal: string | null }[];
+  /** `krav` sparas som backenden gav det: länken räknas när utfallet ritas, för den som tittar då. */
+  stoppade?: { company_name: string | null; skal: string | null; krav?: Kravsvar | null }[];
   fel?: Localized;
   klart?: string;
 };
@@ -136,7 +132,8 @@ const hoppadeText = (hoppade: Record<string, number> | undefined, tal: (n: numbe
 
 /**
  * Iris › Kampanjer (steg 4.10, LU-160 till LU-162): massutskick till en lista
- * kunden redan har, och vyn Erbjudanden (`?vy=erbjudanden`, `Erbjudanden.tsx`).
+ * kunden redan har. Vyn Erbjudanden (`?vy=erbjudanden`) flyttade till produkternas
+ * flik Erbjudanden i planen P6; en gammal länk leds dit.
  * Beteendet följer dagens `components/leads/Kampanjer.tsx`; formen är
  * verktygslådans: sidhuvud med Ny kampanj, vyrad, tabell (rader på telefon),
  * räknefot, kampanjens panel (`?kampanj=<id>`) och dialogen i BolagFormulars form.
@@ -177,13 +174,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       : skickaRatt;
 
   // ---- Vyn i adressen -------------------------------------------------------------------
-  const adressensVy = params?.get("vy") === "erbjudanden" ? "erbjudanden" : "kampanjer";
-  const [vy, setVyState] = useState<Kampanjvy>(adressensVy);
-  useEffect(() => setVyState(adressensVy), [adressensVy]);
-  const setVy = (v: Kampanjvy) => {
-    setVyState(v);
-    skrivAdress({ vy: v === "kampanjer" ? null : v, kampanj: null, erbjudande: null });
-  };
+  // Erbjudandena står under Leads › Produkter sedan planen P6: en gammal länk dit byter adress.
+  const router = useRouter();
+  const tillErbjudandena = params?.get("vy") === "erbjudanden";
+  useEffect(() => {
+    if (tillErbjudandena) router.replace(`${adress(bas, "leads/produkter")}?flik=erbjudanden`);
+  }, [tillErbjudandena, router, bas]);
 
   // ---- Kampanjerna --------------------------------------------------------------------------
   const [data, setData] = useState<Kampanjsvar | null>(null);
@@ -240,10 +236,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   }, [pollar]);
 
   // ---- Besked ---------------------------------------------------------------------------------
-  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[] } | null>(null);
+  const [besked, setBesked] = useState<{ text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] } | null>(null);
   const [statusbesked, setStatusbesked] = useState("");
+  // Kravet bakom ett stopp (mejlvalet, företagsnamnet) blir en länk till fältet, eller beskedet att en admin behöver välja.
+  const kravlankFor = useKravlank(bas);
   const sag = useCallback(
-    (b: { text: string; fel: boolean; orsaker?: string[] }) => {
+    (b: { text: string; fel: boolean; orsaker?: string[]; lankar?: Kravlank[] }) => {
       setBesked(b);
       setStatusbesked(b.text);
       if (!b.fel) visa({ body: b.text, uniqueID: "iris-kampanjer" });
@@ -287,8 +285,12 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   };
   const stang = () => {
     setOppenId(null);
+    setPanelstopp(null);
     skrivAdress({ kampanj: null });
   };
+  // Ett stopp när utskicket startas från panelen står i panelens fot, där knappen
+  // trycktes, inte i listan bakom panelen (bildfynd B4, granskningen av P2).
+  const [panelstopp, setPanelstopp] = useState<Panelstopp | null>(null);
 
   // ---- Ny kampanj --------------------------------------------------------------------------------
   const [ny, setNy] = useState(false);
@@ -367,6 +369,7 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
     const { id, namn } = bekrafta;
     setBekrafta(null);
     setUtskick((u) => ({ ...u, [id]: null }));
+    setPanelstopp(null);
     stangUtfall(id);
     // Knappen som öppnade bekräftelsen är upptagen nu: fokus till förloppet i panelen.
     window.setTimeout(() => document.getElementById(FORLOPP_ID)?.focus({ preventScroll: true }), 60);
@@ -376,8 +379,16 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
       folj(id, job_id, namn);
     } catch (e) {
       setUtskick((u) => utan(u, id));
-      sag({ fel: true, text: felText(e, text) });
+      // Stoppat före start (409 `krav`: mejlvalet är inte gjort): kravet följer med felet.
+      stoppIPanel(id, { text: felText(e, text), lankar: unikaKravlankar([kravlankFor(e instanceof IrisFel ? e.krav : null)]) });
     }
+  }
+  // Panelen är öppen för kampanjen: stoppet står där. Annars i listan, som förut.
+  function stoppIPanel(id: string, b: { text: string; lankar?: Kravlank[] }) {
+    if (oppenId === id) {
+      setPanelstopp({ id, ...b });
+      setStatusbesked(b.text);
+    } else sag({ fel: true, ...b });
   }
 
   // Ett nytt utfall sägs upp i statusregionen; bannern står kvar tills den stängs.
@@ -410,27 +421,6 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [utfall]);
 
-  const vyvalet = smal ? (
-    <Selector
-      label={text({ sv: "Vy", en: "View" })}
-      isLabelHidden
-      variant="secondary"
-      size="md"
-      value={vy}
-      onChange={(v) => v && setVy(v as Kampanjvy)}
-      options={(["kampanjer", "erbjudanden"] as const).map((v) => ({ value: v, label: text(VYNAMN[v]) }))}
-    />
-  ) : (
-    <Vyval
-      value={vy}
-      onChange={setVy}
-      label={text({ sv: "Vy", en: "View" })}
-      val={(["kampanjer", "erbjudanden"] as const).map((v) => ({ v, namn: text(VYNAMN[v]), antal: v === "kampanjer" && data ? tal(data.kampanjer.length) : undefined }))}
-    />
-  );
-
-  // Sidhuvudet räknar kampanjerna i båda vyerna.
-  if (vy === "erbjudanden") return <ErbjudandenSida vyval={vyvalet} antal={data ? tal(data.kampanjer.length) : undefined} bas={bas} />;
 
   // ---- Raden ---------------------------------------------------------------------------------------
   const statusEtikett = (k: Kampanj) => {
@@ -563,7 +553,6 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
         rubrik={text({ sv: "Kampanjer", en: "Campaigns" })}
         antal={data ? tal(data.kampanjer.length) : undefined}
         atgarder={nyKnapp("primary")}
-        vyrad={vyvalet}
         vyradHoger={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
             <div className="w-full min-w-0 sm:w-[220px] sm:flex-none">
@@ -594,7 +583,14 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
                 status={besked.fel ? "error" : "success"}
                 container="card"
                 title={besked.text}
-                description={besked.orsaker?.length ? besked.orsaker.join("; ") : undefined}
+                description={
+                  besked.orsaker?.length || besked.lankar?.length ? (
+                    <>
+                      {besked.orsaker?.length ? besked.orsaker.join("; ") : null}
+                      <Kravlankar lankar={besked.lankar} />
+                    </>
+                  ) : undefined
+                }
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => setBesked(null)} />}
               />
             </div>
@@ -605,7 +601,15 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
                 status={m.fel || m.stoppade?.length ? "error" : "success"}
                 container="card"
                 title={utfallsrubrik(id, m)}
-                description={m.stoppade?.length ? m.stoppade.map((x) => `${x.company_name ?? "?"}${x.skal ? `: ${x.skal}` : ""}`).join("; ") : undefined}
+                description={
+                  m.stoppade?.length ? (
+                    <>
+                      {m.stoppade.map((x) => `${x.company_name ?? "?"}${x.skal ? `: ${x.skal}` : ""}`).join("; ")}
+                      {/* Vägen till fältet bakom stoppen, en per krav. */}
+                      <Kravlankar lankar={unikaKravlankar(m.stoppade.map((x) => kravlankFor(x.krav)))} />
+                    </>
+                  ) : undefined
+                }
                 endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={() => stangUtfall(id)} />}
               />
             </div>
@@ -681,6 +685,8 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
         skicka={skicka}
         skickar={oppenId != null && oppenId in utskick}
         forlopp={oppenId != null ? (utskick[oppenId] ?? null) : null}
+        stopp={panelstopp && panelstopp.id === oppenId ? panelstopp : null}
+        stangStopp={() => setPanelstopp(null)}
         stang={stang}
         oppnaSkicka={(id) => void oppnaSkicka(id)}
       />
@@ -724,6 +730,9 @@ export function KampanjerVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
 // Kampanjens panel (?kampanj=<id>)
 // ---------------------------------------------------------------------------------------------
 
+/** Ett stopp vid start som hör till kampanjens panel (bildfynd B4). */
+type Panelstopp = { id: string; text: string; lankar?: Kravlank[] };
+
 const ETIKETT_BRED = { position: "start" as const, width: 160 };
 const ETIKETT_SMAL = { position: "start" as const, width: 136 };
 
@@ -734,6 +743,8 @@ function KampanjPanel({
   skicka,
   skickar,
   forlopp,
+  stopp,
+  stangStopp,
   stang,
   oppnaSkicka
 }: Readonly<{
@@ -743,6 +754,8 @@ function KampanjPanel({
   skicka: Skrivratt;
   skickar: boolean;
   forlopp: Utskicksforlopp | null;
+  stopp: Panelstopp | null;
+  stangStopp: () => void;
   stang: () => void;
   oppnaSkicka: (id: string) => void;
 }>) {
@@ -904,6 +917,17 @@ function KampanjPanel({
                       {forlopp ? text({ sv: `Skickar ${tal(forlopp.klara)} av ${tal(forlopp.totalt)}`, en: `Sending ${tal(forlopp.klara)} of ${tal(forlopp.totalt)}` }) : text({ sv: "Utskicket startar", en: "The send is starting" })}
                     </Text>
                     <ProgressBar label={text({ sv: "Utskickets förlopp", en: "Send progress" })} isLabelHidden value={forlopp?.klara ?? 0} max={Math.max(forlopp?.totalt ?? 1, 1)} />
+                  </div>
+                ) : null}
+                {stopp ? (
+                  <div data-kampanjstopp>
+                    <Banner
+                      status="error"
+                      container="card"
+                      title={stopp.text}
+                      description={stopp.lankar?.length ? <Kravlankar lankar={stopp.lankar} /> : undefined}
+                      endContent={<Button size="sm" variant="ghost" label={text({ sv: "Stäng", en: "Close" })} onClick={stangStopp} />}
+                    />
                   </div>
                 ) : null}
                 <HStack gap={2} vAlign="center" justify="between" wrap="wrap">

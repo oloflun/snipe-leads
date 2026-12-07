@@ -25,10 +25,12 @@ import { KorningarVy } from "@/components/crm/app/iris/KorningarVy";
 import { ListaVy } from "@/components/crm/app/iris/ListaVy";
 import { ListorVy } from "@/components/crm/app/iris/ListorVy";
 import { KampanjerVy } from "@/components/crm/app/iris/KampanjerVy";
+import { ProdukterVy } from "@/components/crm/app/iris/ProdukterVy";
+import { ProduktVy } from "@/components/crm/app/iris/ProduktVy";
 import { InstallningarVy } from "@/components/crm/app/installningar/InstallningarVy";
 import { Installningsskal } from "@/components/crm/app/installningar/Installningsskal";
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
-import { FORSTA_SEKTION, sektionForVag, sektionTillaten } from "@/lib/crm/installningar";
+import { forstaSektionen, sektionForVag, sektionTillaten, sektionsalias } from "@/lib/crm/installningar";
 import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
@@ -47,6 +49,8 @@ import { FORHANDS_ADMINKUNDKALLA, svaraAdminKunder } from "./svar/admin-kunder";
 import { svaraKonversationer } from "./svar/konversationer";
 import { svaraKalender } from "./svar/kalender";
 import { svaraKalenderkoppling } from "./svar/kalenderkoppling";
+import { svaraBeredskap } from "./svar/beredskap";
+import { svaraMejl } from "./svar/mejl";
 import { svaraBolagsida } from "./svar/bolagsida";
 import { svaraInstallningar } from "./svar/installningar";
 import { FORHANDS_AFFARSKALLA, svaraForetaget } from "./svar/foretaget";
@@ -57,6 +61,8 @@ import { svaraUppfoljningar } from "./svar/uppfoljningar";
 import { svaraSamtal } from "./svar/samtal";
 import { FORHANDS_SALJKALLA, forhandsTillKund, svaraListor } from "./svar/listor";
 import { svaraKampanjer } from "./svar/kampanjer";
+import { svaraProdukter } from "./svar/produkter";
+import { svaraSakerhet } from "./svar/sakerhet";
 import { svaraWebblank } from "./svar/webblank";
 import { svaraSupport } from "./svar/support";
 import { svaraArenden } from "./svar/arenden";
@@ -1605,6 +1611,12 @@ function fangaAnrop() {
     const kundtjanstkorningar = iForhandsvisning ? svaraKundtjanstkorningar(url, init) : null;
     if (kundtjanstkorningar) return kundtjanstkorningar;
     // Kom igång på översikten (steg 5.12): `/usage`, och med `?komigang=` en arbetsyta utan aktivitet. Först, så att skalets räknare följer med.
+    // Redo att skicka (P1): `/leads/beredskap` och `/kunduppgifter`, med `?beredskap=saknas|namn`.
+    const beredskap = iForhandsvisning ? svaraBeredskap(url, init) : null;
+    if (beredskap) return beredskap;
+    // Inställningar › Mejl och rutan Välj hur ni skickar (P2): `/mejl` och `/sending-domain`, med `?mejl=tomt|doman|utan-doman`.
+    const mejl = iForhandsvisning ? svaraMejl(url, init) : null;
+    if (mejl) return mejl;
     const komIgang = iForhandsvisning ? svaraKomIgang(url, init) : null;
     if (komIgang) return komIgang;
     const skalet = iForhandsvisning ? svaraSkalet(url, init) : null;
@@ -1642,6 +1654,9 @@ function fangaAnrop() {
     if (kopplingar) return kopplingar;
     const foretaget = iForhandsvisning ? svaraForetaget(url, init) : null;
     if (foretaget) return foretaget;
+    // Inställningar › Säkerhet (planen P10, steg 7): `/sakerhet` har inga andra svar (svar/sakerhet.ts).
+    const sakerhet = iForhandsvisning ? svaraSakerhet(url, init) : null;
+    if (sakerhet) return sakerhet;
     // Kundtjänstens ärenden (steg 5.7): före inkorgarna (synken lägger in de hämtade mejlen), leadsinkorgen och översikten.
     const arenden = iForhandsvisning ? svaraArenden(url, init) : null;
     if (arenden) return arenden;
@@ -1656,6 +1671,9 @@ function fangaAnrop() {
     // Tillägget Spårad webbplatslänk (svar/webblank.ts): före kampanjerna, under samma `/leads`.
     const webblank = iForhandsvisning ? svaraWebblank(url, init) : null;
     if (webblank) return webblank;
+    // Produkterna, uppläggen och testen (planen P6 steg 7), med lägena i adressen (svar/produkter.ts).
+    const produkter = iForhandsvisning ? svaraProdukter(url, init) : null;
+    if (produkter) return produkter;
     // Kampanjerna, erbjudandena och bolagssöket (steg 4.10 och 4.12).
     const kampanjer = iForhandsvisning ? svaraKampanjer(url, init) : null;
     if (kampanjer) return kampanjer;
@@ -1704,6 +1722,12 @@ export type Forhandslage = {
   besok: boolean;
   /** `?roll=lasare`: en kund med läsroll. */
   lasare: boolean;
+  /** `?roll=agare|admin|saljare|lasare`: kundens roll i rolltabellen (planen P11). Kundens nivå, inte plattformsadmin. */
+  roll?: "agare" | "admin" | "saljare" | "lasare" | null;
+  /** `&korIris=1`: säljaren får köra Iris. */
+  korIris?: boolean;
+  /** `&insyn=tom`: säljaren eller läsaren har inga produkter i sin insyn (granskningen S1). */
+  insynTom?: boolean;
   /** `?demo=1`: adminens demovy. `?demo=yta`: en demoarbetsyta. */
   demo: "vy" | "yta" | null;
   /** `?produkter=support`: arbetsytans produkter (kommaseparerade). Standard: leads och support. */
@@ -1722,7 +1746,7 @@ export type Forhandslage = {
 function lage(l: Forhandslage): DashboardState {
   // Den publika demon: dess konstant, och i en produkts demo (`/demo/bara-leads`) bara de produkterna (lib/demo/produkt.ts).
   if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
-  const admin = !l.kund && !l.lasare && l.demo !== "yta";
+  const admin = !l.kund && !l.lasare && !l.roll && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
   return {
     products: produkter,
@@ -1735,6 +1759,10 @@ function lage(l: Forhandslage): DashboardState {
     vy: l.besok ? "kund" : l.demo === "vy" ? "demo" : "admin",
     impersonation: l.besok ? { slug: "exempelbolaget", namn: "Exempelbolaget AB" } : null,
     arLasare: l.lasare,
+    // Rollen styr också mejlvalet (lib/crm/mejl.ts: farValjaMejlvag, rolltabellens `mejl`).
+    arAgare: l.roll === "agare" ? true : undefined,
+    roll: l.roll ?? undefined,
+    insyn: l.roll === "saljare" || l.roll === "lasare" ? { produkter: l.insynTom ? [] : null, tilldelade: false, korIris: l.roll === "saljare" && l.korIris === true } : null,
     initialScope: "both"
   };
 }
@@ -1745,6 +1773,10 @@ function lage(l: Forhandslage): DashboardState {
  * banderollen och menyn går att följa. Utloggningen gör ingenting här.
  */
 const FORHANDSATGARDER: Partial<Skalatgarder> = {
+  // `?supportatkomst=nej` visar adminens besked när kunden inte gett supportåtkomst (P10 steg 6).
+  async kanBesoka() {
+    return new URL(window.location.href).searchParams.get("supportatkomst") !== "nej";
+  },
   async bytVy(varde) {
     const url = new URL(window.location.href);
     for (const p of ["besok", "demo", "vy", "roll"]) url.searchParams.delete(p);
@@ -1776,18 +1808,23 @@ export function CrmForhandsvisning({
   // En väg som ingen vy här visar än faller tillbaka på översikten, som förut.
   // `leads/korningar/<id>`: körningens egen sida (steg 4.4).
   const korning = vy.startsWith("leads/korningar/") ? vy.slice("leads/korningar/".length) : null;
+  // `leads/produkter/<id>`: produktens sida med flikarna (planen P6 steg 7).
+  const produktId = vy.startsWith("leads/produkter/") ? decodeURIComponent(vy.slice("leads/produkter/".length)) : null;
   // `leads/listor/<id>`: listans egen sida (steg 4.9).
   const listaId = vy.startsWith("leads/listor/") ? vy.slice("leads/listor/".length) : null;
   // `bolag/<id>`: bolaget som helsida (planen 2026-12-04, del I steg 4).
   const bolagId = /^bolag\/[^/]+$/.test(vy) ? decodeURIComponent(vy.slice("bolag/".length)) : null;
-  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen.
+  // `installningar/<sektion>`: inställningsskalet (steg 5.1). Utan sektion öppnas Företaget, som i appen, eller för en
+  // säljare och läsare (`?roll=`, planen P11) den första sektion rollen får öppna.
   // En sektion som inte är byggd eller inte får öppnas här ger samma svar som en okänd väg: översikten.
-  const installningar = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || FORSTA_SEKTION : null;
+  const begard = vy === "installningar" || vy.startsWith("installningar/") ? vy.slice("installningar/".length) || forstaSektionen(state) : null;
+  // En sektion som bytt adress (Inkorgar står på sidan Mejl sedan P2) visar den nya, som sidan på servern leder dit.
+  const installningar = begard != null ? (sektionsalias(begard.split("/"))?.nyckel ?? begard) : null;
   const sektion = installningar != null ? sektionForVag(installningar.split("/")) : undefined;
   const sektionOppen = sektion != null && sektionTillaten(sektion, state);
   // `admin/logg/<id>`: körningens stegspår (steg 5.16), bara där loggen själv får visas.
   const loggKorning = vy.startsWith("admin/logg/") && adminvyVisas("admin/logg", state, lagen.publik === true) ? vy.slice("admin/logg/".length) : null;
-  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
+  const vald = loggKorning ? "admin/logg/korning" : korning ? "leads/korning" : produktId ? "leads/produkt" : listaId ? "leads/lista" : bolagId ? "bolag/sida" : sektionOppen ? "installningar" : (KANDA_VYER as readonly string[]).includes(vy) || adminvyVisas(vy, state, lagen.publik === true) || kvittovyVisas(vy, state, lagen.publik === true) ? vy : "oversikt";
   // En agent arbetsytan saknar (`?produkter=`): erbjudandet i stället för varje vy under dess del, som
   // servergrindarna i appen (app/(app)/dashboard/leads|support/layout.tsx). Aldrig i den publika demon.
   const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
@@ -1846,6 +1883,8 @@ export function CrmForhandsvisning({
         {visad === "leads/samtal" ? <SamtalVy bas={bas} /> : null}
         {visad === "leads/listor" ? <ListorVy bas={bas} saljkalla={FORHANDS_SALJKALLA} tillKund={forhandsTillKund} /> : null}
         {visad === "leads/kampanjer" ? <KampanjerVy bas={bas} /> : null}
+        {visad === "leads/produkter" ? <ProdukterVy bas={bas} /> : null}
+        {visad === "leads/produkt" && produktId ? <ProduktVy key={produktId} id={produktId} bas={bas} /> : null}
         {visad === "leads/lista" && listaId ? <ListaVy id={listaId} bas={bas} /> : null}
         {visad === "leads/korning" && korning ? <KorningVy id={korning} bas={bas} /> : null}
         {/* I appen ritar app/(app)/dashboard/installningar/layout.tsx skalet; här finns ingen layout, så skalet står runt vyn. */}

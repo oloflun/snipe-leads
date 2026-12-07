@@ -162,18 +162,43 @@ async def skicka_provmejl(
         sprak = "en" if (thread or {}).get("language_state") == "en_confirmed" else "sv"
         body = med_aktuell_signatur(body, sig, halsning=HALSNING[sprak])
 
+    saknar_fot = not har_fot(body)
+    # Provet går till kundens egen adress men bär leadets fot. Länken med
+    # leadets kod byts mot provlänken (granskningen 2026-12-06, M1): annars
+    # hade ett klick i kundens prov avregistrerat leadet. Ingen sändare lägger
+    # List-Unsubscribe på provet (bara utskicket till leadet bär det).
+    from ..config import get_settings
+    from .utskicksfot import med_provlank
+
+    body = med_provlank(body, get_settings().publik_bas_url)
+
     params = inspect.signature(provider.send).parameters
     har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     extra: dict = {}
-    from .scheduler import _avsandaridentitet
+    from .scheduler import AvsandareSaknas, _avsandaridentitet
 
     # Samma regel som utskicket (scheduler._process_due_item): varje mejl bär
     # HTML-delen med signaturen och logotypen, också trådens första
     # (Anton 2026-11-23).
     if sig and ("html" in params or har_kwargs):
         extra["html"] = bygg_html(body, sig)
-    if "reply_to" in params or har_kwargs:
-        extra.update(await _avsandaridentitet(storage, tenant_id))
+    # Provet går från kundens avsändare, som utskicket (P2): mottagaren ska se
+    # det prospektet ser. Utan avsändare skickas inget prov, och aldrig från
+    # plattformens adress. Provet bär aldrig trådens svarskod: kundens svar på
+    # sitt eget prov hade annars tagits emot som prospektets svar i tråden
+    # (granskningen av P2 2026-12-05, fynd 5). Utan tråd får svarsadressen
+    # ingen kod, och ett svar på provet går till vidare-adressen eller inkorgen.
+    try:
+        identitet = await _avsandaridentitet(storage, tenant_id, None)
+    except AvsandareSaknas as fel:
+        raise ProvmejlFel(409, str(fel)) from fel
+    if not ("from_email" in params or har_kwargs):
+        # Samma regel som utskicket (scheduler._process_due_item, INV-AVS-001):
+        # en sändare som inte tar avsändaren hade skickat provet från
+        # plattformens adress (granskningen av P2 2026-12-05).
+        logger.error("Sändaren tar ingen avsändare: provmejlet skickas inte (%s)", tenant_id)
+        raise ProvmejlFel(503, "Utskick är inte rätt inställda i den här miljön, så provmejlet kan inte skickas.")
+    extra.update({k: v for k, v in identitet.items() if k in params or har_kwargs})
     if "headers" in params or har_kwargs:
         extra["headers"] = dict(PROVHEADRAR)
 
@@ -187,4 +212,4 @@ async def skicka_provmejl(
             502, "Provmejlet kunde inte skickas just nu. Försök igen om en stund."
         ) from error
     logger.info("Provmejl skickat för %s (%s)", tenant_id, "utkast" if queue_item_id else "skickat mejl")
-    return {"till": adress, "saknar_fot": not har_fot(body)}
+    return {"till": adress, "saknar_fot": saknar_fot}

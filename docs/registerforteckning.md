@@ -44,7 +44,7 @@ Det vi behandlar för vår egen räkning.
 | **Mottagare** | Railway (drift och databas, Amsterdam), GitHub (synken från produktion till testmiljö bär produktionens persondata), Supabase (historiska uppgifter tills det gamla projektet raderats) |
 | **Tredjelandsöverföring** | Databasen ligger i EU. Railway och GitHub är amerikanska bolag: Railway enligt DPA (DPF, annars SCC) när den är signerad; GitHub utan avtalad mekanism. Se tabellen överst |
 | **Lagringstid** | **[fylls i — förslag: raderas X månader efter att avtalet upphört]** |
-| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4 |
+| **Var i systemet** | `auth.users`, `profiles`, `workspaces`, `notification_preferences`, `notis_utskick` (migration 176, raderas med användaren genom `on delete cascade`). Notismejlen går genom Resend som övriga utskick (`snajp-support/app/notifications/kundnotis.py`) och bär aldrig kundens kunders text. Sedan migration 181 också användarens kopplade kalender (`kalenderkopplingar`: kontots adress, krypterade nycklar, läge), se B4. Sedan migration 196 (planen P11, inte körd någonstans 2026-12-06) också medlemmens roll i teamet (`profiles.role`: ägare, admin, säljare eller läsare) och insyn (`medlemsinsyn`: arbetsyta, användarens id eller, för en inbjudan, adressen, valda produkter, bara tilldelade, körrätt, vem som ändrade och när). En inbjudans rad står på adressen, så att insynen kan sättas redan vid inbjudan, och flyttas till användarens id när inbjudan löses in; den raderas med arbetsytan och med användaren (`on delete cascade`) och genom `scripts/gdpr_radera.py`. Inbjudan mejlas till den inbjudna adressen genom Resend (plattformens avsändare), med arbetsytans namn, inbjudarens namn och rollen; länken bär ingen adress |
 
 ### A2. Utgående försäljning (våra egna kallmejl)
 
@@ -60,6 +60,20 @@ Det vi behandlar för vår egen räkning.
 | **Tredjelandsöverföring** | Ja: TypeSafe och ScrapeGraphAI i USA, Resends lagring i USA, GitHubs körmaskiner i ospecificerad region. Mekanismer enligt tabellen överst |
 | **Lagringstid** | **[fylls i]**. Undantag: raden i `suppressions` behålls tills vidare — den finns för att personen inte ska kontaktas igen |
 | **Var i systemet** | `contacts`, `prospects`, `companies`, `outreach_threads`, `outreach_messages`, `suppressions`, `workspace_invites`. Adressen kan dessutom stå i löptext i `generated_emails` och `agent_runs`. Sedan migration 175 också den som svarat på ett utskick i stället för kontakten (en kollega på bolaget): namn och adress ur mejlets avsändarrad i `outreach_messages.avsandare_epost`/`avsandare_namn` och `outreach_threads.svarsadress`/`svarsnamn`, och med Snajp CRM en person på bolaget med källan svar på mejl (`crm_personer.kalla_typ = 'svar_pa_mejl'`). Raderas genom nollning (`scripts/gdpr_radera.py`, `NOLLAS`) och gallras med tråden. Sedan migration 179 också mötet som post: deltagarens namn och adress (den som svarade eller kontakten) i `lead_moten.deltagare_epost`/`deltagare_namn`, mötets tid, form och plats, och prospektets ordagranna tidsuttryck i `lead_mote_tider.uttryck`. Raderas med prospektet (`KASKAD`) och gallras med det |
+
+**Tillägg 2026-12-05 (P2 Avsändare och svar, migration 186, inte i drift än).** Varje
+skickat mejl bär nu avsändaren det gick med (`outreach_messages.fran_adress`, `fran_namn`,
+`svar_till`, `leverantor_id`), och tråden en slumpad svarskod (`outreach_threads.svarskod`).
+Kundens egna avsändare står i `ss_avsandare` (kundens uppgifter, inga mottagare). Väljer
+kunden att svaren går genom Snajp tas prospektets svar emot i en brevlåda hos Snajp
+(`SNAJP_SVAR_IMAP_*`), läggs i tråden och skickas vidare till kunden som en kopia. Det är en
+ny plats där mottagarens svar behandlas: **brevlådans leverantör ska stå i tabellen överst
+innan mottagningen slås på [fylls i av Anton]**. Mottagningen är av tills variablerna finns.
+Brevlådan är inget arkiv (orkestratörens beslut 2026-12-05, preciserat 2026-12-06): ett svar
+raderas ur den när det är sparat i databasen och kopian skickad, en dublett likaså. Det Snajp
+läst men inte sparat (okänd kod, nekad avsändare, en kopia som inte gick ut, ett mejl som
+skickats vidare till kunden) gallras efter 30 dagar (`svarsmottagning.GALLRING_DAGAR`). Olästa
+mejl raderas aldrig. Svaret självt gallras med tråden i databasen.
 
 ### A2b. Webbpoolen (bedömning av bolagssajter) — preliminär 2026-10-08
 
@@ -112,6 +126,22 @@ kundens och ändamålet kundens försäljning.
 Kunden är ansvarig, vi är biträde. **Avsändaridentiteten i varje utskick är
 kundens** — se de sex spärrarna i `snajp-support/app/leads/send_guard.py`.
 
+Produkterna och mejluppläggen (migration 195, planen P6) är kundens egna
+beskrivningar och bär ingen personuppgift som fält: `leads_produkter`
+(namn, nytta, instruktion, länkar, målgrupp), `leads_upplagg` (fasta val,
+kundens instruktion och förebild, provutkastet i `exempel`) och
+`leads_tester` (armar och vikter). Två fält är **fritext där en
+personuppgift kan stå**: uppläggets förebild (ett mejl kunden klistrar in som
+tonexempel, högst 1 500 tecken) och provutkastet i `exempel`, som skrivs till
+ett bolag ur kundens senaste körning och då kan bära kontaktpersonens namn.
+Gränssnittet ber kunden ta bort namn och kontaktuppgifter till andra personer
+ur förebilden; den gallras inte särskilt. Båda går till Vertex AI som vilket
+utkast som helst och raderas med kunden. Leadets produkt och trådens
+upplägg och testarm står i `prospects.produkt_id` och
+`outreach_threads.upplagg_id`, `test_id`, `test_arm`.
+
+Leadets ansvariga (migration 196, planen P11) står i `prospects.ansvarig_anvandare` som användarens id i arbetsytan, utan namn eller adress; körningen bär den som startade den (`korning.startad_av` i körningens tillstånd). Namnen läses ur `profiles` när panelen visas. Id:t har ingen främmande nyckel: när en medlem raderas står id:t kvar som en pseudonym som inte längre pekar på någon, och panelen säger att medlemmen inte längre är med. Det är kundens arbetsfördelning, inte en uppgift om leadets kontaktperson.
+
 ### B3. Bokföringsagenten
 
 | | |
@@ -138,6 +168,23 @@ leverantörerna och klienterna satts i backendens miljö (`DEPLOY.md`).
 | **Lagringstid** | Nycklarna och kontots adress tills användaren kopplar från, lämnar arbetsytan eller kontot raderas. Mötet som post enligt B2 |
 | **Var i systemet** | `kalenderkopplingar`, `kalender_tillstand` (migration 181), `lead_moten.extern_leverantor`/`extern_id`/`plats`, `kalender_utskick` (migration 182). Koden: `snajp-support/app/kalender/` |
 | **Säkerhetsåtgärder** | Nycklarna krypteras med INTEGRATION_NYCKEL och loggas aldrig (testat). Snävaste behörigheterna (Google `calendar.events.owned` och `calendar.freebusy`; Microsoft `Calendars.ReadWrite` och `offline_access`). Ingen synk till development. Inbjudan går genom samma spärrar som ett utskick (testläget, Kontakta inte, begränsad behandling, spegelmarkören) |
+
+### B5. Kundlistan, supportåtkomsten och åtkomstloggen (planen P10, 2026-12-05)
+
+Byggt på grenen `buddy/p10`, inte släppt. Underlaget för kunden:
+[`docs/SA-SKYDDAR-VI-ER-DATA.md`](SA-SKYDDAR-VI-ER-DATA.md).
+
+| | |
+|---|---|
+| **Personuppgiftsansvarig** | Kunden |
+| **Ändamål** | Hålla kundens egna kunder utanför Iris körningar och utskick (kundlistan); låta kunden avgöra om Snajps personal får öppna arbetsytan och se när det skett (supportåtkomsten och åtkomstloggen) |
+| **Kategorier av registrerade** | Kundens kunder (bolag; för en enskild firma kan organisationsnumret vara ett personnummer). Snajps plattformsadmin, i åtkomstloggen |
+| **Kategorier av uppgifter** | Skyddad kundlista: bara kontrollsummor (HMAC-SHA256 med kundens salt) över organisationsnummer, namn och domän, räknade i kundens webbläsare; ingen klartext når servern. Läsbar kundlista: som B2 (`lead_list_items`). Supportåtkomsten: till när, ingen person. Åtkomstloggen: tid, kanal, åtgärd och ruttens mall, adminens id (visas aldrig för kunden) |
+| **Mottagare (underbiträden)** | Railway (databas). Ingenting går till en språkmodell |
+| **Tredjelandsöverföring** | Som Railway i tabellen överst |
+| **Lagringstid** | Skyddad lista: tills kunden raderar den (en gammal skyddad lista räknas som tom av gallringen i migration 119, se `docs/compliance/datamangder.md`). Saltet och supportåtkomsten: så länge kunden finns. Åtkomstloggen: 365 dagar (migration 123) |
+| **Var i systemet** | `lead_lists.skyddad`, `uteslutning_summor`, `uteslutning_salt` (migration 200), `ss_supportatkomst` och funktionerna `supportatkomst_galler`, `logga_kundbesok`, `kundens_atkomstlogg` (migration 201), `audit_logs` |
+| **Säkerhetsåtgärder** | Radnivåskydd per kund; webbrollen har ingen rättighet på de nya tabellerna; saltet i en egen tabell som approllen inte kan ändra; den skyddade listan speglas aldrig till development; summorna loggas aldrig. Supportåtkomsten ändras bara av kunden, och tvånget slås på med `SUPPORTATKOMST_KRAVS` (av i dag, `DEPLOY.md`). Kundbesökets läsningar och ändringar loggas en och en |
 
 ---
 

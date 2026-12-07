@@ -214,6 +214,11 @@ async def run_leads_stadare(app_state: Any) -> None:
                 await stada_alla(app_state)
                 senast = time.monotonic()
             await autopilot.svep(app_state)
+            # Efterkontrollens dagliga svep (P8): äldre ring- och listspårsrader
+            # kontrolleras igen, i en egen uppgift en gång per dygn.
+            from ..leads import efterkontroll
+
+            efterkontroll.starta_dagligt_svep(app_state)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 — städaren får aldrig dö

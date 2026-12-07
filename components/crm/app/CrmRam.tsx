@@ -3,6 +3,8 @@
 // Astryx egen CSS laddas bara här, alltså bara av CRM:et. Lagerordningen står
 // överst i app/globals.css, som rotlayouten laddar före den här filen.
 import { AutopilotForslag } from "@/components/crm/app/iris/AutopilotForslag";
+import { ValjMejlvag } from "@/components/crm/app/mejl/ValjMejlvag";
+import type { Mejlrutelage } from "@/lib/crm/mejl";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "@/lib/crm/astryx/snajp.css";
@@ -41,7 +43,8 @@ import { PagarKalla } from "@/components/crm/app/pagar/PagarKalla";
 import { MobilPagar, PagarFotrad, PagarRailpost, Pagarkort } from "@/components/crm/app/pagar/Pagarkort";
 import { TillgangKalla, useNarCrm, useTillgang } from "@/components/crm/app/Tillagg";
 import { TestlageKalla } from "@/components/crm/app/testlage/TestlageKalla";
-import { adress, fastaPoster, startpost, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
+import { HjalpOppnare } from "@/components/crm/app/HjalpOppnare";
+import { adress, fastaPoster, flikarUnder, menynyckel, startpost, lastaPoster, narbar, nyckelUr, postForVag, synligaKategorier, synligaPoster, type Kategori, type Navpost, type Raknare, type SynligKategori } from "@/lib/crm/navigering";
 import { saknadAgent } from "@/lib/crm/erbjudande";
 import { useLocale } from "@/lib/i18n";
 import { TEMA_COOKIE, colorScheme, dataTheme, type Tema } from "@/lib/tema";
@@ -96,23 +99,25 @@ const TemaKontext = createContext<{ tema: Tema; valjTema: (tema: Tema) => void }
 export const useSkaletsTema = () => useContext(TemaKontext);
 
 /** Räknarens tal på en post eller på kategorin Leads: olästa notiser, eller samtal att ringa i dag. */
-function Railtal({ tal, slag = "leadsnotiser" }: Readonly<{ tal: number; slag?: Raknare }>) {
+function Railtal({ tal, slag = "leadsnotiser", delar }: Readonly<{ tal: number; slag?: Raknare; delar?: { tal: number; slag: Raknare }[] }>) {
   const { text } = useLocale();
   if (tal <= 0) return null;
+  const vad = (t: number, s: Raknare) =>
+    s === "ringidag"
+      ? text({ sv: " att ringa i dag", en: " to call today" })
+      : s === "overlamnade"
+        ? text({ sv: " väntar på svar", en: " waiting for a reply" })
+      : s === "attgora"
+        ? text({ sv: " väntar på ett beslut", en: " waiting for a decision" })
+      : t === 1
+        ? text({ sv: " oläst", en: " unread" })
+        : text({ sv: " olästa", en: " unread" });
+  // En post med flikar under sig (Konversationer) visar summan och läser upp varje del för sig.
+  const flera = (delar ?? []).filter((d) => d.tal > 0);
   return (
     <span className="crm-railtal tabular-nums">
-      {notistal(tal)}
-      <span className="sr-only">
-        {slag === "ringidag"
-          ? text({ sv: " att ringa i dag", en: " to call today" })
-          : slag === "overlamnade"
-            ? text({ sv: " väntar på svar", en: " waiting for a reply" })
-          : slag === "attgora"
-            ? text({ sv: " väntar på ett beslut", en: " waiting for a decision" })
-          : tal === 1
-            ? text({ sv: " oläst", en: " unread" })
-            : text({ sv: " olästa", en: " unread" })}
-      </span>
+      {flera.length > 1 ? <span aria-hidden="true">{notistal(tal)}</span> : notistal(tal)}
+      <span className="sr-only">{flera.length > 1 ? flera.map((d) => `${notistal(d.tal)}${vad(d.tal, d.slag)}`).join(", ") : vad(tal, slag)}</span>
     </span>
   );
 }
@@ -212,15 +217,19 @@ function Blad({ children, publikDemo = false, bas }: Readonly<{ children: React.
 function Menypost({ post, bas, vald }: Readonly<{ post: Navpost; bas: string; vald: boolean }>) {
   const { text } = useLocale();
   const { antal, ringIdag, overlamnade, attgora } = useNotiser();
-  const tal =
-    post.raknare === "leadsnotiser" ? antal : post.raknare === "ringidag" ? ringIdag : post.raknare === "overlamnade" ? overlamnade : post.raknare === "attgora" ? attgora : 0;
+  const talFor = (r: Raknare | undefined) =>
+    r === "leadsnotiser" ? antal : r === "ringidag" ? ringIdag : r === "overlamnade" ? overlamnade : r === "attgora" ? attgora : 0;
+  // Flikarna under posten (Samtal under Konversationer) lägger sina tal till postens, så att inget försvinner ur sidofältet.
+  const delar = [post, ...flikarUnder(post.nyckel)].filter((p) => p.raknare).map((p) => ({ tal: talFor(p.raknare), slag: p.raknare! }));
+  const tal = delar.reduce((s, d) => s + d.tal, 0);
+  const slag = delar.find((d) => d.tal > 0)?.slag ?? post.raknare;
   return (
     <SideNavItem
       label={text(post.kortnamn ?? post.namn)}
       href={adress(bas, post.nyckel)}
       icon={<Objektikon ikon={post.ikon} ton={post.ton} storlek={24} />}
       isSelected={vald}
-      endContent={tal > 0 ? <Railtal tal={tal} slag={post.raknare} /> : undefined}
+      endContent={tal > 0 ? <Railtal tal={tal} slag={slag} delar={delar} /> : undefined}
     />
   );
 }
@@ -374,7 +383,15 @@ function Ram({
   const [palett, setPalett] = useState(false);
   const [hopfalld, setHopfalld] = useState(false);
   const [hjalpOppen, setHjalpOppen] = useState(false);
+  // Fråga Snajp i felraden ger en osänd fråga om kravet (HjalpOppnare.tsx); Hjälp i menyn ingen.
+  const [hjalpUtkast, setHjalpUtkast] = useState<string | undefined>(undefined);
+  const oppnaHjalp = useCallback((utkast?: string) => {
+    setHjalpUtkast(typeof utkast === "string" && utkast ? utkast : undefined);
+    setHjalpOppen(true);
+  }, []);
   const [dialog, setDialog] = useState<Skaldialog>(null);
+  // Rutan Välj hur ni skickar går före frågan om autopiloten (ValjMejlvag: onLage).
+  const [mejlruta, setMejlruta] = useState<Mejlrutelage>("okand");
   // Ärenden som väntar på kunden (ett svar, eller att prova en rättning) syns som ett tal på raden.
   const { vantar } = useHjalpArenden(hjalp, false);
   const hjalpVantar = hjalp ? vantar : 0;
@@ -449,6 +466,8 @@ function Ram({
             >
             {/* Testkundens läge (testlage/TestlageKalla.tsx): läst en gång här, aldrig i den publika demon eller utan arbetsyta. */}
             <TestlageKalla pa={!publikDemo && signedIn && Boolean(arbetsyta) && vy !== "demo"}>
+            {/* Fråga Snajp i felraden (P4, HjalpOppnare.tsx): samma ruta som Hjälp i menyn, null utan hjälp. */}
+            <HjalpOppnare varde={hjalp ? oppnaHjalp : null}>
             <AppShell
               variant="elevated"
               contentPadding={0}
@@ -488,7 +507,7 @@ function Ram({
                             tema={temaNu}
                             valjTema={valjTema}
                             oppna={setDialog}
-                            oppnaHjalp={hjalp ? () => setHjalpOppen(true) : undefined}
+                            oppnaHjalp={hjalp ? () => oppnaHjalp() : undefined}
                             hjalpVantar={hjalpVantar}
                             bas={bas}
                             publikDemo={publikDemo}
@@ -543,7 +562,7 @@ function Ram({
                   <div key={visadKategori?.nyckel ?? "kategorier"} className={`crm-navniva crm-navniva-${riktning}`}>
                     <SideNavSection title={text({ sv: "Navigering", en: "Navigation" })} isHeaderHidden>
                       {fasta.map((p) => (
-                        <Menypost key={p.nyckel} post={p} bas={bas} vald={aktiv?.nyckel === p.nyckel} />
+                        <Menypost key={p.nyckel} post={p} bas={bas} vald={menynyckel(aktiv) === p.nyckel} />
                       ))}
                     </SideNavSection>
                     {visadKategori ? (
@@ -556,7 +575,7 @@ function Ram({
                           className="crm-navtillbaka"
                         />
                         {visadKategori.poster.map((p) => (
-                          <Menypost key={p.nyckel} post={p} bas={bas} vald={aktiv?.nyckel === p.nyckel} />
+                          <Menypost key={p.nyckel} post={p} bas={bas} vald={menynyckel(aktiv) === p.nyckel} />
                         ))}
                       </SideNavSection>
                     ) : (
@@ -598,10 +617,14 @@ function Ram({
                 bytKund={isPlatformAdmin ? oppnaBytKund : undefined}
               />
               <Skaldialoger dialog={dialog} stang={() => setDialog(null)} />
-              {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon. */}
-              {publikDemo ? null : <AutopilotForslag bas={bas} />}
-              {hjalp && hjalpOppen ? <HjalpRuta onStang={() => setHjalpOppen(false)} /> : null}
+              {/* Frågan om autopiloten efter tre godkända utkast (handoffen 2026-11-30 § 4.2). Aldrig i den publika demon,
+                  och först när rutan Välj hur ni skickar är stängd: valet går före (granskningen av P2, fynd 17). */}
+              {publikDemo ? null : mejlruta === "stangd" ? <AutopilotForslag bas={bas} /> : null}
+              {/* Rutan Välj hur ni skickar, för ägaren som inte valt än (tillägg A 2026-12-04). Aldrig i den publika demon. */}
+              {publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}
+              {hjalp && hjalpOppen ? <HjalpRuta utkast={hjalpUtkast} onStang={() => setHjalpOppen(false)} /> : null}
             </AppShell>
+            </HjalpOppnare>
             </TestlageKalla>
             </PagarKalla>
             </NotisKalla>

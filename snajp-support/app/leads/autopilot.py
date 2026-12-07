@@ -39,6 +39,7 @@ from typing import Any
 
 from . import automation, dagstak
 from .timing_gate import STOCKHOLM, is_blocked_day
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.leads.autopilot")
 
@@ -169,6 +170,35 @@ def _logga_en_gang(skal: str, tid: str, nu: datetime, antal: int, kvar: int) -> 
     )
 
 
+def adminlage(
+    regler: dict[str, Any], *, aktiv: bool, testlage: bool, aktiv_kund: bool = True, spegel: bool = False
+) -> dict[str, Any]:
+    """Ren funktion: autopilotens läge för Admin › Kunder (tillägg E i
+    docs/plan-buddy/00-INSTRUKTION.md), så att det syns vem som får körningar
+    innan `LEADS_AUTOPILOT` ändras. Samma lås som `svep()`, utan dagens detaljer
+    (granskningen 2026-12-06: listan sa "på" om kunder svepet aldrig ser):
+
+      av        kundens autopilot är av
+      pausad    kunden är pausad eller avstängd (ss_tenants.active = false): svepet
+                läser bara aktiva kunder (storage.list_tenants)
+      spegel    miljön är en spegel (development): svepet startar inget här, main
+                kör och synken för över körningarna
+      testlage  kunden är i testläge: ingen körning, inte heller när låset slås på
+      avstangd  på hos kunden, men miljöns lås är av: startar när LEADS_AUTOPILOT=1
+      pa        på hos kunden och i miljön: kunden får dagens körning
+    """
+    per_dag = regler["autopilot"]["leads_per_dag"]
+    if not regler["autopilot"]["pa"]:
+        return {"lage": "av", "leads_per_dag": per_dag}
+    if not aktiv_kund:
+        return {"lage": "pausad", "leads_per_dag": per_dag}
+    if spegel:
+        return {"lage": "spegel", "leads_per_dag": per_dag}
+    if testlage:
+        return {"lage": "testlage", "leads_per_dag": per_dag}
+    return {"lage": "pa" if aktiv else "avstangd", "leads_per_dag": per_dag}
+
+
 async def lage(
     storage: Any, tenant_id: str, *, nu: datetime | None = None, slug: str | None = None
 ) -> dict[str, Any]:
@@ -231,7 +261,7 @@ async def lage(
 
 
 async def _starta(
-    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str = "a", nu: datetime | None = None
+    app_state: Any, tenant: dict[str, Any], antal: int, *, struktur: str | None = None, nu: datetime | None = None
 ) -> str:
     """Samma väg som POST /api/leads/runs/batch, märkt `autopilot`."""
     from ..api.leads import _run_batch
@@ -247,13 +277,14 @@ async def _starta(
         "kind": "batch", "job_id": job_id, "tenant_id": tid, "tenant_name": tenant.get("name") or "",
         "scope": "research_and_draft", "overrides": None, "is_test": False, "limit": antal,
         "company_names": [], "autopilot": True,
-        # Kundens val för automatiska körningar (automation.struktur, A/B).
-        "struktur": struktur,
+        # Kundens val för automatiska körningar (automation.struktur): A, B
+        # eller "produkt", som går vidare som None = produkten avgör.
+        "struktur": struktur if struktur in ("a", "b") else None,
     }
     strom = getattr(app_state, "leadsstrom", None)
     if strom is not None:
         await strom.enqueue(post)
     else:
-        asyncio.create_task(_run_batch(app_state, post))
+        asyncio.create_task(omfang.bakgrund(_run_batch(app_state, post)))
     logger.info("Autopiloten startade körning %s för %s (%s leads).", job_id, tid, antal)
     return job_id

@@ -19,7 +19,7 @@
  */
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Building2, CalendarCheck, CalendarClock, Clock, FileSignature, Inbox, Radar, Search, Users } from "lucide-react";
+import { AlertTriangle, Bot, Building2, CalendarCheck, CalendarClock, Clock, FileSignature, Inbox, Radar, Search, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -37,7 +37,7 @@ import { Felruta, Sida } from "@/components/crm/app/Sida";
 import { berikaAlla, type BerikadTenant } from "@/lib/admin/exempeldata";
 import { ADMIN, a } from "@/lib/admin/sprak";
 import { beraknaKundstatistik } from "@/lib/admin/statistik";
-import { iTestlage, idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
+import { autopilotcell, autopilotkort, autopilotsummering, iTestlage, idagIStockholm, iNamnordning, kontolagen, kundtal, provperiod, provperioder, provperiodston, sokKunder, trialDagar, type Kontolage } from "@/lib/crm/adminkunder";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { navpost } from "@/lib/crm/navigering";
 import type { TenantRow } from "@/lib/data/admin";
@@ -117,6 +117,25 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     </>
   );
 
+  // Tillägg E: autopilotens läge per kund, backendens `autopilot.adminlage` i ord (lib/crm/adminkunder.ts).
+  const AUTOPILOTPRICK = { pa: "bg-moss", vantar: "bg-ochre", av: "bg-ink/25", spegel: "bg-ink/25", okant: "bg-ink/25" } as const;
+  const AUTOPILOTTITEL = {
+    vantar: { sv: "På hos kunden, men LEADS_AUTOPILOT är av: inga körningar startar förrän den slås på.", en: "On for the customer, but LEADS_AUTOPILOT is off: no runs start until it is switched on." },
+    spegel: { sv: "Den här miljön är en spegel av main: autopiloten startar inga körningar här. Main kör, och synken för över körningarna.", en: "This environment mirrors main: the autopilot starts no runs here. Main runs them, and the sync brings them over." }
+  } as const;
+  const autopilot = (r: BerikadTenant) => {
+    const c = autopilotcell(r.autopilot);
+    return (
+      <span className="flex min-w-0 items-start gap-2" title={c.ton === "vantar" || c.ton === "spegel" ? text(AUTOPILOTTITEL[c.ton]) : undefined}>
+        <span aria-hidden className={`mt-[0.4rem] size-2 shrink-0 rounded-full ${AUTOPILOTPRICK[c.ton]}`} />
+        <span className="flex min-w-0 flex-col">
+          <span className={c.ton === "av" || c.ton === "okant" || c.ton === "spegel" ? "text-ink-muted" : "font-semibold text-ink2"}>{text(c.text)}</span>
+          {c.under ? <span className="truncate text-[0.8125rem] text-ink-muted">{text(c.under)}</span> : null}
+        </span>
+      </span>
+    );
+  };
+
   const siffra = (varde: React.ReactNode, under?: React.ReactNode, varning = false) => (
     <span className="flex flex-col items-end">
       <span className={varning ? "text-[0.875rem] font-semibold tabular-nums text-danger" : "text-[0.875rem] tabular-nums text-ink2"}>{varde}</span>
@@ -131,7 +150,7 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
     {
       key: "kund",
       header: <Kolumnrubrik ikon={Building2}>{a("kolKund", locale)}</Kolumnrubrik>,
-      width: proportional(1, { minWidth: 240 }),
+      width: proportional(1, { minWidth: 190 }),
       renderCell: (r) => (
         <span className="flex min-w-0 flex-col items-start gap-0.5 py-1">
           <Postchip namn={r.name} href={kundvag(bas, r.id, "uppgifter")} label={text({ sv: `Öppna kunden ${r.name}`, en: `Open the customer ${r.name}` })} />
@@ -172,7 +191,13 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
       width: pixel(116),
       renderCell: (r) => siffra(tal(r.runs ?? 0), r.test_runs ? `+${tal(r.test_runs)} ${a("test", locale)}` : null)
     },
-    { key: "fel", align: "end", header: <Kolumnrubrik ikon={AlertTriangle}>{a("kolFel", locale)}</Kolumnrubrik>, width: pixel(76), renderCell: (r) => siffra(tal(r.errors ?? 0), null, (r.errors ?? 0) > 0) },
+    {
+      key: "autopilot",
+      header: <Kolumnrubrik ikon={Bot}>{text({ sv: "Autopilot", en: "Autopilot" })}</Kolumnrubrik>,
+      width: pixel(112),
+      renderCell: (r) => autopilot(r)
+    },
+    { key: "fel", align: "end", header: <Kolumnrubrik ikon={AlertTriangle}>{a("kolFel", locale)}</Kolumnrubrik>, width: pixel(84), renderCell: (r) => siffra(tal(r.errors ?? 0), null, (r.errors ?? 0) > 0) },
     { key: "senast", header: <Kolumnrubrik ikon={Clock}>{a("kolSenastAktiv", locale)}</Kolumnrubrik>, width: pixel(128), renderCell: (r) => <span className="tabular-nums text-ink-muted">{dag(r.last_activity)}</span> },
     {
       key: "oppna",
@@ -235,7 +260,13 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
             key={r.id}
             href={kundvag(bas, r.id, "uppgifter")}
             rubrik={r.name}
-            under={[r.slug ?? a("saknas", locale), text({ sv: `kund sedan ${dag(r.kund_sedan)}`, en: `customer since ${dag(r.kund_sedan)}` }), p?.text].filter(Boolean).join(" · ")}
+            under={[
+              r.slug ?? a("saknas", locale),
+              // Tillägg E: före datumen, så att raden aldrig klipper bort den.
+              text(autopilotkort(r.autopilot)),
+              text({ sv: `kund sedan ${dag(r.kund_sedan)}`, en: `customer since ${dag(r.kund_sedan)}` }),
+              p?.text
+            ].filter(Boolean).join(" · ")}
             ton={r.active === false ? "mineral" : (r.errors ?? 0) > 0 ? "fara" : "mossa"}
             slut={<span className="flex shrink-0 flex-wrap justify-end gap-1">{markningar(r)}</span>}
           />
@@ -341,6 +372,7 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
                   : text(ADMIN.kunderIngress)
               }
             >
+              {kunder ? <Autopilotrad kunder={kunder} /> : null}
               {tabell}
             </Panelkort>
 
@@ -499,5 +531,41 @@ export function KunderVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
         )}
       </div>
     </Sida>
+  );
+}
+
+/**
+ * Tillägg E: vem får körningar nu, och vem får dem när `LEADS_AUTOPILOT` slås på. Står över
+ * tabellen så att det syns innan miljöns lås ändras.
+ */
+function Autopilotrad({ kunder }: Readonly<{ kunder: readonly BerikadTenant[] }>) {
+  const { text } = useLocale();
+  const tal = useTal();
+  const s = autopilotsummering(kunder);
+  const vantar = s.narLasetSlasPa - s.nu;
+  const kund = (n: number) => (n === 1 ? { sv: "1 kund", en: "1 customer" } : { sv: `${tal(n)} kunder`, en: `${tal(n)} customers` });
+  // I en spegel (development) startar svepet inget: meningen säger det i stället för
+  // "får körningar nu" (granskningen 2026-12-06).
+  const delar: { sv: string; en: string }[] =
+    s.spegel > 0 && s.nu === 0
+      ? [
+          {
+            sv: `Autopiloten kör inte i den här miljön, som är en spegel av main: ${kund(s.spegel).sv} har den på och får sina körningar i main.`,
+            en: `The autopilot does not run in this environment, which mirrors main: ${kund(s.spegel).en} have it on and get their runs in main.`
+          }
+        ]
+      : [{ sv: `Autopiloten: ${kund(s.nu).sv} får körningar nu.`, en: `Autopilot: ${kund(s.nu).en} get runs now.` }];
+  if (vantar > 0) {
+    delar.push({
+      sv: `${kund(vantar).sv} har den på men får inga förrän LEADS_AUTOPILOT=1.`,
+      en: `${kund(vantar).en} have it on but get none until LEADS_AUTOPILOT=1.`
+    });
+  }
+  if (s.okanda > 0) delar.push({ sv: `${kund(s.okanda).sv} gick inte att läsa.`, en: `${kund(s.okanda).en} could not be read.` });
+  return (
+    <p className="mb-3 flex items-start gap-2 text-[0.8125rem] text-ink-muted">
+      <Bot aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <span>{delar.map((d) => text(d)).join(" ")}</span>
+    </p>
   );
 }

@@ -58,11 +58,28 @@ export type AdminArende = {
   har_bild: boolean;
   /** En demoförfrågan från /boka-demo, inte en felrapport (backendens `adminvy`). */
   demoforfragan?: boolean;
+  /** Systemets anmälan att en kunds utskick stoppades av ett krav (P4), inte en felrapport. */
+  stoppat_utskick?: boolean;
+  /** Ett stoppat utskick: kravet med beredskapens rubrik och räknarna (backendens `adminvy`, `stopp`). */
+  stopp?: Stoppvy | null;
   /** Vem som skapade ärendet (migration 183): kunden i hjälprutan, eller systemet. */
   kalla?: "kund" | "system";
   /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
   ka_varv?: KaVarv[];
   handelser: AdminHandelse[];
+};
+
+/**
+ * Ett stoppat utskick i adminens lista (snajp-support/app/leads/stoppat_utskick.py: stoppvy).
+ * Ett öppet ärende per kund och krav, som räknar stoppen och dygnen (granskningen 2026-12-06).
+ */
+export type Stoppvy = {
+  krav: string | null;
+  rubrik: { sv: string; en: string } | null;
+  antal: number;
+  dygn: number;
+  forst: string | null;
+  senast: string | null;
 };
 
 /** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 183. */
@@ -218,9 +235,9 @@ export function aktorNyckel(aktor: string): string {
 }
 
 /** Antalet öppna ärenden: talet i panelens rad nyckeltal. */
-export function antalOppna(arenden: readonly (Pick<AdminArende, "status"> & { demoforfragan?: boolean })[]): number {
-  // Demoförfrågningarna (snajp-support/app/demoforfragan.py) är inga felrapporter och räknas inte här.
-  return arenden.filter((a) => !a.demoforfragan && !arAvslutat(a.status)).length;
+export function antalOppna(arenden: readonly (Pick<AdminArende, "status"> & { demoforfragan?: boolean; stoppat_utskick?: boolean })[]): number {
+  // Demoförfrågningarna (snajp-support/app/demoforfragan.py) och de stoppade utskicken (P4) är inga felrapporter.
+  return arenden.filter((a) => !a.demoforfragan && !a.stoppat_utskick && !arAvslutat(a.status)).length;
 }
 
 /* ------------------------------------------------------------ Åtgärderna */

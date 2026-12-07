@@ -972,7 +972,12 @@ export type HjalpRutaStart = {
   lasare?: boolean;
 };
 
-export function HjalpRuta({ onStang, start }: Readonly<{ onStang: () => void; start?: HjalpRutaStart }>) {
+/**
+ * `utkast`: en fråga som står osänd i fältet när rutan öppnas (Fråga Snajp i felraden,
+ * components/crm/app/HjalpOppnare.tsx). Skild från `start`, som gör rutans kort lokala
+ * (förhandsvisningen).
+ */
+export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => void; start?: HjalpRutaStart; utkast?: string }>) {
   const { text } = useLocale();
   const dashboard = useDashboard();
   const arLasare = start?.lasare ?? dashboard.arLasare;
@@ -1107,6 +1112,7 @@ export function HjalpRuta({ onStang, start }: Readonly<{ onStang: () => void; st
             hjalpMode
             layout="fyll"
             hjalpStartFraga={start?.fraga}
+            hjalpUtkast={utkast}
             hjalpKort={kortIds}
             renderHjalpKort={renderKort}
             hjalpFast={

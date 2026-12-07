@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, FlaskConical, Glasses } from "lucide-react";
+import { Eye, EyeOff, FlaskConical, Glasses } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -13,6 +13,7 @@ import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { useTestlage } from "@/components/crm/app/testlage/kalla";
 import { provperiodAdress, useArendegrans, useTestlagesgrans } from "@/components/crm/app/testlage/TestlageKalla";
 import { registreringsadress } from "@/lib/crm/registrering";
+import { harIngenInsyn } from "@/lib/snajp/omfangsrubriker";
 import { useLocale } from "@/lib/i18n";
 
 /**
@@ -59,7 +60,7 @@ export function Banderoll(props: Readonly<{ publikDemo?: boolean; bas?: string }
 
 function Lagesrad({ publikDemo = false, bas = "/dashboard" }: Readonly<{ publikDemo?: boolean; bas?: string }>) {
   const { text } = useLocale();
-  const { impersonation, arLasare, isDemo, vy, products } = useDashboard();
+  const { impersonation, arLasare, isDemo, vy, products, roll, insyn } = useDashboard();
   const { bytVy, vybyte, bytVyMedBesked, glomVybyte } = useSkaletsAtgarder();
   const testlage = useTestlage();
   const grans = useTestlagesgrans("iris");
@@ -141,6 +142,24 @@ function Lagesrad({ publikDemo = false, bas = "/dashboard" }: Readonly<{ publikD
     );
   }
 
+  // Säljaren eller läsaren utan insyn (planen P11, granskningen S1): listorna är tomma med flit.
+  if (!impersonation && harIngenInsyn(roll, insyn)) {
+    return (
+      <div role="status" className="crm-banderoll crm-banderoll-lasroll">
+        <Banner
+          status="info"
+          container="section"
+          icon={<Icon icon={EyeOff} size="sm" color="inherit" />}
+          title={text({ sv: "Du har ingen insyn ännu.", en: "You have no access to any products yet." })}
+          description={text({
+            sv: "Be ägaren eller en admin att välja produkter åt dig under Inställningar › Team. Tills dess är listorna tomma.",
+            en: "Ask the owner or an admin to choose products for you under Settings › Team. Until then the lists are empty."
+          })}
+        />
+      </div>
+    );
+  }
+
   if (arLasare) {
     return (
       <div role="status" className="crm-banderoll crm-banderoll-lasroll">
@@ -152,8 +171,8 @@ function Lagesrad({ publikDemo = false, bas = "/dashboard" }: Readonly<{ publikD
           description={
             <>
               {text({
-                sv: "Du ser allt som händer i arbetsytan, men kan inte ändra något.",
-                en: "You see everything that happens in the workspace, but cannot change anything."
+                sv: "Du ser arbetet inom din insyn, men kan inte ändra något.",
+                en: "You see the work within your access, but cannot change anything."
               })}
               {/* Läsrollen går före testlägets rad, så att en läsare i en testarbetsyta också får veta läget (granskningens fynd 6). */}
               {testlage.last ? ` ${text({ sv: "Arbetsytan är i testläge: inget skickas och inget kopplas.", en: "The workspace is in test mode: nothing is sent and nothing is connected." })}` : null}

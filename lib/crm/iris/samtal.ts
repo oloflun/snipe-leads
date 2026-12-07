@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { LEADS_UPPDATERADE, irisAnrop } from "@/lib/crm/iris/anrop";
+import type { Kontaktspar, LeadHinder } from "@/lib/crm/iris/kontaktspar";
 import type { Localized } from "@/lib/i18n";
 
 export type Utfall = "ej_svar" | "aterkom" | "ej_intresserad" | "kontakta_inte" | "mote";
@@ -42,6 +43,11 @@ export type Samtalsrad = {
   /** Nästa dag att ringa. */
   nasta: string | null;
   ring_idag: boolean;
+  /** P8, bara i ringlistan: efterkontrollens spår (null när bolaget inte kontrollerats). */
+  kontaktspar?: Kontaktspar | null;
+  /** Knappen Gör till lead visas när den är sann (regel 24: bara på kundens klick). */
+  kan_bli_lead?: boolean;
+  lead_hinder?: LeadHinder | null;
 };
 
 /** `ring_idag`: radernas antal att ringa i dag, det vyvalet visar per lista (LU-130, LU-136). */
@@ -51,6 +57,30 @@ export type Samtalssvar = { rader: Samtalsrad[]; ring_idag: number };
 export type Nyttsamtal = { utfall: Utfall; aterkom_datum: string | null; anteckning: string | null };
 
 export const hamtaSamtalslista = (lista: Samtalslista) => irisAnrop<Samtalssvar>(`/leads/samtal?lista=${lista}`);
+
+/** Svaret på Gör till lead: 202 med jobben, eller 200 med `andrad: false` när bolaget redan är lead. */
+export type Gortilllead = { andrad: boolean; prospect?: { id: string; origin?: string | null } | null; jobs: { job_id: string; prospect_id?: string }[]; fase?: string };
+
+/**
+ * Gör till lead (P8, regel 24): ringbolaget med en mejladress blir Iris-lead på
+ * kundens klick. Backenden byter ursprunget och köar research och utkast; utkastet
+ * granskas som alla utkast. Faller köningen står bolaget kvar på ringlistan.
+ */
+export const gorTillLead = (prospektId: string) =>
+  irisAnrop<Gortilllead>(`/leads/prospects/${encodeURIComponent(prospektId)}/gor-till-lead`, { method: "POST", body: "{}" });
+
+// Minnet av Gör till lead och följningen av jobben: lib/crm/iris/leadfoljning.ts (granskningen M1, S1).
+
+/** Jobbets läge, eller null när det inte finns längre (städat efter en timme, 404). */
+export async function lasLeadjobb(jobb: string): Promise<{ status: string | null } | null> {
+  try {
+    const j = await irisAnrop<{ status?: string }>(`/leads/jobb/${encodeURIComponent(jobb)}`);
+    return { status: j?.status ?? null };
+  } catch (e) {
+    if (e && typeof e === "object" && "status" in e && (e as { status: number }).status === 404) return null;
+    throw e;
+  }
+}
 
 export const registreraSamtal = (prospektId: string, kropp: Nyttsamtal) =>
   irisAnrop<{ samtal: { id: string; utfall: Utfall } }>(`/leads/prospects/${encodeURIComponent(prospektId)}/samtal`, { method: "POST", body: JSON.stringify(kropp) });

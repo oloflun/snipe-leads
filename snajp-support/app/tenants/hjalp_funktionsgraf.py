@@ -115,6 +115,10 @@ def _kravrad(namn: str, krav: dict[str, Any] | None) -> str | None:
     if "produktEllerTillagg" in krav:
         p, t = krav["produktEllerTillagg"]["produkt"], krav["produktEllerTillagg"]["tillagg"]
         return f"{namn} syns för den som har {PRODUKTNAMN.get(p, p)} eller tillägget {_tillaggsnamn(t)}."
+    if "produkter" in krav:
+        # Någon av produkterna räcker (Mejl: Leads eller Support).
+        namnen = [PRODUKTNAMN.get(p, p) for p in krav["produkter"]]
+        return f"{namn} syns för den som har {' eller '.join(namnen)}."
     delar = []
     if "produkt" in krav:
         delar.append(f"har {PRODUKTNAMN.get(krav['produkt'], krav['produkt'])}")

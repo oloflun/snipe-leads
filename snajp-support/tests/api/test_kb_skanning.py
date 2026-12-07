@@ -107,8 +107,17 @@ def test_publik_ip_ar_publik():
     assert ks.ar_publik_vard("http://8.8.8.8") is True
 
 
+def _publika_namn(monkeypatch):
+    """Hämtaren slår upp varje värd själv (rättning 2.6). Här löser namnen upp
+    till en publik adress, utan en riktig uppslagning; en IP-adress i adressen
+    är sin egen adress."""
+    monkeypatch.setattr(
+        ks, "vardens_adresser", lambda vard: [vard] if ks._ip_adress(vard) is not None else ["93.184.216.34"]
+    )
+
+
 def test_omdirigering_till_intern_adress_stoppas(monkeypatch):
-    monkeypatch.setattr(ks, "ar_publik_vard", lambda url: "169.254" not in url)
+    _publika_namn(monkeypatch)
 
     def svar(request: httpx.Request) -> httpx.Response:
         return httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
@@ -120,7 +129,7 @@ def test_omdirigering_till_intern_adress_stoppas(monkeypatch):
 
 
 def test_omdirigering_inom_sajten_foljs(monkeypatch):
-    monkeypatch.setattr(ks, "ar_publik_vard", lambda url: True)
+    _publika_namn(monkeypatch)
 
     def svar(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/":

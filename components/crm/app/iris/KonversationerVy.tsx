@@ -12,6 +12,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Lankpiller, Prick, Vyval, useSkrivratt, useSmal } from "@/components/crm/app/kit";
 import { Felruta, Sida } from "@/components/crm/app/Sida";
+import { Flikrad } from "@/components/crm/app/Flikrad";
 import { Meddelande, Tradhuvud, Tradlista, Tradpanel, Tradrad, Tradskelett, Tradtom, Tradvy, useEnspalt } from "@/components/crm/app/Tradvy";
 import { Konversation, Stegetikett, TidForhandlas } from "@/components/crm/app/iris/Konversation";
 import { CrmFel } from "@/lib/crm/api";
@@ -492,6 +493,7 @@ export function KonversationerVy({ bas = "/dashboard" }: Readonly<{ bas?: string
       objekt="konversationer"
       rubrik={text({ sv: "Konversationer", en: "Conversations" })}
       antal={lista ? tal(antal.alla ?? 0) : undefined}
+      flikar={<Flikrad nyckel="leads/konversationer" bas={bas} />}
       utfyllnad="tavla"
       vyrad={
         !listansRad ? undefined : smal ? (

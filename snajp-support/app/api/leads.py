@@ -18,8 +18,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from .. import kunskapsluckor, omfang
 from ..config import CATEGORY_LABELS, DEFAULT_TENANT_ID, get_settings
 from ..jobs.stadare import (
     UPPGIVET_JOBB,
@@ -31,6 +32,8 @@ from ..jobs.stadare import (
 )
 from ..kvotfel import ar_kreditslut, kundtext_for, larma_kreditslut
 from ..leads import existens, sidhamtning, sparad_research, upptagna
+from ..leads import produkter as produkter_modul
+from ..leads import upplagg as upplagg_modul
 from ..leads.sources import merinfo
 from ..leads.webbsignal import mat_webbplats
 from ..leads.moten import installningar_ur as moten_installningar
@@ -83,7 +86,9 @@ from ..jobs import bakgrund
 from . import dubbelstart
 from .stegtexter import utan_stegtexter
 from .. import testlage
+from .adminbevis import har_adminbevis
 from .deps import kraev_uuid, require_tenant
+from .leads_produkter import require_skrivande_tenant
 from ..agent.leads_research_v2 import las_produkter
 from ..agentcore.baka_in import baka_in
 from ..leads import onskemal
@@ -91,6 +96,7 @@ from ..leads.profil import validera_segment
 from ..leads.soul import SOUL_KIND, SOUL_MAX_CHARS
 from .schemas import (
     AgentFeedbackRequest,
+    GodkannForslagRequest,
     BefordraRequest,
     ContextDocRequest,
     ExempelbolagRequest,
@@ -673,8 +679,8 @@ async def list_prospects(
         if rad["created_at"] > senast.get(pid, ""):
             senast[pid] = rad["created_at"]
     # Webbplatsbedömningen är hemlig (Anton 2026-10-08): bara webbyråerna ser den.
-    if not far_se_webb:
-        prospects = [webbpool.dolj(p) for p in prospects]
+    drift = await har_adminbevis(request, tenant)
+    prospects = [webbpool.for_kund(p, far_se_webb, drift) for p in prospects]
     # rollkoppling_oklar: underlag för intresseavvägningen, härlett vid
     # läsning — se app/leads/rollkoppling.py för varför den inte lagras.
     # Listläget läser den inte, och projektionen saknar fälten den vilar på.
@@ -761,8 +767,10 @@ async def get_prospect(
     # varierar mellan anrop ger en sida som hoppar utan att något ändrats.
     from ..leads import webbpool
 
-    if not await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
-        prospect = webbpool.dolj(prospect)
+    prospect = webbpool.for_kund(
+        prospect, await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]),
+        await har_adminbevis(request, tenant),
+    )
     # Den som svarade senast när det inte är kontakten (fel 4, migration 175):
     # panelens rad "Svarade senast". Bara namn och adress, ur tråden.
     trad = await request.app.state.storage.find_outreach_thread(tenant["tenant_id"], prospect_id=prospect_id)
@@ -799,9 +807,10 @@ async def _utan_dold_bedomning(request: Request, tenant: dict, prospect: Any) ->
         return prospect
     from ..leads import webbpool
 
-    if await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]):
-        return prospect
-    return webbpool.dolj(prospect)
+    return webbpool.for_kund(
+        prospect, await webbpool.far_se(request.app.state.storage, tenant["tenant_id"]),
+        await har_adminbevis(request, tenant),
+    )
 
 
 @router.post("/api/leads/prospects/{prospect_id}/sources", status_code=201)
@@ -868,8 +877,16 @@ async def senaste_utkast(
     lage = (await storage.utkast_lagen(tenant_id, med_text=True, prospect_id=prospect_id)).get(prospect_id)
     nu = datetime.now(timezone.utc)
     status = utkaststatus.harled(lage, now=nu, plan=await sandplan.for_kund(storage, tenant_id, now=nu))
+    # Står tråden i ett test? Panelen vid Skriv om säger då att ett uttryckligt
+    # A eller B tar tråden ur testet (granskningen av P6, M2; upplagg.spara_val).
+    from ..leads import upplagg as upplagg_modul
+
+    trad_id = (lage or {}).get("thread_id")
+    i_test = bool(trad_id) and await upplagg_modul.i_test(
+        storage, tenant_id, await storage.get_outreach_thread(tenant_id, str(trad_id))
+    )
     if not lage or not lage.get("body"):
-        return {"utkast": None, "thread_id": (lage or {}).get("thread_id"), **status}
+        return {"utkast": None, "thread_id": trad_id, "i_test": i_test, **status}
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
     sig = normalisera_signatur(settings.get("signatur"))
     brodtext, svans = dela_utkast(lage["body"], sig)
@@ -882,6 +899,7 @@ async def senaste_utkast(
             "svans": svans,
         },
         "thread_id": lage.get("thread_id"),
+        "i_test": i_test,
         **status,
     }
     if sig:
@@ -1207,7 +1225,7 @@ async def outreach_draft(
     if leadsstrom is not None:
         await leadsstrom.enqueue(post)
     else:
-        asyncio.create_task(_run_draft_job(request.app.state, post))
+        asyncio.create_task(omfang.bakgrund(_run_draft_job(request.app.state, post)))
     return {"job_id": job_id, "status": "processing", "fase": "skriver"}
 
 
@@ -1223,14 +1241,12 @@ async def _run_draft_job(app_state, payload: dict) -> None:
     registrera_aktiv(job_id)
     try:
         context_pack, missing = await build_context_pack(storage, payload["tenant_id"])
-        struktur = payload.get("struktur")
+        # Uttryckligt val, annars leadets förra utkasts upplägg, annars
+        # produktens (planen P6): None lämnar valet till upplagg.for_trad.
+        struktur = upplagg_modul.onskat(payload.get("struktur"))
         if not struktur:
             trad = await storage.get_outreach_thread(payload["tenant_id"], payload["thread_id"]) or {}
-            struktur = (
-                await utkaststruktur.tidigare(storage, payload["tenant_id"], str(trad["prospect_id"]))
-                if trad.get("prospect_id")
-                else "a"
-            )
+            struktur = await _forra_strukturen(storage, payload["tenant_id"], trad.get("prospect_id"))
         result = await _run_outreach_draft(
             storage,
             payload["tenant_id"],
@@ -1243,7 +1259,7 @@ async def _run_draft_job(app_state, payload: dict) -> None:
             brief=payload["brief"],
             research_summary=payload.get("research_summary") or "",
             research_evidence=tuple(payload.get("research_evidence") or ()),
-            struktur=utkaststruktur.normalisera(struktur),
+            struktur=struktur,
         )
         result["onboarding_missing"] = list(missing)
         await app_state.jobs.complete(job_id, result)
@@ -1404,39 +1420,60 @@ async def list_forslag(
 
 @router.post("/api/agent/forslag/{suggestion_id}/godkann")
 async def godkann_forslag(
-    request: Request, suggestion_id: str, tenant: dict = Depends(require_tenant)
+    request: Request,
+    suggestion_id: str,
+    payload: GodkannForslagRequest | None = None,
+    tenant: dict = Depends(require_tenant),
 ) -> dict:
     """Godkänn ett förslag. kb_article: artikeln SKAPAS här, i kod, av
-    endpointen — det är människans klick som skriver, aldrig agenten.
+    endpointen — det är människans klick som skriver, aldrig agenten. Med
+    `content` blir artikeln människans text i stället för agentens.
     marknadsinsikt: markeras godkänd; själva ICP-/kontextändringen görs av
     människan i sina egna ytor, med insiktens text som underlag."""
     kraev_uuid(suggestion_id, "suggestion_id")
     storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    # Beslutet tas först och bara ur 'ny': två klick ger en artikel.
     rad = await storage.update_agent_suggestion_status(
-        tenant["tenant_id"], suggestion_id, status="godkand"
+        tenant_id, suggestion_id, status="godkand", fran="ny"
     )
     if rad is None:
-        raise HTTPException(status_code=404, detail="Förslaget finns inte.")
+        raise HTTPException(status_code=404, detail="Förslaget finns inte eller är redan avgjort.")
+    if rad.get("kind") != "kb_article":
+        return {"suggestion": rad, "created_article": None}
 
-    created = None
-    if rad.get("kind") == "kb_article":
-        innehall = rad.get("content") or {}
-        if isinstance(innehall, str):
-            import json as _json
-
-            innehall = _json.loads(innehall)
+    try:
+        innehall = kunskapsluckor.innehall(rad)
+        titel = str(innehall.get("title") or rad["title"])
+        egen = payload.content if payload else None
+        text = str(innehall.get("content") or "" if egen is None else egen).strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="Artikeln saknar text.")
+        if kunskapsluckor.FYLL_I in text.casefold():
+            raise HTTPException(
+                status_code=422,
+                detail="Förslaget har uppgifter kvar att fylla i. Öppna det i Lärande och skriv in dem först.",
+            )
         embedding = None
         if not get_settings().is_simulation():
             from ..agent.embeddings import embed_text
 
-            embedding = await embed_text(f"{innehall.get('title')}\n{innehall.get('content')}")
+            embedding = await embed_text(f"{titel}\n{text}")
         created = await storage.add_kb_article(
-            tenant["tenant_id"],
-            title=str(innehall.get("title") or rad["title"]),
-            content=str(innehall.get("content") or ""),
+            tenant_id,
+            title=titel,
+            content=text,
             category=str(innehall.get("category") or "ovrigt"),
             embedding=embedding,
         )
+    except BaseException:
+        # Ingen artikel: förslaget väntar igen, i stället för att stå godkänt utan artikel.
+        await storage.update_agent_suggestion_status(tenant_id, suggestion_id, status="ny", fran="godkand")
+        raise
+    # Nästa svar ska använda artikeln, inte ett sparat svar från före (INV-CACHE-001).
+    from ..cache import versioner
+
+    await versioner.bumpa_kb(tenant_id)
     return {"suggestion": rad, "created_article": created}
 
 
@@ -1840,6 +1877,13 @@ async def put_leads_config(
     # vid nästa körning, eftersom de ingår i profilens indatahash.
     if payload.produkter is not None:
         merged["produkter"] = [p.model_dump() for p in payload.produkter]
+        # Före sparningen: ett namn som tabellen nekar ska inte halvsparas.
+        try:
+            produkter_modul.validera_lista(merged["produkter"])
+        except produkter_modul.Produktfel as fel:
+            raise HTTPException(
+                status_code=fel.status, detail={"code": fel.kod, "message": fel.en, "meddelande": fel.sv}
+            ) from None
     if payload.segment is not None:
         merged["segment"] = [s.model_dump() for s in payload.segment]
     if payload.offentlig_sektor is not None:
@@ -1863,12 +1907,17 @@ async def put_leads_config(
         produkt = await storage.get_latest_context_doc(
             tenant["tenant_id"], kind="product_marketing"
         )
+        from ..leads import avsandare as avsandarval
+
+        # Avsändaren som utskicken faktiskt går med (ss_avsandare, P2). Ett
+        # hinder (inget mejlval, ingen avsändare, ingen svarsväg) ger ingen.
+        avsandaren = await avsandarval.valj(storage, tenant["tenant_id"])
         beslut = kan_aktivera_auto_send(
             icp_ar_ifyllt=not icp_ar_tomt(normalize_icp(merged.get("icp"))),
             business_context_ar_ifyllt=business_context_ar_ifyllt(
                 (produkt or {}).get("content")
             ),
-            avsandardoman=merged.get("sender_domain") or tenant.get("sender_domain"),
+            avsandare=None if avsandaren.hinder else avsandaren.fran_adress,
         )
         if not beslut.tillaten:
             raise HTTPException(
@@ -1882,6 +1931,17 @@ async def put_leads_config(
     saved = await storage.set_agent_settings(
         tenant["tenant_id"], agent_type="leads", settings=merged
     )
+    # Produkterna är rader sedan migration 195 (planen P6): listan här är den
+    # gamla skrivvägen, och tabellen följer den. Segmenten och offentlig sektor
+    # hamnar på den första produkten när kunden har produkter.
+    if payload.produkter is not None:
+        await produkter_modul.fran_lista(storage, tenant["tenant_id"], merged["produkter"])
+    if payload.segment is not None or payload.offentlig_sektor is not None:
+        await produkter_modul.satt_kundniva(
+            storage, tenant["tenant_id"],
+            segment=merged["segment"] if payload.segment is not None else None,
+            offentlig_sektor=payload.offentlig_sektor,
+        )
     autonomy = normalize_autonomy(saved.get("autonomy"))
     return {
         "autonomy": autonomy,
@@ -2164,7 +2224,8 @@ async def lista_korningar(
     except Exception:  # noqa: BLE001 — läget får aldrig fälla körningslistan
         logger.exception("Kunde inte läsa autopilotens läge för %s.", tenant["tenant_id"])
         autopilotens = None
-    return {"korningar": [_utan_kandidater(r) for r in rader], "autopilot": autopilotens}
+    drift = await har_adminbevis(request, tenant)
+    return {"korningar": [_utan_kandidater(r, drift=drift) for r in rader], "autopilot": autopilotens}
 
 
 #: Motorns arbetsminne i körningens tillstånd — inget av det är kundens vy.
@@ -2181,12 +2242,27 @@ async def lista_korningar(
 _ARBETSMINNE = frozenset({"kandidater", "webbpool", "listspar", "utslag", "rapporterade", "webbpool_startad"})
 
 
-def _utan_kandidater(rad: dict) -> dict:
-    """Körningen utan motorns arbetsminne (_ARBETSMINNE): det lämnar aldrig API:t."""
+def _utan_kandidater(rad: dict, *, drift: bool = False) -> dict:
+    """Körningen utan motorns arbetsminne (_ARBETSMINNE): det lämnar aldrig API:t.
+
+    Inte heller driftens uppgifter (granskningen S9 2026-12-06): efterkontrollens
+    kostnad och felklass, och listspårets felklass, som blir bara att det föll.
+    Med `drift` (master eller ett giltigt adminbevis från plattformsadmin,
+    app/api/adminbevis.py) står de kvar; arbetsminnet skärs ändå."""
     k = rad.get("korning")
-    if isinstance(k, dict) and _ARBETSMINNE & k.keys():
-        return {**rad, "korning": {f: v for f, v in k.items() if f not in _ARBETSMINNE}}
-    return rad
+    if not isinstance(k, dict):
+        return rad
+    bar_drift = not drift and ("efterkontroll" in k or isinstance(k.get("listspar_fel"), str))
+    if not (_ARBETSMINNE & k.keys()) and not bar_drift:
+        return rad
+    from ..leads.efterkontroll import efterkontroll_for_kund
+
+    ut = {f: v for f, v in k.items() if f not in _ARBETSMINNE}
+    if "efterkontroll" in ut:
+        ut["efterkontroll"] = efterkontroll_for_kund(ut["efterkontroll"], drift=drift)
+    if ut.get("listspar_fel") and not drift:
+        ut["listspar_fel"] = True
+    return {**rad, "korning": ut}
 
 
 @router.get("/api/leads/korningar/{job_id}")
@@ -2199,7 +2275,7 @@ async def hamta_korning(
     rad = await storage.get_leads_korning(tenant["tenant_id"], job_id, arbetsminne=False)
     if rad is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
-    svar = _utan_kandidater(rad)
+    svar = _utan_kandidater(rad, drift=await har_adminbevis(request, tenant))
     # Översikten per körning (Anton 2026-12-04): hur många av körningens leads
     # som kontaktats, följts upp och svarat. Ett fel här får inte fälla vyn.
     korning = svar.get("korning") if isinstance(svar.get("korning"), dict) else None
@@ -2340,12 +2416,13 @@ async def _skriv_korningens_utkast(request: Request, job_id: str, tenant: dict) 
         is_test=bool(rad.get("is_test")),
         limit=len(prospekt),
         # Körningens struktur (A/B): utkasten den saknade skrivs som resten.
-        struktur=utkaststruktur.normalisera((rad.get("korning") or {}).get("struktur")),
+        struktur=upplagg_modul.onskat((rad.get("korning") or {}).get("struktur")),
+        produkt_id=(rad.get("korning") or {}).get("produkt_id"),
     )
     return {"count": len(jobs), "jobs": jobs}
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_korningens_utkast(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2357,13 +2434,14 @@ async def skicka_korningens_utkast(
     Ett andra klick medan det första pågår väntar in det och får samma utfall
     (api/dubbelstart.py): två varv över samma utkast samtidigt var vägen till
     dubbla utskick."""
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
     return await dubbelstart.en_gang(
         dubbelstart.nyckel(tenant["tenant_id"], "korningens-utskick", job_id),
         lambda: _skicka_korningens_utkast(request, job_id, tenant),
     )
 
 
-@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/korningar/{job_id}/utkast/skicka-jobb", status_code=202, dependencies=[Depends(testlage.sparr_utskick)])
 async def starta_korningens_utskick(
     request: Request, job_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2377,16 +2455,25 @@ async def starta_korningens_utskick(
     """
     if await request.app.state.storage.get_leads_korning(tenant["tenant_id"], job_id) is None:
         raise HTTPException(status_code=404, detail="Körningen finns inte.")
+    await kraev_redo_att_skicka(request.app.state.storage, tenant)
+    # Urvalet görs HÄR, med anroparens omfång, och jobbet skickar bara det
+    # (granskningen av samlingsgrenen, M1): en säljare skickar aldrig utkasten
+    # till leads hon inte ser, hur jobbet än körs.
+    _, leads = await _korningens_leads(request, tenant, job_id)
+    urval = frozenset(str(lead["queue_item_id"]) for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"])
     jobb, pagar = await bakgrund.starta(
         request.app.state, tenant["tenant_id"], f"korningens-utskick:{job_id}",
-        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp),
+        lambda forlopp: _skicka_korningens_utkast(request, job_id, tenant, forlopp=forlopp, urval=urval),
     )
     return {"job_id": jobb, "pagar": pagar}
 
 
 async def _skicka_korningens_utkast(
-    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None
+    request: Request, job_id: str, tenant: dict, *, forlopp: bakgrund.Forlopp | None = None,
+    urval: frozenset[str] | None = None,
 ) -> dict:
+    """`urval` är köposterna begäran valde med anroparens omfång (jobbets väg);
+    utan det gäller begärans eget omfång (den synkrona vägen)."""
     from datetime import datetime, timezone
 
     from ..leads.scheduler import skicka_godkant
@@ -2395,15 +2482,23 @@ async def _skicka_korningens_utkast(
     _, leads = await _korningens_leads(request, tenant, job_id)
     provider = get_send_provider()
     utfall: list[dict] = []
-    vantande = [lead for lead in leads if lead["status"] == "vantar" and lead["queue_item_id"]]
+    vantande = [
+        lead for lead in leads
+        if lead["status"] == "vantar" and lead["queue_item_id"]
+        and (urval is None or str(lead["queue_item_id"]) in urval)
+    ]
     if forlopp is not None:
         await forlopp.satt(klara=0, totalt=len(vantande))
     for lead in vantande:
-        res, skal = await skicka_godkant(
+        godkannande = await skicka_godkant(
             request.app.state.storage, tenant["tenant_id"], lead["queue_item_id"], provider,
             now=datetime.now(timezone.utc),
         )
-        utfall.append({"company_name": lead["company_name"], "utfall": res, "skal": skal})
+        res, skal = godkannande
+        utfall.append({
+            "company_name": lead["company_name"], "utfall": res, "skal": skal,
+            "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+        })
         if forlopp is not None:
             await forlopp.satt(klara=len(utfall), totalt=len(vantande))
     return {
@@ -2473,9 +2568,11 @@ async def update_queue_item_text(
     tenant_id = tenant["tenant_id"]
     item = await storage.get_send_queue_item(tenant_id, item_id)
     if item is None:
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
+        raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat och kan inte ändras.")
+        raise _redan_hanterat(
+            "Utkastet är redan hanterat och kan inte ändras.", "The draft has already been handled and cannot be changed."
+        )
     amne = str(payload.get("subject") or "").strip()
     brodtext = payload.get("brodtext")
     text = str((brodtext if brodtext is not None else payload.get("body")) or "").strip()
@@ -2521,6 +2618,52 @@ async def spara_utkasttext(
     return {**meddelande, "subject": amne, "body": text}
 
 
+async def kraev_redo_att_skicka(storage: Any, tenant: dict) -> None:
+    """409 `krav` när ett av kundens krav stoppar ALLA utskick (mejlvalet,
+    avsändaren, svarsvägen, företagsnamnet). Körs före ett utskick i mängd
+    (körningens och kampanjens), så att kunden får ETT svar med kravet och
+    vägen till fältet i stället för ett stopp per utkast. Testläget har sin
+    egen spärr (testlage.sparr) och sitt eget svar."""
+    from ..leads.beredskap import ALLA, utskicksberedskap
+
+    svar = await utskicksberedskap(storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant))
+    stopp = next((k for k in svar["krav"] if k["stoppar"] == ALLA and k["nyckel"] != "testlage"), None)
+    if stopp is None:
+        return
+    # Utskicket i mängd når aldrig sändaren, så stoppet når Snajp härifrån
+    # (P4, granskningen 2026-12-06 S2). Kastar aldrig.
+    from ..leads import stoppat_utskick
+    from ..leads.beredskap import SPARR_KRAV
+
+    par = next((p for p in SPARR_KRAV if p.krav == stopp["nyckel"]), None)
+    if par is not None:
+        await stoppat_utskick.anmal(storage, tenant["tenant_id"], par.regel, par.orsak, now=datetime.now(timezone.utc))
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "kod": "krav", "code": "krav",
+            "message": stopp["lage"]["sv"], "meddelande": stopp["lage"]["sv"], "message_en": stopp["lage"]["en"],
+            "krav": {n: stopp[n] for n in ("nyckel", "rubrik", "atgard", "atgardas_av", "falt")},
+        },
+    )
+
+
+def _krav_ur(godkannande: Any) -> dict | None:
+    """Kravet bakom stoppet i ett svar från Godkänn och skicka, i ytans form
+    (nyckel, rubrik, vägen till fältet). Varje väg som godkänner och skickar
+    lämnar det: enskilt, Skicka nu, körningens och kampanjens utskick och
+    konversationens svar (granskningen av P1, 2026-12-05)."""
+    from ..leads.beredskap import kravsvar
+
+    return kravsvar(getattr(godkannande, "krav", None))
+
+
+def _skal_en_ur(godkannande: Any) -> str | None:
+    """Stoppets skäl på engelska (`send_guard_skal_en`), eller None när spärren
+    bara har svenska: ytan visar då `skal` (rättning 14, 2026-12-05)."""
+    return getattr(godkannande, "skal_en", None)
+
+
 #: Granskarens besked per utfall (Godkänn och skicka).
 _UTFALL_TEXT = {
     "sent": "Skickat.",
@@ -2531,8 +2674,61 @@ _UTFALL_TEXT = {
     "sandfel": "Inte skickat",
 }
 
+#: Samma besked på engelska (granskningen av P2 2026-12-05, fynd 13).
+_UTFALL_TEXT_EN = {
+    "sent": "Sent.",
+    "requeued": "Approved. The email goes out in turn from the queue, weekdays from 08:00.",
+    "blocked": "Stopped by a send guard",
+    "awaiting_review": "Not sent, needs review",
+    "redan_hanterad": "The draft has already been handled.",
+    "sandfel": "Not sent",
+}
 
-@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr)])
+
+def _utkastet_finns_inte() -> HTTPException:
+    """404 med kod och båda språken, i leadsvägarnas form (lib/crm/felkoder.ts:
+    detaljpar). Förut en svensk sträng som ytan visade även på engelska."""
+    return HTTPException(status_code=404, detail={
+        "kod": "finns_inte", "code": "finns_inte",
+        "message": "The draft does not exist.", "meddelande": "Utkastet finns inte.",
+        "message_en": "The draft does not exist.",
+    })
+
+
+def _redan_hanterat(sv: str, en: str) -> HTTPException:
+    """409 för ett utkast som inte längre väntar, med kod och båda språken
+    (andra rättningsrundan av P2 2026-12-06: förut en svensk sträng)."""
+    return HTTPException(status_code=409, detail={
+        "kod": "redan_hanterad", "code": "redan_hanterad", "message": en, "message_en": en, "meddelande": sv,
+    })
+
+
+def _skal_en_for(skal: str | None, skal_en: str | None) -> str | None:
+    """Skälet på engelska: spärrens eget, ett känt skäl ur `_KANDA_SKAL_EN`,
+    annars None. Aldrig det svenska skälet i det engelska beskedet (andra
+    rättningsrundan av P2 2026-12-06)."""
+    if skal_en:
+        return skal_en
+    from ..leads.scheduler import SANDFEL_TILLFALLIGT, SANDFEL_TILLFALLIGT_EN
+
+    return {SANDFEL_TILLFALLIGT: SANDFEL_TILLFALLIGT_EN}.get(skal or "")
+
+
+def _besked(utfall: str, skal: str | None, skal_en: str | None, med_skal: tuple[str, ...]) -> tuple[str, str]:
+    """Beskedet på svenska och engelska. Skälet på engelska när det finns
+    (`_skal_en_for`); annars står det engelska beskedet utan skäl, och skälet
+    syns på svenska i den svenska ytan. Ett svenskt skäl hamnar aldrig i det
+    engelska beskedet (andra rättningsrundan av P2 2026-12-06)."""
+    sv = _UTFALL_TEXT.get(utfall, utfall)
+    en = _UTFALL_TEXT_EN.get(utfall, utfall)
+    if skal and utfall in med_skal:
+        sv = f"{sv}: {skal}"
+        engelskt = _skal_en_for(skal, skal_en)
+        en = f"{en}: {engelskt}" if engelskt else f"{en.rstrip('.')}."
+    return sv, en
+
+
+@router.post("/api/leads/queue/{item_id}/approve", dependencies=[Depends(testlage.sparr_utskick)])
 async def approve_queue_item(
     request: Request, item_id: str, tenant: dict = Depends(require_tenant)
 ) -> dict:
@@ -2544,21 +2740,31 @@ async def approve_queue_item(
     schemaläggare körde skickades ingenting."""
     from datetime import datetime, timezone
 
-    from ..leads.scheduler import skicka_godkant
+    from ..leads.scheduler import AVSANDARE_HALLER, skicka_godkant
     from ..leads.send_provider import get_send_provider
 
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc),
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
-    besked = _UTFALL_TEXT.get(utfall, utfall)
-    if skal and utfall in ("blocked", "awaiting_review", "sandfel"):
-        besked = f"{besked}: {skal}"
+        raise _utkastet_finns_inte()
+    besked, besked_en = _besked(utfall, skal, _skal_en_ur(godkannande), ("blocked", "awaiting_review", "sandfel"))
+    if skal and utfall == "requeued" and getattr(godkannande, "regel", None) in AVSANDARE_HALLER:
+        # Godkänt men hållet av dagstaket, mejlvalet eller avsändaren: kunden ska
+        # se varför det inte går nu (granskningen av P2 2026-12-05, fynd 11).
+        besked = f"Godkänt, men inte skickat än: {skal}"
+        engelskt = _skal_en_for(skal, _skal_en_ur(godkannande))
+        besked_en = f"Approved, but not sent yet: {engelskt}" if engelskt else "Approved, but not sent yet."
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    # `skal` för sig: listans massutskick grupperar stoppen per orsak.
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    # `skal` för sig: listans massutskick grupperar stoppen per orsak. `krav`:
+    # kravet bakom ett stopp som beror på kundens uppgifter, ur beslutet som
+    # fattades i anropet (app/leads/beredskap.py). Felraden länkar dit.
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "besked_en": besked_en, "skal": skal,
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+    }
 
 
 @router.post("/api/leads/queue/schemalagg")
@@ -2618,7 +2824,7 @@ async def tillbaka_till_iris(
     return {"count": len(prospekt), "jobs": []}
 
 
-@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr)])
+@router.post("/api/leads/queue/{item_id}/skicka-nu", dependencies=[Depends(testlage.sparr_utskick)])
 async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(require_tenant)) -> dict:
     """Skicka nu ur kön (Anton 2026-10-10): det vanliga flödet går via kön och
     sändfönstret, men ur kön kan en människa välja att skicka direkt, även
@@ -2628,17 +2834,19 @@ async def skicka_nu(request: Request, item_id: str, tenant: dict = Depends(requi
     from ..leads.send_provider import get_send_provider
 
     kraev_uuid(item_id, "utkastet")
-    utfall, skal = await skicka_godkant(
+    godkannande = await skicka_godkant(
         request.app.state.storage, tenant["tenant_id"], item_id, get_send_provider(),
         now=datetime.now(timezone.utc), direkt=True,
     )
+    utfall, skal = godkannande
     if utfall == "saknas":
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
-    besked = _UTFALL_TEXT.get(utfall, utfall)
-    if skal and utfall in ("blocked", "awaiting_review", "requeued", "sandfel"):
-        besked = f"{besked}: {skal}"
+        raise _utkastet_finns_inte()
+    besked, besked_en = _besked(utfall, skal, _skal_en_ur(godkannande), ("blocked", "awaiting_review", "requeued", "sandfel"))
     status = {"sent": "sent", "requeued": "queued", "sandfel": "queued"}.get(utfall, utfall)
-    return {"id": item_id, "status": status, "utfall": utfall, "besked": besked, "skal": skal}
+    return {
+        "id": item_id, "status": status, "utfall": utfall, "besked": besked, "besked_en": besked_en, "skal": skal,
+        "skal_en": _skal_en_ur(godkannande), "krav": _krav_ur(godkannande),
+    }
 
 
 @router.get("/api/leads/provmejl/mottagare")
@@ -2692,9 +2900,9 @@ async def reject_queue_item(
     tenant_id = tenant["tenant_id"]
     item = await storage.get_send_queue_item(tenant_id, item_id)
     if item is None:
-        raise HTTPException(status_code=404, detail="Utkastet finns inte.")
+        raise _utkastet_finns_inte()
     if item.get("status") not in ("awaiting_review", "queued"):
-        raise HTTPException(status_code=409, detail="Utkastet är redan hanterat.")
+        raise _redan_hanterat("Utkastet är redan hanterat.", "The draft has already been handled.")
     await storage.update_send_queue_status(
         tenant_id,
         item_id,
@@ -2730,13 +2938,58 @@ async def patch_prospect(
         raise HTTPException(status_code=404, detail="Prospektet finns inte.")
     if "status" in fields:
         asyncio.create_task(
-            crm_synk.synka_prospekt(
+            omfang.bakgrund(crm_synk.synka_prospekt(
                 request.app.state.storage,
                 tenant["tenant_id"],
                 updated,
                 handelse="status",
                 text=fields["status"],
+            ))
+        )
+    return {"prospect": await _utan_dold_bedomning(request, tenant, updated)}
+
+
+class AnsvarigRequest(BaseModel):
+    """Leadets ansvariga användare (auth.users.id), eller null för ingen."""
+
+    model_config = {"extra": "forbid"}
+
+    ansvarig_anvandare: str | None = None
+
+
+@router.put("/api/leads/prospects/{prospect_id}/ansvarig")
+async def satt_ansvarig(
+    request: Request,
+    prospect_id: str,
+    payload: AnsvarigRequest,
+    tenant: dict = Depends(require_skrivande_tenant),
+) -> dict:
+    """Byter leadets ansvariga (planen P11). Handlingen `ansvarig` (ägare och
+    admin) prövas i `require_tenant` genom roller.SKRIVHANDLINGAR. Demonyckeln
+    och kundbesöket nekas av `require_skrivande_tenant`. Användaren ska vara
+    medlem i kundens arbetsyta (granskningen S11): annars 422 `inte_medlem`,
+    och leadet står orört."""
+    kraev_uuid(prospect_id, "Prospektet")
+    anvandare = None
+    if payload.ansvarig_anvandare:
+        anvandare = omfang.som_uuid(payload.ansvarig_anvandare)
+        if anvandare is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "ogiltig_anvandare", "message": "The user id is not valid.",
+                        "meddelande": "Användarens id är inte giltigt."},
             )
+        if not await request.app.state.storage.ar_medlem(tenant["tenant_id"], anvandare):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "inte_medlem", "message": "The user is not a member of the workspace.",
+                        "meddelande": "Användaren är inte medlem i arbetsytan."},
+            )
+    updated = await request.app.state.storage.satt_ansvarig(tenant["tenant_id"], prospect_id, anvandare)
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "finns_inte", "message": "Not found.", "meddelande": "Finns inte."},
         )
     return {"prospect": await _utan_dold_bedomning(request, tenant, updated)}
 
@@ -2774,7 +3027,9 @@ async def _korningens_profil(storage, tenant_id: str, overrides: dict | None) ->
     return korningens, som_icp(korningens, icp)
 
 
-async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, origin: str) -> dict:
+async def _skapa_prospekt_ur_kandidat(
+    storage, tenant_id: str, bolag: dict, origin: str, *, ansvarig: str | None = None
+) -> dict:
     from ..leads.discovery import ar_arbetsmejl
     from ..leads import webbpool
     from ..leads.webbpool import lan_for
@@ -2803,6 +3058,7 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         bolag = {**bolag, "contact_email": None}
     prospect = await storage.create_prospect(
         tenant_id,
+        ansvarig_anvandare=ansvarig,
         company_name=bolag["company_name"],
         # `contact_name` glömdes tidigare helt här — hitta_bolag()
         # kunde hitta en namngiven person men prospektraden fick
@@ -2839,6 +3095,13 @@ async def _skapa_prospekt_ur_kandidat(storage, tenant_id: str, bolag: dict, orig
         await storage.spara_bedomning(
             tenant_id, prospect["id"], bedomning={"jev": {"triage": bolag["jev_triage"]}}
         )
+    if isinstance(bolag.get("kontaktspar"), dict):
+        # Efterkontrollens spår (P8, migration 190) följer bolaget till
+        # prospektet. Ett fel här får inte fälla körningen.
+        try:
+            await storage.spara_kontaktspar(tenant_id, prospect_id=prospect["id"], spar=bolag["kontaktspar"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Kontaktspåret kunde inte sparas för %s", prospect["id"])
     if isinstance(bolag.get("webbrevision"), dict) and await webbpool.far_se(storage, tenant_id):
         # Bara hos en kund som får se bedömningen (CLAUDE.md 2026-10-08).
         # Sidbedömningen från en webbpoollista (plan 2026-10-08) följer med,
@@ -2868,11 +3131,20 @@ async def _samla_korningens_prospekt(
     storage,
     tenant: dict,
     payload: LeadsBatchRequest,
-) -> list[dict]:
-    """Prospekten DEN HÄR körningen ska researcha — inte registret i stort.
+    insyn: omfang.Omfang | None = None,
+) -> tuple[list[dict], int]:
+    """Prospekten DEN HÄR körningen ska researcha — inte registret i stort,
+    och hur många egna namn som lämnades för att de redan är ett lead utanför
+    startarens insyn.
 
     Egna namn är opt-in. Resten hittas mot ICP:t. Gamla rader (E2E-fixturer,
     förra testet) blandas inte in.
+
+    `insyn` är startarens omfång ur körningens post (`omfang.till_post`).
+    Körningen går utan begärans filter (dubblettskyddet ser hela kunden), så
+    ett eget namn som redan är ett lead utanför insynen prövas här: det tas
+    inte med, rörs inte och nämns inte, bara räknas (andra granskningen av
+    P11, punkt 8).
     """
     tenant_id = tenant["tenant_id"]
     origin_namn = "test" if payload.is_test else "manual"
@@ -2889,6 +3161,7 @@ async def _samla_korningens_prospekt(
 
     namn = [n.strip() for n in payload.company_names if n and n.strip()]
     skapade: list[dict] = []
+    utanfor_insyn = 0
     geo = (icp.get("geography") or [None])[0]
 
     for bolagsnamn in namn[: payload.limit]:
@@ -2897,6 +3170,9 @@ async def _samla_korningens_prospekt(
             company_name=bolagsnamn,
             origin=origin_namn,
         )
+        if prospect.get("fanns_redan") and not omfang.syns_prospekt_for(prospect, insyn):
+            utanfor_insyn += 1
+            continue
         webb = await sla_upp_webbplats(bolagsnamn, geografi=geo)
         # Uppslaget är modellens svar. Bär sajten inte bolagets namn hör den
         # till någon annan, och researchen hade då läst fel bolags sidor.
@@ -2914,13 +3190,15 @@ async def _samla_korningens_prospekt(
             await _registrera_webb(storage, tenant_id, prospect["id"], webb)
         skapade.append(prospect)
 
-    saknas = payload.limit - len(skapade)
+    # Ett namn utanför insynen räknas som taget: körningen fyller inte på med
+    # en sökning i dess ställe, som den inte gjorde när bolaget togs med.
+    saknas = payload.limit - len(skapade) - utanfor_insyn
     if saknas > 0 and tenant_id == DEFAULT_TENANT_ID:
         # /demo: exempelbolag som redan laddats. Inte en sökväg för riktiga konton.
         befintliga = await storage.list_prospects(tenant_id, limit=payload.limit * 2)
         exempel = [p for p in befintliga if p.get("origin") == "example"][:saknas]
         skapade.extend(exempel)
-        saknas = payload.limit - len(skapade)
+        saknas = payload.limit - len(skapade) - utanfor_insyn
 
     if saknas > 0:
         # Profilen ersätter kravet på en ifylld målgrupp (Alunix 2026-09-29:
@@ -2930,7 +3208,7 @@ async def _samla_korningens_prospekt(
         try:
             # Prospekt, listrader och CRM-kunder (app/leads/upptagna.py): Iris
             # hämtar aldrig ett bolag som redan ligger i en lista.
-            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id)
+            uteslut_namn = {p["company_name"] for p in skapade} | await upptagna.hamta(storage, tenant_id, kanal="mejl")
             async with samla_anrop(storage, tenant_id, is_test=bool(payload.is_test), input_text="bolagssökning"):
                 fynd = await hitta_bolag(sok_icp, saknas, uteslut_namn=uteslut_namn, profil=profil)
         except DiscoveryError as fel:
@@ -2943,13 +3221,13 @@ async def _samla_korningens_prospekt(
             if forfiltrera(profil, bolag, exclude_domains=sok_icp.get("exclude_domains")):
                 continue
             # Sista kontrollen före skrivningen, se _fyll_pa.
-            if upptagna.upptagen(await upptagna.hamta(storage, tenant_id), bolag.get("company_name"), bolag.get("orgnr")):
+            if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), bolag):
                 continue
             skapade.append(await _skapa_prospekt_ur_kandidat(storage, tenant_id, bolag, origin_fynd))
 
-    if not skapade:
+    if not skapade and not utanfor_insyn:
         raise HTTPException(status_code=422, detail=_FEL_INGA_TRAFFAR)
-    return skapade
+    return skapade, utanfor_insyn
 
 
 async def _validera_batch_kan_starta(storage, tenant: dict, payload: LeadsBatchRequest) -> None:
@@ -2986,8 +3264,18 @@ def _payload_till_request(payload: dict) -> LeadsBatchRequest:
         is_test=bool(payload.get("is_test")),
         company_names=list(payload.get("company_names") or []),
         overrides=LeadsRunOverrides(**ov) if ov else None,
-        struktur=utkaststruktur.normalisera(payload.get("struktur")),
+        struktur=upplagg_modul.onskat(payload.get("struktur")),
+        produkt_id=payload.get("produkt_id"),
     )
+
+
+async def _forra_strukturen(storage, tenant_id: str, prospect_id: Any) -> str | None:
+    """Skapa om utkast utan val: ett B-mejl skrivs om som B. Allt annat är
+    None, som lämnar valet till `upplagg.for_trad`: trådens tidigare upplägg,
+    produktens test eller produktens standard (planen P6)."""
+    if not prospect_id:
+        return None
+    return "b" if await utkaststruktur.tidigare(storage, tenant_id, str(prospect_id)) == "b" else None
 
 
 async def _lagg_prospektjobb(
@@ -3000,8 +3288,12 @@ async def _lagg_prospektjobb(
     is_test: bool,
     limit: int,
     batch_id: str | None = None,
-    #: "a"/"b", eller None = leadets förra utkasts struktur (Skapa om utkast).
-    struktur: str | None = "a",
+    #: "a"/"b" eller ett uppläggs id; None = leadets förra utkasts upplägg
+    #: (Skapa om utkast), annars produktens.
+    struktur: str | None = None,
+    #: Produkten körningen beställts för (planen P6): sätts på leadet, så att
+    #: researchen och utkastet håller sig till den.
+    produkt_id: str | None = None,
 ) -> list[dict]:
     """En research-rad per prospekt. Sökningen är redan klar här.
 
@@ -3022,6 +3314,11 @@ async def _lagg_prospektjobb(
             scope=scope,
             prospect_id=prospect["id"],
         )
+        if produkt_id:
+            try:
+                await app_state.storage.satt_prospekt_produkt(tenant["tenant_id"], str(prospect["id"]), produkt_id)
+            except Exception:  # noqa: BLE001 - jobbet ska köas också när märkningen faller
+                logger.exception("Kunde inte sätta produkten på prospekt %s", prospect["id"])
         if leadsstrom is not None:
             await leadsstrom.enqueue(
                 {
@@ -3038,7 +3335,7 @@ async def _lagg_prospektjobb(
             )
         else:
             asyncio.create_task(
-                _run_batch_prospect(
+                omfang.bakgrund(_run_batch_prospect(
                     app_state,
                     job_id,
                     tenant,
@@ -3048,7 +3345,7 @@ async def _lagg_prospektjobb(
                     is_test=is_test,
                     batch_id=batch_id,
                     struktur=struktur,
-                )
+                ))
             )
         jobs.append({"job_id": job_id, "prospect_id": prospect["id"]})
     return jobs
@@ -3293,7 +3590,7 @@ async def styr_korning(
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_ateruppta_korning(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_ateruppta_korning(request.app.state, post)))
     return {"job_id": job_id, "styrning": _STYRNING[atgard]}
 
 
@@ -3337,7 +3634,7 @@ async def _fortsatt_korning(app_state, tenant: dict, job_id: str) -> dict:
     if leadsstrom is not None:
         await leadsstrom.enqueue(post)
     else:
-        asyncio.create_task(_ateruppta_korning(app_state, post))
+        asyncio.create_task(omfang.bakgrund(_ateruppta_korning(app_state, post)))
     logger.info("Körning %s fortsätter mot %s (levererade %s).", job_id, k["mal"], k.get("levererade"))
     return {"job_id": job_id, "fortsatt": True, "mal": k["mal"], "levererade": k.get("levererade")}
 
@@ -3407,6 +3704,10 @@ async def _kor_sokrunda(app_state, tenant: dict, batch_id: str, u: dict) -> dict
         "kandidater": [], "tratt": [], "listspar": [], "webbpool": {}, "utslag": [],
     }
     skrap = sidhamtning.starta(storage, tenant["tenant_id"], tak=u["tak"], webb_tak=u["webb_tak"])
+    # Efterkontrollens betalda steg (P8) delar ett tak per körning, inte per runda.
+    from ..leads import efterkontroll
+
+    skrap.efterkontroll_budget = efterkontroll.budget_for_korning(batch_id)
     fel = None
     try:
         # Sökningen och Jev-triagen loggas som en egen post (Fas 7).
@@ -3470,6 +3771,11 @@ async def _sla_in_sokrunda(app_state, tenant: dict, batch_id: str, rond: dict) -
             k["dubblettrundor"] = int(k.get("dubblettrundor") or 0) + 1
             tmp["rundor"] = int(k.get("rundor") or 0)
     k["rundor"] = max(int(k.get("rundor") or 0), int(tmp["rundor"]))
+    # Efterkontrollen före placeringen räknas här, medan rundans kandidater
+    # finns: motorn tar dem till researchen innan svepet läser körningen.
+    from ..leads import efterkontroll
+
+    efterkontroll.rakna_fore(k, tmp["kandidater"], [*tagna, *tmp["listspar"]])
     # Rundor i rad utan en ny kandidat (korning.TOMMA_RUNDOR): det verkliga
     # slutet på målgruppen, i stället för ett fast antal rundor.
     # En runda där en parallell körning tog alla bolag säger inget om
@@ -3647,7 +3953,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
             # det körningen redan prövat. Listspårets bolag (även ringlistan
             # och de som prövas om, som inte står i tratten) prövas inte igen
             # i samma körning; de som prövas om är fria i nästa.
-            uteslut = await upptagna.hamta(storage, tenant_id) | {
+            uteslut = await upptagna.hamta(storage, tenant_id, kanal="mejl") | {
                 str(t.get("namn") or "") for t in k["tratt"]
             } | {str(r.get("company_name") or "") for r in k.get("listspar") or []} | (
                 await _andra_korningars_bolag(storage, tenant_id, batch_id)
@@ -3703,14 +4009,15 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Sista kontrollen mot listorna (Antons krav 2026-10-06): mängden
         # lästes när sökrundan började, och ett listbygge som körts sedan dess
         # kan ha tagit samma bolag. Läses om precis före skrivningen.
-        if upptagna.upptagen(
-            await upptagna.hamta(storage, tenant_id), kandidat.get("company_name"), kandidat.get("orgnr")
-        ):
+        if upptagna.upptagen_rad(await upptagna.hamta(storage, tenant_id, kanal="mejl"), kandidat):
             k["tratt"].append({"namn": kandidat.get("company_name"), "steg": "dubblett",
                                "skal": "Finns redan: bolaget står redan i en lista eller som lead"})
             continue
         prospect = await _skapa_prospekt_ur_kandidat(
-            storage, tenant_id, kandidat, "test" if k.get("is_test") else "iris"
+            storage, tenant_id, kandidat, "test" if k.get("is_test") else "iris",
+            # Den som startade körningen blir ansvarig (planen P11), också när
+            # motorn fyller på efter ett återtag utan begäran.
+            ansvarig=k.get("startad_av"),
         )
         if prospect.get("fanns_redan"):
             # Två körningar passerade kontrollen ovan samtidigt: den andra
@@ -3733,7 +4040,8 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
             is_test=bool(k.get("is_test")),
             limit=1,
             batch_id=batch_id,
-            struktur=utkaststruktur.normalisera(k.get("struktur")),
+            struktur=upplagg_modul.onskat(k.get("struktur")),
+            produkt_id=k.get("produkt_id"),
         )
         k["jobs"].extend({**b, "company_name": prospect.get("company_name")} for b in barn)
         k["pagaende"] += len(barn)
@@ -3776,6 +4084,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
                             k["vilande"]["skal"])
                 await _spara_listspar(storage, tenant_id, k)
                 _starta_webbpool(storage, tenant_id, k)
+                _starta_efterkontroll(app_state, tenant_id, k, batch_id)
                 k["sammanfattning"] = iris_korning.sammanfatta(k)
                 k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
                 resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
@@ -3786,6 +4095,7 @@ async def _fyll_pa_last(app_state, tenant: dict, batch_id: str) -> dict | None:
         # Före sammanfattningen: den läser fördelningen listspåret sparade.
         await _spara_listspar(storage, tenant_id, k)
         _starta_webbpool(storage, tenant_id, k)
+        _starta_efterkontroll(app_state, tenant_id, k, batch_id)
         k["sammanfattning"] = iris_korning.sammanfatta(k)
         k["sammanfattning_en"] = iris_korning.sammanfatta_en(k)
     resultat.update(korning=k, jobs=k["jobs"], count=len(k["jobs"]))
@@ -3804,7 +4114,19 @@ def _starta_webbpool(storage, tenant_id: str, k: dict) -> None:
         from ..leads import webbpool
 
         k["webbpool_startad"] = True
-        asyncio.create_task(webbpool.efter_korning(storage, dict(k), tenant_id))
+        asyncio.create_task(omfang.bakgrund(webbpool.efter_korning(storage, dict(k), tenant_id)))
+
+
+def _starta_efterkontroll(app_state, tenant_id: str, k: dict, batch_id: str) -> None:
+    """Efterkontrollens svep efter körningen (P8): körningens ring- och ej
+    kvalificerade rader som kontrollen före placeringen inte hann med, med
+    förloppet i `korning.efterkontroll`. En gång per körning; kastar aldrig."""
+    try:
+        from ..leads import efterkontroll
+
+        efterkontroll.starta_efter_korning(app_state, tenant_id, k, batch_id)
+    except Exception:  # noqa: BLE001 — svepet får inte fälla en körning som levererat
+        logger.exception("Efterkontrollens svep kunde inte startas för %s.", batch_id)
 
 
 async def _pafyllnadens_sparrar(storage, tenant_id: str) -> tuple[set[str], set[str]]:
@@ -3845,7 +4167,8 @@ async def _starta_pafyllnad(
         barn = await _lagg_prospektjobb(
             app_state, tenant, [rad], scope=k["scope"], overrides=k.get("overrides"),
             is_test=bool(k.get("is_test")), limit=1, batch_id=batch_id,
-            struktur=utkaststruktur.normalisera(k.get("struktur")),
+            struktur=upplagg_modul.onskat(k.get("struktur")),
+            produkt_id=k.get("produkt_id"),
         )
         k["jobs"].extend({**b, "company_name": rad.get("company_name")} for b in barn)
         k["pagaende"] += len(barn)
@@ -3967,6 +4290,10 @@ async def _starta_pafyllnad(
 _RINGLISTFALT = (
     "company_name", "website", "ort", "postnr", "orgnr", "contact_name", "contact_role",
     "contact_phone", "contact_level", "signal_detalj", "source_name", "source_url",
+    # Registrets bolags-e-post (P8, merinfo.ringrad): synlig, aldrig ett utskick.
+    "contact_email",
+    # Efterkontrollens spår (P8, migration 190).
+    "kontaktspar",
 )
 
 
@@ -4040,7 +4367,7 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
             if spar == "prova_om":
                 fordelning["tak" if rad.get("tak") else "prova_om"] += 1
                 continue
-            if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+            if upptagna.upptagen_rad(sedda, rad):
                 continue
             sedda |= upptagna.bolagsnycklar([rad])
             if spar == "ring":
@@ -4070,8 +4397,14 @@ async def _spara_listspar(storage, tenant_id: str, k: dict) -> None:
                 storage, tenant_id, titel="Ej kvalificerade", rader=rader, is_test=is_test
             )
         k["listspar_sparad"] = True
-    except Exception:  # noqa: BLE001
+        k.pop("listspar_fel", None)
+    except Exception as fel:  # noqa: BLE001
+        # Hörs (granskningen av P8, 2026-12-05): loggat som fel och i
+        # körningens rapport (korning.sammanfatta), inte bara i loggen. Ett
+        # fel i add_lead_list_item hamnar här, också en kolumn som saknas
+        # när koden deployats före sin migration.
         logger.exception("Listspåret för körningen gick inte att spara.")
+        k["listspar_fel"] = type(fel).__name__
     k["fordelning"] = fordelning
 
 
@@ -4176,7 +4509,7 @@ async def vack_stillastaende_korningar(app_state) -> int:
                 continue
             logger.info("Körning %s stod still; väcks.", rad["job_id"])
             asyncio.create_task(
-                _vacka_korning(app_state, {"tenant_id": tenant["id"], "tenant_name": tenant.get("name") or ""}, rad["job_id"])
+                omfang.bakgrund(_vacka_korning(app_state, {"tenant_id": tenant["id"], "tenant_name": tenant.get("name") or ""}, rad["job_id"]))
             )
             antal += 1
     return antal
@@ -4191,7 +4524,27 @@ async def _vacka_korning(app_state, tenant: dict, batch_id: str) -> None:
         await _markera_korning_fallen(app_state, tenant["tenant_id"], batch_id, fel)
 
 
+async def _produktnamn(storage, tenant_id: str, produkt_id: str | None) -> str | None:
+    """Produktens namn när körningen startar, eller None. Kastar aldrig: namnet
+    är en etikett i listan, inte ett villkor för körningen."""
+    if not produkt_id:
+        return None
+    try:
+        produkt = await storage.hamta_produkt(tenant_id, str(produkt_id))
+    except Exception:  # noqa: BLE001
+        logger.exception("Kunde inte läsa produkten %s för körningen", produkt_id)
+        return None
+    return str(produkt["namn"]) if produkt and produkt.get("namn") else None
+
+
 async def _run_batch(app_state, payload: dict) -> None:
+    """Körningen med den som startade den som skapare (planen P11): prospekten
+    den skapar får användaren som ansvarig, också genom kön."""
+    with omfang.som_skapare(payload.get("startad_av")):
+        await _run_batch_inre(app_state, payload)
+
+
+async def _run_batch_inre(app_state, payload: dict) -> None:
     """Sök bolag + köa research. Körs som jobb, inte i POST-svaret.
 
     POST /leads/runs/batch hade Gemini+Google-sökningen i samma request som
@@ -4223,6 +4576,14 @@ async def _run_batch(app_state, payload: dict) -> None:
             # Utkastens struktur (A/B, utkaststruktur.py) följer körningen till
             # varje barn som motorn lägger, också efter ett återtag.
             k["struktur"] = req.struktur
+            # Produkten körningen gäller (planen P6): följer varje barn. Namnet
+            # följer med, så att körningslistan visar produkten också i Pågår
+            # och efter en omladdning (granskningen av P6, S5).
+            k["produkt_id"] = req.produkt_id
+            k["produkt_namn"] = await _produktnamn(app_state.storage, tenant["tenant_id"], req.produkt_id)
+            # Den som startade körningen (planen P11): en säljare med bara
+            # tilldelade ser körningen, och prospekten blir dennes.
+            k["startad_av"] = omfang.som_uuid(payload.get("startad_av"))
             await app_state.jobs.complete(job_id, {"fase": "research", "jobs": [], "count": 0, "korning": k})
             # 'processing' med tillståndet, inte 'completed': sökjobbet är
             # klart men KÖRNINGEN har just börjat (migration 080). Raden
@@ -4230,7 +4591,9 @@ async def _run_batch(app_state, payload: dict) -> None:
             await _spara_korning(app_state, tenant["tenant_id"], job_id, k)
             await _fyll_pa(app_state, tenant, job_id)
             return
-        prospects = await _samla_korningens_prospekt(app_state.storage, tenant, req)
+        prospects, fanns_redan = await _samla_korningens_prospekt(
+            app_state.storage, tenant, req, insyn=omfang.ur_post(payload.get("insyn"))
+        )
         if req.scope == "sok":
             # Snabbsökningen stannar EFTER sökningen: bolagen är hittade och
             # sparade i registret, men inga researchjobb köas. Kundkravet
@@ -4272,6 +4635,8 @@ async def _run_batch(app_state, payload: dict) -> None:
                     ],
                     "count": len(med_kontakt),
                     "utan_kontakt": len(prospects) - len(med_kontakt),
+                    # Egna namn som redan är ett lead utanför insynen: bara antalet.
+                    "fanns_redan": fanns_redan,
                 },
             )
             await app_state.storage.set_leads_job_status(
@@ -4287,10 +4652,11 @@ async def _run_batch(app_state, payload: dict) -> None:
             is_test=req.is_test,
             limit=req.limit,
             struktur=req.struktur,
+            produkt_id=req.produkt_id,
         )
         await app_state.jobs.complete(
             job_id,
-            {"fase": "research", "jobs": barn, "count": len(barn)},
+            {"fase": "research", "jobs": barn, "count": len(barn), "fanns_redan": fanns_redan},
         )
         await app_state.storage.set_leads_job_status(
             tenant["tenant_id"], job_id=job_id, status="completed", scope="batch"
@@ -4345,6 +4711,27 @@ async def start_batch_run(
 async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: dict) -> dict:
     _require_live_llm()
     await _kraev_leads_budget(request.app.state.storage, tenant["tenant_id"])
+    # Produkten körningen gäller (planen P6). Dess egna segment blir
+    # körningens branscher när den som startar inte angett några, och före
+    # valideringen: produktens målgrupp är en målgrupp.
+    try:
+        produkt = await produkter_modul.for_korning(
+            request.app.state.storage, tenant["tenant_id"], payload.produkt_id
+        )
+    except produkter_modul.Produktfel as fel:
+        raise HTTPException(
+            status_code=fel.status, detail={"code": fel.kod, "message": fel.en, "meddelande": fel.sv}
+        ) from fel
+    branscher = produkter_modul.segment_som_branscher(produkt)
+    if branscher and not (payload.overrides and payload.overrides.industries):
+        payload = payload.model_copy(
+            update={
+                "overrides": LeadsRunOverrides(
+                    **{**(payload.overrides.model_dump(exclude_none=True) if payload.overrides else {}),
+                       "industries": branscher}
+                )
+            }
+        )
     await _validera_batch_kan_starta(request.app.state.storage, tenant, payload)
     if payload.scope == "research_and_draft":  # ingen egen produkt, inget utkast (2026-11-24)
         from ..leads.business_context import require_egen_produkt
@@ -4385,12 +4772,17 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
             "limit": payload.limit,
             "company_names": [n.strip() for n in payload.company_names if n and n.strip()],
             "struktur": payload.struktur,
+            "produkt_id": payload.produkt_id,
+            "startad_av": omfang.skapare(),
+            # Startarens insyn (None för ägare, admin och en nyckel utan
+            # användare): körningen går utan filter men prövar egna namn mot den.
+            "insyn": omfang.till_post(omfang.begaran()),
         }
         leadsstrom = getattr(request.app.state, "leadsstrom", None)
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_run_batch(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_run_batch(request.app.state, post)))
     except BaseException:
         await testlage.slapp_korning(request.app.state.storage, tenant["tenant_id"], plats)
         raise
@@ -4401,6 +4793,7 @@ async def _starta_batch(request: Request, payload: LeadsBatchRequest, tenant: di
         "overrides": overrides,
         "is_test": payload.is_test,
         "struktur": payload.struktur,
+        "produkt_id": payload.produkt_id,
         "fase": "soker",
     }
 
@@ -4482,8 +4875,9 @@ async def _run_batch_prospect(
     is_test: bool = False,
     batch_id: str | None = None,
     kvotforsok: int = 0,
-    #: "a"/"b" (körningens val), eller None = leadets förra utkasts struktur.
-    struktur: str | None = "a",
+    #: "a"/"b" eller ett uppläggs id (körningens val); None = leadets förra
+    #: utkasts upplägg, annars produktens.
+    struktur: str | None = None,
 ) -> None:
     run_research_step, run_outreach_draft = _valj_leads_kedja()
     omkor_efter_kvot = False
@@ -4524,7 +4918,7 @@ async def _run_batch_prospect(
         tenant["tenant_id"], job_id=job_id, status="processing", scope=scope, prospect_id=prospect_id
     )
     registrera_aktiv(job_id)
-    skrap = sidhamtning.starta(storage, tenant["tenant_id"], tak=sidhamtning.RESEARCH_TAK)
+    skrap = sidhamtning.starta(storage, tenant["tenant_id"], tak=sidhamtning.RESEARCH_TAK, korning=batch_id or None)
     try:
         # `overrides` togs emot av funktionen men skickades aldrig vidare, så
         # varje jobb i batchen kördes mot den SPARADE ICP:n oavsett vad
@@ -4757,10 +5151,8 @@ async def _run_batch_prospect(
                     # eller det uttryckliga valet i Processa om; utan val (Skapa om
                     # utkast) den struktur leadets förra utkast skrevs i, så att
                     # ett B-mejl inte tyst blir ett A-mejl.
-                    struktur_nu = (
-                        utkaststruktur.normalisera(struktur)
-                        if struktur
-                        else await utkaststruktur.tidigare(storage, tenant["tenant_id"], prospect_id)
+                    struktur_nu = upplagg_modul.onskat(struktur) or await _forra_strukturen(
+                        storage, tenant["tenant_id"], prospect_id
                     )
                     draft = await run_outreach_draft(
                         storage,
@@ -5148,7 +5540,7 @@ async def bestall_leadslista(
         if leadsstrom is not None:
             await leadsstrom.enqueue(post)
         else:
-            asyncio.create_task(_run_list_job(request.app.state, post))
+            asyncio.create_task(omfang.bakgrund(_run_list_job(request.app.state, post)))
     except BaseException:
         await testlage.slapp_korning(storage, tenant["tenant_id"], plats)
         raise
@@ -5284,8 +5676,9 @@ async def kombinera_leadslistor(
 
     # Raderna bär källans source_name, så att GET /listor/{id} känner igen
     # en webbpoolsrad även i den kombinerade listan (SEC-03).
-    if not await webbpool.far_se(storage, tenant_id):
-        nya = [webbpool.dolj_listrad(r) for r in nya]
+    far_se_nya = await webbpool.far_se(storage, tenant_id)
+    drift = await har_adminbevis(request, tenant)
+    nya = [webbpool.listrad_for_kund(r, None, far_se_nya, drift) for r in nya]
     return {"list": ny, "items": nya, "dubbletter_bort": dubbletter}
 
 
@@ -5298,6 +5691,11 @@ async def lista_leadslistor(request: Request, tenant: dict = Depends(require_ten
 
     storage = request.app.state.storage
     listor = await storage.list_lead_lists(tenant["tenant_id"])
+    # En skyddad uteslutningslista (migration 200) har inga rader i
+    # lead_list_items: antalet bolag räknas ur summorna.
+    if any(l.get("skyddad") for l in listor):
+        antal = await storage.rakna_uteslutningssummor(tenant["tenant_id"])
+        listor = [{**l, "item_count": antal.get(str(l["id"]), 0)} if l.get("skyddad") else l for l in listor]
     # En webbpoolslistas källa röjer poolen (CLAUDE.md, webbplatsbedömningen är hemlig).
     if not await webbpool.far_se(storage, tenant["tenant_id"]):
         listor = [webbpool.dolj_lista(l) for l in listor]
@@ -5318,8 +5716,8 @@ async def hamta_leadslista(
 
     items = await storage.list_lead_list_items(tenant["tenant_id"], list_id)
     far_se_webb = await webbpool.far_se(storage, tenant["tenant_id"])
-    if not far_se_webb:
-        items = [webbpool.dolj_listrad(i, lista) for i in items]
+    drift = await har_adminbevis(request, tenant)
+    items = [webbpool.listrad_for_kund(i, lista, far_se_webb, drift) for i in items]
     # Radens lead (migration 110): utkaststatusen ur samma härledning som
     # Iris-tabellen, så att listan visar samma läge som ett Iris-lead.
     kopplade = [str(i["prospect_id"]) for i in items if i.get("prospect_id")]
@@ -5440,6 +5838,17 @@ def _listans_origin(lista: dict) -> str:
     return "import" if lista.get("kalla") == "import" else "lista"
 
 
+class UtanforInsyn(HTTPException):
+    """Listradens bolag är redan ett lead utanför den inloggades insyn."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail={
+            "code": "utanfor_insyn",
+            "message": "The company is already a lead outside your access. Ask an owner or admin.",
+            "meddelande": "Bolaget är redan ett lead utanför din insyn. Be en ägare eller admin.",
+        })
+
+
 async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> tuple[dict, bool]:
     """Listrad → prospekt. Telefon och orgnr (migration 081) följer med via
     profil-allowlisten. Returnerar (prospekt, skapad). 422 om raden saknar
@@ -5467,6 +5876,11 @@ async def _befordra_listrad(storage, tenant_id: str, lista: dict, rad: dict) -> 
             if rad.get(k) is not None
         },
     )
+    if prospect.get("utanfor_omfang"):
+        # Bolaget är redan ett lead utanför den inloggades insyn (granskningen
+        # S2): dubblettkontrollen ser hela kunden, men säljaren får inte veta
+        # vilket lead det är.
+        raise UtanforInsyn()
     if (
         isinstance(rad.get("webbrevision"), dict)
         and not prospect.get("fanns_redan")
@@ -5557,11 +5971,16 @@ async def skriv_listutkast_for_listan(
     sedda: set[str] = set()
     rad_ids: list[str] = []
     svarade = 0
+    utanfor = 0
     for rad in rader:
         status = (lagen.get(str(rad.get("prospect_id"))) or {}).get("utkast_status")
         if status in ("vantar", "godkant", "koad", "skickat"):
             continue
-        p, _skapad = await _befordra_listrad(storage, tenant_id, lista, rad)
+        try:
+            p, _skapad = await _befordra_listrad(storage, tenant_id, lista, rad)
+        except UtanforInsyn:
+            utanfor += 1
+            continue
         # Antons regel 2026-11-29: ett bolag som svarat och är i en
         # konversation får inget nytt utkast ur listan (ett autosvar räknas inte).
         if har_svarat(p, await storage.find_outreach_thread(tenant_id, prospect_id=p["id"])):
@@ -5577,6 +5996,8 @@ async def skriv_listutkast_for_listan(
             detail=(
                 "De valda bolagen har redan ett utkast eller har svarat och är i en konversation."
                 if svarade
+                else "De valda bolagen är redan leads utanför din insyn eller har redan ett utkast."
+                if utanfor
                 else "Alla valda bolag har redan ett utkast."
             ),
         )
@@ -5593,7 +6014,8 @@ async def skriv_listutkast_for_listan(
     return {
         "count": len(prospekt), "batch_id": batch_id, "processering": forlopp,
         # Hur många som hoppades över och varför (Antons regel 2026-11-29).
-        "hoppade": {HOPPSKAL_SVARAT: svarade} if svarade else {},
+        "hoppade": {**({HOPPSKAL_SVARAT: svarade} if svarade else {}),
+                    **({"utanfor_insyn": utanfor} if utanfor else {})},
         **({"hoppade_besked": {
             "meddelande": f"{svarade} bolag hoppades över: de har svarat och är i en konversation.",
             "message": f"{svarade} companies were skipped: they have replied and are in a conversation.",
@@ -5708,9 +6130,12 @@ async def _starta_listkorning(
     k.update(kalla="lista", list_id=list_id, list_titel=lista.get("titel"))
     # Utkastens struktur i en körning ingen startade med Kör Iris: kundens val
     # för automatiska körningar (automation.struktur).
-    k["struktur"] = automation.normalisera(
-        (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("automation")
-    )["struktur"]
+    # "produkt" (standard sedan planen P6) blir None: produkten avgör.
+    k["struktur"] = upplagg_modul.onskat(
+        automation.normalisera(
+            (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("automation")
+        )["struktur"]
+    )
     # Barnen är kända innan de köas: jobs och pagaende skrivs FÖRE kön, så
     # ett barn som rapporterar direkt (create_task-vägen) inte läser ett
     # tillstånd utan sig själv. job_id:t är kosmetiskt i vyn (React-nyckel).
@@ -5770,7 +6195,7 @@ async def omprova_listan(
         "totalt": len(rader), "klara": 0, "utfall": {}, "rader": [str(r["id"]) for r in rader],
     }
     await storage.satt_listprocessering(tenant_id, list_id, forlopp)
-    asyncio.create_task(_omprova_bakgrund(request.app.state, tenant_id, list_id, rader, forlopp, webbyra=webbyra))
+    asyncio.create_task(omfang.bakgrund(_omprova_bakgrund(request.app.state, tenant_id, list_id, rader, forlopp, webbyra=webbyra)))
     return {"rader": len(rader), "processering": forlopp}
 
 
@@ -5935,7 +6360,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         if traffar is None:
             async with samla_anrop(storage, tenant_id, input_text="listsökning"):
                 traffar = await hitta_bolag(icp, int(lista["antal"]), uteslut_namn=uteslut)
-        traffar = [t for t in traffar if not upptagna.upptagen(uteslut, t.get("company_name"), t.get("orgnr"))]
+        traffar = [t for t in traffar if not upptagna.upptagen_rad(uteslut, t)]
         rader: list[dict] = []
         geografi = (icp.get("geography") or [None])[0] if isinstance(icp.get("geography"), list) else icp.get("geography")
         for traff in traffar:
@@ -5987,7 +6412,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
         sista = await upptagna.hamta(storage, tenant_id)
         unika: list[dict] = []
         for traff in rader:
-            if upptagna.upptagen(sista, traff.get("company_name"), traff.get("orgnr")):
+            if upptagna.upptagen_rad(sista, traff):
                 continue
             sista |= upptagna.bolagsnycklar([traff])
             unika.append(traff)
@@ -6043,7 +6468,7 @@ async def _run_list_job(app_state, payload: dict) -> None:
             if traff.get("source_name") in ("merinfo", "allabolag") and (r := webbpool.bolagsrad(traff, "lista"))
         }
         if pool and webbpool.aktiv():
-            asyncio.create_task(webbpool.efter_korning(storage, {"webbpool": pool}, tenant_id))
+            asyncio.create_task(omfang.bakgrund(webbpool.efter_korning(storage, {"webbpool": pool}, tenant_id)))
     except Exception as fel:  # noqa: BLE001 — listan ska bli 'fel', inte tyst dö
         if not isinstance(fel, DiscoveryError):
             logger.exception("Listbygget misslyckades (%s)", job_id)
@@ -6225,7 +6650,7 @@ async def ge_upp_leadsjobb(app_state, payload: dict) -> None:
             if k.get("jobs") or k.get("pagaende") or k.get("levererade"):
                 logger.warning("Körningsposten %s gavs upp; körningen är igång och fortsätter.", job_id)
                 tenant = {"tenant_id": tenant_id, "tenant_name": payload.get("tenant_name")}
-                asyncio.create_task(_vacka_korning(app_state, tenant, job_id))
+                asyncio.create_task(omfang.bakgrund(_vacka_korning(app_state, tenant, job_id)))
                 return
         await faila_jobb_om_oppet(app_state.jobs, job_id, UPPGIVET_JOBB)
         await storage.set_leads_job_status(

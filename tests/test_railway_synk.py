@@ -123,3 +123,123 @@ def test_med_egna_kolumner_behaller_befintliga_rader_sina_varden_och_nya_far_sta
     # Rad a skrivs med sitt behållna värde, rad b med bara källans kolumner.
     varden = [p[0] for f, p in mal.fragor if f.startswith("insert into")]
     assert '"svarsklass": "positivt"' in varden[0] and '"id": "b"' in varden[1] and "svarsklass" not in varden[1]
+
+
+def test_den_skyddade_uteslutningslistan_speglas_aldrig():
+    """Kundens kundlista ska inte finnas i testmiljön (P10, migration 200):
+    summorna och saltet står inte bland de synkade tabellerna, och en skyddad
+    lista räknas som en rad som aldrig synkas. Den som lägger tabellerna i
+    SYNK fäller testet och får läsa docs/plan-buddy/p10.md först."""
+    assert "uteslutning_summor" not in synk.SYNK
+    assert "uteslutning_salt" not in synk.SYNK
+    assert "skyddad" in synk.SYNK["lead_lists"]
+    # Supportåtkomsten (migration 201) är kundens beslut i produktionen och
+    # hör inte heller hemma i en spegel.
+    assert "ss_supportatkomst" not in synk.SYNK
+
+
+def test_kontaktens_kalla_behalls_bara_nar_adressen_ar_densamma():
+    """Granskningen K5: när 203 bara är körd i development behöll developments rad
+    kontakt_kalla='kaspr' medan contact_email skrevs över från main. Källan, tiden och
+    profilen följer adressen: de behålls bara om målets adress är källans."""
+    kalla = _Markor([[("a", '{"id": "a", "contact_email": "info@bolaget.test"}')]])
+    mal = _Markor([("uuid",), (["id", "contact_email", "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url", "svarsklass"],),
+                   [("a", '{"id": "a", "contact_email": "info@bolaget.test", "kontakt_kalla": null}')]])
+    egna = ["kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url", "svarsklass"]
+    assert synk.skriv(kalla, mal, "prospects", ["id"], ["a"], [], egna=egna) == []
+    sammanslagning = next(f for f, _ in mal.fragor if "jsonb_build_object" in f)
+    for falt in ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url"):
+        assert (
+            f"'{falt}', case when x.\"contact_email\" is not distinct from (s.rad ->> 'contact_email') "
+            f"then x.\"{falt}\" end"
+        ) in sammanslagning
+    # En egen kolumn utan bindning behålls som förut.
+    assert "'svarsklass', x.\"svarsklass\"" in sammanslagning
+    # Bindningen gäller bara prospects; samma kolumnnamn i en annan tabell rörs inte.
+    mal2 = _Markor([("uuid",), (["id", "kontakt_kalla"],), []])
+    synk.skriv(_Markor([[("a", '{"id": "a"}')]]), mal2, "t", ["id"], ["a"], [], egna=["kontakt_kalla"])
+    assert "'kontakt_kalla', x.\"kontakt_kalla\"" in next(f for f, _ in mal2.fragor if "jsonb_build_object" in f)
+
+
+# -- Main är sanningen i allt (Anton 2026-12-07) -----------------------------------
+
+
+def _t(h, andrad, tenant="k1"):
+    return {"andrad": andrad, "hash": h, "pmid": None, "tenant": tenant}
+
+
+def test_en_andring_i_development_star_kvar_inom_fonstret_och_skrivs_over_efter():
+    nu = T0 + timedelta(days=10)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    farsk = nu - timedelta(hours=2)
+    gammal = nu - timedelta(hours=49)
+    dev = {"a": _t("1", farsk), "b": _t("1", gammal), "c": _t("1", None)}
+    main = {k: _t("2", T0) for k in dev}
+    plan = synk.planera(dev, main, {}, forsta=False, kvar=kvar)
+    assert sorted(plan["till_dev"]) == ["b", "c"]
+
+
+def test_main_som_andrats_efter_development_vinner_direkt():
+    nu = T0 + timedelta(days=1)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    dev = {"a": _t("1", nu - timedelta(hours=3))}
+    main = {"a": _t("2", nu - timedelta(hours=1))}
+    assert synk.planera(dev, main, {}, forsta=False, kvar=kvar)["till_dev"] == ["a"]
+
+
+def test_rader_bara_i_development_raderas_nar_fonstret_gatt_ut():
+    nu = T0 + timedelta(days=10)
+    kvar = synk.fonster(nu, {}, ttl_timmar=48)
+    dev = {"ny": _t("1", nu - timedelta(hours=1)), "gammal": _t("1", nu - timedelta(days=5)),
+           "utan_tid": _t("1", None)}
+    plan = synk.planera(dev, {}, {}, forsta=False, kvar=kvar)
+    assert sorted(plan["radera_dev"]) == ["gammal", "utan_tid"]
+
+
+def test_forlangning_per_kund_och_for_alla():
+    nu = T0 + timedelta(days=10)
+    gammal = nu - timedelta(days=5)
+    dev = {"a": _t("1", gammal, "k1"), "b": _t("1", gammal, "k2")}
+    per_kund = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {"k1": nu + timedelta(hours=1)}))
+    assert per_kund["radera_dev"] == ["b"]
+    alla = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {None: nu + timedelta(hours=1)}))
+    assert alla["radera_dev"] == []
+    utgangen = synk.planera(dev, {}, {}, forsta=False, kvar=synk.fonster(nu, {"k1": nu - timedelta(hours=1)}))
+    assert sorted(utgangen["radera_dev"]) == ["a", "b"]
+
+
+def test_utan_fonster_galler_den_gamla_regeln():
+    dev = {"a": _t("1", T0 - timedelta(days=30))}
+    assert synk.planera(dev, {}, {}, forsta=False)["radera_dev"] == []
+
+
+def test_hemligheter_kopplingar_och_den_skyddade_listan_speglas_aldrig():
+    """Development ska aldrig kunna läsa en kunds brevlåda, anropa kundens
+    system eller se den skyddade kundlistan (P10)."""
+    for t in ("ss_mailboxes", "ss_integrations", "ss_channel_connections", "kalenderkopplingar",
+              "crm_anslutningar", "crm_webhooks", "ss_api_keys",
+              "uteslutning_summor", "uteslutning_salt", "ss_supportatkomst"):
+        assert t not in synk.SPEGLAS and t in synk.EJ_SPEGLAS
+    assert not set(synk.SPEGLAS) & set(synk.EJ_SPEGLAS)
+    assert "skyddad" in synk.SPEGLAS["lead_lists"]
+
+
+def test_medlemsinsyn_speglas_inte_eftersom_den_saknar_tenant_id():
+    """Migration 196: medlemsinsyn har workspace_id, inte tenant_id. I KONFIG
+    fällde den synken med 'x.tenant_id does not exist' så snart tabellen
+    fanns i båda miljöerna (2026-12-06)."""
+    assert "medlemsinsyn" not in synk.SPEGLAS and "medlemsinsyn" in synk.EJ_SPEGLAS
+    assert "medlemsinsyn" not in synk.TENANTKOLUMN
+
+
+def test_kunden_sjalv_speglas_med_sin_nyckelkolumn():
+    assert "ss_tenants" in synk.KONFIG and synk.TENANTKOLUMN["ss_tenants"] == "id"
+
+
+def test_migration_206_bar_samma_tabeller_som_konfig():
+    """Triggrarna (synk_andrad_at, raderingsloggen) ska finnas på varje tabell
+    som speglas som kundens uppsättning, annars blir fönstret fel."""
+    sql = next((Path(__file__).resolve().parents[1] / "db" / "migrations").glob("*_206_spegeln_foljer_main.sql"))
+    text = sql.read_text(encoding="utf-8")
+    for t in set(synk.KONFIG) - synk.UTAN_FONSTER:
+        assert f"'{t}'" in text, t

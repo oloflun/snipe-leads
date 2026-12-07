@@ -169,26 +169,35 @@ def main() -> int:
         print(f"  + trial_slut = {TRIAL_SLUT} (pilotens gratisperiod)")
 
     # 2+3. Inbjudan före kontot — triggern läser den och lägger profilen i
-    # pilotens arbetsyta i stället för att skapa en ny.
+    # pilotens arbetsyta i stället för att skapa en ny. Inbjudan löses in bara
+    # med en token vars hash står både på inbjudan och på kontot (migration
+    # 196, punkt 8); token lämnar aldrig skriptet.
     if not finns:
+        token_hash = hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest()
         cur.execute(
-            """insert into public.workspace_invites (email, workspace_id, role)
-               select %s, %s, 'owner'
+            """insert into public.workspace_invites (email, workspace_id, role, token_hash)
+               select %s, %s, 'owner', %s
                where not exists (
                  select 1 from public.workspace_invites
                  where lower(email) = lower(%s) and accepted_at is null
                )""",
-            (EPOST, arbetsyta, EPOST),
+            (EPOST, arbetsyta, token_hash, EPOST),
         )
         if cur.rowcount:
             print("  + owner-inbjudan skapad")
+        else:
+            cur.execute(
+                """update public.workspace_invites set token_hash = %s
+                   where lower(email) = lower(%s) and workspace_id = %s and accepted_at is null""",
+                (token_hash, EPOST, arbetsyta),
+            )
 
         losen = secrets.token_urlsafe(18)
         cur.execute(
             """insert into auth.users (email, encrypted_password, raw_user_meta_data, email_confirmed_at)
-               values (%s, %s, jsonb_build_object('full_name', %s::text), now())
+               values (%s, %s, jsonb_build_object('full_name', %s::text, 'inbjudan', %s::text), now())
                returning id""",
-            (EPOST, hasha(losen), NAMN),
+            (EPOST, hasha(losen), NAMN, token_hash),
         )
         anvandare = cur.fetchone()[0]
         env_set(f"{prefix}_LIVRUSTNING_LOSEN", losen)

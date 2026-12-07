@@ -122,14 +122,18 @@ def test_byt_fot_ror_inte_en_naken_streckrad():
 
 
 def test_token_ar_ogenomskinlig_och_unik():
-    assert ny_token() != ny_token()
-    assert len(ny_token()) == 32
+    """P3: 16 tecken ur base32 (a–z, 2–7), 80 bitar, samma styrka som svarskoden."""
+    import re
+
+    koder = {ny_token() for _ in range(500)}
+    assert len(koder) == 500
+    assert all(re.fullmatch(r"[a-z2-7]{16}", k) for k in koder)
 
 
-def test_lanken_bar_ordet_guarden_letar_efter():
-    """Regel 2 letar efter avregistrera/unsubscribe/optout i en http-länk. En
-    kortare sökväg (/u/<token>) hade blockerat varje utskick."""
-    assert "avregistrera" in avregistreringslank("https://snajp.se", "x" * 32)
+def test_lanken_ar_den_korta_adressen():
+    """P3: `{PUBLIC_BASE_URL}/a/<kod>`. Guarden känner igen den på formen,
+    inte på ordet avregistrera (test_guarden_och_foten_kanner_igen_samma_lankar)."""
+    assert avregistreringslank("https://snajp.se/", "abcdefghijklmnop") == "https://snajp.se/a/abcdefghijklmnop"
 
 
 def test_kort_fot_till_funktionsadress():
@@ -145,7 +149,7 @@ def test_kort_fot_till_funktionsadress():
         personlig=False,
     )
     assert "personuppgiftsansvarig" not in kort and "hämtad" not in kort
-    assert AVSANDARE.orgnr in kort and "avregistrera" in kort
+    assert AVSANDARE.orgnr in kort and "Klicka här: https://snajp.se/a/" in kort
     assert len(kort) < len(FOT) / 2
     text = "Hej,\n\nEtt kort och relevant erbjudande.\n\n" + kort
     assert _dom(text, personlig=False).atgard == SKICKA
@@ -157,4 +161,173 @@ def test_fot_utan_orgnr_och_adress_har_namn_och_lank():
     from app.leads.utskicksfot import bygg_fot as _bygg
 
     fot = _bygg(foretagsnamn="Snajp AB", orgnr="", postadress="", lank="https://x.se/avregistrera/t")
-    assert "Snajp AB" in fot and "org.nr" not in fot and "avregistrera" in fot
+    assert "Snajp AB" in fot and "org.nr" not in fot and "/avregistrera/t" in fot
+
+
+# -- P3: raden och länken (planen 2026-12-04) ---------------------------------
+
+NY_LANK = "https://snajp.se/a/abcdefghijklmnop"
+
+
+def test_fotens_sista_rad_ar_fragan_med_lanken():
+    assert FOT.splitlines()[-1] == "Vill du inte få fler mejl från oss? Klicka här: https://snajp.se/a/" + "a" * 32
+
+
+def test_engelska_raden_nar_utkastet_ar_pa_engelska():
+    fot = bygg_fot(
+        foretagsnamn=AVSANDARE.foretagsnamn, orgnr=AVSANDARE.orgnr, postadress=AVSANDARE.postadress,
+        lank=NY_LANK, policy_url="https://livrustning.example/integritetspolicy", sprak="en",
+    )
+    # Språket står i länken (granskningen 2026-12-06, S5): sidan /a/<kod>?l=en är engelsk.
+    assert fot.splitlines()[-1] == f"Don't want more emails from us? Click here: {NY_LANK}?l=en"
+    # Resten av foten är svensk: regel 4 läser de svenska nyckelorden.
+    assert "personuppgiftsansvarig" in fot
+    assert _dom("Hi,\n\nA short offer.\n\n" + fot, personlig=True).atgard == SKICKA
+
+
+@pytest.mark.parametrize("personlig", [True, False])
+def test_guarden_slapper_foten_med_den_nya_lanken(personlig):
+    fot = bygg_fot(
+        foretagsnamn=AVSANDARE.foretagsnamn, orgnr=AVSANDARE.orgnr, postadress=AVSANDARE.postadress,
+        lank=NY_LANK, kontakt_epost="dataskydd@livrustning.se",
+        policy_url="https://livrustning.example/integritetspolicy", personlig=personlig,
+    )
+    assert _dom("Hej,\n\nEtt kort erbjudande.\n\n" + fot, personlig=personlig).atgard == SKICKA
+
+
+@pytest.mark.parametrize(
+    "lank",
+    [
+        NY_LANK,
+        "https://web-development.example/a/" + "0123456789abcdef" * 2,
+        "https://snajp.se/avregistrera/" + "0123456789abcdef" * 2,
+        "https://kund.example/unsubscribe?id=1",
+    ],
+)
+def test_guarden_och_foten_kanner_igen_samma_lankar(lank):
+    """Mönstren är dubblerade med flit (send_guard dömer, utskicksfot skriver)
+    och ändras tillsammans. Gamla länkar i mejl som gått ut godtas som förut."""
+    from app.leads import send_guard, utskicksfot
+
+    text = f"Hej\n\n--\nKlicka här: {lank}"
+    assert send_guard._OPT_OUT_MONSTER.search(text)
+    assert utskicksfot.har_fot(text)
+
+
+@pytest.mark.parametrize(
+    "lank",
+    [
+        "https://snajp.se/a/kort",
+        "https://snajp.se/a/abcdefghijklmnopq",
+        "https://snajp.se/sv/a/abcdefghijklmnop",
+        "https://snajp.se/b/abcdefghijklmnop",
+        "https://snajp.se/a/ABCDEFGHIJKLMNOP",
+    ],
+)
+def test_en_vanlig_lank_ar_ingen_avregistreringslank(lank):
+    from app.leads import send_guard, utskicksfot
+
+    text = f"Läs mer: {lank}"
+    assert not send_guard._OPT_OUT_MONSTER.search(text)
+    assert not utskicksfot.har_fot(text)
+
+
+def test_byt_fot_byter_en_fot_med_den_gamla_raden():
+    gammal = "Hej\n\n--\nBolaget AB\nAvregistrera dig: https://snajp.se/avregistrera/" + "a" * 32
+    ny = byt_fot(gammal, fot=FOT)
+    assert "Avregistrera dig" not in ny and ny.endswith(FOT)
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("sprak", "rad"), [("sv", "Vill du inte få fler mejl från oss? Klicka här: "), ("en", "Don't want more emails from us? Click here: ")])
+async def test_lagstadgad_fot_ger_raden_pa_utkastets_sprak(monkeypatch, sprak, rad):
+    from app.agent.leads_tools import lagstadgad_fot
+    from app.config import get_settings
+    from app.storage.memory import MemoryStorage
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "https://snajp.test")
+    storage = MemoryStorage()
+    storage.tenants["t1"] = {"id": "t1", "name": "Bolaget AB", "company_name": "Bolaget AB"}
+    fot = await lagstadgad_fot(storage, "t1", "info@exempel.se", "Hej,\n\nEn rad.", sprak=sprak)
+    sista = fot.splitlines()[-1]
+    assert sista.startswith(rad + "https://snajp.test/a/")
+    kod, _, fraga = sista.rsplit("/a/", 1)[1].partition("?")
+    assert len(kod) == 16
+    assert fraga == ("l=en" if sprak == "en" else "")
+
+
+def test_varje_vag_som_lagger_pa_foten_lamnar_utkastets_sprak():
+    """Köningen (leads_tools) och godkännandet (scheduler._fot_vid_godkannande)
+    bygger foten; båda ska lämna språket, annars får ett engelskt utkast den
+    svenska raden."""
+    from pathlib import Path
+
+    rot = Path(__file__).resolve().parents[2] / "app"
+    verktyg = (rot / "agent" / "leads_tools.py").read_text(encoding="utf-8")
+    # Spår D skickar också prospektets källa (sammanslagningen buddy/samlat).
+    platt_v = " ".join(verktyg.split()).replace("( ", "(")
+    assert "await _med_lagstadgad_fot(outreach, finalized_body, sprak=sprak," in platt_v
+    schemalaggare = (rot / "leads" / "scheduler.py").read_text(encoding="utf-8")
+    # Spår D lämnar också kontaktens källa och bryter anropet på flera rader
+    # (sammanslagningen buddy/samlat): jämför utan radbrytningarna.
+    platt = " ".join(schemalaggare.split()).replace("( ", "(")
+    assert "lagstadgad_fot(storage, tenant_id, svarsadress.mottagare(thread), ny, sprak=sprak_h," in platt
+
+
+def test_engelska_lanken_kanns_igen_av_guarden_foten_och_signaturen():
+    """S5: `?l=en` efter koden. Guarden, foten (har_fot, byt_fot) och signaturens
+    fotmönster känner igen länken som förut, och HTML-delen länkar bara orden."""
+    from app.leads import send_guard, signatur
+
+    rad = f"Don't want more emails from us? Click here: {NY_LANK}?l=en"
+    text = f"Hi\n\n--\nBolaget AB\n{rad}"
+    assert send_guard._OPT_OUT_MONSTER.search(text)
+    assert har_fot(text)
+    assert byt_fot(text, fot=FOT).endswith(FOT) and "?l=en" not in byt_fot(text, fot=FOT)
+    assert signatur._SER_UT_SOM_FOT.search(rad)
+    html = signatur._fot_html(f"--\n{rad}")
+    assert f'href="{NY_LANK}?l=en"' in html and ">Click here</a>" in html
+
+
+# -- Granskningen 2026-12-06, småsakerna i P3 ----------------------------------
+
+
+def test_guarden_kraver_den_publika_adressens_vard_for_den_korta_lanken(monkeypatch):
+    """Regel 2 godtog vilken länk som helst av formen `/a/<16 tecken>`, till exempel
+    en artikel på medium.com. Den korta formen ska stå på `publik_bas_url`:s värd."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "https://snajp.se")
+    kod = "abcdefghijklmnop"
+    framande = f"Hej!\n\nLäs artikeln: https://medium.com/a/{kod}\n\n--\nLivrustning Sverige AB"
+    utfall = _dom(framande, personlig=False)
+    assert (utfall.regel, utfall.orsak) == ("2_avregistrering", "avregistreringslank")
+    egen = f"Hej!\n\n--\nLivrustning Sverige AB, org.nr 556824-9022\nStorgatan 1, 411 38 Göteborg\nKlicka här: https://SNAJP.se/a/{kod}"
+    assert _dom(egen, personlig=False).atgard == SKICKA
+    # Den gamla formen bär ordet och känns igen som förut, på vilken värd den än står.
+    gammal = egen.replace(f"https://SNAJP.se/a/{kod}", "https://web.example/avregistrera/" + "a" * 32)
+    assert _dom(gammal, personlig=False).atgard == SKICKA
+
+
+def test_guarden_utan_publik_adress_godtar_formen(monkeypatch):
+    """Utan inställningen finns ingen värd att jämföra med: formen räcker, som förut
+    (lokalt och i testerna). I drift är adressen alltid satt (lagstadgad_fot kräver den)."""
+    from app.config import get_settings
+    from app.leads import send_guard
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "")
+    assert send_guard.har_avregistreringslank("https://medium.com/a/abcdefghijklmnop")
+
+
+def test_signaturens_fotmonster_ar_skiftlageskansligt_for_koden_som_guarden():
+    from app.leads import send_guard, signatur
+
+    lank = "https://firma.se/a/OmOssOchVaraTjan"  # 16 bokstäver, blandat skiftläge
+    assert not signatur._SER_UT_SOM_FOT.search(lank)
+    assert not send_guard._OPT_OUT_MONSTER.search(lank)
+    assert signatur._SER_UT_SOM_FOT.search("https://firma.se/a/abcdefghijklmnop")

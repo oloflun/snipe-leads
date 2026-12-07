@@ -7,14 +7,28 @@ from .config import get_settings
 
 RESEND = "https://api.resend.com"
 
+class DomanFel(RuntimeError):
+    """Leverantörens nej eller ett nätfel vid ett domänanrop. `status` är
+    leverantörens HTTP-status (None vid nätfel), `ratext` dess svar. Råtexten
+    loggas men når aldrig kunden: API:t svarar med kod och båda språken
+    (granskningen av P2 2026-12-05, fynd 13)."""
+
+    def __init__(self, status: int | None, ratext: str = ""):
+        super().__init__(f"Resend avvisade domänanropet ({status}): {ratext[:300]}")
+        self.status = status
+        self.ratext = ratext
+
 def _headers():
     return {"Authorization": f"Bearer {get_settings().resend_api_key}", "Content-Type": "application/json"}
 
 async def _request(method: str, path: str, **kwargs) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.request(method, RESEND + path, headers=_headers(), **kwargs)
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.request(method, RESEND + path, headers=_headers(), **kwargs)
+    except httpx.HTTPError as e:
+        raise DomanFel(None, type(e).__name__) from e
     if r.status_code >= 400:
-        raise RuntimeError(f"Resend avvisade domänanropet ({r.status_code}): {r.text[:300]}")
+        raise DomanFel(r.status_code, r.text[:300])
     return r.json()
 
 async def get_config(storage, tenant_id: str) -> dict[str, Any] | None:
@@ -52,22 +66,73 @@ async def create_domain(storage, tenant_id: str, *, domain: str, from_local_part
       "from_local_part":from_local_part,"from_name":from_name,"reply_to":reply_to,"status":result.get("status","not_started"),
       "dns_records":result.get("records",[])})
 
+#: Leverantörens besked att en domän inte längre gäller. Bara de tar en
+#: verifierad domän ur bruk.
+_GALLER_INTE = frozenset({"failed", "temporary_failure", "partially_failed", "deleted"})
+#: De statusar leverantören sätter på en domän. Annat (till exempel "updated"
+#: ur händelsetypen när data saknar status) skrivs aldrig.
+_KANDA = frozenset({"not_started", "pending", "verified", "partially_verified"}) | _GALLER_INTE
+
+
+def ny_domanstatus(nuvarande: object, rapporterad: object) -> str | None:
+    """Domänens status efter leverantörens besked, samma regel för Kontrollera
+    och webhooken (andra rättningsrundan av P2 2026-12-06): en verifierad
+    domän behåller sin status, och därmed kundens avsändare, tills leverantören
+    uttryckligen säger att den inte längre gäller (`_GALLER_INTE`); då syns
+    det för kunden som ett fel under Inställningar › Mejl. None när beskedet
+    inte är en status."""
+    rapporterad = str(rapporterad or "").strip()
+    if rapporterad not in _KANDA:
+        return None
+    if nuvarande == "verified" and rapporterad not in _GALLER_INTE:
+        return "verified"
+    return rapporterad
+
+
 async def verify_domain(storage, tenant_id: str) -> dict:
+    """Ber leverantören kontrollera domänen igen och läser sedan domänen hos den.
+
+    En verifierad domän behåller sin status, och därmed kundens avsändare, tills
+    leverantören säger att den inte längre gäller (`failed`, `temporary_failure`).
+    Förut blev den alltid `pending`, och utskicken bytte från kundens domän till
+    Snajp-adressen vid varje Kontrollera (granskningen av P2 2026-12-05, fynd 8).
+    `pending` gäller bara en domän som aldrig varit verifierad. DNS-posterna
+    uppdateras ur svaret, så att ytan visar läget efter kontrollen."""
     cfg=await get_config(storage,tenant_id)
     if not cfg: raise ValueError("Ingen sänddomän är skapad.")
-    await _request("POST",f"/domains/{cfg['resend_domain_id']}/verify")
-    cfg=dict(cfg);cfg["status"]="pending";return await save_config(storage,tenant_id,cfg)
+    domain_id=cfg['resend_domain_id']
+    await _request("POST",f"/domains/{domain_id}/verify")
+    cfg=dict(cfg)
+    try:
+        las=await _request("GET",f"/domains/{domain_id}")
+    except Exception:  # noqa: BLE001 — kontrollen är begärd; läget kommer med webhooken
+        las={}
+    status=str((las or {}).get("status") or "").strip()
+    if isinstance((las or {}).get("records"),list):
+        cfg["dns_records"]=las["records"]
+    if cfg.get("status")=="verified":
+        cfg["status"]=ny_domanstatus("verified",status) or "verified"
+    else:
+        cfg["status"]=status if status and status!="not_started" else "pending"
+    return await save_config(storage,tenant_id,cfg)
 
 async def apply_domain_event(storage, payload: dict) -> bool:
     data=payload.get("data") or {}; domain_id=data.get("id") or data.get("domain_id")
     if not domain_id:return False
     status=data.get("status") or payload.get("type","").removeprefix("domain.")
+    # Samma regel som Kontrollera (ny_domanstatus): pending och not_started
+    # sänker aldrig en verifierad domän, bara ett uttryckligt fel gör det.
+    if ny_domanstatus(None,status) is None:return False
     if hasattr(storage,"pool"):
       async with storage.pool.acquire() as conn:
-       done=await conn.execute("update ss_sending_domains set status=$1,updated_at=now() where resend_domain_id=$2",status,domain_id)
+       # Regeln i själva uppdateringen: en samtidig Kontrollera hinner inte emellan.
+       done=await conn.execute(
+        "update ss_sending_domains set status=case when status = 'verified' and not ($1 = any($3::text[])) "
+        "then status else $1 end,updated_at=now() where resend_domain_id=$2",
+        status,domain_id,sorted(_GALLER_INTE))
       return not done.endswith(" 0")
     for cfg in getattr(storage,"_sending_domains",{}).values():
-      if cfg.get("resend_domain_id")==domain_id: cfg["status"]=status;return True
+      if cfg.get("resend_domain_id")==domain_id: cfg["status"]=ny_domanstatus(cfg.get("status"),status);return True
     return False
 
 def verify_webhook(raw: bytes, headers: dict[str,str]) -> bool:

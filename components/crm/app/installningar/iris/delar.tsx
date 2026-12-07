@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useState } from "react";
 import { Switch } from "@astryxdesign/core/Switch";
 import type { Konfig, Konfigandring } from "@/lib/crm/iris/installningar";
 import { feltext } from "@/lib/crm/iris/installningar";
+import { sparfeltext } from "@/lib/crm/sparfel";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -52,8 +53,8 @@ export function useKortsparning() {
       setUtfall({ text: klart, fel: false });
       return true;
     } catch (orsak) {
-      const f = feltext(orsak);
-      setUtfall({ text: { sv: `Ändringen sparades inte: ${f.sv}`, en: `The change was not saved: ${f.en}` }, fel: true });
+      // Ett fel som kortet redan satt vid sitt fält (`VisatVidFalt`) upprepas inte här.
+      setUtfall({ text: sparfeltext(orsak, feltext), fel: true });
       return false;
     } finally {
       setSparar(false);

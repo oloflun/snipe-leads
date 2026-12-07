@@ -638,7 +638,13 @@ class Valt:
 
 
 async def for_trad(
-    storage, tenant_id: str, thread: dict[str, Any], produkt: str | None = None
+    storage,
+    tenant_id: str,
+    thread: dict[str, Any],
+    produkt: str | None = None,
+    *,
+    tvinga: str | None = None,
+    spara: bool = True,
 ) -> Valt | None:
     """Erbjudandet för trådens nästa utkast, eller None (dagens beteende).
 
@@ -647,19 +653,27 @@ async def for_trad(
     följer med är just den produktens. Sparar valet (offers-rad + outreach_threads.offer_id). Går sparandet fel
     skrivs utkastet utan erbjudande: ett mejl med ett erbjudande som inte
     räknas hade gjort mätningen tyst fel, och mätningen är skälet till att
-    erbjudandet väljs här."""
+    erbjudandet väljs här.
+
+    `tvinga` (planen P6, app/leads/upplagg.py): armen i produktens test bär ett
+    eget erbjudande, och det går före viktningen när det har villkor för
+    produkten. `spara=False` är provutkastet (Visa exempel): inget skrivs."""
     if not thread.get("id"):
         return None
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     val = normalisera(installningar.get("erbjudanden"))
-    nyckel = tilldela(tenant_id, str(thread.get("prospect_id") or thread["id"]), valbara(val, produkt))
+    if tvinga and tvinga in armar(val) and villkor_for(val["villkor"].get(tvinga), produkt):
+        nyckel = tvinga
+    else:
+        nyckel = tilldela(tenant_id, str(thread.get("prospect_id") or thread["id"]), valbara(val, produkt))
     if not nyckel:
         return None
-    try:
-        await storage.tilldela_erbjudande(tenant_id, thread["id"], nyckel=nyckel)
-    except Exception:  # noqa: BLE001 — se docstringen
-        logger.exception("Kunde inte spara erbjudandet för tråd %s; utkastet skrivs utan.", thread["id"])
-        return None
+    if spara:
+        try:
+            await storage.tilldela_erbjudande(tenant_id, thread["id"], nyckel=nyckel)
+        except Exception:  # noqa: BLE001 — se docstringen
+            logger.exception("Kunde inte spara erbjudandet för tråd %s; utkastet skrivs utan.", thread["id"])
+            return None
     return Valt(
         nyckel=nyckel,
         villkor=villkor_for(val["villkor"][nyckel], produkt),
@@ -756,7 +770,7 @@ def bara_demolank(resultat: dict[str, Any]) -> dict[str, Any]:
 
 
 #: Strukturernas namn i mätningen (app/leads/utkaststruktur.py).
-STRUKTURNAMN = {"a": "A", "b": "B"}
+STRUKTURNAMN = {"a": "A", "b": "B", "eget": "Eget"}
 
 
 def sammanstall(
@@ -774,7 +788,13 @@ def sammanstall(
     ]
     ledare, p = _ledare(utfall)
     per_struktur = {str(r.get("nyckel")): r for r in strukturrader or []}
-    strukturer = [_arm(k, namn, None, per_struktur.get(k) or {}) for k, namn in STRUKTURNAMN.items()]
+    # Egna upplägg (planen P6) står som en rad först när ett sådant mejl finns:
+    # en kund som bara kör A och B ser samma två rader som förut.
+    strukturer = [
+        _arm(k, namn, None, per_struktur.get(k) or {})
+        for k, namn in STRUKTURNAMN.items()
+        if k != "eget" or k in per_struktur
+    ]
     struktur_ledare, struktur_p = _ledare(strukturer)
     return {
         "armar": utfall,

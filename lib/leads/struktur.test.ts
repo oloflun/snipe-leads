@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arStrukturB } from "./struktur.ts";
+import * as struktur from "./struktur.ts";
+
+const { arStrukturB } = struktur;
 
 test("ett B-mejl känns igen, med och utan hälsning och hälsningsfras", () => {
   assert.equal(
@@ -37,4 +39,12 @@ test("signaturens namnrad räknas inte in i brödtexten", () => {
     true
   );
   assert.equal(arStrukturB("Hej Karin,\n\nVi hör av oss nästa vecka.\n\nVänliga hälsningar,\nAnna, Hjärtsäker AB"), false);
+});
+
+// Granskningen av P6 (M2): valet vid Skapa utkast och Skriv om minns inte mellan
+// sessioner. Ett minnet A gick före produktens test för varje följande lead.
+test("upplaggsvalet börjar alltid på produktens upplägg och minns ingenting", () => {
+  assert.equal(struktur.STANDARDVAL, "produkt");
+  assert.equal("lasUpplaggsval" in struktur, false);
+  assert.equal("sparaUpplaggsval" in struktur, false);
 });

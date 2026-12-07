@@ -60,7 +60,7 @@ test("menyn och paletten: varje Leads-post kräver Leads och varje Support-post 
   const palett = las("components/crm/app/Kommandopalett.tsx");
   assert.match(palett, /const harLeads = poster\.some\(\(p\) => p\.nyckel === "leads\/alla"\);/);
   assert.match(palett, /const harKorningar = poster\.some\(\(p\) => p\.nyckel === "leads\/korningar"\);/);
-  assert.match(palett, /synligaSektioner\(\{ products, addons, isPlatformAdmin, vy \}\)/);
+  assert.match(palett, /synligaSektioner\(\{ products, addons, isPlatformAdmin, vy(, roll)? \}\)/);
 });
 
 test("notiserna och det som pågår: bara för arbetsytans produkter", () => {
@@ -89,7 +89,9 @@ test("översikten: varje hämtning, kort och genväg för en produkt grindas på
   // Nyckeltalen och korten för produkten.
   assert.match(kod, /if \(harLeads\) \{\n\s+kort\.push\(/);
   assert.match(kod, /if \(harSupport\) \{\n\s+const s = support\.data;\n\s+kort\.push\(/);
-  assert.match(kod, /<KomIgangKort bas=\{bas\} leads=\{harLeads\} support=\{harSupport\} \/>/);
+  assert.match(kod, /<KomIgangKort bas=\{bas\} leads=\{harLeads\} support=\{harSupport\}[^>]*\/>/);
+  // Utskicksberedskapen (P1) är Leads: den hämtas bara med Leads, och aldrig i demon.
+  assert.match(kod, /useBeredskap\(null, harLeads && !demo\)/);
   // Väntar på dig visar bara köerna för produkterna.
   assert.match(kod, /koerFor\(products\)/);
   for (const ko of koerFor(["leads"])) assert.equal(INKORGSSTATUS[ko], undefined, `${ko} är en supportkö`);
@@ -174,7 +176,14 @@ test("erbjudandet: dagens innehåll och åtgärder, inga påhittade tal och aldr
 test("inställningarna: inga sektioner för den andra produkten, i menyn eller på adressen", () => {
   const support = INSTALLNINGSSEKTIONER.filter((s) => s.produkt === "support");
   const leads = INSTALLNINGSSEKTIONER.filter((s) => s.produkt === "leads");
-  assert.ok(support.length >= 4 && leads.length >= 1);
+  // Inkorgarna står sedan P2 på sidan Mejl, som syns för den som har Leads ELLER Support.
+  assert.ok(support.length >= 3 && leads.length >= 1);
+  const mejl = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === "mejl");
+  assert.ok(mejl && !mejl.produkt);
+  for (const produkter of [BARA_LEADS, BARA_SUPPORT]) {
+    assert.equal(sektionTillaten(mejl, produkter), true);
+    assert.ok(synligaSektioner(produkter).includes(mejl));
+  }
   for (const s of support) {
     assert.equal(sektionTillaten(s, BARA_LEADS), false, s.nyckel);
     assert.ok(!synligaSektioner(BARA_LEADS).includes(s), s.nyckel);
@@ -188,7 +197,7 @@ test("inställningarna: inga sektioner för den andra produkten, i menyn eller p
   // Vad ni säljer (båda produkterna) nämner Iris inställningar bara för den som har Leads.
   assert.match(las("components/crm/app/installningar/VadNiSaljerSektion.tsx"), /const fot = products\.includes\("leads"\)\n/);
   // Sidan på servern: samma grind, 404.
-  assert.match(las("app/(app)/dashboard/installningar/[[...sektion]]/page.tsx"), /if \(sektion\.produkt && !state\.products\.includes\(sektion\.produkt\)\) notFound\(\);/);
+  assert.match(las("app/(app)/dashboard/installningar/[[...sektion]]/page.tsx"), /if \(!harSektionensProdukt\(sektion, state\.products\)\) notFound\(\);/);
 });
 
 test("Att göra står i menyn direkt under Översikt, utan räknare, och räknaren hämtar inget", () => {

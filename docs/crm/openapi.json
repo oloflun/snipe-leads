@@ -6948,7 +6948,7 @@
           "Snajp CRM"
         ],
         "summary": "Is a contact blocked anywhere in Snajp?",
-        "description": "Reads every source together: the suppression list (including domain\nand `all` blocks), records marked do-not-contact (every private person\nis), unsubscribed addresses (email only) and leads that asked not to be\ncontacted, matched on email, organisation number or phone number.\n`sources` says which ones blocked: `suppression_list`,\n`record`, `unsubscribed`, `lead`. Nothing about the contact is returned.",
+        "description": "Reads every source together: the suppression list (including domain\nand `all` blocks; a blocked domain also blocks its subdomains, written\nas punycode or not, the same rule the send guard uses), records marked do-not-contact (every private person\nis), unsubscribed addresses (email only) and leads that asked not to be\ncontacted, matched on email, organisation number or phone number.\n`sources` says which ones blocked: `suppression_list`,\n`record`, `unsubscribed`, `lead`. Nothing about the contact is returned.",
         "operationId": "kontrollera_api_crm_v1_suppressions_check_post",
         "parameters": [
           {

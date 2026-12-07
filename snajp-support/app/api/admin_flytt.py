@@ -59,6 +59,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import uuid
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -137,7 +138,36 @@ _PROSPEKTFALT = (
     "contact_form_url", "contact_phone", "niva", "score_total", "score_breakdown",
     "motivering", "icp_fit", "qualified", "disqualifiers", "lagesbeskrivning", "signaler",
     "status", "webbrevision", "profil_version", "jev",
+    # Kontaktens källa (migration 203, P12): foten byggs om vid godkännandet i
+    # main ur den, så den följer leadet (granskningen 2026-12-06, K1).
+    "kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url",
+    # Händelserna och hämtningens utfall (migration 204, P9): sparas med bedömningen.
+    "handelser", "handelser_utfall",
+    # Produkten (195), den ansvariga (196) och efterkontrollens spår (190): utan
+    # produkten ser en säljare med produktinsyn inte leadet i main, och spåret och
+    # kontrollens tid hade nollats (granskningen av samlat, S4).
+    "produkt_id", "ansvarig_anvandare", "kontaktspar", "efterkontroll_at",
 )
+
+#: Fälten som sätts med update_prospect efter create_prospect (de är inga
+#: profilfält), och som kräver migration 203 i main.
+_KONTAKTKALLFALT = ("kontakt_kalla", "kontakt_hamtad_at", "kontakt_profil_url")
+#: Fälten som sätts efter create_prospect med var sin metod, och migrationen som
+#: ger kolumnen i main. Bär ett lead i paketet fältet och main saknar kolumnen
+#: vägrar importen med 409 (som K1): leadet hade annars landat utan det.
+_SENARE_FALT: dict[str, str] = {
+    **{f: "203" for f in _KONTAKTKALLFALT},
+    "produkt_id": "195",
+    "ansvarig_anvandare": "196",
+    "kontaktspar": "190",
+    "efterkontroll_at": "190",
+}
+#: Kolumner i prospects från migration 184 och senare som med flit inte flyttas,
+#: med skälet. tests/api/test_admin_flytt.py jämför migrationerna med
+#: _PROSPEKTFALT och den här listan, så en ny kolumn inte glöms.
+EJ_FLYTTADE_PROSPEKTKOLUMNER: dict[str, str] = {}
+#: Fälten som inte går i create_prospects profil.
+_EJ_PROFIL = ("company_name", "contact_name", "contact_email", "origin", "handelser", "handelser_utfall", *_SENARE_FALT)
 
 
 #: Listradens fält i en flytt. Samma kund i båda miljöerna, så
@@ -151,6 +181,21 @@ _LISTRADSFALT = (
     "avtalsslut", "extra",
 )
 _LISTFALT = ("titel", "icp", "antal", "kalla", "kontaktfilter", "status", "is_test", "importinfo")
+
+#: En skyddad lista (P10, migration 200) flyttas inte: den bär inga rader, bara
+#: summor räknade med developments salt, och hade blivit en tom läsbar lista i
+#: main utan kundens spärr (granskningen 2026-12-06, 3d). Den laddas upp på nytt.
+SKYDDAD_LISTA = {
+    "code": "skyddad_lista",
+    "meddelande": (
+        "En skyddad lista flyttas inte till main. Den bär bara kontrollsummor räknade med "
+        "testmiljöns nyckel, och de går inte att läsa i main. Ladda upp listan på nytt i main."
+    ),
+    "message": (
+        "A protected list is not moved to main. It only holds checksums calculated with the test "
+        "environment's key, and they cannot be read in main. Upload the list again in main."
+    ),
+}
 
 
 def _skarp_origin(origin: Any) -> str:
@@ -221,6 +266,8 @@ async def _bygg_paket(storage, tenant: dict[str, Any], typ: str, ids: list[str])
             lista = await storage.get_lead_list(tenant_id, lid)
             if not lista:
                 raise HTTPException(status_code=404, detail=f"Listan {lid} finns inte.")
+            if lista.get("skyddad"):
+                raise HTTPException(status_code=409, detail=SKYDDAD_LISTA)
             rader = await storage.list_lead_list_items(tenant_id, lid)
             poster.append({
                 "ref_id": lid,
@@ -421,6 +468,21 @@ async def flytt_importera(
     tenant_id = str(paket.get("tenant_id") or "")
     if not tenant_id or not await storage.get_tenant(tenant_id):
         raise HTTPException(status_code=404, detail="Kunden finns inte i den här miljön.")
+    saknade = sorted({
+        _SENARE_FALT[f] for f in _burna_senare_falt(paket) if not await storage.har_prospektkolumn(f)
+    })
+    if saknade:
+        # Utan kolumnerna landade leadet utan källa, och foten byttes vid
+        # godkännandet till fel källa (granskningen 2026-12-06, K1). Samma för
+        # produkten, den ansvariga och efterkontrollens spår (granskningen av samlat, S4).
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Main saknar migration {', '.join(saknade)}. Kör den innan leads med "
+                "de fälten flyttas (203: kontaktens källa, 195: produkten, 196: den "
+                "ansvariga, 190: efterkontrollen)."
+            ),
+        )
     fran = str(paket.get("fran") or "development")
     rader: list[dict[str, Any]] = []
     for post in paket.get("poster") or []:
@@ -521,6 +583,92 @@ async def _importera_utkast(storage, tenant_id: str, prospect_id: str, utkast: A
     return True
 
 
+async def _bedomningen(storage, p: dict[str, Any]) -> dict[str, Any]:
+    """Bedömningens fält ur paketet. Händelserna och hämtningens utfall (migration 204)
+    tas bara med när main har kolumnerna; utan dem hade hela leadet fallit. Då följer de
+    inte med: researchen körs inte om i main, så leadet står där som "inte hämtat" tills
+    det researchas igen. Kolumnprovet minns svaret (har_prospektkolumn)."""
+    bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+    for falt in ("handelser", "handelser_utfall"):
+        if falt in bedomning and not await storage.har_prospektkolumn(falt):
+            del bedomning[falt]
+    return bedomning
+
+
+def _burna_senare_falt(paket: dict[str, Any]) -> set[str]:
+    """De fält ur _SENARE_FALT som något lead i paketet bär ett värde i."""
+    return {
+        f
+        for p in _paketets_prospekt(paket)
+        for f in _SENARE_FALT
+        if p.get(f) not in (None, "", {}, [])
+    }
+
+
+def _paketets_prospekt(paket: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(
+        p
+        for post in paket.get("poster") or []
+        if isinstance(post, dict)
+        for p in post.get("prospekt") or []
+        if isinstance(p, dict)
+    )
+
+
+async def _satt_kontaktens_kalla(storage, tenant_id: str, prospect_id: str, p: dict[str, Any]) -> None:
+    """Kontaktens källa, tid och profil på det flyttade leadet (K1). Tiden kommer
+    som ISO-sträng i paketet och lagras som timestamptz."""
+    if not p.get("kontakt_kalla"):
+        return
+    hamtad = p.get("kontakt_hamtad_at")
+    if isinstance(hamtad, str):
+        try:
+            hamtad = datetime.fromisoformat(hamtad)
+        except ValueError:
+            hamtad = None
+    await storage.update_prospect(
+        tenant_id, prospect_id,
+        kontakt_kalla=str(p["kontakt_kalla"]),
+        kontakt_hamtad_at=hamtad,
+        kontakt_profil_url=p.get("kontakt_profil_url") or None,
+    )
+
+
+def _tid(varde: Any) -> datetime | None:
+    if isinstance(varde, str):
+        try:
+            return datetime.fromisoformat(varde)
+        except ValueError:
+            return None
+    return varde if isinstance(varde, datetime) else None
+
+
+async def _satt_senare_falt(storage, tenant_id: str, prospect_id: str, p: dict[str, Any]) -> None:
+    """Fälten som inte går i create_prospect (_SENARE_FALT), var och en med sin
+    metod (granskningen av samlat, S4). Produkten följer bara med när den finns hos
+    kunden i main, och den ansvariga bara när hen är medlem där: ett id från
+    development pekar annars på ingenting. Efterkontrollens tid följer spåret."""
+    await _satt_kontaktens_kalla(storage, tenant_id, prospect_id, p)
+    produkt = str(p.get("produkt_id") or "")
+    if produkt and _ar_uuid(produkt) and await storage.hamta_produkt(tenant_id, produkt):
+        await storage.satt_prospekt_produkt(tenant_id, prospect_id, produkt)
+    ansvarig = str(p.get("ansvarig_anvandare") or "")
+    if ansvarig and _ar_uuid(ansvarig) and await storage.ar_medlem(tenant_id, ansvarig):
+        await storage.satt_ansvarig(tenant_id, prospect_id, ansvarig)
+    if isinstance(p.get("kontaktspar"), dict):
+        await storage.spara_kontaktspar(
+            tenant_id, prospect_id=prospect_id, spar=p["kontaktspar"], kontrollerad=_tid(p.get("efterkontroll_at"))
+        )
+
+
+def _ar_uuid(varde: str) -> bool:
+    try:
+        uuid.UUID(varde)
+    except ValueError:
+        return False
+    return True
+
+
 async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fran: str) -> dict[str, Any]:
     """Ett markerat lead ur leadsvyn. Samma dedupnyckel som körningsimporten:
     bolagsnamnet — finns bolaget redan hos kunden i main är det flyttat, men
@@ -538,11 +686,7 @@ async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fra
         if await _importera_utkast(storage, tenant_id, str(fanns["id"]), post.get("utkast"), fran):
             return {"ref_id": post.get("ref_id"), "resultat": "kompletterad", "id": fanns["id"], "utkast": 1}
         return {"ref_id": post.get("ref_id"), "resultat": "redan_flyttad"}
-    profil = {
-        f: p[f]
-        for f in _PROSPEKTFALT
-        if f not in ("company_name", "contact_name", "contact_email", "origin") and p.get(f) is not None
-    }
+    profil = {f: p[f] for f in _PROSPEKTFALT if f not in _EJ_PROFIL and p.get(f) is not None}
     profil["importerad_fran"] = fran
     skapad = await storage.create_prospect(
         tenant_id, company_name=namn, contact_name=p.get("contact_name"),
@@ -552,9 +696,10 @@ async def _importera_prospekt(storage, tenant_id: str, post: dict[str, Any], fra
     )
     # Bedömningen följer med, som i körningsflytten nedan: create_prospect tar
     # bara grundfälten, och leadet hade annars landat i main obedömt.
-    bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+    bedomning = await _bedomningen(storage, p)
     if bedomning:
         await storage.spara_bedomning(tenant_id, skapad["id"], bedomning=bedomning)
+    await _satt_senare_falt(storage, tenant_id, str(skapad["id"]), p)
     await _importera_utkast(storage, tenant_id, str(skapad["id"]), post.get("utkast"), fran)
     return {"ref_id": post.get("ref_id"), "resultat": "importerad", "id": skapad["id"]}
 
@@ -582,7 +727,7 @@ async def _importera_korning(storage, tenant_id: str, post: dict[str, Any], fran
             continue
         rad = befintliga.get(namn.casefold())
         if rad is None:
-            profil = {f: p[f] for f in _PROSPEKTFALT if f not in ("company_name", "contact_name", "contact_email", "origin") and p.get(f) is not None}
+            profil = {f: p[f] for f in _PROSPEKTFALT if f not in _EJ_PROFIL and p.get(f) is not None}
             profil["importerad_fran"] = fran
             rad = await storage.create_prospect(
                 tenant_id, company_name=namn, contact_name=p.get("contact_name"),
@@ -593,9 +738,10 @@ async def _importera_korning(storage, tenant_id: str, post: dict[str, Any], fran
             # Bedömningen följer med (2026-10-05): create_prospect tar bara
             # grundfälten, så nivå, poäng, motivering, kriterier, lägesbeskrivning
             # och webbrevisionen föll bort och leadet landade i main obedömt.
-            bedomning = {f: p[f] for f in BEDOMNINGSFALT if p.get(f) is not None}
+            bedomning = await _bedomningen(storage, p)
             if bedomning:
                 await storage.spara_bedomning(tenant_id, rad["id"], bedomning=bedomning)
+            await _satt_senare_falt(storage, tenant_id, str(rad["id"]), p)
             befintliga[namn.casefold()] = rad
             nya += 1
         if await _importera_utkast(storage, tenant_id, str(rad["id"]), p.get("utkast"), fran):
@@ -619,6 +765,8 @@ async def _importera_lista(storage, tenant_id: str, post: dict[str, Any], fran: 
     """En leadslista med sina rader. Importeras skarp (is_test = false), se
     modulens docstring. Finns en lista med samma titel hos kunden är den flyttad."""
     lista = post.get("lista") or {}
+    if lista.get("skyddad"):
+        return {"ref_id": post.get("ref_id"), "resultat": "fel", "fel": SKYDDAD_LISTA["meddelande"]}
     titel = str(lista.get("titel") or "").strip()
     if not titel:
         return {"ref_id": post.get("ref_id"), "resultat": "fel", "fel": "Listan saknar titel."}
@@ -629,7 +777,7 @@ async def _importera_lista(storage, tenant_id: str, post: dict[str, Any], fran: 
     rader: list[dict[str, Any]] = []
     upptagna_bort = 0
     for rad in post.get("rader") or []:
-        if upptagna.upptagen(sedda, rad.get("company_name"), rad.get("orgnr")):
+        if upptagna.upptagen_rad(sedda, rad):
             upptagna_bort += 1
             continue
         sedda |= upptagna.bolagsnycklar([rad])

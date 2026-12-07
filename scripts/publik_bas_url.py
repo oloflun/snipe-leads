@@ -49,6 +49,22 @@ TJANST = "api"
 PROVVAG = "/avregistrera/" + "0" * 32
 
 
+def origin_fel(bas_url: str) -> str | None:
+    """Skälet när adressen inte är en ren https-origin, annars None.
+
+    Regel 2 (send_guard.har_avregistreringslank) godtar bara `<adressen>/a/<kod>`, och
+    List-Unsubscribe byggs av samma adress: en sökväg (`https://x.se/app`) hade
+    stoppat varje kallmejl (granskningen 2026-12-06)."""
+    from urllib.parse import urlsplit
+
+    delar = urlsplit(bas_url.strip())
+    if delar.scheme != "https" or not delar.netloc:
+        return "adressen ska vara https://<värd>."
+    if delar.path not in ("", "/") or delar.query or delar.fragment:
+        return "adressen ska vara en ren origin, utan sökväg, fråga eller ankare (t.ex. https://www.snajp.se)."
+    return None
+
+
 def svarar(bas_url: str) -> tuple[bool, str]:
     """(ok, besked): bär adressen webbappens avregistreringssida?"""
     url = bas_url.rstrip("/") + PROVVAG
@@ -75,6 +91,8 @@ def main() -> int:
     for namn in ([args.env] if args.env else list(ENVIRONMENTS)):
         nu = service_vars(tjanst["id"], miljoer[namn]).get(VARIABEL, "")
         print(f"{namn}: {VARIABEL}={nu!r}")
+        if nu and origin_fel(nu):
+            print(f"  VARNING: {origin_fel(nu)} Regel 2 stoppar då varje kallmejl.")
 
     if not args.satt:
         return 0
@@ -82,8 +100,9 @@ def main() -> int:
         print("AVBRYTER: --satt kräver --env.")
         return 2
     ny = args.satt.rstrip("/")
-    if not ny.startswith("https://"):
-        print("AVBRYTER: adressen ska börja med https://.")
+    fel = origin_fel(ny)
+    if fel:
+        print(f"AVBRYTER: {fel}")
         return 2
     ok, besked = svarar(ny)
     print(besked)

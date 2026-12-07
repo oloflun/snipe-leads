@@ -240,6 +240,9 @@ async def test_varje_kunddatafalt_gar_att_skriva(client: TestClient):
         falt: ("2026-01-01" if falt in ("kund_sedan", "avtal_signerat") else f"varde-{falt}")
         for falt in KUNDDATA_FALT
     }
+    # Policylänken ska vara en webbadress (leads/kunduppgifter.py); ett påhittat
+    # ord nekas sedan 2026-12-05 i stället för att stoppas av spärren senare.
+    varden["policy_url"] = "https://exempelbolaget.test/integritetspolicy"
     svar = client.put(VAG, headers=_master(), json=varden)
     assert svar.status_code == 200, svar.text
     saknade = sorted(set(KUNDDATA_FALT) - set(svar.json()["sparat"]))

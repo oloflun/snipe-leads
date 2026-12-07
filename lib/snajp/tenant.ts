@@ -3,6 +3,10 @@ import { sqlAsUser } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { getTenant } from "@/lib/tenants";
 import { DEMO_TENANT_SLUG, aktivVy } from "@/lib/vy";
+import { rollUr } from "@/lib/auth/roller";
+import { AGARENS_OMFANG, insynUr, type Omfang } from "@/lib/snajp/omfangsrubriker";
+import { SUPPORTATKOMST_SAKNAS } from "@/lib/snajp/supportatkomst";
+import { kundbesokFarOppnas } from "@/lib/snajp/supportatkomstDb";
 
 /**
  * Vem svaret gäller: en opak hash av användaren, vyn och tenantens slug.
@@ -110,7 +114,12 @@ export type SnajpTenantKod =
   /** Kopplad, men nyckeln saknas i miljön. Ett driftfel, inte ett kundläge. */
   | "nyckel_saknas"
   /** Ingen session. */
-  | "ej_inloggad";
+  | "ej_inloggad"
+  /**
+   * Kundbesök hos en kund som inte har tillåtit supportåtkomst (planen P10,
+   * migration 201). Bara med flaggan SUPPORTATKOMST_KRAVS på.
+   */
+  | "supportatkomst_saknas";
 
 export class SnajpTenantError extends Error {
   constructor(
@@ -130,6 +139,7 @@ export class SnajpTenantError extends Error {
    */
   get kundbesked(): string {
     if (this.kod === "ej_inloggad") return this.message;
+    if (this.kod === "supportatkomst_saknas") return SUPPORTATKOMST_SAKNAS.sv;
     if (this.kod === "ej_aktiverad") {
       return "Arbetsytan håller på att läggas upp. Det brukar ta någon minut. Ladda om sidan om en stund.";
     }
@@ -170,7 +180,65 @@ export type SnajpTenant = {
    * en viewer får läsa varje tenant-scopad yta men aldrig skriva.
    */
   roll: string;
+  /**
+   * Rolltabellens roll och insynen (planen P11). Går till backenden genom
+   * `omfangsrubriker` (lib/snajp/omfangsrubriker.ts), som tvingar dem.
+   * Kundbesöket och demovyn får ägarens omfång.
+   */
+  omfang: Omfang;
 };
+
+/**
+ * Säljarens och läsarens insyn ur `medlemsinsyn` (migration 196), på
+ * användarens id: en bytt inloggningsmejl (185) tappar inte insynen
+ * (granskningen av samlingsgrenen, S3). Radnivåskyddet släpper bara igenom
+ * den egna raden. Saknas raden eller tabellen (migrationen inte körd) är
+ * insynen ingenting, aldrig allt (granskningen S1): ägaren eller en admin
+ * väljer insyn under Team. Ett annat fel kastar: hellre ett fel som syns än
+ * en gissad insyn.
+ */
+async function lasInsyn(userId: string, workspaceId: string): Promise<Omfang["insyn"]> {
+  return medInsyncache(`${userId}:${workspaceId}`, async () => {
+    try {
+      const rader = await sqlAsUser<{ produkter: string[] | null; bara_tilldelade: boolean; far_kora_iris: boolean }>(
+        userId,
+        `select produkter::text[] as produkter, bara_tilldelade, far_kora_iris
+           from public.medlemsinsyn where workspace_id = $1 and anvandare = $2`,
+        [workspaceId, userId]
+      );
+      return insynUr(rader[0]);
+    } catch (fel) {
+      if ((fel as { code?: string }).code === "42P01") return insynUr(null);
+      throw fel;
+    }
+  });
+}
+
+/**
+ * Den inloggades insyn i den egna arbetsytan, för gränssnittet (menyn och
+ * knapparna, `DashboardState.insyn`). Samma läsning och cache som proxyn.
+ */
+export async function egenInsyn(userId: string, workspaceId: string): Promise<Omfang["insyn"]> {
+  return lasInsyn(userId, workspaceId);
+}
+
+/** Insynen i processens minne i 30 sekunder; Team-sektionen tömmer den vid en ändring. */
+const INSYN_TTL_MS = 30_000;
+const insyncache = new Map<string, { insyn: Omfang["insyn"]; giltigTill: number }>();
+
+async function medInsyncache(id: string, hamta: () => Promise<Omfang["insyn"]>): Promise<Omfang["insyn"]> {
+  const traff = insyncache.get(id);
+  if (traff && traff.giltigTill > Date.now()) return traff.insyn;
+  const insyn = await hamta();
+  if (insyncache.size > 5000) insyncache.clear();
+  insyncache.set(id, { insyn, giltigTill: Date.now() + INSYN_TTL_MS });
+  return insyn;
+}
+
+/** Glöm cachad insyn, efter att Team-sektionen ändrat en medlems roll eller insyn. */
+export function glomInsyn(): void {
+  insyncache.clear();
+}
 
 export async function requireSnajpTenant(): Promise<SnajpTenant> {
   const context = await getWorkspaceContext();
@@ -179,7 +247,14 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
   }
 
   const { workspace, user } = context;
-  const roll = context.profile.role ?? "member";
+  // En saknad roll är en läsare (granskningen S9), som i backenden (app/omfang.py).
+  const roll = context.profile.role ?? "viewer";
+  const tabellroll = rollUr(roll);
+  // Ägare och admin ser allt; säljarens och läsarens insyn läses bara när den behövs.
+  const egetOmfang = async (): Promise<Omfang> => ({
+    roll: tabellroll,
+    insyn: tabellroll === "saljare" || tabellroll === "lasare" ? await lasInsyn(user.id, workspace.id) : null
+  });
 
   /**
    * Demovyn — plattformsadmin, och ENBART plattformsadmin, mot demokontot.
@@ -229,6 +304,22 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
     const tenant = getTenant(lage.slug);
 
     /**
+     * Supportåtkomsten (planen P10, migration 201): med flaggan
+     * SUPPORTATKOMST_KRAVS på öppnas kundens arbetsyta bara när kunden själv
+     * har tillåtit åtkomst och tiden inte gått ut. Frågan ställs vid varje
+     * anrop, före nyckeln, så att en åtkomst som stängs eller går ut mitt i
+     * ett besök stänger besöket. Flaggan av: ingen fråga (DEPLOY.md,
+     * Isoleringens flaggor). Demokontot berörs inte.
+     */
+    if (!(await kundbesokFarOppnas(user.id, lage.slug))) {
+      throw new SnajpTenantError(
+        403,
+        `Kundbesök hos "${lage.slug}" nekat: kunden har inte tillåtit supportåtkomst.`,
+        "supportatkomst_saknas"
+      );
+    }
+
+    /**
      * Demokontot först.
      *
      * `nordlys-handel` är en backend-tenant utan arbetsyta: den har varken en
@@ -246,7 +337,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
           userId: user.id,
           isDemo: false,
           impersonerar: true,
-          roll
+          roll,
+          omfang: AGARENS_OMFANG
         };
       }
     }
@@ -295,7 +387,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
       // trafik som granskas, och en strypt körning svarar på fel fråga.
       isDemo: false,
       impersonerar: true,
-      roll
+      roll,
+      omfang: AGARENS_OMFANG
     };
   }
 
@@ -315,7 +408,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
       // Se lib/data/dashboard.ts: demovyn ska köra skarpt, inte med sänkt tak.
       isDemo: false,
       impersonerar: false,
-      roll
+      roll,
+      omfang: AGARENS_OMFANG
     };
   }
 
@@ -354,7 +448,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
         userId: user.id,
         isDemo: workspace.is_demo,
         impersonerar: false,
-        roll
+        roll,
+        omfang: await egetOmfang()
       };
     }
 
@@ -434,6 +529,7 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
     userId: user.id,
     isDemo: workspace.is_demo,
     impersonerar: false,
-    roll
+    roll,
+    omfang: await egetOmfang()
   };
 }

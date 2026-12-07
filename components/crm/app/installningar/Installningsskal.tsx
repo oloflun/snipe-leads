@@ -51,19 +51,20 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   // `/dashboard/installningar/plattformen/tvasteg` ger `plattformen/tvasteg`; utan sektion öppnar sidan Företaget.
   const prefix = `${bas}/installningar`;
   const aktiv = angiven ?? ((vag.startsWith(`${prefix}/`) ? vag.slice(prefix.length + 1).replace(/\/+$/, "") : "") || FORSTA_SEKTION);
-  const { products, addons, isPlatformAdmin, vy, signedIn, userEmail } = useDashboard();
+  const { products, addons, isPlatformAdmin, vy, signedIn, userEmail, roll } = useDashboard();
   const { loggaUt } = useSkaletsAtgarder();
   // Starta provperioden står bara i menyn för en testkund (steg 7 C), ur skalets enda läsning av läget.
   const testkund = useTestlage().testlage?.testkund === true;
   // Byggda sektioner, och de som ännu bara finns i arbetsytan som länk dit (steg 6.1).
   const grupper = useMemo(() => {
-    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund });
+    const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund, roll });
     // Den publika demon (/demo) visar bara det som går att öppna där: en sektion som ännu bara finns i
     // arbetsytan leder till den riktiga appen, och i demon hade posten stått som en död knapp.
     if (!arPublikDemo(bas)) return alla;
     return alla.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
   }, [products, addons, isPlatformAdmin, vy, testkund, bas]);
   const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
+  const kommerSnart = text({ sv: "Kommer snart", en: "Coming soon" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
   const menynamn = text({ sv: "Inställningar", en: "Settings" });
   const utloggning = (
@@ -81,7 +82,7 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
   const byt = (nyckel: string) => {
     if (nyckel === aktiv) return;
     const vald = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === nyckel);
-    if (!vald) return;
+    if (!vald || vald.kommerSnart) return;
     const mal = menyvag(bas, vald);
     if (!mal) return;
     lamnaSidan(mal, () => router.push(mal));
@@ -99,7 +100,16 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               header={<span className="crm-installningsgrupp">{text(g.namn)}</span>}
             >
               {g.sektioner.map((s) =>
-                s.byggd ? (
+                s.kommerSnart ? (
+                  // Vilande: namnet med "Kommer snart" i dämpad text och ingen länk, som Kvitton i sidofältet.
+                  <ListItem
+                    key={s.nyckel}
+                    label={text(s.namn)}
+                    isDisabled
+                    startContent={<Icon icon={s.ikon} size="sm" color="secondary" />}
+                    endContent={<span className="crm-navsnart">{kommerSnart}</span>}
+                  />
+                ) : s.byggd ? (
                   <ListItem
                     key={s.nyckel}
                     label={text(s.namn)}
@@ -142,7 +152,10 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               options={grupper.map((g) => ({
                 type: "section" as const,
                 title: text(g.namn),
-                options: g.sektioner.map((s) => ({ value: s.nyckel, label: s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})` }))
+                options: g.sektioner.map((s) => ({
+                  value: s.nyckel,
+                  label: s.kommerSnart ? `${text(s.namn)} (${kommerSnart})` : s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})`
+                }))
               }))}
             />
           </div>

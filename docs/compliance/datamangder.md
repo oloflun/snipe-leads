@@ -189,6 +189,7 @@ Registrerade: i regel inga; kunskapsbas och kontextdokument kan nämna kundens a
 | `ss_channel_connections` | Kanalkoppling, krypterade hemligheter | LIUR, kund | – (126) | Nej | Så länge kopplingen är aktiv |
 | `ss_integrations` | Integration, krypterade hemligheter | LIUR, kund | – (126) | Nej | Så länge integrationen är aktiv |
 | `ss_sending_domains` | Avsändardomän, avsändarnamn, svarsadress | LIU, kund (061, 068) | – (126) | Nej | Avtalets löptid |
+| `ss_avsandare` (186) | Kundens avsändare: adress, namn som mottagaren ser, slag, adressen svaren skickas vidare till. Kundens egna uppgifter, inga mottagare | LIUR, kund (186) | – | Nej | Avtalets löptid; raderas med kunden (`on delete cascade`) |
 | `agent_configs` | Agentinstruktioner per kund | LIU, kund | – (126) | Nej | Avtalets löptid |
 | `agent_context_docs` | Kundens kontextdokument | LIU, kund | – (126) | Nej | Avtalets löptid |
 
@@ -207,14 +208,16 @@ vara ett personnummer. `synk_las` läser `prospects`, `prospect_sources`,
 | `lead_anteckningar` | Säljarens anteckningar | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `lead_uppgifter` | Uppgifter per prospekt | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `lead_samtal` | Samtalsutfall, anteckning | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
-| `outreach_threads` | Tråd per prospekt, svarsklass | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
-| `outreach_messages` | Utskick och svar, ämne, text, leveransutfall | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
+| `outreach_threads` | Tråd per prospekt, svarsklass, svarskoden i svarsadressen (186; slumpad, bär inget om kunden eller mottagaren) | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
+| `outreach_messages` | Utskick och svar, ämne, text, leveransutfall, avsändaren mejlet gick med och leverantörens id (186: `fran_adress`, `fran_namn`, `svar_till`, `leverantor_id`) | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
 | `send_queue` | Schemalagda utskick | LIU, kund + L oskopad | – (126) | 119: kaskad | Som `prospects` |
 | `ss_demolankar` | Demolänk per tråd | LIU, kund | – (126) | 119: kaskad | Som `prospects` |
 | `ss_demolank_handelser` | Klick och besök, user agent | LIU, kund (policyn släpper bara L) | – (126) | 119: kaskad | 12 månader. Skäl: beteendedata om en enskild mottagare behövs bara för uppföljningen |
 | `ss_avregistreringslankar` | Token och e-post | LIU, kund | – (126) | 119: radera när adressen inte finns kvar i prospekt eller listrad | Som 119 |
-| `lead_lists` | Listans beställning och filter | LIUR, kund | – (126) | 119: radera tomma | Som `prospects` |
+| `lead_lists` | Listans beställning och filter. `skyddad` (migration 200) märker en skyddad kundlista, som aldrig speglas till development (`scripts/railway_synk.py`) | LIUR, kund | – (126) | 119: radera tomma. En skyddad lista har inga listrader och räknas som tom: med gallringen på raderas den, och summorna med den, när den är äldre än kundens period (planen P10, fynd till Anton) | Som `prospects`. En skyddad kundlista: så länge kunden har den, eftersom den är en spärr |
 | `lead_list_items` | Bolag, kontaktnamn, roll, mejl, telefon, utkast, webbrevision | LIUR, kund | – (126) | 119: radera | Som `prospects` |
+| `uteslutning_summor` (migration 200) | Den skyddade kundlistans kontrollsummor: HMAC-SHA256 med kundens salt över organisationsnummer, namn och domän. Ingen klartext (villkor i tabellen); bolagsnivå | LID, kund (200) | – (revoke, 200) | Kaskad från listan (se `lead_lists`). I development raderas föräldralösa summor (`gallra_spegelns_foraldralosa`, 202), men listan speglas inte dit | Som den skyddade listan |
+| `uteslutning_salt` (migration 200) | Kundens salt för summorna. Ingen person | LI, kund; inte U (saltet byts aldrig) | – (revoke, 200) | Kaskad från `ss_tenants`. Speglas aldrig | Så länge kunden finns |
 | `leads_job_ledger` | Jobbstatus, körningens indata, fel | LIUR, kund | – (126) | 119: radera avslutade | 90 dagar efter avslut. Skäl: teknisk liggare, inget behov därefter |
 | `leads_sidcache` | Hämtade webbsidor (kan nämna personer) | LIU, kund | – (126) | 119: radera. Koden skriver över gamla rader men raderar dem inte (`storage/postgres.py:3102-3111`) | 30 dagar, i linje med kodens egna livslängder (7–30 dagar, kommentaren i migration 093) |
 | `lead_vyer` | Sparade filter. Ingen person | LIUR, kund | – (126) | Nej | Avtalets löptid |
@@ -292,9 +295,10 @@ Ytor: plattformsadminens körningsvy och spårvy (`admin.py` `/runs`, `/runs/{ru
 
 | Tabell | Innehåll, personuppgifter | snajp_app | snajp_web | Gallras i dag | Förslag |
 |---|---|---|---|---|---|
-| `audit_logs` | Plattformsadminens åtkomst: admin-id, kund, rutt, request-id. Äldre radtyper: aktör, metadata | – (IUR återtagna, 123); skrivs bara av två säkerhetsdefinierade funktioner | – (126) | 365 dagar för rader med `kanal` (123); äldre radtyper nej | 365 dagar för alla rader. Skäl: samma säkerhetslogg, samma behov |
+| `audit_logs` | Plattformsadminens åtkomst: admin-id, kund, rutt, request-id. Sedan migration 201 också kundbesökets läsningar och ändringar (åtgärd och ruttens mall, inget id eller frågesträng), skrivna genom `logga_kundbesok`. Kunden läser sina rader genom `kundens_atkomstlogg` (201), utan admin-id. Äldre radtyper: aktör, metadata | – (IUR återtagna, 123); skrivs bara av säkerhetsdefinierade funktioner (123, 201); kunden läser genom `kundens_atkomstlogg` | – (126); kör `logga_kundbesok` (201) | 365 dagar för rader med `kanal` (123); äldre radtyper nej | 365 dagar för alla rader. Skäl: samma säkerhetslogg, samma behov |
 | `platform_events` | Fel och händelser, fritext och detalj (kan bära kunddata) | LIUR, alla (026) | – (126) | 119: radera per kunds period | 12 månader |
 | `platform_rate_events` | Omfång: kund, konto-id eller IP-adress | LIUR, alla (019) | – (126) | 1 dygn | 1 dygn (oförändrat) |
+| `ss_supportatkomst` (migration 201) | Om kunden tillåtit supportåtkomst och till när, vem hos kunden som satte det (`kund`, aldrig namn eller adress). Ingen person | LIU, kund (201) | – (revoke, 201); kundbesöket frågar `supportatkomst_galler` | Kaskad från `ss_tenants` | Så länge kunden finns |
 | `ss_gallringspolicy` | Kundens period, vem som beslutade (namn) | L (IUR återtagna, 119) | – (126) | Nej | Avtalets löptid + 3 år. Skäl: visar vilken period som gällde |
 | `ss_gallringslogg` | Antal per tabell och körning. Ingen person | L (IUR återtagna) | – (126) | Nej | 3 år. Skäl: bevis för att gallringen skett |
 | `ss_gallringskorning` | Dygnsspärr. Ingen person | L (IUR återtagna) | – (126) | Nej | 3 år |
@@ -311,6 +315,7 @@ Ytor: plattformsadminens körningsvy och spårvy (`admin.py` `/runs`, `/runs/{ru
 | Development-databasen (Railway `development`) | En spegel av produktionen med riktiga kunders ärenden, mejladresser och kunskapsbaser (`DEPLOY.md`, avsnittet om spegeln). Rest från `railway_seed_dev.py` (truncate och copy); synken för därefter över de 28 tabellerna i `railway_synk.SYNK` | En radering i `main` förs över vid nästa synk bara för `SYNK`-tabellerna (`synk_raderingar`). Allt annat måste raderas separat (`gdpr_radera.py`, `KOPIOR_SOM_INTE_NAS`). `gallra.py --apply` vägrar köra i en spegel. Samma åtkomstkrets som produktionen ska gälla (`DEPLOY.md`); att den gör det är inte belagt |
 | Scheman `synk_kopia_<tid>` i `main` och development | Kopia av varje synkad tabell före första synken (`scripts/railway_synk.py:49`, `:716`) | Nås inte av `gdpr_radera.py` eller gallringen. Ingen rutin raderar dem. Förslag: radera när första synken är verifierad |
 | Redis (`Redis-main` i main, `Redis` i development) | Jobbposter, arbetsminne per kundens kund, svarscache, embeddingcache | TTL enligt avsnitt 2. `gdpr_radera.py` når inte Redis |
+| Snajps svarsbrevlåda (`SNAJP_SVAR_IMAP_*`, P2, inte i drift än) | Prospektens svar på utskick som går genom Snajp, och mejl till en kunds Snajp-adress: avsändare, ämne, text, bilagor | Ett svar raderas ur brevlådan när det är sparat i databasen och kopian är skickad; en dublett likaså. Det Snajp läst men inte sparat (okänd kod, nekad avsändare, en kopia som inte gick ut, ett mejl som skickats vidare till kunden) gallras efter 30 dagar (`svarsmottagning.GALLRING_DAGAR`, `imap.gallra`, som bara söker lästa mejl och bara körs när inga olästa återstår). Olästa mejl raderas aldrig. Gmail flyttar ett raderat mejl till papperskorgen, som töms efter 30 dagar till; vilken leverantör brevlådan har är inte beslutat (registerförteckningen, A2). `gdpr_radera.py` når inte brevlådan |
 | Redis Cloud (avvecklas) | Kvarvarande cache och arbetsminne (`docs/registerforteckning.md`, leverantörstabellen) | Raderas med databasen; att det skett är inte belagt |
 | Supabase (avvecklad) | Den gamla produktionsdatabasen, historiska uppgifter | Skrivs aldrig till (`CLAUDE.md`). Radering kräver ett eget beslut (`KOPIOR_SOM_INTE_NAS`) |
 | Render, Vercel (avvecklade) | Inte avläst vad som ligger kvar | Avvecklade men inte raderade (`drift-och-tillgangar.md` avsnitt 2) |

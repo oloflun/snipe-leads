@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  BadgeInfo,
   ArrowRightLeft,
   Ban,
   Building2,
@@ -35,6 +36,12 @@ import {
   ThumbsUp,
   FilePen,
   Wrench,
+  Briefcase,
+  Megaphone,
+  Newspaper,
+  Share2,
+  ExternalLink,
+  ListChecks,
   type LucideIcon
 } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -55,6 +62,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { pafyllnadSkal } from "@/components/leads/pafyllnad";
+import { Ansvarig } from "@/components/crm/app/iris/Ansvarig";
 import { LeadHistorik } from "@/components/crm/app/iris/LeadHistorik";
 import { LeadUtkast } from "@/components/crm/app/iris/LeadUtkast";
 import { Kallpiller, Lankpiller, Personchip, Prick, tonFor, tonklass, useSkrivratt, useSmal, utanBolagsform } from "@/components/crm/app/kit";
@@ -83,12 +91,17 @@ import {
   type LeadSvar,
   type Webbrevision
 } from "@/lib/crm/iris/lead";
+import { kontaktkalla } from "@/lib/crm/iris/kontaktkalla";
+import { hamtningen, handelser as handelserAv } from "@/lib/crm/iris/handelser";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { barWebb } from "@/lib/crm/iris/webb";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 type Flik = "oversikt" | "bedomning" | "utkast" | "historik" | "kalla";
 
 const ETIKETT_BRED = { position: "start" as const, width: 160 };
+/** Händelsernas ikoner per typ (lib/crm/iris/handelser.ts). */
+const HANDELSEIKON: Record<string, LucideIcon> = { platsannons: Briefcase, pressmeddelande: Megaphone, nyhet: Newspaper, linkedin: Share2 };
 const ETIKETT_SMAL = { position: "start" as const, width: 132 };
 
 /** Webbnivån som backenden satte (webbrevision.webbniva). Bara när svaret bär den. */
@@ -215,6 +228,13 @@ export function LeadPanel({
   const test = visad?.origin === "test";
   const exempel = visad?.origin === "example";
   const skriv = test ? testratt : register;
+  // Kontaktens källa (P12, migration 203): Kaspr sägs vid namn, som i mejlets fot.
+  const kallan = post ? kontaktkalla(post) : null;
+  // Bolagets händelser med källa (P9, migration 204; lib/crm/iris/handelser.ts), och när de
+  // hämtades. Källornas skäl bara för plattformsadmin (lib/crm/drift.ts), också i ett kundbesök.
+  const { isPlatformAdmin } = useDashboard();
+  const handelser = post ? handelserAv(post) : [];
+  const hamtning = post ? hamtningen(post, isPlatformAdmin) : null;
   const ikon = (i: LucideIcon) => <Icon icon={i} size="sm" color="inherit" />;
   const rad = (etikett: Localized, i: LucideIcon, innehall: React.ReactNode) => (
     <MetadataListItem label={text(etikett)} icon={ikon(i)}>
@@ -506,6 +526,20 @@ export function LeadPanel({
                                   </span>
                                 )
                               : null}
+                            {/* Ansvarig (planen P11): den som lade till leadet eller startade körningen. */}
+                            {rad(
+                              { sv: "Ansvarig", en: "Responsible" },
+                              UserRound,
+                              <Ansvarig
+                                leadId={visad.id}
+                                ansvarig={post ? (post.ansvarig_anvandare ?? null) : undefined}
+                                lasbar={test || exempel || !post}
+                                sparad={(ny) => {
+                                  setSvar((s) => (s ? { ...s, prospect: { ...s.prospect, ansvarig_anvandare: ny } } : s));
+                                  andrat();
+                                }}
+                              />
+                            )}
                             {rad(
                               { sv: "Bedömning", en: "Assessment" },
                               Target,
@@ -542,6 +576,21 @@ export function LeadPanel({
                               )
                             )}
                             {rad({ sv: "E-post", en: "Email" }, Mail, visad.contact_email ? <Lankpiller slag="epost" varde={visad.contact_email} passiv={kontaktasInte} /> : varde(null))}
+                            {kallan
+                              ? rad(
+                                  { sv: "Kontaktens källa", en: "Contact source" },
+                                  BadgeInfo,
+                                  <span className="crm-varde inline-flex flex-wrap items-center gap-2">
+                                    <Kallpiller kalla={kallan.namn} />
+                                    {kallan.hamtad ? (
+                                      <span className="text-[0.8125rem] text-ink-muted">
+                                        {text({ sv: "hämtad ", en: "obtained " })}
+                                        <Timestamp value={kallan.hamtad} format="date" hasTooltip={false} color="secondary" />
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                )
+                              : null}
                             {rad({ sv: "Telefon", en: "Phone" }, Phone, visad.contact_phone ? <Lankpiller slag="telefon" varde={visad.contact_phone} passiv={kontaktasInte} /> : varde(null))}
                             {/* Någon annan än kontakten har svarat (fel 4, migration 175): Iris svar går dit. Kontakten ovan står kvar. */}
                             {post?.svarade_senast
@@ -564,6 +613,74 @@ export function LeadPanel({
                             {rad({ sv: "SNI-kod", en: "SNI code" }, Factory, varde(post?.sni))}
                             {rad({ sv: "Anställda", en: "Employees" }, Users, varde(post?.anstallda == null ? null : <span className="tabular-nums">{post.anstallda.toLocaleString(sprak)}</span>))}
                           </MetadataList>
+
+                          {/* Händelser hos bolaget (P9): kort typ som etikett, rubriken som länk, datum · källa, och
+                              domänen på egen rad efter en ikon (granskningen S6, S7). Avsnittet står alltid, så att det
+                              syns om händelserna hämtats (S5). */}
+                          {hamtning ? (
+                            <MetadataList title={text({ sv: "Händelser", en: "Events" })} label={ETIKETT}>
+                              {handelser.map((h, i) => (
+                                <Fragment key={`${i}-${h.adress}`}>
+                                  {rad(
+                                    h.kort,
+                                    HANDELSEIKON[h.slag] ?? Newspaper,
+                                    <span className="crm-varde flex min-w-0 flex-col gap-0.5">
+                                      <a href={h.adress} target="_blank" rel="noopener noreferrer" className="crm-tidslinje-lank text-ink2">
+                                        {h.rubrik}
+                                      </a>
+                                      <span className="text-[0.8125rem] text-ink-muted">
+                                        {h.datum ? (
+                                          <>
+                                            <Timestamp value={h.datum} format="date" hasTooltip={false} color="secondary" />
+                                            {" · "}
+                                          </>
+                                        ) : null}
+                                        {text(h.kalla)}
+                                      </span>
+                                      <span className="flex min-w-0 items-center gap-1 text-[0.8125rem] text-ink-muted" title={h.vard}>
+                                        <Icon icon={ExternalLink} size="xsm" color="inherit" />
+                                        <span className="truncate">{h.doman}</span>
+                                      </span>
+                                    </span>
+                                  )}
+                                </Fragment>
+                              ))}
+                              {rad(
+                                { sv: "Hämtat", en: "Fetched" },
+                                Clock,
+                                <span className="crm-varde text-ink-muted">
+                                  {!hamtning.hamtad ? (
+                                    text({ sv: "Inte hämtat ännu.", en: "Not fetched yet." })
+                                  ) : (
+                                    <>
+                                      {/* Datumet i meningen med meningens stil (en Timestamp hade bytt storlek mitt i). */}
+                                      {handelser.length ? null : text({ sv: "Inga händelser hittades, ", en: "No events found, " })}
+                                      {hamtning.datum
+                                        ? new Date(hamtning.datum).toLocaleDateString(sprak, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Stockholm" })
+                                        : null}
+                                      {"."}
+                                      {hamtning.ofullstandig && !isPlatformAdmin ? ` ${text({ sv: "Alla källor gick inte att läsa.", en: "Not every source could be read." })}` : null}
+                                    </>
+                                  )}
+                                </span>
+                              )}
+                              {hamtning.kallor.length
+                                ? rad(
+                                    { sv: "Källor", en: "Sources" },
+                                    ListChecks,
+                                    <span className="crm-varde flex min-w-0 flex-col gap-0.5 text-[0.8125rem] text-ink-muted">
+                                      {hamtning.kallor.map((k, i) => (
+                                        <span key={i}>
+                                          {`${text(k.namn)}: ${text(k.text)}`}
+                                          {k.antal ? ` (${k.antal})` : null}
+                                          {k.cache ? text({ sv: ", ur cachen", en: ", from the cache" }) : null}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  )
+                                : null}
+                            </MetadataList>
+                          ) : null}
 
                           {/* Webbplatsen: bara när svaret bär bedömningen (lib/crm/iris/webb.ts, LR-090 till LR-092). */}
                           {webb ? (
@@ -666,29 +783,11 @@ export function LeadPanel({
                                 </ul>
                               </section>
                             ) : null}
-                            {post.jev?.triage || post.jev?.klassning ? (
-                              <section className="flex flex-col gap-1.5">
-                                <Text type="label" color="secondary" weight="medium">
-                                  {text({ sv: "Förbedömning", en: "Pre-assessment" })}
-                                </Text>
-                                <p className="max-w-[65ch] text-[0.875rem] leading-6 text-ink2">
-                                  {[
-                                    typeof post.jev.triage?.fit === "number" ? text({ sv: `förbedömning ${post.jev.triage.fit.toFixed(1)} av 3`, en: `pre-assessment ${post.jev.triage.fit.toFixed(1)} of 3` }) : null,
-                                    post.jev.triage?.skulle_falla ? text({ sv: `hade valt bort (${(post.jev.triage.fall_skal ?? []).join("; ")})`, en: `would have ruled out (${(post.jev.triage.fall_skal ?? []).join("; ")})` }) : null,
-                                    typeof post.jev.klassning?.sannolikhet === "number" ? text({ sv: `bra lead ${Math.round(post.jev.klassning.sannolikhet * 100)} %`, en: `good lead ${Math.round(post.jev.klassning.sannolikhet * 100)} %` }) : null,
-                                    post.jev.klassning?.trafikniva ? text({ sv: `prioritet ${post.jev.klassning.trafikniva}`, en: `priority ${post.jev.klassning.trafikniva}` }) : null
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </p>
-                                {post.jev.triage?.stodrad ? <p className="text-[0.8125rem] text-ink-muted">{text({ sv: `Stödrad: ”${post.jev.triage.stodrad}”`, en: `Supporting line: ”${post.jev.triage.stodrad}”` })}</p> : null}
-                              </section>
-                            ) : null}
                           </div>
                         )
                       ) : null}
 
-                      {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} /> : null}
+                      {flik === "utkast" && id ? <LeadUtkast key={id} id={id} lead={post ?? visad} andrat={ny} lasOm={() => void hamta()} bas={bas} /> : null}
 
                       {flik === "historik" && id ? <LeadHistorik id={id} omgang={omgang} test={test} bas={bas} /> : null}
 
@@ -697,7 +796,22 @@ export function LeadPanel({
                           <MetadataList label={ETIKETT}>
                             {rad({ sv: "Typ", en: "Type" }, Plug, <Kallpiller kalla={text(LEAD_TYP_ETIKETT[leadTyp(visad.origin)])} />)}
                             {rad({ sv: "Hittad", en: "Found" }, CalendarPlus, visad.created_at ? <Timestamp value={visad.created_at} format="date_time" hasTooltip={false} color="primary" /> : varde(null))}
+                            {kallan ? rad({ sv: "Kontaktperson från", en: "Contact person from" }, BadgeInfo, <Kallpiller kalla={kallan.namn} />) : null}
+                            {kallan ? rad({ sv: "Hämtad", en: "Obtained" }, Clock, kallan.hamtad ? <Timestamp value={kallan.hamtad} format="date_time" hasTooltip={false} color="primary" /> : varde(null)) : null}
+                            {kallan
+                              ? rad(
+                                  { sv: "Profil som frågades", en: "Profile queried" },
+                                  Link2,
+                                  // Som text, inte länk: adressen är bara det värde som skickades till källan.
+                                  varde(kallan.profil ? <span className="break-all">{kallan.profil}</span> : null)
+                                )
+                              : null}
                           </MetadataList>
+                          {kallan ? (
+                            <Text type="supporting" color="secondary">
+                              {text(kallan.forklaring)} {text(kallan.fot)}
+                            </Text>
+                          ) : null}
                           {svar && svar.sources.length ? (
                             <ul className="crm-kallkort flex flex-col gap-1.5 rounded-[16px] p-4" aria-label={text({ sv: "Källor", en: "Sources" })}>
                               {svar.sources.map((u) => (
@@ -714,7 +828,9 @@ export function LeadPanel({
                             <Text color="secondary">{svar ? text({ sv: "Inga källor sparade.", en: "No sources saved." }) : text({ sv: "Hämtar källorna.", en: "Loading the sources." })}</Text>
                           )}
                           <Text type="supporting" color="secondary">
-                            {text({ sv: "Källorna är sidorna Iris läste. Bolagets kontaktuppgifter kommer därifrån.", en: "The sources are the pages Iris read. The company's contact details come from there." })}
+                            {kallan
+                              ? text({ sv: "Källorna är sidorna Iris läste. Kontaktpersonen kommer från källan ovan.", en: "The sources are the pages Iris read. The contact person comes from the source above." })
+                              : text({ sv: "Källorna är sidorna Iris läste. Bolagets kontaktuppgifter kommer därifrån.", en: "The sources are the pages Iris read. The company's contact details come from there." })}
                           </Text>
                         </div>
                       ) : null}

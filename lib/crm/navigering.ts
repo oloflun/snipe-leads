@@ -184,3 +184,25 @@ export const navpost = (nyckel: string) => NAVPOSTER.find((p) => p.nyckel === ny
 
 /** Adressen till en post under basen. */
 export const postadress = (bas: string, post: Navpost) => adress(bas, post.nyckel);
+
+/**
+ * Menyposten en adress markerar i sidofältet: posten själv, eller posten den står under som flik
+ * (`under`, Sebbes beställning 2026-12-06), så att Leads är markerad på Utkast och Konversationer på Samtal.
+ */
+export const menynyckel = (post: Navpost | undefined) => post?.under ?? post?.nyckel;
+
+/**
+ * Flikgruppen en post hör till: menyposten först och sedan flikarna under den, i registrets ordning.
+ * Tom när posten varken står under en annan eller har flikar under sig.
+ */
+export function flikgrupp(nyckel: string): Navpost[] {
+  const post = navpost(nyckel);
+  if (!post) return [];
+  const huvud = post.under ? navpost(post.under) : post;
+  if (!huvud) return [];
+  const flikar = NAVPOSTER.filter((p) => p.under === huvud.nyckel && p.byggd);
+  return flikar.length ? [huvud, ...flikar] : [];
+}
+
+/** Flikarna under en menypost, för sidofältets tal (Konversationer bär Samtals "ring i dag"). */
+export const flikarUnder = (nyckel: string) => NAVPOSTER.filter((p) => p.under === nyckel && p.byggd);

@@ -33,7 +33,7 @@ from ..cache import svarscache, versioner
 from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
-from .. import hjalp_lagesbild
+from .. import hjalp_lagesbild, kunskapsluckor
 from ..tenants import snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
@@ -51,6 +51,7 @@ from .step_runner import RunTrace, run_step
 from .support_playbook import SUPPORT_V1
 from .tools import strip_markdown
 from .vision import describe_image
+from .. import omfang
 
 logger = logging.getLogger("snajp-support.support-agent")
 
@@ -797,6 +798,18 @@ def _faktakallor(
     return kallor
 
 
+async def _oppna_luckor(storage: Storage, tenant_id: str) -> list[dict[str, Any]]:
+    """Luckorna som väntar på en människa, flest frågor först. Tom lista när de
+    inte går att läsa: då körs steget som om ingen lucka var känd."""
+    try:
+        return kunskapsluckor.oppna_luckor(
+            await storage.list_agent_suggestions(tenant_id, status="ny", limit=200)
+        )
+    except Exception:  # noqa: BLE001 — förslagen är en bonus, svaret är jobbet
+        logger.exception("Kunde inte läsa de öppna KB-förslagen.")
+        return []
+
+
 async def _las_samtalslage(storage: Storage, tenant_id: str, customer_id: str) -> dict[str, Any]:
     """Samtalsläget, eller standardläget om läsningen fallerar. Ett trasigt
     läge får aldrig fälla chatten — utan det svarar agenten precis som före
@@ -1320,7 +1333,7 @@ async def run_support_agent(
         except Exception:  # noqa: BLE001 — en trasig eller hängd klassare får inte fälla ärendet
             return 0.0, 0.0
 
-    klassning = asyncio.create_task(_klassa())
+    klassning = asyncio.create_task(omfang.bakgrund(_klassa()))
     await asyncio.sleep(0)
 
     case_context = (
@@ -2232,7 +2245,14 @@ async def run_support_agent(
         and (behover_eskaleringsbedomning or arligt_utanfor_kb)
         and svarslage != "fraga"
     ):
-        kb_forslag = await steg(
+        # Del 3 (docs/PLAN-CHATT-LARANDE-2026-12-04.md): väntar luckan redan
+        # räknas den upp, och inget anrop görs. Flera frågor i ett meddelande
+        # har ingen egen nyckel: sökorden gäller dem alla.
+        luckor = await _oppna_luckor(storage, tenant_id)
+        nyckel = kunskapsluckor.lucknyckel(sokfraga_sv) if kb_saknar_svar and not delfragor else ""
+        kand_lucka = kunskapsluckor.med_nyckel(luckor, nyckel)
+        visade = luckor[: kunskapsluckor.MAX_VISADE]
+        kb_forslag = {} if kand_lucka else await steg(
             steps["cs:kb-article"],
             ledger,
             trace,
@@ -2240,27 +2260,57 @@ async def run_support_agent(
                 "Bedöm om det här ärendet avslöjar en kunskapslucka värd en KB-artikel. "
                 "Returnera JSON: should_create (bool), title (svenska eller null), "
                 "content (svenska eller null). I brödtexten: skriv 'kontakta oss igen', "
-                "aldrig 'kontakta supporten' — kunden har redan kontaktat oss."
+                "aldrig 'kontakta supporten' — kunden har redan kontaktat oss. "
+                "Skriv bara uppgifter som står i underlaget. En uppgift som saknas "
+                "skriver du som [fyll i: vad som saknas], aldrig som en gissning."
+                + (
+                    " Gäller ärendet samma fråga som ett av de öppna förslagen: "
+                    "sätt should_create till false och samma_som till förslagets nummer."
+                    if visade
+                    else ""
+                )
             ),
-            case_context=f"{case_context}\n\n## Kunskapsbas\n{kb_block}",
+            case_context=f"{case_context}\n\n## Kunskapsbas\n{kb_block}"
+            + (
+                "\n\n## Öppna förslag\n"
+                + wrap_untrusted_content(
+                    "\n".join(f"{i}. {_text(f.get('title'))[:100]}" for i, f in enumerate(visade, 1)),
+                    source="kb:oppna_forslag",
+                )
+                if visade
+                else ""
+            ),
         )
+        kand_lucka = kand_lucka or kunskapsluckor.vald(visade, kb_forslag.get("samma_som"))
         titel = str(kb_forslag.get("title") or "").strip()
         innehall = str(kb_forslag.get("content") or "").strip()
-        if kb_forslag.get("should_create") and titel and innehall:
-            # Kastar aldrig: ett trasigt förslagsskrivande får inte fälla ett
-            # färdigt svar. Dedupe-nyckeln är titelns normaliserade hash — tio
-            # ärenden om samma lucka ska ge EN rad att granska.
-            try:
-                await storage.save_agent_suggestion(
+        # Kastar aldrig: ett trasigt förslagsskrivande får inte fälla ett
+        # färdigt svar. Dedupe-nyckeln är titelns normaliserade hash — tio
+        # ärenden om samma lucka ska ge EN rad att granska.
+        try:
+            if kand_lucka is None and kb_forslag.get("should_create") and titel and innehall:
+                dedupe = hashlib.sha256(titel.casefold().encode("utf-8")).hexdigest()[:32]
+                sparad = await storage.save_agent_suggestion(
                     tenant_id,
                     agent_type="support",
                     kind="kb_article",
                     title=titel[:200],
-                    content={"title": titel, "content": innehall, "category": category},
-                    dedupe_key=hashlib.sha256(titel.casefold().encode("utf-8")).hexdigest()[:32],
+                    content={
+                        "title": titel,
+                        "content": innehall,
+                        "category": category,
+                        "antal": 1,
+                        "nycklar": [nyckel] if nyckel else [],
+                    },
+                    dedupe_key=dedupe,
                 )
-            except Exception:  # noqa: BLE001 — förslaget är en bonus, svaret är jobbet
-                logger.exception("Kunde inte spara KB-förslaget för ärendet.")
+                if sparad is None:
+                    kand_lucka = next((f for f in luckor if f.get("dedupe_key") == dedupe), None)
+            # Testchatten och evalsviten räknas inte: talet ska visa vad kunderna frågar.
+            if kand_lucka is not None and not is_test:
+                await storage.rakna_agent_suggestion(tenant_id, str(kand_lucka["id"]), nyckel=nyckel)
+        except Exception:  # noqa: BLE001 — förslaget är en bonus, svaret är jobbet
+            logger.exception("Kunde inte spara KB-förslaget för ärendet.")
 
     # --- Steg 6: retention (villkorat) -------------------------------------
     current_draft = _textfalt(draft, "draft")
@@ -2715,12 +2765,12 @@ async def run_support_agent(
         tackta_turer = tidigare_post.tackta_turer if tidigare_post else 0
         if (turantal_nu - tackta_turer) >= arbetsminne.UPPDATERA_MIN_NYA_TURER:
             asyncio.create_task(
-                arbetsminne.uppdatera_arbetsminne(
+                omfang.bakgrund(arbetsminne.uppdatera_arbetsminne(
                     tenant_id,
                     customer["id"],
                     alla_rader=alla_rader_nu,
                     turantal=turantal_nu,
-                )
+                ))
             )
 
     latency_ms = int((time.monotonic() - started) * 1000)

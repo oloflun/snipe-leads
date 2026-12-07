@@ -62,6 +62,8 @@ def logga_anrop(
     kallor: list[str] | None = None,
     latens_ms: int = 0,
     utfall: dict[str, Any] | None = None,
+    tokens_in: int = 0,
+    tokens_out: int = 0,
 ) -> None:
     """Bokför ETT anrop utanför stegmotorn i den pågående insamlingen.
 
@@ -82,6 +84,9 @@ def logga_anrop(
             "raw_output": (svar or "")[:SVAR_TAK],
             "kallor": list(kallor or []),
             **({"utfall": utfall} if utfall else {}),
+            # Tokens för ett anrop utanför stegmotorn (den grundade sökningen): researchen
+            # lägger dem till sin agent_runs-post, så att leadsbudgeten ser dem (P9, M2).
+            **({"tokens_in": int(tokens_in), "tokens_out": int(tokens_out)} if tokens_in or tokens_out else {}),
         }
     )
 

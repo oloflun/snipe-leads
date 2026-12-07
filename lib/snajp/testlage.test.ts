@@ -3,7 +3,18 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arDeladTestkund, arOmkorning, arTestkundSlug, produkttextEfterLyft, slutForOmkorning, testlageKod, testlageTak, valideraProvperiod } from "./testlage.ts";
+import { readFileSync } from "node:fs";
+import {
+  arDeladTestkund,
+  arOmkorning,
+  arTestkundSlug,
+  produkttextEfterLyft,
+  slutForOmkorning,
+  testlageKod,
+  testlageTak,
+  valideraProvperiod,
+  webbplatsUrProdukttext
+} from "./testlage.ts";
 
 const ADRESS = { gata: "Storgatan 1", postnummer: "41101", ort: "Göteborg" };
 
@@ -85,4 +96,33 @@ test("den delade testkunden är testkund men kan inte lyftas; prefixet utan bind
   assert.equal(arTestkundSlug("testkunden"), false);
   assert.equal(arTestkundSlug("kund-ab12cd34"), false);
   assert.equal(arTestkundSlug(null), false);
+});
+
+// Granskningen 2026-12-05 (P1 rättning 5): en kund som började med Testa först fick aldrig
+// policysökningen. Uppstarten hoppar över den för testarbetsytor, och provperiodens start körde
+// den inte heller, så varje mejl till en namngiven person stoppades tills länken fyllts i för hand.
+test("webbplatsen läses ur affärskontextens rad", () => {
+  const rader = (...r: string[]) => r.join(String.fromCharCode(10));
+  const produkt = rader("Vårt företag: Exempel AB", "Organisationsnummer: 556824-9022", "Webbplats: https://exempel.test", "Vår egen bransch: Bygg");
+  assert.equal(webbplatsUrProdukttext(produkt), "https://exempel.test");
+  assert.equal(webbplatsUrProdukttext(rader("Webbplats:   exempel.test  ", "Vad vi säljer: x")), "exempel.test");
+  // Raden som saknas, är tom eller bara nämns i löptext ger ingen webbplats.
+  assert.equal(webbplatsUrProdukttext("Vårt företag: Exempel AB"), null);
+  assert.equal(webbplatsUrProdukttext(rader("Webbplats: ", "Vad vi säljer: x")), null);
+  assert.equal(webbplatsUrProdukttext("Vad vi säljer: Webbplats: annan.test"), null);
+  assert.equal(webbplatsUrProdukttext(""), null);
+  assert.equal(webbplatsUrProdukttext(null), null);
+});
+
+test("provperiodens start söker policylänken, efter lyftet och också vid omkörningen", () => {
+  const kod = readFileSync(new URL("../actions/testlage.ts", import.meta.url), "utf8");
+  const lyft = kod.indexOf("/testlage/provperiod");
+  const steg4 = kod.lastIndexOf("starta_provperiod_for_testarbetsyta");
+  const sok = kod.lastIndexOf("await sokPolicylank(");
+  assert.ok(lyft > 0 && steg4 > lyft && sok > steg4, "sökningen ska stå efter lyftet och arbetsytans provperiod");
+  // Två anrop: omkörningen (Slutför) och den vanliga vägen.
+  assert.equal(kod.split("await sokPolicylank(").length - 1, 2);
+  assert.match(kod, /hittaPolicylank\(nyckel, webbplats\)/);
+  assert.match(kod, /webbplatsUrProdukttext\(/);
+  assert.match(kod, /tenant_api_key_for_current_workspace\(\)/);
 });

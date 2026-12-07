@@ -1,5 +1,8 @@
+import type { Omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { getTenant } from "@/lib/tenants";
+import { budgetFor, tidsgransbesked } from "@/lib/snajp/proxybudget";
+import { medAdminbevis, signeraAdminbevis } from "@/lib/snajp/adminbevis";
 
 // Tunn proxy mot den headless Snajp-Support-backenden (FastAPI, Railway-tjänsten `api`).
 // Webbläsaren träffar bara Next-appen; den interna API-nyckeln sätts server-side.
@@ -142,29 +145,11 @@ export function offlineResponse(cause?: unknown) {
 // Den gamla varianten (5 × 10 s + 4 × 1 s = 54 s) låg så nära 60 att sista
 // försöket kunde dödas mitt i och ge klienten en TOM kropp — precis felet
 // som lib/http/json.ts dokumenterar.
-const ATTEMPT_TIMEOUT_MS = 9_000;
+// ATTEMPT_TIMEOUT_MS och budgeten per väg bor i lib/snajp/proxybudget.ts.
 const MAX_ATTEMPTS = 5;
 
-/**
- * Vägar som ÄGER sin långsamhet och får en längre, enskild tidsbudget.
- *
- * Standardbudgeten (5 × 9 s för GET, 1 × 9 s för POST) är byggd för
- * kallstarten. En POST som själv gör ett nätverksarbete — IMAP-synken
- * hämtar mail från kundens mejlserver, kopplingen provar en inloggning —
- * kan ta längre än 9 s av HELT friska skäl, och dödades då mitt i: kunden
- * fick "Assistenten har svårt att nå sin motor" fast backenden arbetade
- * (felrapporten 2026-09-21 för "Synka inkorg"). 45 s ryms under routernas
- * maxDuration = 60 med marginal för svarshanteringen.
- */
-const LANGSAMMA_POST_VAGAR = ["/api/inbox/sync", "/api/inbox/mailboxes"];
-
-function budgetFor(path: string, metod: string): number {
-  const ren = path.split("?")[0];
-  if (metod === "POST" && LANGSAMMA_POST_VAGAR.some((v) => ren === v)) {
-    return 45_000;
-  }
-  return ATTEMPT_TIMEOUT_MS;
-}
+// Vägar som äger sin långsamhet (IMAP-synken, kopplingen, egen domän) får en
+// längre, enskild budget: lib/snajp/proxybudget.ts.
 
 /** Exponentiell paus med lite jitter, så fem klienter inte väcker backenden i takt. */
 function paus(attempt: number): Promise<void> {
@@ -182,14 +167,20 @@ function paus(attempt: number): Promise<void> {
  * mellanlagring återanvänder det åt en annan session (kunddemon 2026-11-24,
  * INV-SEC-014). Ett extra skydd: klienterna hämtar redan med no-store.
  */
+/**
+ * `omfang` är användarens rubriker (lib/snajp/omfangsrubriker.ts): användare,
+ * roll och insyn, som backenden tvingar (planen P11). Ett anrop utan dem är
+ * ett maskinanrop utan användare. Ett bart användar-id går inte att skicka:
+ * backenden hade gjort det till en läsare utan insyn.
+ */
 export async function proxyWithApiKey(
   path: string,
   init: RequestInit,
   apiKey: string,
-  userId?: string,
+  omfang?: Omfangsrubriker,
   isDemo?: boolean
 ) {
-  const svar = await vidarebefordraMedNyckel(path, init, apiKey, userId, isDemo);
+  const svar = await vidarebefordraMedNyckel(path, init, apiKey, omfang, isDemo);
   svar.headers.set("Cache-Control", "private, no-store");
   svar.headers.set("Vary", "Cookie");
   return svar;
@@ -199,7 +190,7 @@ async function vidarebefordraMedNyckel(
   path: string,
   init: RequestInit,
   apiKey: string,
-  userId?: string,
+  omfang?: Omfangsrubriker,
   isDemo?: boolean
 ) {
   const metod = String(init.method ?? "GET").toUpperCase();
@@ -216,14 +207,31 @@ async function vidarebefordraMedNyckel(
   // sessionen här på servern, aldrig från klienten, och backenden godtar det
   // bara om det står i platform_admins. Utan admin (provisioneringen av en ny
   // kund) skickas ingen rubrik och raden blir "master-nyckel".
+  //
+  // Adminbeviset (orkestratörens beslut 2026-12-06, S9): ett anrop med
+  // kundens nyckel från en plattformsadmin bär ett HMAC-bevis signerat med
+  // master-nyckeln, så att backenden kan visa driftens uppgifter (kostnaden,
+  // felets klassnamn) för admin men aldrig för kunden. Sätts bara här, ur
+  // sessionen; en inkommande rubrik med samma namn tas bort nedan
+  // (lib/snajp/adminbevis.ts, snajp-support/app/api/adminbevis.py).
   const adminHuvud: Record<string, string> = {};
-  if (process.env.SNAJP_MASTER_API_KEY && apiKey === process.env.SNAJP_MASTER_API_KEY) {
+  let adminbevis: string | null = null;
+  // Beviset kräver en inloggad användare (användaren i omfångsrubrikerna, ur
+  // sessionen i _auth.ts), så att de anonyma vägarna (chattrutan, demon) inte
+  // slår upp någon admin.
+  const userId = omfang?.["X-Snajp-User"];
+  const master = process.env.SNAJP_MASTER_API_KEY;
+  if (master && (apiKey === master || userId)) {
     try {
       const { getPlatformAdmin } = await import("@/lib/auth/admin");
       const admin = await getPlatformAdmin();
-      if (admin) adminHuvud["X-Snajp-Admin"] = admin.userId;
+      if (admin && apiKey === master) adminHuvud["X-Snajp-Admin"] = admin.userId;
+      else if (admin && admin.userId === userId) {
+        adminbevis = signeraAdminbevis(master, apiKey, admin.userId, Math.floor(Date.now() / 1000));
+      }
     } catch {
-      // Utanför en begäran (ingen session att läsa): raden blir utan admin.
+      // Utanför en begäran (ingen session att läsa): raden blir utan admin
+      // och anropet utan bevis.
     }
   }
 
@@ -234,16 +242,19 @@ async function vidarebefordraMedNyckel(
     try {
       const response = await fetch(`${bas}${path}`, {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": apiKey,
-          // Enbart till timtaket per användare. Sätts efter sessionen, aldrig
-          // från klienten — och backenden kan bara BEGRÄNSA på den, inte höja.
-          ...(userId ? { "X-Snajp-User": userId } : {}),
-          ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
-          ...adminHuvud,
-          ...(init.headers ?? {})
-        },
+        headers: medAdminbevis(
+          {
+            "Content-Type": "application/json",
+            "X-API-Key": apiKey,
+            // Användare, roll och insyn (P11). Sätts efter sessionen, aldrig
+            // från klienten, och backenden kan bara BEGRÄNSA på dem, inte höja.
+            ...(omfang ?? {}),
+            ...(isDemo ? { "X-Snajp-Demo": "true" } : {}),
+            ...adminHuvud,
+            ...((init.headers ?? {}) as Record<string, string>)
+          },
+          adminbevis
+        ),
         cache: "no-store",
         signal: controller.signal
       });
@@ -336,6 +347,14 @@ async function vidarebefordraMedNyckel(
       }
     } catch (cause) {
       lastCause = cause;
+      // En långsam väg som ändå nådde gränsen: säg det som det är. Backenden kan
+      // ha hunnit spara, så kunden ska läsa om läget, inte få höra att motorn
+      // är borta (granskningen av P2 2026-12-05, fynd 15).
+      const tidsgrans = controller.signal.aborted && !farGorasOm ? tidsgransbesked(path) : null;
+      if (tidsgrans) {
+        console.error(`snajp-support: ${path} nådde tidsgränsen (${budgetMs} ms).`);
+        return NextResponse.json({ error: tidsgrans.meddelande, detail: tidsgrans }, { status: 504 });
+      }
       // Det interna nätet föll — samma försök igen, mot den publika adressen.
       // En timeout räknas också som fel på det interna nätet (ett nät som
       // tappar paket svarar aldrig "refused"), men görs inte om här: en

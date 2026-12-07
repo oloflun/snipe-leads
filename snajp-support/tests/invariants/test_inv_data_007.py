@@ -192,6 +192,9 @@ _DISCOVERY = _APP / "leads" / "discovery.py"
 _TILLATNA_INDATA = {
     "hitta_bolag": {"icp", "antal", "uteslut_namn", "profil", "ring", "listspar", "bortval", "bred"},
     "sla_upp_webbplats": {"company_name", "geografi"},
+    # P9 (2026-12-06): bolagets nyheter. Samma indata som webbplatsuppslaget: ett
+    # bolagsnamn ur registret eller sökningen och en ort, aldrig kundmejl.
+    "sok_bolagsnyheter": {"company_name", "geografi"},
 }
 
 #: Moduler som bär kundmejl. Discovery får inte importera någon av dem.
@@ -262,7 +265,7 @@ def test_sokfunktionen_anropas_bara_fran_leadssokningen():
             )
         if totalt != tillatna:
             fynd.append(str(fil.relative_to(_APP)))
-    assert not fynd, f"{_SOKFUNKTION} anropas utanför hitta_bolag och sla_upp_webbplats: {fynd}"
+    assert not fynd, f"{_SOKFUNKTION} anropas utanför hitta_bolag, sla_upp_webbplats och sok_bolagsnyheter: {fynd}"
 
 
 def test_sokfragans_indata_kan_inte_bara_kundmejl():

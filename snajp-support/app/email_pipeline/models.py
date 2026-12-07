@@ -38,3 +38,16 @@ class InboundEmail:
     # Mejlet var dessutom besvarat från brevlådan (\Answered). Bara då skrivs
     # inget utkast: det går till manuell hantering.
     besvarat_i_brevladan: bool = False
+    # Mottagarna enligt mejlets huvuden (To, Cc, Delivered-To med flera), i
+    # gemener. Svarsmottagningen läser trådens kod ur dem (migration 186,
+    # email_pipeline/svarsmottagning.py). Sparas inte på mejlraden.
+    till: list[str] = field(default_factory=list)
+    # Huvudena Authentication-Results i mejlets ordning (överst först, den
+    # mottagarservern själv satte). Svarsmottagningen skickar ett mejl till en
+    # Snajp-adress vidare bara när den översta godkänt DMARC eller SPF för
+    # From-domänen (svarsmottagning.fran_styrkt). Sparas inte på mejlraden.
+    autentisering: list[str] = field(default_factory=list)
+    # Mejlet bär Snajps eget märke: huvudet X-Snajp-Notis, eller kopians
+    # Message-ID-märke i In-Reply-To eller References (ett autosvar på en kopia
+    # bär det). Slingskyddet läser det i stället för From-raden.
+    snajp_markt: bool = False

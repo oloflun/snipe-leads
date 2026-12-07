@@ -84,6 +84,13 @@ def kraev(omfang: str):
         if not nycklar.tillater(tenant.get("omfang"), omfang):
             raise fel(403, "scope_missing", f"The key lacks the scope {omfang}.",
                       f"Nyckeln saknar omfånget {omfang}.", scope=omfang)
+        # crm:admin (webhooks och deras hemliga adresser, anslutningarnas skrivningar) är
+        # företagets för en inloggad användare, också att läsa (granskningen RS2). Rollen
+        # kommer ur rubrikerna med den fulla nyckeln; en integrationsnyckel har ingen.
+        anvandare = tenant.get("anvandaromfang")
+        if omfang == "crm:admin" and anvandare is not None and not anvandare.far("foretag"):
+            raise fel(403, "roll_saknar_ratt", "Your role does not allow this. Ask an owner or admin.",
+                      "Din roll får inte göra det här. Be en ägare eller admin.")
         # CRM:et är ett tillägg, fritt under provperioden (app/crm/tillgang.py).
         if not await tillgang.har_tillgang(request.app.state.storage, tenant["tenant_id"]):
             raise tillagg_saknas()
@@ -522,6 +529,8 @@ async def _skapa(request: Request, tenant: dict, objekt: str, kropp: BaseModel) 
                 await _kraev_bolag(storage, tenant, falten["bolag_id"])
             post, skapad = await synk.skapa(storage, tenant["tenant_id"], objekt, falten, kalla="api",
                                             **_ursprung(request, tenant))
+        except synk.HavaKraverForetag:
+            raise _hava_nekad() from None
         except synk.OgiltigPost as orsak:
             raise _ogiltig(orsak) from None
         except lagring.FinnsRedan:
@@ -529,6 +538,12 @@ async def _skapa(request: Request, tenant: dict, objekt: str, kropp: BaseModel) 
         return (201 if skapad else 200), (bolag_ut if objekt == "bolag" else person_ut)(post)
 
     return await _idempotent(request, tenant, arbete)
+
+
+def _hava_nekad() -> HTTPException:
+    """Kontakta inte hävs bara av ägaren och admin (granskningen RM2)."""
+    return fel(403, "roll_saknar_ratt", "Your role cannot lift do not contact. Ask an owner or admin.",
+               "Din roll kan inte häva Kontakta inte. Be en ägare eller admin.")
 
 
 async def _krock(storage: Any, tenant: dict, objekt: str, falten: dict[str, Any], egen: str | None = None) -> HTTPException:
@@ -567,6 +582,8 @@ async def _andra(request: Request, tenant: dict, objekt: str, rad_id: str, kropp
             await _kraev_bolag(storage, tenant, falten["bolag_id"])
         post = await synk.andra(storage, tenant["tenant_id"], objekt, kraev_uuid(rad_id, "Posten"), falten,
                                 **_ursprung(request, tenant))
+    except synk.HavaKraverForetag:
+        raise _hava_nekad() from None
     except synk.OgiltigPost as orsak:
         raise _ogiltig(orsak) from None
     except lagring.FinnsRedan:

@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Default-tenanten (Nordlys Handel) — samma fasta UUID som i 003_snajp_multitenant.sql.
@@ -71,6 +71,24 @@ CATEGORY_LABELS = {
 # ss_knowledge_base_category_check (migration 153).
 KB_SALJ = "salj"
 KB_CATEGORIES = (*CATEGORIES, KB_SALJ)
+
+# Säljfaktans sex fasta slag (planen 2026-12-04, P7, och instruktionens tillägg
+# B punkt 4): vad ni säljer, för vem, vilket problem det löser, bevis (kunder,
+# case, siffror), pris och villkor, skillnad mot alternativen. Nyckeln sparas
+# på artikeln (ss_knowledge_base.slag) och MÅSTE matcha
+# ss_knowledge_base_slag_check (migration 191).
+SALJSLAG: tuple[str, ...] = ("erbjudande", "malgrupp", "problem", "bevis", "pris", "skillnad")
+SALJSLAG_RUBRIK: dict[str, str] = {
+    "erbjudande": "Vad ni säljer",
+    "malgrupp": "För vem",
+    "problem": "Problemet det löser",
+    "bevis": "Bevis",
+    "pris": "Pris och villkor",
+    "skillnad": "Skillnad mot alternativen",
+}
+#: Var en artikel från webbplatsen kom in: direkt ur onboardingens första
+#: hämtning (utan kundens granskning) eller som ett förslag kunden lagt till.
+KB_URSPRUNG: tuple[str, ...] = ("webbplats", "forslag")
 
 # Miljöer som bär eller speglar riktig kunddata. `development` står med MED
 # FLIT: Railway-miljön development är en spegel av produktionen (se CLAUDE.md),
@@ -514,6 +532,25 @@ class Settings(BaseSettings):
     # bara tabellerna synken inte för över (migration 133); de synkade får
     # main:s raderingar genom synken.
     gallring_aktiv: bool = False
+    # Supportåtkomsten (planen P10, migration 201, app/api/sakerhet.py). AV som
+    # standard: med flaggan på nekas adminvägarna som läser en kunds innehåll
+    # tills kunden själv har tillåtit åtkomst, och Snajps personal kan då inte
+    # felsöka hos en kund som inte slagit på den. Slås på av ägaren, samtidigt
+    # i `api` och `web` (samma namn), när kunderna har fått veta. Se DEPLOY.md,
+    # avsnittet Isoleringens flaggor.
+    supportatkomst_kravs: bool = False
+
+    @field_validator("supportatkomst_kravs", mode="before")
+    @classmethod
+    def _supportatkomst_som_webben(cls, varde: object) -> bool:
+        """Bara `1` och `true` (oavsett versaler) är på, som i webben
+        (lib/snajp/supportatkomst.ts:supportatkomstKravs). Pydantic läser annars
+        också `yes`, `on` och `t` som på, och då hade api krävt åtkomst där
+        webben inte gjorde det (granskningen 2026-12-06, 2g)."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip().lower() in ("1", "true")
+
     # Högst så här många rader ändras hos EN kund per körning. Är urvalet
     # större görs ingenting hos kunden och plattformsadmin larmas; ett
     # felaktigt policyvärde ska ge ett larm, inte en tom kund.
@@ -733,6 +770,31 @@ class Settings(BaseSettings):
     # räcker för att sändvägen ska börja fungera.
     email_provider: str = ""
     resend_api_key: str = ""
+
+    # Kundernas avsändare (planen 2026-12-04 P2, app/leads/avsandare.py).
+    # Domänens namn står ALDRIG i koden: det läses härifrån.
+    #
+    # SNAJP_AVSANDARDOMAN: domänen för kundernas Snajp-adresser
+    # (<kund>@<domänen>), verifierad hos mejlleverantören. Tom = valet
+    # Snajp-adress är inte tillgängligt, inga Snajp-adresser skapas och ett
+    # utskick som skulle gått därifrån stoppas med kravet Avsändare saknas.
+    # Inget faller tillbaka på plattformens adress (INV-AVS-001).
+    snajp_avsandardoman: str = ""
+    # SNAJP_SVARSDOMAN: domänen i svarsadresserna (<kod>@<domänen>). Tom =
+    # svar.<avsändardomänen>.
+    snajp_svarsdoman: str = ""
+    # Brevlådan hos Snajp som tar emot allt på svarsdomänen
+    # (email_pipeline/svarsmottagning.py). Saknas någon av värd, användare och
+    # lösenord är mottagningen AV: då sätts aldrig en svarsadress med kod,
+    # eftersom svaren hade försvunnit.
+    snajp_svar_imap_host: str = ""
+    snajp_svar_imap_user: str = ""
+    snajp_svar_imap_password: str = ""
+    # SNAJP_ADRESS_DAGSTAK: gemensamt tak per svensk kalenderdag för alla
+    # kunders utskick från Snajp-adresser (tillägg A punkt 8: en ny domän har
+    # inget rykte). Lågt de första veckorna. 0 = inga utskick från
+    # Snajp-adresser.
+    snajp_adress_dagstak: int = 50
     resend_webhook_secret: str = ""
 
     # Integrationer och kanaler (bd snipe-36u): kundernas API-nycklar, MCP-

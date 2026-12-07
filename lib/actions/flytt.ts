@@ -5,6 +5,7 @@ import { getPlatformAdmin } from "@/lib/auth/admin";
 import { readJsonBody } from "@/lib/http/json";
 import { aktivMiljo } from "@/lib/miljo";
 import { getWorkspaceContext } from "@/lib/workspace";
+import { adminfelText } from "@/lib/crm/adminfel";
 
 /**
  * Flytta till main — serveractions för panelen i Byt kund (plan del E).
@@ -55,9 +56,9 @@ async function masterFetch<T>(path: string, init: RequestInit): Promise<{ data?:
   const response = await proxyWithApiKey(`/api/admin/flytt${path}`, init, masterKey);
   const body = await readJsonBody<Record<string, unknown>>(response).catch(() => null);
   if (!response.ok) {
-    return {
-      error: (body?.detail as string | undefined) ?? (body?.error as string | undefined) ?? `Backenden svarade ${response.status}.`
-    };
+    // Ett felbesked med kod (en skyddad lista flyttas inte, granskningen 2026-12-06) bär
+    // `detail` som ett objekt: texten tas ur det i stället för att objektet skickas vidare.
+    return { error: adminfelText(body, response.status).sv };
   }
   return { data: (body ?? {}) as T };
 }

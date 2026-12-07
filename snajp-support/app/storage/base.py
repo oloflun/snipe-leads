@@ -65,6 +65,48 @@ def normalisera_kunddata(falt: dict[str, Any]) -> dict[str, Any]:
     return resultat
 
 
+#: Fälten kunden själv når i kundregistret (P1 Redo att skicka). Resten av
+#: registret (fakturering, telefon, avtal) är adminens.
+KUNDENS_FALT = ("orgnr", "foretagsadress", "policy_url")
+
+
+def _kundnamn(foretagsnamn: str | None) -> str | None:
+    """None rör inte. Ett tomt namn nekas: regel 1 stoppar då varje mejl."""
+    if foretagsnamn is None:
+        return None
+    namn = " ".join(str(foretagsnamn).split())
+    if not namn:
+        raise ValueError("Företagsnamnet får inte vara tomt.")
+    return namn
+
+
+def _kundfalt(**falt: str | None) -> dict[str, Any]:
+    okanda = set(falt) - set(KUNDENS_FALT)
+    if okanda:
+        raise ValueError(f"Okänt fält för kunden: {sorted(okanda)}")
+    return normalisera_kunddata({n: v for n, v in falt.items() if v is not None})
+
+
+#: Märkningen av en policylänk som sökningen hittade på kundens webbplats
+#: (ss_customer_details.policy_url_kalla, migration 187). Tomt när kunden
+#: eller plattformsadmin sparat länken.
+POLICY_FRAN_WEBBPLATS = "webbplats"
+
+
+def _kunduppgifter(tenant: dict[str, Any] | None) -> dict[str, Any]:
+    """Svaret från spara_kunduppgifter, ur get_tenant (joinen mot registret)."""
+    tenant = tenant or {}
+    policy = tenant.get("policy_url")
+    return {
+        "foretagsnamn": tenant.get("name") or "",
+        "orgnr": tenant.get("orgnr"),
+        "foretagsadress": tenant.get("postal_address"),
+        "policy_url": policy,
+        # Bara när länken finns: en nollställd länk har inget ursprung.
+        "policy_url_kalla": (tenant.get("policy_url_kalla") or None) if policy else None,
+    }
+
+
 
 #: Fälten `spara_bedomning` får skriva på prospektraden (Iris-bedömningen,
 #: migration 024/031/079). En lista, delad av båda lagringarna, så att de
@@ -80,6 +122,10 @@ BEDOMNINGSFALT = (
     # ur källmaterialet när registret (081) saknade den.
     "lagesbeskrivning",
     "signaler",
+    # Migration 204 (P9): bolagets händelser med källa (app/leads/sources/handelser.py),
+    # och hämtningens utfall: när, och vad varje källa gav (granskningen S5).
+    "handelser",
+    "handelser_utfall",
     "contact_phone",
     "niva",
     "score_total",
@@ -108,13 +154,15 @@ LISTRAD_UPPDATERBARA = (
     # Migration 108 och 110: Processa om (leads/omprova.py) och kopplingen
     # till radens prospekt.
     "orgnr", "webbniva", "webbrevision", "kallor", "processad_at", "prospect_id",
+    # Migration 190: efterkontrollens spår (P8, app/leads/efterkontroll.py).
+    "kontaktspar", "efterkontroll_at",
 )
 #: Kolumnerna ovan som är jsonb och skrivs som JSON.
-LISTRAD_JSONB = ("webbrevision", "kallor")
+LISTRAD_JSONB = ("webbrevision", "kallor", "kontaktspar")
 
 #: Inställningsnycklar som bara skrivs med `satt_agent_installning`, aldrig av
 #: `set_agent_settings` (testläget, app/testlage.py: lyftet och undantaget).
-RIKTADE_INSTALLNINGAR = ("testlage",)
+RIKTADE_INSTALLNINGAR = ("testlage", "kaspr", "kaspr_policy_bekraftad", "linkedin_inlagg")
 
 
 class Storage(Protocol):
@@ -183,6 +231,11 @@ class Storage(Protocol):
     async def list_mailboxes(self, tenant_id: str) -> list[dict[str, Any]]: ...
 
     # -- Spegel och flytt (migration 085, plan del E) ------------------------
+
+    async def har_prospektkolumn(self, namn: str) -> bool:
+        """Finns kolumnen på public.prospects i den här miljön? För flytten, som
+        vägrar ett lead vars fält inte går att spara i main (K1, migration 203)."""
+        ...
 
     async def spegel_info(self) -> dict[str, Any] | None:
         """Markören spegelskriptet sätter (scripts/railway_seed_dev.py,
@@ -485,11 +538,26 @@ class Storage(Protocol):
         source_url: str | None = None,
         giltig_till: date | None = None,
         is_placeholder: bool = False,
-    ) -> dict[str, Any]:
+        slag: str | None = None,
+        produkt: str | None = None,
+        belagg: list[dict[str, Any]] | None = None,
+        ursprung: str | None = None,
+    ) -> dict[str, Any] | None:
         """Lägger in en artikel. `is_placeholder` sätts BARA av seedningen av
         exempelbasen (`seed_kb.ensure_tenant_kb`). En artikel utan den är eget
         innehåll, och då raderas tenantens exempelrader i samma transaktion
-        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på)."""
+        (Anton 2026-11-25: exemplen ska försvinna när basen fylls på).
+
+        Säljfakta (P7, migration 191): `slag` är ett av config.SALJSLAG,
+        `produkt` produktens namn (None = hela företaget), `belagg` varje
+        faktum med sitt citat ([{text, citat}]) och `ursprung` ett av
+        config.KB_URSPRUNG (None = kundens egen artikel). Ett okänt slag eller
+        ursprung är ett ValueError, i båda lagren.
+
+        None när artikeln inte lades till: kunden har redan en artikel ur
+        webbplatsen (`ursprung="webbplats"`) för samma produkt och slag
+        (migration 192, rättning 2.1). Det gäller bara artiklar med det
+        ursprunget; kundens egna och godkända förslag läggs alltid till."""
         ...
 
     async def delete_kb_article(self, tenant_id: str, artikel_id: str) -> bool:
@@ -505,6 +573,22 @@ class Storage(Protocol):
 
     async def satt_kb_vektor(self, tenant_id: str, artikel_id: str, embedding: list[float]) -> None: ...
 
+    async def satt_kb_produkt(
+        self, tenant_id: str, artikel_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Flyttar en säljartikel (kategori salj, med slag) till en annan
+        produkt, med ny rubrik (P7, rättning 2.11: en omdöpt produkt). Allt
+        annat på artikeln står kvar. False när artikeln inte finns hos kunden,
+        inte är en säljartikel med slag, eller när målet redan har en artikel
+        ur webbplatsen för samma slag (migration 192)."""
+        ...
+
+    async def satt_kb_forslag_produkt(
+        self, tenant_id: str, forslag_id: str, *, produkt: str | None, title: str
+    ) -> bool:
+        """Som satt_kb_produkt, för ett förslag som väntar på kundens beslut."""
+        ...
+
     # -- Webbplatsskanningens utfall (migration 121) --------------------------
     #
     # Skanningen (app/kb_skanning.py) skriver aldrig i kunskapsbasen. Den sparar
@@ -512,9 +596,41 @@ class Storage(Protocol):
     # det, genom add_kb_article. Kundens egna artiklar rörs alltså aldrig.
 
     async def skapa_kb_skanning(
-        self, tenant_id: str, *, webbplats: str, startad_av: str, status: str = "pagar", fel: str | None = None
-    ) -> dict[str, Any]:
-        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta."""
+        self,
+        tenant_id: str,
+        *,
+        webbplats: str,
+        startad_av: str,
+        status: str = "pagar",
+        fel: str | None = None,
+        profiler: list[str] | None = None,
+        adresser: list[str] | None = None,
+        fel_kod: str | None = None,
+    ) -> dict[str, Any] | None:
+        """En ny skanning. `status="fel"` med `fel` för en som inte kunde starta.
+        `profiler` är urvalets profiler (support, salj) och `adresser` de
+        enskilda sidor kunden lagt till (P7, migration 191). `fel_kod` är den
+        stabila koden bredvid meningen i `fel` (migration 192).
+
+        None när kunden redan har en pågående skanning: högst en rad med
+        status "pagar" per kund (det unika indexet i migration 192). En rad
+        som skapas med `status="fel"` berörs inte."""
+        ...
+
+    async def avbryt_pagaende_kb_skanningar(self, tenant_id: str, *, fel: str, fel_kod: str) -> int:
+        """Avslutar kundens pågående skanningar som `fel` med skälet, och
+        lämnar antalet. Körs när tjänsten startar: hämtningen körs i
+        api-processen och överlever ingen omstart (rättning 2.7)."""
+        ...
+
+    async def satt_kb_skanning_forlopp(self, tenant_id: str, skanning_id: str, forlopp: dict[str, Any]) -> None:
+        """Skriver förloppet ({steg, sidor, sidtak}) på en PÅGÅENDE skanning.
+        En avslutad rad rörs inte: ett sent förlopp får aldrig skriva över
+        utfallet."""
+        ...
+
+    async def list_kb_skanningar(self, tenant_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Kundens senaste skanningar, nyast först."""
         ...
 
     async def avsluta_kb_skanning(
@@ -528,7 +644,13 @@ class Storage(Protocol):
         forslag: int = 0,
         redan_fanns: int = 0,
         fel: str | None = None,
-    ) -> None: ...
+        utfall: dict[str, Any] | None = None,
+        fel_kod: str | None = None,
+    ) -> None:
+        """`utfall` (migration 191) är vad hämtningen gav: lästa sidor,
+        JavaScript-läget, godkända och kasserade fakta, tillagda och förslag.
+        `fel_kod` (migration 192) är den stabila koden för skälet i `fel`."""
+        ...
 
     async def senaste_kb_skanning(self, tenant_id: str) -> dict[str, Any] | None:
         """Den senast startade skanningen, eller None om ingen finns."""
@@ -542,7 +664,8 @@ class Storage(Protocol):
         self, tenant_id: str, skanning_id: str, forslag: list[dict[str, Any]]
     ) -> int:
         """Sparar utkasten (title, content, category, source_url, confidence,
-        varningar) som väntande. Returnerar antalet sparade."""
+        varningar) som väntande. Returnerar antalet sparade. Säljfakta bär
+        också slag, produkt, belagg och ersatter_artikel_id (migration 191)."""
         ...
 
     async def besluta_kb_forslag(
@@ -565,7 +688,13 @@ class Storage(Protocol):
         tenantens exempelrader (`is_placeholder`), som i add_kb_article.
         Returnerar artikeln, eller None om utkastet inte (längre) väntar. Ett
         avbrott lämnar utkastet väntande, ingen artikel och exemplen kvar, så
-        att kunden kan försöka igen."""
+        att kunden kan försöka igen.
+
+        Ett utkast med `ersatter_artikel_id` (P7) skriver i stället över den
+        artikeln på plats, med samma id, när artikeln finns kvar hos kunden
+        och själv kom från webbplatsen (`ursprung` satt). Kundens egna
+        artiklar skrivs aldrig över: då blir utkastet en ny artikel. En
+        artikel ur ett utkast med slag får `ursprung = 'forslag'`."""
         ...
 
     # -- Agentens föreslagna lärdomar (självlärning, 2026-08-26) -------------
@@ -596,11 +725,20 @@ class Storage(Protocol):
         self, tenant_id: str, *, status: str | None = None, limit: int = 50
     ) -> list[dict[str, Any]]: ...
 
+    async def rakna_agent_suggestion(
+        self, tenant_id: str, suggestion_id: str, *, nyckel: str = ""
+    ) -> dict[str, Any] | None:
+        """En fråga till på en öppen kunskapslucka (app/kunskapsluckor.py).
+        Nyckeln läggs till bland luckans ordval. None när förslaget inte
+        längre är öppet."""
+        ...
+
     async def update_agent_suggestion_status(
-        self, tenant_id: str, suggestion_id: str, *, status: str
+        self, tenant_id: str, suggestion_id: str, *, status: str, fran: str | None = None
     ) -> dict[str, Any] | None:
         """Sätter 'godkand'/'avfard'. Returnerar raden, eller None om den inte
-        finns — anroparen ska kunna svara 404 i stället för att låtsas."""
+        finns — anroparen ska kunna svara 404 i stället för att låtsas. Med
+        `fran` bara när raden har den statusen, så att två klick ger ett beslut."""
         ...
 
     async def save_agent_feedback(
@@ -732,7 +870,71 @@ class Storage(Protocol):
         """Det äldsta outbound-meddelandet i tråden utan sent_at."""
         ...
 
-    async def mark_outreach_message_sent(self, tenant_id: str, message_id: str, sent_at: Any) -> None: ...
+    async def mark_outreach_message_sent(
+        self, tenant_id: str, message_id: str, sent_at: Any, *, avsandare: dict[str, Any] | None = None
+    ) -> None:
+        """Stämplar meddelandet som skickat. `avsandare` (migration 186) är
+        det mejlet faktiskt gick med: `fran_adress`, `fran_namn`, `svar_till`
+        och `leverantor_id`. Leadpanelen visar det som "Skickat från"."""
+        ...
+
+    # -- Avsändare, mejlval och svarskod (migration 186) ---------------------
+
+    async def list_avsandare(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Kundens avsändare, standarden först, sedan äldst först."""
+        ...
+
+    async def spara_avsandare(self, tenant_id: str, falt: dict[str, Any]) -> dict[str, Any]:
+        """Lägger till avsändaren eller ändrar den som har samma adress.
+        Fälten prövas av `kontrollera_avsandare`. Bara fälten som skickas med
+        skrivs över på en rad som finns."""
+        ...
+
+    async def andra_avsandare(
+        self, tenant_id: str, avsandare_id: str, falt: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Ändrar namn, svarsläge eller vidare-adress. None när raden saknas."""
+        ...
+
+    async def satt_standardavsandare(self, tenant_id: str, avsandare_id: str) -> bool:
+        """Gör raden till kundens standard och ingen annan. Falskt när raden saknas."""
+        ...
+
+    async def ta_bort_avsandare(self, tenant_id: str, avsandare_id: str) -> bool: ...
+
+    async def satt_mejlval(self, tenant_id: str, mejlval: str | None) -> None:
+        """Kundens val av mejlväg (MEJLVAL), eller None för inget val."""
+        ...
+
+    async def sakra_svarskod(self, tenant_id: str, thread_id: str) -> str | None:
+        """Trådens kod i svarsadressen. Skapas första gången, sedan densamma.
+        None när tråden saknas."""
+        ...
+
+    async def trad_for_svarskod(self, kod: str) -> dict[str, Any] | None:
+        """`{tenant_id, thread_id}` för koden, över kundgränsen: mottagningen
+        vet inte kunden förrän koden slagits upp. Okänd kod ger None."""
+        ...
+
+    async def kund_for_snajpadress(self, adress: str) -> dict[str, Any] | None:
+        """`{tenant_id, avsandare_id}` för en Snajp-adress, eller None."""
+        ...
+
+    async def snajpadress_skickade(self, doman: str, fran: Any) -> int:
+        """Antalet utskick från avsändardomänen sedan `fran`, över alla
+        kunder: det gemensamma taket för Snajp-adresser."""
+        ...
+
+    async def kund_har_mejlat(self, tenant_id: str, adress: str) -> bool:
+        """Har kunden en tråd till just den adressen (trådens svarsadress eller
+        prospektets kontaktadress)? Svarsmottagningen skickar bara vidare mejl
+        från sådana adresser (orkestratörens beslut 2026-12-05)."""
+        ...
+
+    async def vidarebefordringar_sedan(self, tenant_id: str, sedan: Any) -> int:
+        """Antalet mejl svarsmottagningen skickat vidare till kunden sedan
+        `sedan` (händelser med källan `svarsmottagning_vidare`): dygnstaket."""
+        ...
 
     async def list_skickade(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         """Skickade leadsmejl (outbound, sent_at satt) över alla trådar, senast
@@ -1287,11 +1489,14 @@ class Storage(Protocol):
 
     async def list_agent_runs(
         self, tenant_id: str, *, agent_type: str | None = None, limit: int = 50,
-        sammandrag: bool = False,
+        sammandrag: bool = False, prospect_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Kundens körningar, nyast först. `sammandrag` ger bara mätvärdena
         (AGENT_RUN_SAMMANDRAG): indata, utdata och stegloggen väger i snitt
-        54 kB per rad och bär agentens promptar."""
+        54 kB per rad och bär agentens promptar. `prospect_id`: bara ett bolags
+        körningar (utkastets underlag, V2-utkastets struktur). Läser i kundens
+        omfång; kundvägar använder den här och aldrig `list_agent_runs_all`
+        (INV-SEC-016)."""
         ...
 
     async def hamta_agent_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
@@ -1470,6 +1675,7 @@ class Storage(Protocol):
         status: str | None = None,
         utom: str | None = None,
         sammandrag: bool = False,
+        produkt_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Tenantens körningar (liggarens batch- och listrader), nyast
         först: job_id, status, scope, is_test, created_at, updated_at,
@@ -1484,7 +1690,11 @@ class Storage(Protocol):
 
         `sammandrag=True` (körningslistan i vyerna): dessutom utan `tratt` och
         `jobs`, med `tratt_antal` och `jobs_antal` i stället
-        (app/leads/listvy.py:korning_sammandrag)."""
+        (app/leads/listvy.py:korning_sammandrag).
+
+        `produkt_id` (planen P6): bara körningarna som beställts för den
+        produkten (`korning.produkt_id`), filtrerat i frågan så att en äldre
+        körning hittas också när de senaste hundra gäller annat."""
         ...
 
     async def list_andra_korningars_bolag(
@@ -1506,6 +1716,16 @@ class Storage(Protocol):
 
     async def put_sidcache(self, tenant_id: str, url: str, *, innehall: str | None, fel: str | None) -> None:
         """Skriver över raden för (kund, url) och stämplar hamtad_at = nu."""
+        ...
+
+    async def ta_sidcacheplats(self, tenant_id: str, url: str, *, tak: int) -> bool:
+        """En räknare i sidcachen (P9, granskningen M2/S3): ökar raden för (kund, url) med
+        ett och svarar True, eller svarar False utan att öka när räknaren redan står på
+        `tak`. Atomiskt: två samtidiga anrop kan aldrig båda ta den sista platsen."""
+        ...
+
+    async def slapp_sidcacheplats(self, tenant_id: str, url: str) -> None:
+        """Lämnar tillbaka en plats som tagits med ta_sidcacheplats (aldrig under noll)."""
         ...
 
     async def set_korning_styrning(self, tenant_id: str, job_id: str, styrning: str | None) -> bool:
@@ -1642,11 +1862,105 @@ class Storage(Protocol):
         2026-10-07) men döljs: `signal='flyttad'` och var den hamnade."""
         ...
 
+    # -- Efterkontrollen (P8, migration 190) -----------------------------------
+
+    async def spara_kontaktspar(
+        self,
+        tenant_id: str,
+        *,
+        prospect_id: str | None = None,
+        item_id: str | None = None,
+        spar: dict[str, Any],
+        falt: dict[str, Any] | None = None,
+        kontrollerad: datetime | None = None,
+    ) -> None:
+        """Efterkontrollens spår på ett prospekt ELLER en listrad (exakt ett
+        av id:na), `efterkontroll_at = now()` (eller `kontrollerad`, som flytten
+        till main tar med från development), och de kontaktfält kontrollen
+        hittat. `website` skrivs när ett värde finns (kontrollen prövar
+        radens sajt först och ersätter bara en som fallit); `contact_email`
+        och `contact_phone` fyller bara ett tomt fält, ett befintligt skrivs
+        aldrig över (granskningen 2026-12-05). Ett id i fel form är en rad
+        som inte finns: ingenting skrivs."""
+        ...
+
+    async def efterkontroll_urval(
+        self, tenant_id: str, *, aldre_an: datetime, skapad_efter: datetime, limit: int,
+        max_dagliga: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Det dagliga svepets rader: skarpa ringprospekt (inte arkiverade,
+        inte avslutade) och listspårets rader (`signal` listspar eller ring,
+        i en lista som inte är en provkörning), skapade efter `skapad_efter`,
+        aldrig en enskild firma, och kontrollerade före `aldre_an` eller
+        aldrig. Av dem bara (a) rader som aldrig kontrollerats och (b) rader
+        vars spår bär `omprova` (ett betalt steg stängdes av kredit, kvot,
+        tak eller tid) och som det dagliga svepet skrivit färre än
+        `max_dagliga` gånger (`kontaktspar.dagliga`). Ingen periodisk
+        omkontroll: INV-DATA-005, en återkommande teknisk skrivning på gamla
+        rader håller dem vid liv i gallringen. Aldrig kontrollerade först.
+        Varje rad bär `typ` ('prospekt' eller 'listrad') och `id`."""
+        ...
+
+    async def byt_prospekt_ursprung(
+        self, tenant_id: str, prospect_id: str, *, fran: str, till: str
+    ) -> dict[str, Any] | None:
+        """Villkorat byte av `origin`: bara om raden fortfarande har `fran`,
+        i en enda sats (Postgres: update ... where origin = fran returning).
+        Raden efter bytet, eller None när den inte finns eller redan bytts.
+        Två samtidiga klick på Gör till lead får därför ett byte, inte två
+        (granskningen av P8, 2026-12-05)."""
+        ...
+
+    async def efterkontroll_antal_sedan(self, tenant_id: str, sedan: datetime) -> int:
+        """Rader det dagliga svepet (`kontaktspar.nar = 'dagligt'`)
+        kontrollerat sedan `sedan`: dagstaket överlever en omstart."""
+        ...
+
     async def spara_listutkast(
         self, tenant_id: str, item_id: str, utkast: dict[str, Any] | None
     ) -> None:
         """Sätter (eller nollar) listradens utkast (migration 106,
         app/leads/listutkast.py)."""
+        ...
+
+    async def uteslutningssalt(self, tenant_id: str, *, skapa: bool = False) -> str | None:
+        """Kundens salt för den skyddade uteslutningslistan (migration 200):
+        64 hextecken. Med `skapa` skapas det vid första läsningen; det byts
+        aldrig, eftersom varje sparad summa är räknad med det."""
+        ...
+
+    async def skapa_skyddad_lista(self, tenant_id: str, *, titel: str) -> dict[str, Any]:
+        """En skyddad uteslutningslista: `kalla='crm'`, `skyddad=true`,
+        status klar. Dess rader är summor (`lagg_uteslutningssummor`), aldrig
+        rader i lead_list_items."""
+        ...
+
+    async def lagg_uteslutningssummor(self, tenant_id: str, list_id: str, rader: list[list[str]]) -> int:
+        """Lägger en rad per bolag (dess summor) och returnerar hur många som
+        lades. Ett bolag vars summor redan står på en rad i SAMMA lista hoppas
+        över; mellan listor dedupliceras inget."""
+        ...
+
+    async def lista_uteslutningssummor(self, tenant_id: str) -> list[str]:
+        """Varje summa i kundens skyddade listor, platt. Tom lista också när
+        tabellen saknas (koden får ligga före migrationen)."""
+        ...
+
+    async def rakna_uteslutningssummor(self, tenant_id: str) -> dict[str, int]:
+        """Antal bolag per skyddad lista: `{list_id: antal}`."""
+        ...
+
+    async def finns_uteslutningssumma(self, tenant_id: str, summor: list[str]) -> bool:
+        """Står någon av summorna i kundens skyddade listor?"""
+        ...
+
+    async def lista_kundlistans_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Raderna i kundens uppladdade kundlistor (`lead_lists.kalla='crm'`),
+        i formen `lista_upptagna_bolag` lämnar: `company_name`, `orgnr`,
+        `website`, `contact_email`, `kalla='crm'` och `list_id`. Sändspärren
+        läser dem vid varje utskick (app/leads/upptagna.py:
+        kund_enligt_listan), så läsningen bär bara kundlistan, inte varje
+        prospekt och listrad."""
         ...
 
     async def lista_upptagna_bolag(self, tenant_id: str) -> list[dict[str, Any]]:
@@ -1854,6 +2168,170 @@ class Storage(Protocol):
         tomt värde: ett omskrivet första mejl ska inte byta arm."""
         ...
 
+    async def satt_trad_upplagg(
+        self,
+        tenant_id: str,
+        thread_id: str,
+        *,
+        upplagg_id: str,
+        test_id: str | None = None,
+        test_arm: str | None = None,
+    ) -> None:
+        """Trådens upplägg (migration 195), och armen i testet när upplägget
+        lottades av ett. Satt av första mejlet och skriver bara över ett tomt
+        värde, som `satt_trad_struktur`: ett omskrivet första mejl byter inte arm."""
+        ...
+
+    async def byt_trad_upplagg(
+        self, tenant_id: str, thread_id: str, *, upplagg_id: str, struktur: str
+    ) -> None:
+        """Tråden lämnar testet (granskningen av P6, M2): ett uttryckligt val vid
+        Skriv om skriver mejlet i ett annat upplägg. Tråden får det uppläggets id
+        och struktur, och test_id och test_arm töms så att armen inte räknar den.
+        Skriver över, till skillnad från `satt_trad_upplagg`."""
+        ...
+
+    async def satt_prospekt_produkt(
+        self, tenant_id: str, prospect_id: str, produkt_id: str | None, *, bara_tom: bool = False
+    ) -> None:
+        """Vilken produkt leadet hör till (`prospects.produkt_id`). Med
+        `bara_tom` behåller ett lead som redan har en produkt sin."""
+        ...
+
+    async def satt_ansvarig(
+        self, tenant_id: str, prospect_id: str, anvandare: str | None
+    ) -> dict[str, Any] | None:
+        """Byter leadets ansvariga (`prospects.ansvarig_anvandare`, migration
+        196, planen P11). None tar bort den. Returnerar prospektet, eller None
+        när det inte finns hos kunden."""
+        ...
+
+    async def testarm_utfall(self, tenant_id: str, test_id: str) -> list[dict[str, Any]]:
+        """Samma räkning som `erbjudande_utfall`, grupperad på trådens arm
+        (`outreach_threads.test_arm`) och bara för trådar i testet `test_id`."""
+        ...
+
+    # -- Produkter, upplägg och test (migration 195) -------------------------
+    #
+    # Raderna är kundens inställningar. Lagringen håller isoleringen och
+    # tabellens egna regler (ett namn per kund, ett låst upplägg per bas, ett
+    # standardupplägg och ett oavslutat test per produkt); vad ett fält får
+    # innehålla avgörs i app/leads/produkter.py, upplagg.py och upplaggstest.py.
+    # Fel som anroparen ska kunna svara på är ValueError med en kod:
+    # namn_upptaget, produkt_saknas, last_fel, last_finns, test_finns.
+
+    async def lista_produkter(
+        self, tenant_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        """Kundens produkter i kundens ordning (`ordning`, sedan skapelsetid)."""
+        ...
+
+    async def hamta_produkt(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def skapa_produkt(
+        self,
+        tenant_id: str,
+        *,
+        namn: str,
+        nytta: str = "",
+        instruktion: str = "",
+        lankar: list[dict[str, Any]] | None = None,
+        malgrupp: dict[str, Any] | None = None,
+        ordning: int | None = None,
+    ) -> dict[str, Any]:
+        """Ny produkt. Utan `ordning` hamnar den sist. Ett namn som en av
+        kundens oarkiverade produkter redan bär (versaler räknas inte) ger
+        ValueError("namn_upptaget")."""
+        ...
+
+    async def uppdatera_produkt(
+        self, tenant_id: str, produkt_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        """Ändrar fälten i `PRODUKTFALT`. None när produkten inte är kundens."""
+        ...
+
+    async def ordna_produkter(self, tenant_id: str, ids: list[str]) -> None:
+        """Sätter ordningen efter listan. Id:n som inte är kundens hoppas över."""
+        ...
+
+    async def lista_upplagg(
+        self, tenant_id: str, produkt_id: str, *, med_arkiverade: bool = False
+    ) -> list[dict[str, Any]]:
+        """Produktens upplägg i skapelseordning (de låsta A och B först)."""
+        ...
+
+    async def hamta_upplagg(self, tenant_id: str, upplagg_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def skapa_upplagg(
+        self,
+        tenant_id: str,
+        *,
+        produkt_id: str,
+        namn: str,
+        bas: str = "eget",
+        falt: dict[str, Any] | None = None,
+        last: bool = False,
+        standard: bool = False,
+    ) -> dict[str, Any]:
+        """Nytt upplägg. Låst är precis baserna "a" och "b" (annars
+        ValueError("last_fel")), ett per bas och produkt ("last_finns"), och
+        produkten ska vara kundens ("produkt_saknas"). Med `standard` lämnar
+        produktens tidigare standardupplägg platsen."""
+        ...
+
+    async def uppdatera_upplagg(
+        self, tenant_id: str, upplagg_id: str, **falt: Any
+    ) -> dict[str, Any] | None:
+        """Ändrar fälten i `UPPLAGGSFALT`. None när upplägget inte är kundens."""
+        ...
+
+    async def borja_upplaggsexempel(
+        self, tenant_id: str, upplagg_id: str, exempel: dict[str, Any], *, pagar_sedan: datetime
+    ) -> bool:
+        """Sätter ett pågående prov (Visa exempel) i en villkorad skrivning:
+        bara när upplägget inte är arkiverat och inget prov pågår, eller det
+        pågående startade före `pagar_sedan` (avbrutet). False när ett annat
+        prov hann före (granskningen av P6: två snabba klick gav två körningar)."""
+        ...
+
+    async def satt_standardupplagg(
+        self, tenant_id: str, produkt_id: str, upplagg_id: str
+    ) -> dict[str, Any] | None:
+        """Gör upplägget till produktens standard. None när det inte är
+        produktens eget eller är arkiverat."""
+        ...
+
+    async def lista_tester(self, tenant_id: str, produkt_id: str) -> list[dict[str, Any]]:
+        """Produktens test, nyast först."""
+        ...
+
+    async def hamta_test(self, tenant_id: str, test_id: str) -> dict[str, Any] | None:
+        ...
+
+    async def aktivt_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        """Testet som lottar nya trådar (status aktivt), om produkten har ett."""
+        ...
+
+    async def oavslutat_test(self, tenant_id: str, produkt_id: str) -> dict[str, Any] | None:
+        """Produktens aktiva eller pausade test: det som spärrar ett nytt."""
+        ...
+
+    async def skapa_test(
+        self, tenant_id: str, *, produkt_id: str, armar: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Nytt aktivt test. ValueError("test_finns") när produkten har ett
+        oavslutat, "produkt_saknas" när produkten inte är kundens."""
+        ...
+
+    async def satt_teststatus(
+        self, tenant_id: str, test_id: str, status: str
+    ) -> dict[str, Any] | None:
+        """Pausar, återupptar eller avslutar testet (`TESTSTATUS`). Ett avslutat
+        test väcks inte: None då, och när testet inte är kundens."""
+        ...
+
     async def demolanktoken(
         self, tenant_id: str, *, thread_id: str, mal_url: str, slag: str = "demo"
     ) -> str:
@@ -1924,9 +2402,14 @@ class Storage(Protocol):
         contact_email: str | None = None,
         origin: str = "manual",
         profil: dict[str, Any] | None = None,
+        ansvarig_anvandare: str | None = None,
     ) -> dict[str, Any]:
         """Ingången till hela leads-pipelinen. Utan den här fanns inget sätt
-        att skapa ett prospekt alls — research/outreach kunde aldrig köras."""
+        att skapa ett prospekt alls — research/outreach kunde aldrig köras.
+
+        `ansvarig_anvandare` (migration 196): användaren leadet hör till. Utan
+        värde blir det begärans skapare (`omfang.skapare()`), alltså den som
+        lade till bolaget eller startade körningen; autopiloten ger ingen."""
         ...
 
     async def get_prospect(self, tenant_id: str, prospect_id: str) -> dict[str, Any] | None: ...
@@ -1981,6 +2464,9 @@ class Storage(Protocol):
         contact_role: str | None = None,
         contact_level: str | None = None,
         contact_form_url: str | None = None,
+        kontakt_kalla: str | None = None,
+        kontakt_hamtad_at: Any = None,
+        kontakt_profil_url: str | None = None,
         status_kalla: str = "kod",
     ) -> dict[str, Any] | None:
         """Fas B:s bedömning (icp_fit, qualified, disqualifiers) landar här,
@@ -1998,6 +2484,11 @@ class Storage(Protocol):
         skrapade källmaterialet och kan hitta en namngiven person där den
         breda `hitta_bolag()`-sökningen bara verifierade en rollbaserad
         adress. Se `app/agent/leads_agent.py::_uppgradera_kontakt`.
+
+        `kontakt_kalla`/`kontakt_hamtad_at`/`kontakt_profil_url` (migration 203,
+        P12): varifrån kontakten kom när det inte är bolagets sajt eller
+        registret. Bara `sources/kaspr.berika` skriver dem; foten och
+        leadpanelen läser källan.
 
         `status_kalla` (migration 086): när `status` ändrar prospektets status
         skrivs en rad i `prospect_status_logg` med `kalla` — här och bara här,
@@ -2275,7 +2766,31 @@ class Storage(Protocol):
         self, *, scope_kind: str, scope_id: str, kind: str, count: int
     ) -> None: ...
 
+    async def reservera_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int, cap: int, since: Any, hela: bool = False
+    ) -> int:
+        """Räknar och bokför i EN sats: så många av `count` händelser som ryms
+        under `cap` sedan `since` bokförs, och antalet lämnas. Med `hela`
+        bokförs alla eller ingen. Två samtidiga anrop kan aldrig båda få plats
+        på samma lediga utrymme (P7, rättning 2.2: ett tak för något som
+        kostar räknas innan anropet går ut, inte efter)."""
+        ...
+
+    async def aterlamna_rate_events(
+        self, *, scope_kind: str, scope_id: str, kind: str, count: int
+    ) -> None:
+        """Tar bort de `count` senast bokförda händelserna: det som
+        reserverades men inte användes."""
+        ...
+
     # -- Agentkonfiguration (autonomi + ICP, migration 023) ------------------
+
+    async def alla_agent_settings(self, tenant_ids: list[str], *, agent_type: str) -> dict[str, dict[str, Any]]:
+        """De givna kundernas inställningar för agenten, tenant_id → settings,
+        över en anslutning. Bara för plattformsadmin (Admin › Kunder läser
+        autopilotens läge för alla kunder; granskningen 2026-12-06, N+1). Kunder
+        utan rad saknas i svaret."""
+        ...
 
     async def get_agent_settings(self, tenant_id: str, *, agent_type: str) -> dict[str, Any]:
         """agent_configs.settings, eller {} om raden saknas. En saknad rad är
@@ -2428,6 +2943,22 @@ class Storage(Protocol):
         detail: dict[str, Any] | None = None,
     ) -> None: ...
 
+    # -- Supportåtkomsten (migration 201, app/api/sakerhet.py) --------------
+
+    async def supportatkomst(self, tenant_id: str) -> dict[str, Any] | None:
+        """Kundens rad: `{tillaten_till, satt_av, updated_at}`, eller None när
+        kunden aldrig har satt något (eller tabellen saknas)."""
+
+    async def satt_supportatkomst(
+        self, tenant_id: str, *, tillaten_till: datetime | None, satt_av: str = "kund"
+    ) -> dict[str, Any]:
+        """Sätter till när Snajps personal får öppna arbetsytan. None stänger.
+        Anropas bara i kundens eget namn (aldrig under ett kundbesök)."""
+
+    async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Kundens rader ur åtkomstloggen, nyast först: `{nar, kanal, atgard,
+        resurs, aktor}`. `aktor` är `support` eller `system`, aldrig ett id."""
+
     # -- Åtkomstloggen (migration 123, app/api/adminlogg.py) ----------------
 
     async def logga_adminatkomst(
@@ -2444,6 +2975,12 @@ class Storage(Protocol):
         """En rad i audit_logs genom databasfunktionen logga_adminatkomst, som
         också gallrar rader äldre än 365 dagar. Inget innehåll, bara vem, när,
         åtgärd, kund och resurs."""
+        ...
+
+    async def ar_plattformsadmin(self, user_id: str) -> bool:
+        """Om id:t står i platform_admins (migration 193, funktionen
+        ar_plattformsadmin). Adminbeviset (app/api/adminbevis.py) godtas bara
+        då. Ett id som inte är ett uuid är aldrig admin."""
         ...
 
     # -- Gallring (migration 119, app/jobs/gallring.py) ---------------------
@@ -2490,6 +3027,35 @@ class Storage(Protocol):
         self, tenant_id: str, falt: dict[str, Any]
     ) -> dict[str, Any]:
         """Skriver de fält som skickats med och returnerar hela raden."""
+        ...
+
+    async def fyll_policylank_om_tom(self, tenant_id: str, policy_url: str) -> bool:
+        """Sökningens skrivning av policylänken: bara när fältet är tomt.
+
+        Villkoret prövas i samma sats som skrivningen. En länk kunden sparar
+        medan sökningen hämtar sidor skrivs därför aldrig över. Länken märks
+        som hittad på webbplatsen (`policy_url_kalla`), tills kunden eller
+        plattformsadmin sparar den. Svarar True när länken skrevs."""
+        ...
+
+    async def spara_kunduppgifter(
+        self,
+        tenant_id: str,
+        *,
+        foretagsnamn: str | None = None,
+        orgnr: str | None = None,
+        foretagsadress: str | None = None,
+        policy_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Kundens egen skrivning av uppgifterna i utskicken (P1 Redo att skicka).
+
+        Företagsnamnet (`ss_tenants.name`, och nycklarnas kopia `tenant_name`
+        som utkasten läser) och tre fält i kundregistret: org.nr,
+        företagsadress och policylänk. Inget annat i registret går att nå
+        härifrån. `tenant_id` kommer alltid ur kundens nyckel. None rör inte,
+        tom sträng nollställer, utom namnet som aldrig får bli tomt.
+        Returnerar `{foretagsnamn, orgnr, foretagsadress, policy_url}`.
+        """
         ...
 
     async def list_customer_contacts(self, tenant_id: str) -> list[dict[str, Any]]: ...
@@ -2720,11 +3286,23 @@ class Storage(Protocol):
         anroparen innan bilden lämnas ut."""
         ...
 
+    async def rakna_upp_stopp(self, arende_id: str, *, dag: str) -> dict[str, Any] | None:
+        """Räknar ett stoppat utskick i ärendets räknare (`lage`, P4 efter
+        granskningen 2026-12-06): `stopp_antal` +1, `stopp_dygn` +1 när `dag`
+        (svensk kalenderdag, ISO) är ett nytt dygn, `stopp_idag` stoppen det
+        dygnet, `stopp_forst` och `stopp_senast`. I ETT steg, så att samtidiga
+        anrop räknas rätt. None när ärendet saknas eller är stängt. Returnerar
+        räknarna; `stopp_idag == 1` betyder att dygnet är nytt."""
+        ...
+
     async def list_plattformsarenden(
-        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200
+        self, *, rapportor_user_id: str | None = None, status: str | None = None, limit: int = 200,
+        kalla: str | None = None, oppna: bool = False,
     ) -> list[dict[str, Any]]:
         """Ärenden med händelser, nyast först. `rapportor_user_id` None ger
-        alla (bara adminvägen gör så).
+        alla (bara adminvägen gör så). `kalla` ('kund' eller 'system') väljer
+        källan i frågan, så att systemets ärenden aldrig tränger ut kundernas
+        ur fönstret (granskningen 2026-12-06, M2); `oppna` utesluter stängda.
 
         SPÄRR: en väg som lämnar ärenden vidare till en kodande agent (Hjälprutans
         plan, del 5–7) ska filtrera med `demoforfragan.far_lamnas_till_agent`.
@@ -3119,6 +3697,11 @@ MOTESLAGEN = (
 AKTIVA_MOTESLAGEN = ("forhandlas", "bekraftad", "inbjuden", "accepterad", "ombokas", "utan_tid")
 #: Lägen där tiden är bestämd: mötet räknas som bokat.
 BOKADE_MOTESLAGEN = ("bekraftad", "inbjuden", "accepterad", "genomford")
+
+#: Fälten `uppdatera_produkt` och `uppdatera_upplagg` får ändra (migration 195).
+PRODUKTFALT = ("namn", "nytta", "instruktion", "lankar", "malgrupp", "avsandare_id", "ordning", "arkiverad")
+UPPLAGGSFALT = ("namn", "falt", "arkiverad", "exempel")
+TESTSTATUS = ("aktivt", "pausat", "avslutat")
 MOTESFORMER = ("teams", "meet", "telefon", "besok", "lank", "oklar")
 BEKRAFTELSESATT = ("exakt_tid", "fonster", "prospektets_inbjudan", "manuell")
 MOTESTID_RIKTNINGAR = ("prospektet", "vi")
@@ -3223,6 +3806,113 @@ def kontrollera_kalenderkoppling(falt: dict[str, Any]) -> dict[str, Any]:
     if "behorigheter" in ut:
         ut["behorigheter"] = [str(b) for b in (ut["behorigheter"] or [])]
     return ut
+
+
+#: Kundens val av mejlväg (ss_tenants.mejlval, migration 186).
+MEJLVAL = ("egen_doman", "inkorg", "snajp_adress")
+AVSANDARSLAG = ("egen", "snajp", "inkorg")
+SVARSLAGEN = ("via_snajp", "direkt")
+AVSANDARFALT = ("namn", "adress", "slag", "signatur", "svarslage", "vidare_till", "anvandare_id")
+#: Alfabetet i en svarskod (base32, gemener): sexton tecken ur åttio slumpade bitar.
+SVARSKOD_LANGD = 16
+
+
+def ny_svarskod() -> str:
+    """En svarskod som inte går att gissa: 80 bitar ur `secrets`."""
+    import base64
+    import secrets
+
+    return base64.b32encode(secrets.token_bytes(10)).decode("ascii").lower()
+
+
+def ar_svarskod(varde: object) -> bool:
+    text = str(varde or "")
+    return len(text) == SVARSKOD_LANGD and all(c in "abcdefghijklmnopqrstuvwxyz234567" for c in text)
+
+
+def kontrollera_mejlval(mejlval: object) -> str | None:
+    if mejlval is None or mejlval == "":
+        return None
+    if mejlval not in MEJLVAL:
+        raise ValueError(f"mejlval={mejlval!r} bryter mot checken (186).")
+    return str(mejlval)
+
+
+def _adress(varde: object, falt: str) -> str:
+    text = str(varde or "").strip().lower()
+    if "\x00" in text or not (3 <= len(text) <= 320) or text.count("@") != 1 or " " in text:
+        raise ValueError(f"{falt} är inte en mejladress.")
+    lokal, doman = text.split("@")
+    if not lokal or "." not in doman or doman.startswith(".") or doman.endswith("."):
+        raise ValueError(f"{falt} är inte en mejladress.")
+    return text
+
+
+def _avsandaradress(falt: dict[str, Any]) -> str:
+    """Adressen som pekar ut raden i `spara_avsandare`, prövad."""
+    return _adress(falt.get("adress"), "adress")
+
+
+def _ar_uuid(varde: object) -> bool:
+    """Ett id i uuid-form. Postgres kastar på allt annat; lagren svarar som
+    om raden saknas, lika i båda."""
+    import uuid
+
+    try:
+        uuid.UUID(str(varde))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return True
+
+
+def kontrollera_avsandare(falt: dict[str, Any], *, ny: bool) -> dict[str, Any]:
+    """Prövar fälten mot migration 186 i båda lagringarna. Kastar ValueError.
+    `ny`: raden skapas, då krävs adress och slag."""
+    okanda = set(falt) - set(AVSANDARFALT)
+    if okanda:
+        raise ValueError(f"Okända fält på avsändaren: {sorted(okanda)}")
+    ut = dict(falt)
+    if ny and not (ut.get("adress") and ut.get("slag")):
+        raise ValueError("En ny avsändare kräver adress och slag.")
+    if "adress" in ut:
+        ut["adress"] = _adress(ut["adress"], "adress")
+    if "slag" in ut and ut["slag"] not in AVSANDARSLAG:
+        raise ValueError(f"slag={ut['slag']!r} bryter mot checken (186).")
+    if "svarslage" in ut and ut["svarslage"] not in SVARSLAGEN:
+        raise ValueError(f"svarslage={ut['svarslage']!r} bryter mot checken (186).")
+    if "namn" in ut:
+        namn = " ".join(str(ut["namn"] or "").split())
+        if "\x00" in namn or len(namn) > 120:
+            raise ValueError("namn är för långt eller bär otillåtna tecken.")
+        ut["namn"] = namn
+    if "vidare_till" in ut:
+        ut["vidare_till"] = _adress(ut["vidare_till"], "vidare_till") if ut["vidare_till"] else None
+    if "signatur" in ut and ut["signatur"] is not None:
+        signatur = str(ut["signatur"])
+        if "\x00" in signatur or len(signatur) > 4000:
+            raise ValueError("signatur är för lång eller bär otillåtna tecken.")
+        ut["signatur"] = signatur
+    if ut.get("anvandare_id") is not None:
+        import uuid
+
+        ut["anvandare_id"] = str(uuid.UUID(str(ut["anvandare_id"])))
+    return ut
+
+
+def utgaende_avsandare(avsandare: dict[str, Any] | None) -> dict[str, Any]:
+    """Avsändaren på ett skickat mejl, i kolumnernas form (migration 186)."""
+    a = avsandare or {}
+
+    def text(nyckel: str, tak: int) -> str | None:
+        varde = str(a.get(nyckel) or "").replace("\x00", "").strip()
+        return varde[:tak] or None
+
+    return {
+        "fran_adress": (text("fran_adress", 320) or "").lower() or None,
+        "fran_namn": text("fran_namn", 200),
+        "svar_till": (text("svar_till", 320) or "").lower() or None,
+        "leverantor_id": text("leverantor_id", 200),
+    }
 
 
 def giltigt_message_id(varde: object) -> str | None:

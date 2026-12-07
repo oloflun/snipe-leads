@@ -10,14 +10,16 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
+import { Kravnotis, useGodkannSparr } from "@/components/crm/app/beredskap";
 import { useSkrivratt } from "@/components/crm/app/kit";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { CrmFel } from "@/lib/crm/api";
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import { UTKASTTON, kanSkickas, obedomd, utkastText, type Lead, type LeadPost, type Utkastsvar } from "@/lib/crm/iris/lead";
 import { signalUr, skalUr, type Besked, type Sandutfall } from "@/lib/crm/iris/utkast";
+import { utkastSkal } from "@/lib/leads/utkast";
 import { offertForUtkast } from "@/lib/leads/offert";
-import { lasStruktur, sparaStruktur, type Struktur } from "@/lib/leads/struktur";
+import { STANDARDVAL, type Upplaggsval } from "@/lib/leads/struktur";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /** Medan utkastet skrivs läses det om så här ofta, högst så här många gånger (cirka tre minuter). */
@@ -42,10 +44,13 @@ export function LeadUtkast({
   id,
   lead,
   andrat,
-  lasOm
+  lasOm,
+  bas = "/dashboard"
 }: Readonly<{
   id: string;
   lead: Lead;
+  /** Roten vyerna ligger under, för länken till fältet som stoppar utskicket. */
+  bas?: string;
   /** Utkastet ändrades: panelen hämtar om och listan bakom får veta det. */
   andrat: () => void;
   /** Bara leadet läses om, utan att listan meddelas (pollningen medan utkastet skrivs). */
@@ -61,12 +66,12 @@ export function LeadUtkast({
   const [besked, setBesked] = useState<Besked | null>(null);
   const [godkant, setGodkant] = useState(false);
   const [auto, setAuto] = useState<{ pa: boolean; sparar: boolean; besked: string | null; fel: boolean }>({ pa: false, sparar: false, besked: null, fel: false });
-  const [struktur, setStruktur] = useState<Struktur>("a");
+  // Börjar alltid på produktens upplägg och minns inte mellan sessioner (granskningen av P6, M2).
+  const [struktur, setStruktur] = useState<Upplaggsval>(STANDARDVAL);
   const [offer, setOffer] = useState<string | null>(null);
   const varv = useRef(0);
 
   useEffect(() => {
-    setStruktur(lasStruktur());
     // Kundens erbjudande är bakgrunden AI:n skriver om utifrån. Saknas det körs AI:n utan.
     void offertForUtkast().then(setOffer, () => setOffer(null));
   }, []);
@@ -129,11 +134,13 @@ export function LeadUtkast({
   // Backenden tar emot en ändring medan köposten väntar eller är godkänd (leads.update_queue_item_text).
   const redigerbar = Boolean(qid) && (status === "vantar" || status === "koad" || status === "godkant");
   const utanUtkast = !svar?.utkast && status !== "skrivs";
+  // Redo att skicka (P1): ett krav som stoppar just det här utkastet stänger Godkänn före klicket.
+  const sparr = useGodkannSparr(qid && svar && kanSkickas(svar) ? qid : null);
 
   async function godkann(): Promise<Besked> {
     if (!qid) return { text: text({ sv: "Utkastet finns inte längre.", en: "The draft no longer exists." }), fel: true };
     const s = await irisAnrop<Sandutfall>(`/leads/queue/${encodeURIComponent(qid)}/approve`, { method: "POST" });
-    const skal = skalUr(s);
+    const skal = skalUr(s, locale);
     andrat();
     await hamta();
     if (s.utfall === "sent" || s.utfall === "requeued") setGodkant(true);
@@ -152,7 +159,7 @@ export function LeadUtkast({
   }
 
   /** Skapa (utan utkast) eller Skriv om (ersätter det väntande). */
-  async function skrivUtkast(ersatt: boolean, st: Struktur): Promise<Besked> {
+  async function skrivUtkast(ersatt: boolean, st: Upplaggsval): Promise<Besked> {
     // Utan mejladress eller bedömning letar researchen först upp kontakten (kontaktjakten, LR-068).
     const scope = !lead.contact_email || obedomd(lead) ? "research_and_draft" : "utkast";
     const s = await irisAnrop<{ count?: number; hoppade_over?: string[]; pagar_redan?: string[] }>("/leads/prospects/processa-om", {
@@ -235,11 +242,15 @@ export function LeadUtkast({
         <div className="flex flex-col gap-1">
           <span className={`text-[0.875rem] font-semibold ${tonklass}`}>{raden}</span>
           {/* Varför utkastet inte skickats (LU-050 till LU-062): skälet backenden lämnar, som det står. */}
-          {svar.utkast_skal && (status === "stoppat" || status === "vantar" || status === "saknas" || status === "avvisat") ? (
-            <span className="max-w-[65ch] text-[0.8125rem] leading-6 text-ink-muted">{svar.utkast_skal}</span>
+          {svar.utkast_skal && (status === "stoppat" || status === "vantar" || status === "saknas" || status === "avvisat" || status === "godkant") ? (
+            <span className="max-w-[65ch] text-[0.8125rem] leading-6 text-ink-muted">{utkastSkal(svar, locale)}</span>
           ) : null}
         </div>
       ) : null}
+
+      {sparr.stopp.map((k) => (
+        <Kravnotis key={k.nyckel} krav={k} bas={bas} />
+      ))}
 
       {svar.utkast || status === "skrivs" ? (
         // key: ett annat lead får en ny redigerare, så att ett svar som pågår aldrig hamnar i fel leads utkast.
@@ -264,9 +275,9 @@ export function LeadUtkast({
                 }
               : undefined
           }
-          godkann={kanSkickas(svar) ? { gor: () => egetBesked(godkann) } : undefined}
+          godkann={kanSkickas(svar) ? { gor: () => egetBesked(godkann), stangt: sparr.skal } : undefined}
           avvisa={kanAvvisas ? { gor: () => egetBesked(avvisaUtkast) } : undefined}
-          skrivOm={kanSkrivasOm ? { onskemal: false, struktur: true, gor: (_o, st) => egetBesked(() => skrivUtkast(true, st)) } : undefined}
+          skrivOm={kanSkrivasOm ? { onskemal: false, struktur: true, iTest: svar?.i_test === true, gor: (_o, st) => egetBesked(() => skrivUtkast(true, st)) } : undefined}
           provmejl={qid && status !== "skickat" ? { queueItemId: qid } : status === "skickat" && svar.utkast?.id ? { messageId: svar.utkast.id } : null}
           skriv={skriv}
         />
@@ -286,13 +297,7 @@ export function LeadUtkast({
       {utanUtkast || status === "avvisat" ? (
         <div className="flex flex-col gap-3">
           <div className="max-w-[280px]">
-            <StrukturVal
-              value={struktur}
-              onChange={(v) => {
-                setStruktur(v);
-                sparaStruktur(v);
-              }}
-            />
+            <StrukturVal value={struktur} onChange={setStruktur} iTest={svar?.i_test === true} />
           </div>
           <div>
             <Button

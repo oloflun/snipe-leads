@@ -12,6 +12,9 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "@/lib/snajp/tenant") {
     return { url: pathToFileURL(losUpp(HAR, "tenant-stub.ts")).href, shortCircuit: true };
   }
+  if (specifier === "@/lib/snajp/kundbesoksloggDb") {
+    return { url: pathToFileURL(losUpp(HAR, "kundbesokslogg-stub.ts")).href, shortCircuit: true };
+  }
   if (specifier === "./_lib" && context.parentURL?.endsWith("/_auth.ts")) {
     return { url: pathToFileURL(losUpp(HAR, "lib-stub.ts")).href, shortCircuit: true };
   }

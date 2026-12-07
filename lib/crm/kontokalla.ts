@@ -4,8 +4,10 @@
  * förhandsvisningen kan svara ur minnet med exakt samma form (som Vad ni säljer,
  * lib/crm/foretaget.ts: `SERVERKALLA`).
  *
- * - Team: `listTeam`, `inviteMember`, `revokeInvite` (lib/actions/team.ts), som
- *   själva grindar inloggning, ägarskap och demo- eller kundvy (`aktivVy`).
+ * - Team: `listTeam`, `inviteMember`, `revokeInvite`, `andraMedlem`, `skickaInbjudanIgen`
+ *   (lib/actions/team.ts), som själva grindar inloggning, rollen (ägare och
+ *   admin, planen P11) och demo- eller kundvy (`aktivVy`). Produkterna som
+ *   insynen väljs bland hämtas som Leads › Produkter gör (`hamtaProdukter`).
  * - Notiser: `hamtaNotiser`, `sparaNotiser` (lib/actions/notiser.ts), en rad per
  *   användare i `notification_preferences`.
  *
@@ -13,9 +15,27 @@
  * `useDashboard()` (servern har redan läst dem), temat är en cookie.
  */
 import { hamtaNotiser, sparaNotiser } from "@/lib/actions/notiser";
-import { inviteMember, listTeam, revokeInvite } from "@/lib/actions/team";
-import type { Notiskalla, Teamkalla } from "@/lib/crm/konto";
+import { andraMedlem, inviteMember, listTeam, revokeInvite, skickaInbjudanIgen } from "@/lib/actions/team";
+import { hamtaProdukter } from "@/lib/crm/iris/produktanrop";
+import type { Notiskalla, Teamkalla, Teamprodukt } from "@/lib/crm/konto";
 
-export const TEAMKALLA: Teamkalla = { lista: listTeam, bjudIn: inviteMember, taBort: revokeInvite };
+/** Kundens produkter med id. En kund utan Leads har inga, och då väljs bara alla produkter. */
+async function teamprodukter(): Promise<Teamprodukt[]> {
+  try {
+    const { produkter } = await hamtaProdukter();
+    return produkter.flatMap((p) => (p.id ? [{ id: p.id, namn: p.namn }] : []));
+  } catch {
+    return [];
+  }
+}
+
+export const TEAMKALLA: Teamkalla = {
+  lista: listTeam,
+  bjudIn: inviteMember,
+  taBort: revokeInvite,
+  andra: andraMedlem,
+  produkter: teamprodukter,
+  skickaIgen: skickaInbjudanIgen
+};
 
 export const NOTISKALLA: Notiskalla = { hamta: hamtaNotiser, spara: sparaNotiser };

@@ -1,5 +1,15 @@
 # Snipra Status
 
+## 2026-12-04 (3) — Claude — städningen av det nya gränssnittet är i main, och PR 135 blev grön
+
+- **PR 135 är mergad till `main` av Anton** (`0e041d38`, 2026-12-04 19:06 UTC). Verify är grön på `main` och `development`, och migrationerna 180 till 185 är körda mot main. `development` (`629d7252`) bär samma kod.
+- **Städningen (Sebbes beställning), för kund och admin:** poängen syns inte längre i leadsytan, vyn Bearbetade ersätter Redo och ett lead flyttar dit direkt när utkastet godkänns eller statusen ändras, signaltexten öppnar hela motiveringen i en ruta, och översikterna (admin, Arbetsytan, Leads, Support) har färre rutor. Bolag, Affärer, Samtal och Kampanjer har färre kolumner och knappar. Demolänkens ruta på admin-översikten visar Länkklick, Besökt sidan och Skapat konto.
+- **CI på PR 135 var röd av tre fel som fanns före städningen**, alla rättade: taket `opentelemetry-api<1.46` (version 1.46.0 gav fel 500 på varje anrop), migration 184 (gallringens tak räknar mötena) och migration 185 (adminens byte av en kunds inloggningsmejl går genom funktionen `admin_byt_inloggningsmejl`; knappen hade aldrig fungerat i en riktig miljö).
+- **Anton ska få veta:** antalet anställda står inte längre under numret i Samtal (avsteg från leadsregel 15, noterat i `CLAUDE.md`), och mejlbytet är en funktion i stället för en kolumnrätt (agentens val). Skälen står i `docs/BESLUT.md` 2026-12-04.
+- **Inte sett inloggat:** talet Skapat konto och knappen Ändra e-post. Allt annat är sett i förhandsvisningen med påhittad data, inte mot en riktig backend.
+- **Öppet för Sebbe:** Lärande nås nu bara via Sök eller hoppa till, och flikarna i Samtal visar fortfarande "N i dag".
+- Logg: `session-logs/2026-12-04-session-log-4.md`.
+
 ## 2026-12-04 (2) — Claude — planens tolv delar byggda och pushade till development
 
 - **Planen `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md`** (del A till L, 21 beslut) är byggd av en Opus-byggare per del och ligger i `development` och i PR 135 mot `main`. Migrationerna 175 till 183 blev gröna i `development`. `main` är orörd.

@@ -8,6 +8,7 @@ import {
   produkttextEfterLyft,
   slutForOmkorning,
   valideraProvperiod,
+  webbplatsUrProdukttext,
   type ProvperiodInput,
   type Testlage
 } from "@/lib/snajp/testlage";
@@ -31,6 +32,12 @@ import {
  *  4. Arbetsytan får provperiodens slut i `trial_slut` och tappar `is_demo`
  *     (migration 172, `starta_provperiod_for_testarbetsyta`), med backendens
  *     datum, så att båda databaserna säger samma dag.
+ *
+ *  5. Policylänken söks på kundens webbplats (P1 Redo att skicka, granskningen
+ *     2026-12-05). Uppstarten hoppar över sökningen för testarbetsytor, där
+ *     inget skickas; nu börjar mejlen gå, och utan länken stoppas varje mejl
+ *     till en namngiven person. Fyller bara ett tomt fält och fäller aldrig
+ *     starten.
  *
  * Lyftet sker direkt, utan godkännande, och Snajp får en notis (backenden).
  * Profil, kunskapsbas, körningar, leads och utkast står kvar i samma arbetsyta.
@@ -81,6 +88,30 @@ async function lasBackendensLage(tenantId: string): Promise<Testlage | null> {
   }
 }
 
+/**
+ * Steg 5: backenden letar upp policylänken på kundens webbplats och fyller fältet
+ * om det är tomt (lib/snajp/policylank.ts, samma anrop som uppstarten gör för
+ * kunder som inte börjar i testläget). Webbplatsen står i affärskontexten, och
+ * nyckeln är arbetsytans egen. Sökningen väntas in (högst nio sekunder) så att
+ * Kom igång visar länken när sidan laddas om. Varje fel loggas och sväljs.
+ */
+async function sokPolicylank(userId: string, workspaceId: string): Promise<void> {
+  try {
+    const { getBusinessContextForWorkspace } = await import("@/lib/workspace");
+    const { sqlAsUser } = await import("@/lib/db");
+    const kontext = await getBusinessContextForWorkspace(workspaceId, userId);
+    const webbplats = webbplatsUrProdukttext(kontext?.product);
+    if (!webbplats) return;
+    const rader = await sqlAsUser<{ nyckel: string | null }>(userId, "select public.tenant_api_key_for_current_workspace() as nyckel");
+    const nyckel = rader[0]?.nyckel;
+    if (!nyckel) return;
+    const { hittaPolicylank } = await import("@/lib/snajp/policylank");
+    await hittaPolicylank(nyckel, webbplats);
+  } catch (error) {
+    console.error("[testlage] policylänken söktes inte:", error);
+  }
+}
+
 export async function startaProvperiod(input: ProvperiodInput): Promise<StartaProvperiodResultat> {
   const { auth } = await import("@/lib/auth");
   const session = await auth();
@@ -113,6 +144,7 @@ export async function startaProvperiod(input: ProvperiodInput): Promise<StartaPr
         console.error("[testlage] omkörningen av arbetsytans provperiod föll:", error);
         return fel(FEL.backend);
       }
+      await sokPolicylank(user.id, workspace.id);
       revalidatePath("/", "layout");
       return { success: true, testlage: sparad, provperiodSlut: slut };
     }
@@ -185,6 +217,9 @@ export async function startaProvperiod(input: ProvperiodInput): Promise<StartaPr
       return fel(FEL.backend);
     }
   }
+
+  // 5. Policylänken: nu börjar mejlen gå.
+  await sokPolicylank(user.id, workspace.id);
 
   revalidatePath("/", "layout");
   return { success: true, testlage, provperiodSlut: testlage.provperiod_slut };

@@ -27,6 +27,20 @@ export function sparaStruktur(v: Struktur): void {
 }
 
 /**
+ * Valet i Snajp CRM sedan planen P6: "produkt" låter produkten avgöra (leadets
+ * tidigare upplägg, annars produktens test eller standardupplägg), och A och B
+ * står kvar som uttryckliga val. Valet minns INTE mellan sessioner (granskningen
+ * av P6, M2): ett minnet A hade gått före produktens test för varje följande
+ * lead, och ett uttryckligt val tar en tråd ur testet. Varje panel börjar på
+ * `STANDARDVAL`. Den äldre arbetsytan (components/leads/) läser fortfarande
+ * `lasStruktur`.
+ */
+export type Upplaggsval = "produkt" | Struktur;
+
+/** Valet varje panel börjar på: produkten avgör. */
+export const STANDARDVAL: Upplaggsval = "produkt";
+
+/**
  * Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad och
  * hälsningsfras) är högst 70 ord och slutar med en fråga. Ett A-mejl slutar
  * aldrig med en fråga (stilgrinden fäller det), så det skiljer dem åt utan att

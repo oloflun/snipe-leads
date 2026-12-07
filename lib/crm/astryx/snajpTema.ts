@@ -36,6 +36,8 @@ const MORK = `light-dark(${c("--ink")}, ${c("--paper")})`;
  */
 const TVATT = `light-dark(${c("--paper2")}, ${c("--paper")})`;
 const BLAD = `light-dark(${c("--paper")}, ${c("--paper2")})`;
+/** Dämpningen bakom en dialog: mörk i båda lägena, som Astryx egen. */
+const DIALOGBAKGRUND = `light-dark(${c("--ink", 0.4)}, ${c("--paper", 0.72)})`;
 /**
  * Diagrammens och objektens blå. --chart-blue klarar 4,5:1 som text mot ljust
  * papper; i mörkt läge bär det ljusare rampsteget texten.
@@ -110,7 +112,9 @@ export const snajpTema = defineTheme({
     "--color-accent-muted": c("--ochre", 0.14),
     "--color-on-accent": MORK,
     "--color-neutral": c("--ink", 0.07),
-    "--color-overlay": c("--ink", 0.4),
+    // Dialogens bakgrund. --ink är den ljusa tonen i mörkt läge och tvättade sidan
+    // grå; den mörka tonen där är --paper (granskningen av P2 2026-12-05, B1).
+    "--color-overlay": DIALOGBAKGRUND,
     "--color-overlay-hover": c("--ink", 0.05),
     "--color-overlay-pressed": c("--ink", 0.1),
     "--color-tint-hover": c("--ink", 0.04),
