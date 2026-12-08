@@ -14,6 +14,7 @@ Varje steg loggas i ss_decision_log med motivering.
 import logging
 import re
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any
 
 from ..avtalsgrind import avtal_saknas
@@ -543,10 +544,14 @@ async def _hantera_kontomejl(storage: Storage, tenant_id: str, email: dict[str, 
             await skicka_prioriterat(
                 "Mejl om kundens konto hos en leverantör",
                 tenant_id=tenant_id,
-                vad=f"Mejl {email_id} rör kundens eget konto och ligger i Att hantera.",
-                varfor="Kodregeln för kontomejl (faktura, påminnelse, provperiod, uppsägning med mera).",
+                vad="Ett eller flera mejl rör kundens eget konto och ligger i Att hantera "
+                f"(senast {email_id}).",
+                varfor="Kodregeln för kontomejl (faktura, påminnelse, provperiod, uppsägning med mera). "
+                "Larmet går högst var sjätte timme per kund; resten står i Att hantera.",
                 lank="",
-                nyckel=f"kontomejl:{tenant_id}:{email_id}",
+                # Per kund och dygn, med dubblettfönstret på sex timmar (Anton 2026-12-08: nio larm på en eftermiddag
+                # för samma kund). Nyckeln per mejl gav ett larm för varje kontomejl.
+                nyckel=f"kontomejl:{tenant_id}:{datetime.now(timezone.utc).date().isoformat()}",
             )
         except Exception:  # noqa: BLE001
             logger.exception("Snajps mejl om kontomejlet %s gick inte att skicka", email_id)
