@@ -294,7 +294,7 @@ export function SkeletonRows() {
 
 export function LoadingToast({ label }: Readonly<{ label: string }>) {
   return (
-    <div className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-[8px] bg-ink px-4 py-3 text-sm text-paper shadow-lift">
+    <div className="fixed bottom-[6.5rem] right-5 z-40 inline-flex items-center gap-2 rounded-[8px] bg-ink px-4 py-3 text-sm text-paper shadow-lift">
       <Loader2 className="h-4 w-4 animate-spin" />
       {label}
     </div>

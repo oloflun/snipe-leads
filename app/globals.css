@@ -1073,3 +1073,139 @@ html.lenis {
 .landing .st-w {
   color: color-mix(in oklch, oklch(var(--paper)) calc(var(--fill) * 100%), oklch(var(--paper-subtle)));
 }
+
+/* Chattknappen i hörnet (components/snajp/ChattKnapp.tsx, 2026-12-08). Samma form
+   som Livrustningswidgeten (public/widget.js): etiketten ovanför en rund knapp,
+   panelen 380×600 ovanför båda. Knappen bär railens marinblå, som är densamma i
+   båda temana; etiketten och panelen följer papperet. --installera-hojd sätts av
+   InstalleraApp när dess rad ligger i sidfoten, så att knappen står ovanför den. */
+.chattknapp {
+  --chatt-m: 24px;
+  --chatt-k: 58px;
+  --chatt-botten: calc(var(--chatt-m) + max(var(--installera-hojd, 0px), env(safe-area-inset-bottom, 0px)));
+  --chatt-hoger: calc(var(--chatt-m) + env(safe-area-inset-right, 0px));
+}
+@media (max-width: 640px) {
+  .chattknapp { --chatt-m: 16px; --chatt-k: 56px; }
+}
+.chattknapp-rund {
+  position: fixed;
+  right: var(--chatt-hoger);
+  bottom: var(--chatt-botten);
+  z-index: 45;
+  width: var(--chatt-k);
+  height: var(--chatt-k);
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: oklch(var(--rail));
+  color: oklch(var(--rail-text));
+  /* Hårlinjen ger knappen en kant mot mörka foton (startsidans hjältebild), osynlig mot papper. */
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.22), 0 1px 2px oklch(0 0 0 / 0.16), 0 10px 22px -10px oklch(var(--rail) / 0.9);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: transform var(--dur-short) var(--ease-out), box-shadow var(--dur-short) ease, opacity 200ms ease;
+}
+.chattknapp-synlig .chattknapp-rund { opacity: 1; transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .chattknapp-synlig .chattknapp-rund:hover {
+    transform: scale(1.08);
+    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.22), 0 1px 2px oklch(0 0 0 / 0.16), 0 16px 30px -12px oklch(var(--rail) / 0.95);
+  }
+}
+.chattknapp-synlig .chattknapp-rund:active { transform: scale(0.96); }
+.chattknapp-rund svg { grid-area: 1 / 1; transition: opacity 160ms ease, transform 200ms var(--ease-out); }
+.chattknapp-rund .chattknapp-kryss { opacity: 0; transform: rotate(-45deg) scale(0.7); }
+.chattknapp-oppen .chattknapp-rund .chattknapp-bubbla { opacity: 0; transform: rotate(45deg) scale(0.7); }
+.chattknapp-oppen .chattknapp-rund .chattknapp-kryss { opacity: 1; transform: none; }
+
+.chattknapp-etikett {
+  position: fixed;
+  right: var(--chatt-hoger);
+  bottom: calc(var(--chatt-botten) + var(--chatt-k) + 10px);
+  z-index: 45;
+  padding: 6px 12px;
+  border-radius: 999px 999px 4px 999px;
+  background: oklch(var(--paper));
+  color: oklch(var(--ink));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px oklch(var(--ink) / 0.1), 0 8px 20px -10px oklch(0 0 0 / 0.5);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  opacity: 0;
+  transform: translateY(4px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms var(--ease-out), visibility 0s linear 200ms;
+}
+.chattknapp-synlig .chattknapp-etikett {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition-delay: 0s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chattknapp-synlig .chattknapp-etikett:hover { transform: translateY(-2px); }
+}
+.chattknapp-oppen .chattknapp-etikett {
+  opacity: 0; transform: translateY(4px); visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, 200ms;
+}
+@media (max-width: 640px) {
+  .chattknapp-etikett { font-size: 12.5px; padding: 5px 11px; }
+}
+
+.chattknapp-panel {
+  position: fixed;
+  right: var(--chatt-hoger);
+  bottom: calc(var(--chatt-botten) + var(--chatt-k) + 14px);
+  z-index: 55;
+  width: 380px;
+  max-width: calc(100vw - 2 * var(--chatt-m));
+  height: 600px;
+  max-height: calc(100dvh - 2 * var(--chatt-m) - var(--chatt-k) - 14px - var(--installera-hojd, 0px));
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px oklch(var(--ink) / 0.08), 0 28px 64px -24px oklch(0 0 0 / 0.45);
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  transform-origin: 100% 100%;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 240ms var(--ease-out), visibility 0s linear 240ms;
+}
+.chattknapp-oppen .chattknapp-panel {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition-delay: 0s;
+}
+:root[data-theme="dark"] .chattknapp-logo { filter: invert(1); }
+
+/* Liten skärm: chatten tar hela skärmen, knappen viker undan och panelens kryss stänger. */
+@media (max-width: 480px), (max-height: 520px) {
+  .chattknapp-panel {
+    inset: 0;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    border-radius: 0;
+    transform: translateY(16px);
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  .chattknapp-oppen .chattknapp-rund { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+
+/* Minskad rörelse: inget glider eller växer av sig självt; knappens förstoring vid egen pekning står kvar. */
+@media (prefers-reduced-motion: reduce) {
+  .chattknapp-rund { transform: none; }
+  .chattknapp-etikett,
+  .chattknapp-synlig .chattknapp-etikett,
+  .chattknapp-synlig .chattknapp-etikett:hover,
+  .chattknapp-oppen .chattknapp-etikett { transform: none; }
+  .chattknapp-panel,
+  .chattknapp-oppen .chattknapp-panel { transform: none; transition: opacity 150ms ease, visibility 0s linear 150ms; }
+  .chattknapp-oppen .chattknapp-panel { transition-delay: 0s; }
+  .chattknapp-rund svg { transition: opacity 150ms ease; }
+  .chattknapp-rund .chattknapp-kryss,
+  .chattknapp-oppen .chattknapp-rund .chattknapp-bubbla { transform: none; }
+}

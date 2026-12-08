@@ -7,6 +7,31 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-08 — Chattknapp med "Har du någon fråga?" i hörnet på alla Snajps sidor (Sebbe)
+
+**Beslutet:** varje sida på Snajps egen domän har en rund chattknapp nere till höger, med
+etiketten "Har du någon fråga?" ovanför. Formen är densamma som Livrustningswidgetens. Ett klick
+öppnar supportchatten. På marknadssidorna och inloggningen är det Snajps publika supportchatt
+(tenanten `snajp`, samma som `/chat/snajp`). I den inloggade appen öppnar knappen i stället
+Hjälprutan, för den som har hjälpen. Etikettens text skiljer sig med flit från Livrustnings
+"Behöver du hjälp?" (2026-11-30), som bara gäller Livrustning.
+
+**Resonemanget (Sebbe):** "Gör en chattikon på alla sidor så att chatt-supporten är lätt
+tillgänglig, snyggt och cleant, som på Livrustning-sidan: 'Har du någon fråga' ovanför
+chattikonen. När man klickar där ska chattbotten dyka upp."
+
+**Vad agenten valde:**
+
+- **En React-komponent, inte widget.js.** Snajp-tenanten har ingen publik nyckel för `/embed`,
+  och på vår egen domän behövs ingen iframe. `components/snajp/ChattKnapp.tsx` monteras i
+  rotlayouten och i CrmRam.
+- **Hjälprutan i appen.** En inloggad användare får svar med kontext till sitt konto där. En
+  andra, publik chatt bredvid den hade gett två svar på samma fråga.
+- **Undantagen:** kundens domän (där är kundens widget chatten), `/embed`, `/chat` och sidorna
+  i CrmRam, som bär sin egen knapp (`lib/snajp/chattknapp.ts`).
+- **Knappen ställer sig ovanför installationsraden** (`--installera-hojd`), och
+  laddningsrutan i `components/ui.tsx` flyttades upp så att den inte hamnar under knappen.
+
 ## 2026-12-08 — Kopplad inkorg skickar från kundens egen adress, med inloggning hos Google eller Microsoft (Sebbe)
 
 **Beslutet:** en inkorg kan kopplas genom att kunden loggar in hos Google eller Microsoft

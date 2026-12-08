@@ -28,6 +28,7 @@ import { Theme } from "@astryxdesign/core/theme";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Logo } from "@/components/Logo";
 import { HjalpRuta, useHjalpArenden } from "@/components/snajp/HjalpRuta";
+import { ChattKnapp } from "@/components/snajp/ChattKnapp";
 import { Arbetsytemeny, Skaldialoger, type Skaldialog } from "@/components/crm/app/Arbetsytemeny";
 import { Banderoll } from "@/components/crm/app/Banderoll";
 import { Kommandopalett } from "@/components/crm/app/Kommandopalett";
@@ -623,6 +624,8 @@ function Ram({
               {/* Rutan Välj hur ni skickar, för ägaren som inte valt än (tillägg A 2026-12-04). Aldrig i den publika demon. */}
               {publikDemo ? null : <ValjMejlvag bas={bas} onLage={setMejlruta} />}
               {hjalp && hjalpOppen ? <HjalpRuta utkast={hjalpUtkast} onStang={() => setHjalpOppen(false)} /> : null}
+              {/* Chattknappen i hörnet: Hjälprutan för den inloggade med hjälp, annars Snajps publika supportchatt. */}
+              <ChattKnapp oppna={hjalp && !publikDemo ? () => oppnaHjalp() : undefined} dold={hjalp && hjalpOppen} />
             </AppShell>
             </HjalpOppnare>
             </TestlageKalla>
