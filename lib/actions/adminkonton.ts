@@ -40,8 +40,11 @@ export type Konto = {
 
 const EPOST = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-async function kontonFor(tenantId: string): Promise<Konto[]> {
-  const rader = await sql<{
+async function kontonFor(adminId: string, tenantId: string): Promise<Konto[]> {
+  // Genom databasfunktionen (migration 207), som prövar att anroparen är plattformsadmin. En direkt
+  // läsning med webbens roll såg inga konton: profiles släpper bara igenom den egna arbetsytan
+  // (Anton 2026-12-08, "Arbetsytan har inga konton" för en kund som har ett).
+  const rader = await sqlAsUser<{
     id: string;
     email: string | null;
     full_name: string | null;
@@ -50,19 +53,7 @@ async function kontonFor(tenantId: string): Promise<Konto[]> {
     bekraftad: boolean;
     plattformsadmin: boolean;
     created_at: string | null;
-  }>(
-    `select u.id, u.email, p.full_name, p.role,
-            coalesce(u.encrypted_password, '') <> '' as har_losenord,
-            u.email_confirmed_at is not null as bekraftad,
-            exists (select 1 from public.platform_admins a where a.user_id = u.id) as plattformsadmin,
-            u.created_at::text as created_at
-       from public.workspaces w
-       join public.profiles p on p.workspace_id = w.id
-       join auth.users u on u.id = p.id
-      where w.ss_tenant_id = $1::uuid
-      order by u.created_at`,
-    [tenantId]
-  );
+  }>(adminId, "select * from public.admin_kundkonton($1::uuid)", [tenantId]);
   return rader.map((r) => ({
     id: r.id,
     email: r.email,
@@ -76,8 +67,8 @@ async function kontonFor(tenantId: string): Promise<Konto[]> {
 }
 
 /** Kontot, om det hör till kundens arbetsyta och inte är en plattformsadmin. Annars ett fel. */
-async function kontoAttAndra(tenantId: string, userId: string): Promise<{ konto?: Konto; error?: string }> {
-  const konto = (await kontonFor(tenantId)).find((k) => k.id === userId);
+async function kontoAttAndra(adminId: string, tenantId: string, userId: string): Promise<{ konto?: Konto; error?: string }> {
+  const konto = (await kontonFor(adminId, tenantId)).find((k) => k.id === userId);
   if (!konto) return { error: "Kontot hör inte till den här kundens arbetsyta." };
   if (konto.plattformsadmin) return { error: "Ett plattformsadmins konto ändras inte härifrån." };
   return { konto };
@@ -99,7 +90,7 @@ export async function hamtaKonton(tenantId: string): Promise<{ konton?: Konto[];
   if (!admin) return { error: "Bara plattformsadmin kan se kundens inloggningar." };
   if (!UUID.test(tenantId)) return { error: "Kunden finns inte." };
   try {
-    return { konton: await kontonFor(tenantId) };
+    return { konton: await kontonFor(admin.userId, tenantId) };
   } catch (orsak) {
     console.error("[adminkonton] kunde inte läsa kontona", orsak);
     return { error: "Inloggningarna gick inte att läsa." };
@@ -113,7 +104,7 @@ export async function andraInloggningsmejl(tenantId: string, userId: string, epo
   const ny = epost.trim().toLowerCase();
   if (!EPOST.test(ny) || ny.length > 254) return { success: false, error: "Det är ingen giltig e-postadress." };
   try {
-    const { konto, error } = await kontoAttAndra(tenantId, userId);
+    const { konto, error } = await kontoAttAndra(admin.userId, tenantId, userId);
     if (!konto) return { success: false, error };
     // Funktionen bekräftar adressen (admin har tagit emot den av kunden) och tar bort kontots äldre
     // återställningslänkar, som gick till den gamla adressen. Den svarar med skälet när den vägrar.
@@ -136,7 +127,7 @@ export async function skapaLosenordslank(tenantId: string, userId: string): Prom
   if (!admin) return { success: false, error: "Bara plattformsadmin kan skapa en länk." };
   if (!UUID.test(tenantId) || !UUID.test(userId)) return { success: false, error: "Kontot finns inte." };
   try {
-    const { konto, error } = await kontoAttAndra(tenantId, userId);
+    const { konto, error } = await kontoAttAndra(admin.userId, tenantId, userId);
     if (!konto) return { success: false, error };
     const { token, hash } = nyResetToken();
     await sql("delete from public.password_reset_tokens where user_id = $1", [userId]);
