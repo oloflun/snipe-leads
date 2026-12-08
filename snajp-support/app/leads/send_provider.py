@@ -179,6 +179,53 @@ def vagra_radbrytning(
             raise ValueError(f"Rubriken {namn} bär en radbrytning — inget skickat.")
 
 
+def bygg_meddelande(
+    *,
+    to: str,
+    subject: str,
+    body: str,
+    fran: str,
+    namn: str | None = None,
+    html: str | None = None,
+    reply_to: str | None = None,
+    headers: dict[str, str] | None = None,
+    bilagor: list[Bilaga] | None = None,
+) -> EmailMessage:
+    """Hela mejlet som MIME, så som SMTP-sändaren och inkorgssändaren
+    (app/leads/inkorg_sandning.py) skickar det: textdelen, HTML-delen med
+    signaturen och bilagorna. Rubrikerna prövas av anroparen
+    (`vagra_radbrytning`) innan något byggs."""
+    meddelande = EmailMessage()
+    meddelande["Subject"] = subject
+    # Kundens avsändare när anroparen lämnar en (leadsutskicken gör det
+    # alltid, app/leads/avsandare.py), annars plattformens för Snajps egna
+    # mejl (notiser, kontomejl).
+    ren = tvatta_avsandarnamn(namn)
+    meddelande["From"] = formataddr((ren, fran)) if ren else fran
+    meddelande["To"] = to
+    if reply_to:
+        meddelande["Reply-To"] = reply_to
+    # Trådningsheadrar (In-Reply-To/References) från supportsvar — satta
+    # före set_content så de följer med i själva meddelandet.
+    for rubrik, varde in (headers or {}).items():
+        meddelande[rubrik] = varde
+    meddelande.set_content(body)
+    if html:
+        # multipart/alternative: textdelen är den granskade texten, HTML-
+        # delen samma text renderad med signaturens logotyp (signatur.py).
+        meddelande.add_alternative(html, subtype="html")
+    for bilaga in bilagor or ():
+        # add_attachment gör meddelandet till multipart/mixed med text-
+        # (och HTML-)delen först. Kalenderfilens metod följer med som
+        # parameter på Content-Type.
+        huvud, under = bilaga.huvudtyp()
+        parametrar = {"method": bilaga.metod} if bilaga.metod else {}
+        meddelande.add_attachment(
+            bilaga.innehall, maintype=huvud, subtype=under, filename=bilaga.filnamn, params=parametrar
+        )
+    return meddelande
+
+
 class SmtpMailer:
     """Riktig sändning över SMTP. Kastar vid fel — med flit.
 
@@ -225,35 +272,12 @@ class SmtpMailer:
         headers: dict[str, str] | None = None,
         bilagor: list[Bilaga] | None = None,
     ) -> None:
-        meddelande = EmailMessage()
-        meddelande["Subject"] = subject
-        # Kundens avsändare när anroparen lämnar en (leadsutskicken gör det
-        # alltid, app/leads/avsandare.py), annars plattformens för Snajps egna
-        # mejl (notiser, kontomejl).
-        fran = from_email or self.avsandare
-        namn = tvatta_avsandarnamn(from_name if from_name is not None else self.avsandarnamn)
-        meddelande["From"] = formataddr((namn, fran)) if namn else fran
-        meddelande["To"] = to
-        if reply_to:
-            meddelande["Reply-To"] = reply_to
-        # Trådningsheadrar (In-Reply-To/References) från supportsvar — satta
-        # före set_content så de följer med i själva meddelandet.
-        for namn, varde in (headers or {}).items():
-            meddelande[namn] = varde
-        meddelande.set_content(body)
-        if html:
-            # multipart/alternative: textdelen är den granskade texten, HTML-
-            # delen samma text renderad med signaturens logotyp (signatur.py).
-            meddelande.add_alternative(html, subtype="html")
-        for bilaga in bilagor or ():
-            # add_attachment gör meddelandet till multipart/mixed med text-
-            # (och HTML-)delen först. Kalenderfilens metod följer med som
-            # parameter på Content-Type.
-            huvud, under = bilaga.huvudtyp()
-            parametrar = {"method": bilaga.metod} if bilaga.metod else {}
-            meddelande.add_attachment(
-                bilaga.innehall, maintype=huvud, subtype=under, filename=bilaga.filnamn, params=parametrar
-            )
+        meddelande = bygg_meddelande(
+            to=to, subject=subject, body=body, html=html,
+            fran=from_email or self.avsandare,
+            namn=from_name if from_name is not None else self.avsandarnamn,
+            reply_to=reply_to, headers=headers, bilagor=bilagor,
+        )
 
         # 465 är implicit TLS från första byte (SMTPS); allt annat är klartext
         # som uppgraderas med STARTTLS. Att alltid köra starttls() mot 465

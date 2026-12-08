@@ -5,7 +5,7 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Prick, type Skrivratt } from "@/components/crm/app/kit";
 import { CrmFel } from "@/lib/crm/api";
-import { MEJLVAL, SATT, SVARSADRESS_FEL, salange, sattlage, svarsadressfel, type Mejloversikt, type Mejlval as Val, type Ton } from "@/lib/crm/mejl";
+import { MEJLVAL, SATT, SVARSADRESS_FEL, inkorgsrad, salange, sattlage, svarsadressfel, type Mejloversikt, type Mejlval as Val, type Ton } from "@/lib/crm/mejl";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { mejlanrop } from "./kalla";
 
@@ -146,14 +146,7 @@ export function Mejlval({
                 <span>
                   {text(SATT[v].mening)} {text(SATT[v].tid)}
                 </span>
-                {v === "inkorg" ? (
-                  <span>
-                    {text({
-                      sv: "Gmail, iCloud och andra brevlådor med IMAP. Microsoft 365 och Outlook kommer snart: välj egen domän så länge.",
-                      en: "Gmail, iCloud and other mailboxes with IMAP. Microsoft 365 and Outlook are coming soon: choose your own domain until then."
-                    })}
-                  </span>
-                ) : null}
+                {v === "inkorg" ? <span>{text(inkorgsrad(o))}</span> : null}
                 <span data-satt={v} data-ton={lagen[v].ton} className="inline-flex items-baseline gap-2 text-ink2">
                   <span className="relative top-[-1px]">
                     <Prick ton={PRICK[lagen[v].ton]} />

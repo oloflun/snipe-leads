@@ -312,6 +312,9 @@ async def test_egen_doman_hittas_via_mx(imap_fejk, monkeypatch):
                 "host": "imap.gmail.com",
                 "leverantor": "Google Workspace",
                 "guide": "google",
+                # Inloggningen hos Google är inte uppsatt i testmiljön (inkorg_oauth).
+                "inloggning": None,
+                "app_losenord": True,
             }
             svar = await client.post(
                 "/api/inbox/mailboxes",

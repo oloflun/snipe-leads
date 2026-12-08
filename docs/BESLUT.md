@@ -7,6 +7,53 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-08 — Kopplad inkorg skickar från kundens egen adress, med inloggning hos Google eller Microsoft (Sebbe)
+
+**Beslutet:** en inkorg kan kopplas genom att kunden loggar in hos Google eller Microsoft
+(OAuth). En sådan inkorg läses med IMAP och XOAUTH2, och utskicken går *från inkorgens egen
+adress* genom Gmail API eller Microsoft Graph. Detta ersätter delvis P2:s val "Kopplad inkorg
+betyder att svaren kommer till inkorgen, inte att mejlen går därifrån" (2026-12-05). Det valet
+gäller fortfarande för en inkorg som är kopplad med app-lösenord, tills plattformen släpper ut
+SMTP (`INKORG_SMTP_SANDNING`).
+
+**Resonemanget (Sebbe):** "Fixa så att kunder kan använda sin kopplade mailadress vid koppling
+av inkorg och utskick. Buddy, vår första kund, skrev att de inte kan koppla sin avsändare. De har
+försökt koppla sin Gmail-adress, men det går inte. Lös detta så att Gmail, Outlook och IMAP
+fungerar."
+
+**Vad agenten fann och valde:**
+
+- **Felet var avsändaren, inte inloggningen.** I main är `SNAJP_AVSANDARDOMAN` inte satt, så
+  Snajp-adressen går inte att välja. Med valet Kopplad inkorg gick mejlen ändå från Snajp-adressen,
+  eftersom Resend inte skickar från gmail.com. Därför fanns ingen avsändare alls.
+- **SMTP är stängt från Railway.** `/api/admin/sandvag` svarade 2026-12-08 att 587, 465 och 2525
+  är stängda i både development och main, medan 993 är öppen. Att skicka genom kundens egen
+  SMTP-server med app-lösenordet hade därför aldrig fungerat. Gmail API och Graph går över HTTPS.
+- **Outlook och Microsoft 365 har inga app-lösenord längre.** Där finns bara OAuth.
+- **Inget nytt i databasen.** Inkorgen sparas i `ss_mailboxes` med providern `gmail` eller
+  `outlook`, och förnyelsenyckeln krypteras i `secret_enc` (`{"oauth", "fornyelse"}`), samma
+  kolumn och nyckel som app-lösenordet. Tillståndet i flödet är signerat och bär ingen rad.
+  PKCE-verifieraren härleds ur tillståndets nonce med INTEGRATION_NYCKEL.
+- **Kalenderns klienter räcker.** `INKORG_*_KLIENT_ID` faller tillbaka på `KALENDER_*`, så att
+  Anton bara behöver registrera en app hos varje leverantör.
+- **En verifierad egen domän skickar som förut genom Resend**, också när inkorgen ligger på den.
+  Inkorgen skickar själv bara när domänen inte är verifierad.
+- **Reply-To utelämnas** när svaren ändå går till avsändaren.
+- **Microsofts förnyelsenyckel byts vid varje förnyelse.** Den nya sparas på raden, annars hade
+  kopplingen dött efter 90 dagar.
+- **Supportsvaren (`email_pipeline/sender.py`) rörs inte**, samma avgränsning som i P2.
+
+**Det som krävs innan det fungerar skarpt (Anton):** klienterna hos Google och Microsoft med
+mejlbehörigheterna och omdirigeringsadresserna. Stegen står i `DEPLOY.md` under "Inkorgen med
+inloggning hos Google och Microsoft". Googles behörighet `mail.google.com` är begränsad. Utan
+Googles granskning ser kunden en varning, och appen räcker till högst 100 användare.
+
+**I koden:** `app/email_pipeline/inkorg_oauth.py`, `app/leads/inkorg_sandning.py`,
+`app/leads/avsandare.py` (`sandbara_inkorgar`, `Val.inkorg_id`), `scheduler.py` och
+`provmejl.py` (sändaren väljs ur valet), `api/inbox.py` (`/api/inbox/oauth/...`),
+`app/api/inkorg/aterkomst/[leverantor]/route.ts`, `KopplaInkorg.tsx`, `lib/crm/inkorgkoppling.ts`
+och `tests/leads/test_inkorg_oauth_och_sandning.py`.
+
 ## 2026-12-07 — Snajp-adressen bär företagsnamnet: foretag@viasnajp.se (Sebbe och Anton)
 
 **Beslutet:** avsändardomänen är `viasnajp.se` (köpt av Anton 2026-12-07). Kundens Snajp-adress

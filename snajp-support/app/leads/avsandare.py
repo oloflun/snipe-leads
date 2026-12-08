@@ -23,9 +23,13 @@ Inställningar › Mejl läser alla `valj`.
 * `egen`: kundens verifierade sändningsdomän (`ss_sending_domains`).
 * `snajp`: `<företagsnamnet>@<avsändardomänen>` (slugen när namnet inte går
   att använda, `lokaldel_ur_namn`). Skapas när domänen finns.
-* `inkorg`: en kopplad inkorg. From är inkorgens adress bara när dess domän
-  är kundens egen verifierade sändningsdomän. Annars går mejlet från
-  Snajp-adressen med inkorgen som svarsadress. Sidan säger det i klartext.
+* `inkorg`: en kopplad inkorg. From är inkorgens adress när dess domän är
+  kundens egen verifierade sändningsdomän, eller när inkorgen själv kan
+  skicka (`inkorg_sandning.sandsatt`: inloggningen hos Google eller
+  Microsoft, eller SMTP med app-lösenordet där plattformen släpper ut SMTP;
+  Buddy 2026-12-08). Då bär valet inkorgens id (`Val.inkorg_id`) och
+  utskicket går genom inkorgen. Annars går mejlet från Snajp-adressen med
+  inkorgen som svarsadress. Sidan säger det i klartext.
 
 Avsändardomänen, svarsdomänen och plattformens domän (`reserverade_domaner`)
 är aldrig en kunds egen. En inkorg går att koppla med vilken adress som helst
@@ -86,12 +90,18 @@ class Val:
     svarsvag: str | None = None
     svar_syns: bool = False
     fran_snajpdoman: bool = False
+    #: Inkorgen mejlet skickas genom (inkorg_sandning.sandare_for), när From
+    #: är inkorgens egen adress och inkorgen själv kan skicka.
+    inkorg_id: str | None = None
 
     def identitet(self) -> dict[str, Any]:
-        """Parametrarna till `provider.send`."""
+        """Parametrarna till `provider.send`. `inkorg_id` följer med när
+        utskicket går genom inkorgen; anroparen väljer sändaren ur den."""
         ut: dict[str, Any] = {"from_email": self.fran_adress, "from_name": self.fran_namn or None}
-        if self.svar_till:
+        if self.svar_till and self.svar_till != self.fran_adress:
             ut["reply_to"] = self.svar_till
+        if self.inkorg_id:
+            ut["inkorg_id"] = self.inkorg_id
         return ut
 
     def sparas(self, leverantor_id: object = None) -> dict[str, Any]:
@@ -305,6 +315,19 @@ async def _domancfg(storage: Any, tenant_id: str) -> dict | None:
     return await get_config(storage, tenant_id)
 
 
+def sandbara_inkorgar(inkorgar: list[dict], tenant: dict | None) -> dict[str, dict]:
+    """Adress → inkorg för de inkorgar som själva kan skicka
+    (`inkorg_sandning.sandsatt`). Aldrig en adress på en reserverad domän."""
+    from .inkorg_sandning import sandsatt
+
+    slug = str((tenant or {}).get("slug") or "")
+    return {
+        str(m["address"]).strip().lower(): m
+        for m in inkorgar
+        if not ar_reserverad(m.get("address")) and sandsatt(m, slug)
+    }
+
+
 async def aktiva_inkorgar(storage: Any, tenant_id: str) -> list[dict]:
     """Kundens aktiva riktiga inkorgar, den för leads först."""
     rang = {"leads": 0, "bada": 1}
@@ -422,9 +445,10 @@ async def valj(
     inkorgar = [m for m in await aktiva_inkorgar(storage, tenant_id) if not ar_reserverad(m.get("address"))]
     kundens = _kundens_domaner(cfg)
     snajp = _snajprad(rader)
+    sandbara = sandbara_inkorgar(inkorgar, tenant)
 
     def fran(rad: dict) -> str | None:
-        return skickar_fran(rad, kundens, snajp)
+        return skickar_fran(rad, kundens, snajp, sandbara)
 
     kandidater: list[dict] = []
     if avsandare_id:
@@ -440,10 +464,18 @@ async def valj(
 
     fran_adress = fran(rad)
     namn = rad.get("namn") or _foretagsnamn(tenant) or None
+    genom_inkorgen = (
+        rad["slag"] == "inkorg" and fran_adress == rad["adress"] and fran_adress in sandbara
+        and _domandel(fran_adress) not in kundens
+    )
     gemensam = dict(
         fran_adress=fran_adress, fran_namn=namn, slag=rad["slag"], avsandare_id=rad["id"],
         fran_snajpdoman=_domandel(fran_adress) == avsandardoman(),
+        inkorg_id=str(sandbara[fran_adress]["id"]) if genom_inkorgen else None,
     )
+    if genom_inkorgen:
+        # Mejlet går från inkorgen, och svaren kommer dit.
+        return Val(svar_till=fran_adress, svarsvag="inkorg", svar_syns=True, **gemensam)
     if inkorgar:
         return Val(svar_till=str(inkorgar[0]["address"]).strip().lower(), svarsvag="inkorg", svar_syns=True, **gemensam)
     if rad.get("svarslage") == "via_snajp" and mottagning_pa():
@@ -505,17 +537,23 @@ def _snajprad(rader: list[dict]) -> dict | None:
     return next((r for r in rader if r["slag"] == "snajp" and _domandel(r["adress"]) == avsandardoman()), None)
 
 
-def skickar_fran(rad: dict, kundens: set[str], snajp: dict | None) -> str | None:
+def skickar_fran(
+    rad: dict, kundens: set[str], snajp: dict | None, sandbara: dict[str, dict] | None = None
+) -> str | None:
     """Adressen mejlet går från med den här raden, eller None.
 
     * Snajp-adressen: bara på den nuvarande avsändardomänen.
-    * En inkorg eller en rad av slaget egen: bara på kundens egen verifierade
-      domän (`kundens`, `_kundens_domaner`). En inkorg på någon annan domän
-      skickar från kundens Snajp-adress, med inkorgen som svarsadress."""
+    * En inkorg eller en rad av slaget egen: på kundens egen verifierade
+      domän (`kundens`, `_kundens_domaner`). En inkorg som själv kan skicka
+      (`sandbara`, `sandbara_inkorgar`) skickar från sin egen adress. En
+      annan inkorg skickar från kundens Snajp-adress, med inkorgen som
+      svarsadress."""
     doman = _domandel(rad["adress"])
     if rad["slag"] == "snajp":
         return rad["adress"] if doman and doman == avsandardoman() else None
     if doman and doman in kundens and doman not in reserverade_domaner():
+        return rad["adress"]
+    if rad["slag"] == "inkorg" and sandbara and rad["adress"] in sandbara and doman not in reserverade_domaner():
         return rad["adress"]
     if rad["slag"] == "inkorg":
         return snajp["adress"] if snajp else None
@@ -532,6 +570,7 @@ async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) 
     inkorgar = await aktiva_inkorgar(storage, tenant_id)
     kundens = _kundens_domaner(cfg)
     snajp = _snajprad(rader)
+    sandbara = sandbara_inkorgar(inkorgar, tenant)
     val = await valj(storage, tenant_id, tenant=tenant)
     if tenant.get("mejlval"):
         # valj synkar och kan ha flyttat standarden.
@@ -550,7 +589,7 @@ async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) 
             {
                 "id": r["id"], "namn": r.get("namn") or "", "adress": r["adress"], "slag": r["slag"],
                 "svarslage": r.get("svarslage") or "direkt", "vidare_till": r.get("vidare_till"),
-                "standard": bool(r.get("standard")), "skickar_fran": skickar_fran(r, kundens, snajp),
+                "standard": bool(r.get("standard")), "skickar_fran": skickar_fran(r, kundens, snajp, sandbara),
             }
             for r in rader
         ],
@@ -567,10 +606,15 @@ async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) 
                 "inkorgar": [str(m["address"]).strip().lower() for m in inkorgar],
                 # Går mejlen från inkorgens egen adress? Bara när dess domän
                 # är verifierad hos mejlleverantören.
-                "fran_inkorgen": any(skickar_fran(r, kundens, snajp) == r["adress"] for r in inkorgsrader),
-                # Microsoft 365 kräver en app hos Microsoft som inte finns än
-                # (tillägg A punkt 7): visas som kommer snart, aldrig som en guide.
-                "microsoft365": "kommer_snart",
+                "fran_inkorgen": any(skickar_fran(r, kundens, snajp, sandbara) == r["adress"] for r in inkorgsrader),
+                # Inloggningen hos Google och Microsoft (inkorg_oauth): de
+                # leverantörer som är uppsatta i miljön. Microsoft 365 och
+                # Outlook går bara att koppla så; utan klienten står de som
+                # kommer snart.
+                "inloggning": _inloggningar(),
+                "microsoft365": "tillganglig" if "microsoft" in _inloggningar() else "kommer_snart",
+                # En inkorg med app-lösenord skickar från sin egen adress (SMTP).
+                "smtp": bool(get_settings().inkorg_smtp_sandning),
             },
             "snajp_adress": {
                 "tillganglig": bool(snajp),
@@ -584,3 +628,9 @@ async def oversikt(storage: Any, tenant_id: str, *, tenant: dict | None = None) 
         "behover_svarsadress": bool(snajp and not inkorgar and not snajp.get("vidare_till")),
         "mottagning": mottagning_pa(),
     }
+
+
+def _inloggningar() -> list[str]:
+    from ..email_pipeline.inkorg_oauth import tillgangliga
+
+    return tillgangliga()

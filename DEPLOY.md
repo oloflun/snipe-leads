@@ -615,6 +615,61 @@ lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
 Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
 utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
 
+## Inkorgen med inloggning hos Google och Microsoft (Buddy 2026-12-08) ▸ Anton
+
+Kunden kopplar sin inkorg genom att logga in hos Google eller Microsoft i stället för
+att skapa ett app-lösenord. Inkorgen läses med IMAP och XOAUTH2 (port 993), och
+utskicken går **från inkorgens egen adress** genom Gmail API respektive Microsoft
+Graph, båda över HTTPS. Railway släpper inte ut SMTP i någon av miljöerna
+(`/api/admin/sandvag` 2026-12-08: 587, 465 och 2525 stängda, 993 öppen). Koden finns i
+`snajp-support/app/email_pipeline/inkorg_oauth.py` och `app/leads/inkorg_sandning.py`.
+Skälen står i `docs/BESLUT.md` 2026-12-08.
+
+**Utan klienterna ändras ingenting för kunden.** Då står Outlook som "kommer snart",
+och en Gmail med app-lösenord skickar från Snajp-adressen som förut.
+
+| Variabel (tjänsten `api`) | Värde | Anmärkning |
+|---|---|---|
+| `INKORG_GOOGLE_KLIENT_ID` / `_KLIENTHEMLIGHET` | OAuth-klient av typen Web application | Tomt betyder att kalenderns klient används (`KALENDER_GOOGLE_*`). En registrering räcker |
+| `INKORG_MICROSOFT_KLIENT_ID` / `_KLIENTHEMLIGHET` | Entra-appregistrering för flera organisationer och personliga konton | Tomt betyder kalenderns (`KALENDER_MICROSOFT_*`) |
+| `INKORG_SMTP_SANDNING` | `true` först när `/api/admin/sandvag` svarar `smtp_mojligt: true` | En inkorg med app-lösenord (Gmail, iCloud, Loopia …) skickar då från sin egen adress över SMTP. Kräver Railway Pro |
+
+Förutsättningar: `INTEGRATION_NYCKEL` och `PUBLIK_BAS_URL`, som för kalendern. Återanropet
+är `PUBLIK_BAS_URL` + `/api/inkorg/aterkomst/<google|microsoft>`. Adresserna nedan förutsätter
+att `PUBLIK_BAS_URL` är `https://snajp.se` i main. Kontrollera värdet, för adressen hos
+leverantören måste stämma tecken för tecken.
+
+**Google Cloud** (samma projekt och klient som kalendern går bra):
+
+1. APIs & Services: slå på **Gmail API**.
+2. OAuth consent screen: lägg till behörigheterna `openid`, `email` och `https://mail.google.com/`.
+   `mail.google.com` är en *begränsad* behörighet. Tills Google har granskat appen ser kunden
+   varningen "Google har inte verifierat appen" och klickar sig förbi via Avancerat. Det gäller
+   för högst 100 användare. Sätt appen i läget **In production**. I läget Testing dör
+   förnyelsenyckeln efter sju dagar.
+3. Credentials, klienten: lägg till de auktoriserade omdirigeringsadresserna
+   `https://snajp.se/api/inkorg/aterkomst/google` (main) och
+   `https://web-development-6c85.up.railway.app/api/inkorg/aterkomst/google` (development).
+
+**Microsoft Entra** (samma appregistrering som kalendern går bra):
+
+1. Supported account types: *Accounts in any organizational directory and personal Microsoft accounts*.
+   Det krävs för att outlook.com och hotmail ska fungera.
+2. API permissions, delegated: `offline_access`, `openid`, `email`,
+   `Office 365 Exchange Online › IMAP.AccessAsUser.All` och `Microsoft Graph › Mail.Send`.
+   Ingen av dem kräver adminsamtycke, men en organisation kan ha stängt användarsamtycke.
+   Då behöver kundens IT godkänna appen.
+3. Authentication, Web: lägg till redirect-adresserna
+   `https://snajp.se/api/inkorg/aterkomst/microsoft` och
+   `https://web-development-6c85.up.railway.app/api/inkorg/aterkomst/microsoft`.
+
+**Development speglar produktionen.** Spegelns inkorgar bär mains krypterade
+nycklar, som development inte kan läsa, och spegelmarkören stoppar utskicken där.
+Prova kopplingen i development med en egen adress (läsningen och provmejlet).
+Prova utskicket i main.
+
+Hemligheterna läggs in med skillen `api-key-setup` och skrivs aldrig ut.
+
 ## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
 
 Byggd 2026-12-04 (planen 2026-12-04, del K, `snajp-support/app/hjalp_lagesbild.py`).

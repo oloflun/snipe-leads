@@ -102,6 +102,12 @@ def _force_simulation_mode(monkeypatch):
         "KALENDER_GOOGLE_KLIENT_ID",
         "KALENDER_GOOGLE_KLIENTHEMLIGHET",
         "KALENDER_PAHITTAD",
+        # Inkorgens inloggning hos Google och Microsoft (inkorg_oauth): samma
+        # skäl. Testerna sätter påhittade klienter själva.
+        "INKORG_GOOGLE_KLIENT_ID",
+        "INKORG_GOOGLE_KLIENTHEMLIGHET",
+        "INKORG_MICROSOFT_KLIENT_ID",
+        "INKORG_MICROSOFT_KLIENTHEMLIGHET",
         # Svarsmottagningen (P2): brevlådans uppgifter i .env hade kunnat nå en
         # riktig brevlåda. Testerna om mottagningen sätter påhittade värden.
         "SNAJP_SVARSDOMAN",

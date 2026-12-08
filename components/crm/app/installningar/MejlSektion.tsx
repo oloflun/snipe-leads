@@ -36,6 +36,8 @@ import {
   type Mejloversikt
 } from "@/lib/crm/mejl";
 import { useLocale, type Localized } from "@/lib/i18n";
+import { inkorgAterkomstUtfall } from "@/lib/crm/inkorgkoppling";
+import { inkorgar } from "@/lib/crm/support";
 
 /**
  * Inställningar › Mejl (planen 2026-12-04, P2 och tillägg A): varifrån kundens
@@ -68,6 +70,17 @@ export function MejlSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const { oversikt, fel, hamta, satt } = useMejloversikt(harLeads);
   const skriv = useMejlratt();
 
+  // Utfallet av inloggningen hos Google eller Microsoft (`?inkorg=`, app/api/inkorg/aterkomst):
+  // står i adressen, så att det finns kvar efter en omladdning. En lyckad koppling
+  // hämtar inkorgen direkt; sedan hämtar backenden själv.
+  const [inkorgsutfall, setInkorgsutfall] = useState<{ text: Localized; fel: boolean } | null>(null);
+  useEffect(() => {
+    const varde = new URLSearchParams(window.location.search).get("inkorg");
+    setInkorgsutfall(inkorgAterkomstUtfall(varde));
+    if (varde === "kopplad") void inkorgar.hamtaNu().catch(() => undefined).finally(() => void hamta());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // En länk ur beredskapen (`#mejl-satt`) landar på kortet när det finns: korten ritas först när översikten hämtats.
   const landat = useRef(false);
   const klar = !harLeads || oversikt != null;
@@ -83,6 +96,16 @@ export function MejlSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   return (
     <Sektion>
       <div className="flex flex-col gap-4 pt-2">
+        {inkorgsutfall ? (
+          <div role={inkorgsutfall.fel ? "alert" : "status"} data-inkorgsutfall={inkorgsutfall.fel ? "fel" : "kopplad"}>
+            <Banner
+              status={inkorgsutfall.fel ? "error" : "success"}
+              container="card"
+              title={inkorgsutfall.fel ? text({ sv: "Inkorgen kopplades inte", en: "The mailbox was not connected" }) : text({ sv: "Inkorgen är kopplad", en: "The mailbox is connected" })}
+              description={text(inkorgsutfall.text)}
+            />
+          </div>
+        ) : null}
         {!harLeads ? null : fel && !oversikt ? (
           <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
         ) : !oversikt ? (

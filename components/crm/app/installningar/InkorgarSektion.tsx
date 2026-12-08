@@ -212,6 +212,14 @@ export function InkorgarSektion({
         <span className="flex min-w-0 flex-col gap-0.5 py-1">
           <span className="text-ink2">{leverantorsnamn(m.provider)}</span>
           {m.host ? <span className="break-all text-[0.8125rem] text-ink-muted">{m.host}</span> : null}
+          {m.inloggning ? (
+            <span data-inloggning={m.inloggning} className="text-[0.8125rem] text-ink-muted">
+              {text({ sv: `Inloggad med ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}`, en: `Signed in with ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}` })}
+            </span>
+          ) : null}
+          {m.skickar_fran ? (
+            <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Kan skicka från den här adressen", en: "Can send from this address" })}</span>
+          ) : null}
         </span>
       )
     },

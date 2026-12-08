@@ -146,10 +146,23 @@ export type Inkorg = {
   kan_synka: boolean;
   /** Mejlservern nekade den senaste hämtningen (lib/crm/inkorgslage.ts). Saknas hos en äldre backend. */
   behover_kopplas_om?: boolean;
+  /** Kopplad med inloggningen hos Google eller Microsoft (inkorg_oauth.py), annars null. Saknas hos en äldre backend. */
+  inloggning?: "google" | "microsoft" | null;
+  /** Utskicken går från inkorgens egen adress (inkorg_sandning.py). */
+  skickar_fran?: boolean;
 };
 
 export type Guide = "google" | "microsoft" | "apple" | "annan";
-export type Upptackt = { provider: string | null; host: string | null; leverantor: string | null; guide: Guide };
+export type Upptackt = {
+  provider: string | null;
+  host: string | null;
+  leverantor: string | null;
+  guide: Guide;
+  /** Inloggningen hos Google eller Microsoft som gäller adressen, när den är uppsatt (null annars). */
+  inloggning?: "google" | "microsoft" | null;
+  /** Går adressen att koppla med app-lösenord? Falskt för Outlook och Microsoft 365. */
+  app_losenord?: boolean;
+};
 export type Syfte = "support" | "leads" | "bada";
 /** `POST /inbox/sync`: hur många som hämtades, och felet när hämtningen inte gick igenom. */
 export type Synksvar = { fetched?: number; processed?: number; connected?: boolean; processing?: boolean; error?: string | null };
@@ -169,7 +182,10 @@ export const inkorgar = {
   koppla: (kropp: { address: string; app_losenord: string; syfte: Syfte; imap_host?: string }) =>
     installningsAnrop<{ connected?: boolean; mailbox?: { id: string | null; address: string | null } }>("/inbox/mailboxes", { method: "POST", body: JSON.stringify(kropp) }),
   kopplaUr: (id: string) => installningsAnrop<{ deleted?: boolean }>(`/inbox/mailboxes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  hamtaNu: () => installningsAnrop<Synksvar>("/inbox/sync", { method: "POST" })
+  hamtaNu: () => installningsAnrop<Synksvar>("/inbox/sync", { method: "POST" }),
+  /** Adressen hos Google eller Microsoft. Tillbaka kommer kunden via /api/inkorg/aterkomst (lib/crm/inkorgkoppling.ts). */
+  startaInloggning: (leverantor: "google" | "microsoft", kropp: { syfte: Syfte; adress?: string }) =>
+    installningsAnrop<{ adress: string }>(`/inbox/oauth/${leverantor}/start`, { method: "POST", body: JSON.stringify(kropp) })
 };
 
 /** Var app-lösenordet skapas, per leverantör: sidan kunden faktiskt behöver (samma som dagens guide). */

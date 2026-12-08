@@ -52,6 +52,13 @@ async def kopiera_till_skickat(
         for mailbox in brevlador:
             if mailbox.get("status") != "active" or mailbox.get("provider") == "mock":
                 continue
+            # En inkorg kopplad med inloggningen hos Google eller Microsoft:
+            # utskick därifrån hamnar i Skickat av sig själva, och en kopia
+            # från Resend hör inte dit (leverantören lägger den inte heller).
+            from .inkorg_oauth import leverantor_for
+
+            if leverantor_for(mailbox):
+                continue
             host = host_for_mailbox(mailbox)
             losenord = losenord_for(mailbox, slug)
             if not host or not losenord:

@@ -172,10 +172,26 @@ async def skicka_provmejl(
 
     body = med_provlank(body, get_settings().publik_bas_url)
 
+    from .scheduler import AvsandareSaknas, _avsandaridentitet
+
+    # Avsändaren först: går den genom kundens inkorg (Buddy 2026-12-08) skickas
+    # provet därifrån, som utskicket (inkorg_sandning.sandare_for).
+    try:
+        identitet = await _avsandaridentitet(storage, tenant_id, None)
+    except AvsandareSaknas as fel:
+        raise ProvmejlFel(409, str(fel)) from fel
+    inkorg_id = identitet.pop("inkorg_id", None)
+    if inkorg_id:
+        from .inkorg_sandning import sandare_for
+
+        try:
+            provider = await sandare_for(storage, tenant_id, inkorg_id, provider)
+        except RuntimeError as fel:
+            raise ProvmejlFel(409, "Inkorgen ni skickar från går inte att nå just nu. Koppla om den under Inställningar › Mejl.") from fel
+
     params = inspect.signature(provider.send).parameters
     har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     extra: dict = {}
-    from .scheduler import AvsandareSaknas, _avsandaridentitet
 
     # Samma regel som utskicket (scheduler._process_due_item): varje mejl bär
     # HTML-delen med signaturen och logotypen, också trådens första
@@ -188,10 +204,6 @@ async def skicka_provmejl(
     # sitt eget prov hade annars tagits emot som prospektets svar i tråden
     # (granskningen av P2 2026-12-05, fynd 5). Utan tråd får svarsadressen
     # ingen kod, och ett svar på provet går till vidare-adressen eller inkorgen.
-    try:
-        identitet = await _avsandaridentitet(storage, tenant_id, None)
-    except AvsandareSaknas as fel:
-        raise ProvmejlFel(409, str(fel)) from fel
     if not ("from_email" in params or har_kwargs):
         # Samma regel som utskicket (scheduler._process_due_item, INV-AVS-001):
         # en sändare som inte tar avsändaren hade skickat provet från

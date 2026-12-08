@@ -1077,6 +1077,18 @@ async def _behandla_post(
         # inte, och textdelen är alltid exakt send_queue.body.
         import inspect
 
+        # Avsändaren är kundens kopplade inkorg och inkorgen kan själv skicka
+        # (Buddy 2026-12-08): mejlet går genom den, från dess egen adress
+        # (inkorg_sandning.py). Utan inkorg är sändaren den vanliga.
+        if avsandaren is not None and avsandaren.inkorg_id:
+            from . import inkorg_sandning
+
+            try:
+                provider = await inkorg_sandning.sandare_for(storage, tenant_id, avsandaren.inkorg_id, provider)
+            except RuntimeError as fel:
+                await satt_status(status="queued", gate_checks={"decision": decision.reason, "sandfel_skal": str(fel)[:300]})
+                return "sandfel"
+
         extra: dict = {}
         params = inspect.signature(provider.send).parameters
         har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
@@ -1260,7 +1272,7 @@ async def _behandla_post(
             prospekt = await storage.get_prospect(tenant_id, thread["prospect_id"]) or {}
             if prospekt and (prospekt.get("status") or "new") in ("new", "researching", "ready"):
                 await storage.update_prospect(tenant_id, thread["prospect_id"], status="contacted")
-        if getattr(provider, "levererar", False):
+        if getattr(provider, "levererar", False) and not getattr(provider, "sparar_i_skickat", False):
             # Riktiga utskick passerar aldrig kundens eget mejlkonto (Resend/
             # SMTP) — kopian är det som gör att de syns i kundens "Skickat".
             # Efter statusskrivningarna med flit: kopian får aldrig påverka
