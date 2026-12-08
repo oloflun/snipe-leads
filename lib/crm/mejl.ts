@@ -89,8 +89,8 @@ export const SATT: Record<Mejlval, { namn: Localized; mening: Localized; tid: Lo
   inkorg: {
     namn: { sv: "Kopplad inkorg", en: "Connected mailbox" },
     mening: {
-      sv: "Svaren kommer till er egen inkorg och syns i Snajp. Med inloggning hos Google eller Microsoft går mejlen också från er egen adress.",
-      en: "Replies come to your own mailbox and show in Snajp. With sign-in through Google or Microsoft the emails also go from your own address."
+      sv: "Svaren kommer till er egen inkorg och syns i Snajp.",
+      en: "Replies come to your own mailbox and show in Snajp."
     },
     tid: { sv: "Ungefär två minuter med inloggning, fem med ett app-lösenord.", en: "About two minutes with sign-in, five with an app password." }
   },
@@ -118,20 +118,20 @@ export function inkorgsrad(o: Mejloversikt): Localized {
   const microsoft = lev.includes("microsoft");
   if (google && microsoft) {
     return {
-      sv: "Logga in med Google eller Microsoft (Gmail, Google Workspace, Outlook och Microsoft 365). iCloud och andra brevlådor kopplas med app-lösenord.",
-      en: "Sign in with Google or Microsoft (Gmail, Google Workspace, Outlook and Microsoft 365). iCloud and other mailboxes connect with an app password."
+      sv: "Logga in med Google eller Microsoft (Gmail, Google Workspace, Outlook och Microsoft 365), så går mejlen från er egen adress. iCloud och andra brevlådor kopplas med app-lösenord.",
+      en: "Sign in with Google or Microsoft (Gmail, Google Workspace, Outlook and Microsoft 365), and the emails go from your own address. iCloud and other mailboxes connect with an app password."
     };
   }
   if (google) {
     return {
-      sv: "Logga in med Google (Gmail och Google Workspace). iCloud och andra brevlådor kopplas med app-lösenord. Microsoft 365 och Outlook kommer snart.",
-      en: "Sign in with Google (Gmail and Google Workspace). iCloud and other mailboxes connect with an app password. Microsoft 365 and Outlook are coming soon."
+      sv: "Logga in med Google (Gmail och Google Workspace), så går mejlen från er egen adress. iCloud och andra brevlådor kopplas med app-lösenord. Microsoft 365 och Outlook kommer snart.",
+      en: "Sign in with Google (Gmail and Google Workspace), and the emails go from your own address. iCloud and other mailboxes connect with an app password. Microsoft 365 and Outlook are coming soon."
     };
   }
   if (microsoft) {
     return {
-      sv: "Logga in med Microsoft (Outlook och Microsoft 365). Gmail, iCloud och andra brevlådor kopplas med app-lösenord.",
-      en: "Sign in with Microsoft (Outlook and Microsoft 365). Gmail, iCloud and other mailboxes connect with an app password."
+      sv: "Logga in med Microsoft (Outlook och Microsoft 365), så går mejlen från er egen adress. Gmail, iCloud och andra brevlådor kopplas med app-lösenord.",
+      en: "Sign in with Microsoft (Outlook and Microsoft 365), and the emails go from your own address. Gmail, iCloud and other mailboxes connect with an app password."
     };
   }
   return o.satt.inkorg.smtp

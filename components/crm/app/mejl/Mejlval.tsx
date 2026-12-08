@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Prick, type Skrivratt } from "@/components/crm/app/kit";
@@ -111,13 +111,20 @@ export function Mejlval({
   oversikt: o,
   lage,
   skriv,
-  etikett
+  etikett,
+  efterListan
 }: Readonly<{
   oversikt: Mejloversikt;
   lage: Mejlvalslage;
   skriv: Skrivratt;
   /** Radiolistans namn för skärmläsaren. Rubriken står redan i kortet eller i rutan. */
   etikett: string;
+  /**
+   * Ritas direkt under de tre sätten: på sidan Mejl punkten Koppla inkorg (Sebbe 2026-12-08:
+   * knappen ska stå under Egen domän, inte längst ner på sidan). Ett inskickat formulär i
+   * guiden stannar här och når aldrig valets formulär: React låter submit bubbla genom portalen.
+   */
+  efterListan?: ReactNode;
 }>) {
   const { text } = useLocale();
   const lagen = useMemo(() => Object.fromEntries(MEJLVAL.map((v) => [v, sattlage(o, v)])) as Record<Val, ReturnType<typeof sattlage>>, [o]);
@@ -158,6 +165,8 @@ export function Mejlval({
           />
         ))}
       </RadioList>
+
+      {efterListan ? <div onSubmit={(e) => e.stopPropagation()}>{efterListan}</div> : null}
 
       {salangeText ? (
         <p data-mejl="salange" className="crm-kallkort rounded-[12px] px-4 py-3 text-[0.875rem] leading-relaxed text-ink2">

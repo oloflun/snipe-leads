@@ -345,3 +345,70 @@ async def test_upptackten_erbjuder_inloggningen_och_outlook_utan_app_losenord():
         outlook = (await klient.get("/api/inbox/mailboxes/upptack", params={"adress": "anna@hotmail.com"})).json()
     assert gmail["inloggning"] == "google" and gmail["app_losenord"] is True
     assert outlook["inloggning"] == "microsoft" and outlook["app_losenord"] is False
+
+
+# -- Hela kedjan, som Buddy går den ---------------------------------------------------
+
+
+async def test_buddy_kopplar_gmail_och_utskicket_gar_fran_gmail_hela_vagen(monkeypatch):
+    """Sebbe 2026-12-08: "Se till att det verkligen fungerar att koppla." Från en kund
+    utan avsändare, som main i dag (ingen Snajp-domän): inloggningen startas, Google
+    svarar, inkorgen sparas, kunden väljer Kopplad inkorg och nästa utskick går från
+    Gmail-adressen genom Gmail API. Varje steg genom samma API som webben anropar."""
+    from app.api import mejl as mejl_api
+    from app.api.deps import require_mejlratt
+
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", "")
+    get_settings.cache_clear()
+    storage = MemoryStorage()
+    item_id, thread_id, _ = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC)
+    storage.tenants[TENANT].update(
+        {"slug": "kund-62efc34e", "name": "Buddy AB", "active": True, "kraver_avtal": False, "mejlval": None}
+    )
+    leverantor = _Leverantor()
+    inkorg_oauth.transport = httpx.MockTransport(leverantor)
+
+    async def prova(host, user, password):
+        return None
+
+    monkeypatch.setattr(imap, "prova_inloggning", prova)
+    app = _app(storage)
+    app.include_router(mejl_api.router)
+    app.dependency_overrides[require_mejlratt] = lambda: {"tenant_id": TENANT, "tenant_slug": "kund-62efc34e"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as klient:
+        fore = (await klient.get("/api/mejl")).json()
+        # Före: ingen avsändare, men inloggningen erbjuds hos båda.
+        assert fore["idag"]["fran_adress"] is None and fore["idag"]["hinder"]
+        assert sorted(fore["satt"]["inkorg"]["inloggning"]) == ["google", "microsoft"]
+
+        start = await klient.post("/api/inbox/oauth/google/start", json={"syfte": "leads", "adress": GMAIL})
+        assert start.status_code == 200, start.text
+        tillstand = dict(httpx.URL(start.json()["adress"]).params)["state"]
+        aterkomst = await klient.post(
+            "/api/inbox/oauth/aterkomst", json={"leverantor": "google", "kod": "kod-1", "tillstand": tillstand}
+        )
+        assert aterkomst.status_code == 200, aterkomst.text
+
+        val = await klient.put("/api/mejl/val", json={"mejlval": "inkorg"})
+        assert val.status_code == 200, val.text
+        efter = val.json()
+    # Efter: mejlen går från Gmail-adressen, och svaren kommer till inkorgen.
+    assert efter["idag"]["fran_adress"] == GMAIL and not efter["idag"]["hinder"]
+    assert efter["satt"]["inkorg"]["klar"] and efter["satt"]["inkorg"]["fran_inkorgen"]
+    assert efter["satt"]["inkorg"]["inkorgar"] == [GMAIL]
+
+    class _Resend(ResendMailer):
+        def __init__(self):
+            super().__init__(api_key="x", avsandare="hej@plattform.test")
+
+        async def send(self, **kw):  # pragma: no cover — får inte anropas
+            raise AssertionError("Resend användes för ett utskick från inkorgen")
+
+    utfall = await scheduler.process_due_item(
+        storage, TENANT, {"id": item_id, "thread_id": thread_id}, _Resend(), now=WITHIN_WINDOW_UTC
+    )
+    assert utfall == "sent"
+    (anrop,) = leverantor.sant(inkorg_sandning.GMAIL_SKICKA)
+    mejl = message_from_bytes(base64.urlsafe_b64decode(json.loads(anrop.content)["raw"]))
+    assert GMAIL in mejl["From"] and mejl["To"] == "info@example.se"

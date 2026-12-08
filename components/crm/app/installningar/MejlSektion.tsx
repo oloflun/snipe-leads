@@ -50,10 +50,12 @@ import { inkorgar } from "@/lib/crm/support";
  * - `mejl-idag`: Så går era mejl i dag. Avsändaren, vart svaren går och om de
  *   syns i Snajp, eller varför inget utskick går.
  * - `mejl-satt`: Hur ni skickar. De tre sätten (Snajp-adress, kopplad inkorg,
- *   egen domän) med läge, och guiden för egen domän med Kontrollera.
+ *   egen domän) med läge, direkt under dem punkten Koppla inkorg (`mejl-inkorgar`,
+ *   Sebbe 2026-12-08), och guiden för egen domän med Kontrollera.
  * - `mejl-svar`: Namn och svar. Namnet mottagaren ser och adressen svaren
  *   skickas vidare till.
- * - `mejl-inkorgar`: Inkorgar (InkorgarSektion.tsx).
+ * - `mejl-inkorgar`: Koppla inkorg (InkorgarSektion.tsx). I kortet Hur ni skickar;
+ *   en arbetsyta utan Leads ser den som ett eget kort.
  *
  * En arbetsyta utan Leads skickar inga utskick: den ser bara inkorgarna. Valet
  * gör arbetsytans ägare (tillägg A punkt 2): en säljare, läsrollen och ett
@@ -67,6 +69,7 @@ export function MejlSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
   const { text } = useLocale();
   const { products } = useDashboard();
   const harLeads = products.includes("leads");
+  const standardSyfte = products.includes("support") ? "support" : "leads";
   const { oversikt, fel, hamta, satt } = useMejloversikt(harLeads);
   const skriv = useMejlratt();
 
@@ -117,13 +120,22 @@ export function MejlSektion({ bas = "/dashboard" }: Readonly<{ bas?: string }>) 
         ) : (
           <>
             <IdagKort o={oversikt} />
-            <SattKort o={oversikt} skriv={skriv} satt={satt} hamta={() => void hamta()} bas={bas} />
+            <SattKort
+              o={oversikt}
+              skriv={skriv}
+              satt={satt}
+              hamta={() => void hamta()}
+              inkorgar={<InkorgarSektion bas={bas} inbaddad="punkt" inloggning={oversikt.satt.inkorg.inloggning ?? []} standardSyfte={standardSyfte} andrad={() => void hamta()} />}
+            />
             <SvarKort o={oversikt} skriv={skriv} satt={satt} />
           </>
         )}
-        <div className="scroll-mt-24">
-          <InkorgarSektion bas={bas} inbaddad standardSyfte={products.includes("support") ? "support" : "leads"} andrad={() => void hamta()} />
-        </div>
+        {/* Utan Leads finns inget val av avsändare: inkorgarna står i ett eget kort. */}
+        {harLeads ? null : (
+          <div className="scroll-mt-24">
+            <InkorgarSektion bas={bas} inbaddad standardSyfte={standardSyfte} andrad={() => void hamta()} />
+          </div>
+        )}
       </div>
     </Sektion>
   );
@@ -196,8 +208,8 @@ function SattKort({
   skriv,
   satt,
   hamta,
-  bas
-}: Readonly<{ o: Mejloversikt; skriv: Skrivratt; satt: (o: Mejloversikt) => void; hamta: () => void; bas: string }>) {
+  inkorgar
+}: Readonly<{ o: Mejloversikt; skriv: Skrivratt; satt: (o: Mejloversikt) => void; hamta: () => void; inkorgar: React.ReactNode }>) {
   const { text } = useLocale();
   const { userEmail, workspaceName } = useDashboard();
   // Före det första valet frågar valet efter svarsadressen. Därefter står den i Namn och svar.
@@ -241,7 +253,7 @@ function SattKort({
               {skriv.skal}
             </p>
           ) : null}
-          <Mejlval oversikt={o} lage={lage} skriv={skriv} etikett={text({ sv: "Hur ni skickar", en: "How you send" })} />
+          <Mejlval oversikt={o} lage={lage} skriv={skriv} etikett={text({ sv: "Hur ni skickar", en: "How you send" })} efterListan={inkorgar} />
           <Utfallsrad utfall={visatUtfall}>
             <Button
               type="submit"
@@ -260,17 +272,6 @@ function SattKort({
               {text({ sv: "Er domän", en: "Your domain" })}
             </Text>
             <EgenDoman skriv={skriv} forifyll={userEmail} foretagsnamn={workspaceName} andrad={hamta} />
-          </div>
-        ) : null}
-        {lage.val === "inkorg" && !o.satt.inkorg.klar ? (
-          <div className="flex flex-col items-start gap-2 border-t border-ink/[0.08] pt-4" data-mejl="guide-inkorg">
-            <Text type="supporting" color="secondary">
-              {text({
-                sv: "Koppla inkorgen under Inkorgar längre ner på sidan. Det tar ungefär fem minuter och kräver ett app-lösenord.",
-                en: "Connect the mailbox under Mailboxes further down the page. It takes about five minutes and needs an app password."
-              })}
-            </Text>
-            <Krocklank etikett={text({ sv: "Till Inkorgar", en: "Go to Mailboxes" })} href={`${bas}/installningar/mejl#mejl-inkorgar`} onClick={() => document.getElementById("mejl-inkorgar")?.scrollIntoView({ block: "start" })} />
           </div>
         ) : null}
       </div>

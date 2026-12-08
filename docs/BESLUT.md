@@ -7,6 +7,21 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-08 — "Koppla inkorg" är en punkt under "Egen domän" i Mejl-inställningarna (Sebbe)
+
+**Beslutet:** att koppla sin egen inkorg (Google, Microsoft eller IMAP) är det tredje
+alternativet i listan över sätt att skicka, direkt under "Egen domän", med samma form som de två
+andra punkterna och utan den stora rutan runt. Den kopplade inkorgen visas där som en kort lista.
+Det separata kortet "Inkorgar" längre ner visas bara för den som saknar leads.
+
+**Resonemanget (Sebbe):** knappen "Koppla inkorg" låg långt ner på sidan, och det var där man
+kopplade sitt konto som avsändare. Den "måste vara mer lättillgänglig". Buddy AB sa samma dag
+att de inte kunde koppla sin mejl som avsändare.
+
+**I koden:** `Mejlval` tar `efterListan`; `InkorgarSektion inbaddad="punkt"`. Hela vägen från
+inloggning till ett utskick från Gmail prövas i
+`test_buddy_kopplar_gmail_och_utskicket_gar_fran_gmail_hela_vagen`.
+
 ## 2026-12-08 — Chattknapp med "Har du någon fråga?" i hörnet på alla Snajps sidor (Sebbe)
 
 **Beslutet:** varje sida på Snajps egen domän har en rund chattknapp nere till höger, med
