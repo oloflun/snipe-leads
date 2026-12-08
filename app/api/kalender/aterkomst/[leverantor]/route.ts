@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { proxyWithApiKey } from "@/app/api/snajp-support/_lib";
 import { kalenderAterkomstMal, KALENDER_LEVERANTORER } from "@/lib/crm/kalenderkoppling";
 import { requireSnajpTenant, SnajpTenantError } from "@/lib/snajp/tenant";
+import { appBasUrl } from "@/lib/mail";
+// Återadressen byggs ur appens publika adress (SITE_URL/RAILWAY_PUBLIC_DOMAIN), aldrig ur requesten:
+// bakom Railways proxy är requestens origin https://localhost:8080 (Anton 2026-12-08).
 
 /**
  * Återanropet från Microsoft eller Google efter samtyckesrutan (planen 2026-12-04,
@@ -30,7 +33,7 @@ type Params = { params: Promise<{ leverantor: string }> };
 
 export async function GET(request: NextRequest, { params }: Params) {
   const { leverantor } = await params;
-  const tillbaka = (utfall: string) => NextResponse.redirect(new URL(kalenderAterkomstMal(utfall), request.nextUrl.origin));
+  const tillbaka = (utfall: string) => NextResponse.redirect(new URL(kalenderAterkomstMal(utfall), appBasUrl()));
 
   if (!KALENDER_LEVERANTORER.includes(leverantor as (typeof KALENDER_LEVERANTORER)[number])) {
     return tillbaka("ej_tillganglig");
@@ -48,7 +51,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   } catch (fel) {
     if (fel instanceof SnajpTenantError && fel.kod === "ej_inloggad") {
       // Utan session: logga in och börja om. Koden får inte ligga kvar i en adress.
-      return NextResponse.redirect(new URL("/login", request.nextUrl.origin));
+      return NextResponse.redirect(new URL("/login", appBasUrl()));
     }
     return tillbaka("ogiltigt_tillstand");
   }
