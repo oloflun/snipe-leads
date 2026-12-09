@@ -50,7 +50,7 @@ import { useLocale, type Localized } from "@/lib/i18n";
  *   syfte, server); efter Avbryt står det man skrivit kvar.
  * - Logga in med Google eller Microsoft (Buddy 2026-12-08): när adressens
  *   leverantör har inloggningen uppsatt (`upptackt.inloggning`) erbjuds den först.
- *   Då behövs inget app-lösenord, och mejlen går från inkorgens egen adress.
+ *   Mejlen går då från inkorgens egen adress.
  *   Outlook och Microsoft 365 har inga app-lösenord längre och kopplas bara så.
  *   Tillbaka kommer kunden till sidan Mejl med utfallet (lib/crm/inkorgkoppling.ts).
  */
@@ -344,8 +344,8 @@ export function KopplaInkorg({
             <div data-inloggning={inloggning} className="crm-kallkort flex flex-col gap-2.5 rounded-[12px] px-3.5 py-3">
               <Text type="supporting">
                 {text({
-                  sv: `Snabbast: logga in hos ${levNamn}. Då behövs inget app-lösenord, mejlen går från er egen adress och svaren kommer till inkorgen.`,
-                  en: `Fastest: sign in with ${levNamn}. No app password is needed, the emails go from your own address and replies arrive in the mailbox.`
+                  sv: `Logga in hos ${levNamn}, så går mejlen från er egen adress och svaren kommer till inkorgen.`,
+                  en: `Sign in with ${levNamn}, and the emails go from your own address and replies arrive in the mailbox.`
                 })}
               </Text>
               <span>
@@ -364,14 +364,6 @@ export function KopplaInkorg({
                 <p role="alert" className="text-[0.8125rem] leading-5 text-danger">
                   {text(inloggningsfel)}
                 </p>
-              ) : null}
-              {upptackt?.app_losenord !== false ? (
-                <Text type="supporting" color="secondary">
-                  {text({
-                    sv: "Eller gå vidare med ett app-lösenord. Då läses inkorgen, men mejlen går från er Snajp-adress.",
-                    en: "Or continue with an app password. The mailbox is then read, but the emails go from your Snajp address."
-                  })}
-                </Text>
               ) : null}
             </div>
           ) : null}
