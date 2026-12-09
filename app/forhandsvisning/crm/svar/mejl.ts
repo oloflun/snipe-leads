@@ -153,7 +153,7 @@ function oversikt(): Mejloversikt {
     avsandare: rader,
     satt: {
       egen_doman: { tillganglig: true, klar: domanKlar, doman: t.doman?.sending_domain ?? null, status: t.doman?.status ?? null },
-      inkorg: { tillganglig: true, klar: inkorgar.length > 0, inkorgar, fran_inkorgen: rader.some((r) => r.slag === "inkorg" && r.skickar_fran === r.adress), microsoft365: "kommer_snart" },
+      inkorg: { tillganglig: true, klar: inkorgar.length > 0, inkorgar, fran_inkorgen: rader.some((r) => r.slag === "inkorg" && r.skickar_fran === r.adress), microsoft365: "tillganglig", inloggning: ["google", "microsoft"], smtp: false },
       snajp_adress: { tillganglig: Boolean(t.snajp), skal: t.snajp ? null : "doman_saknas", adress: t.snajp ? SNAJPADRESS : null, klar: Boolean(t.snajp) }
     },
     behover_svarsadress: Boolean(t.snajp && !inkorgar.length && !t.snajp.vidare_till),

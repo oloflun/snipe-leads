@@ -7,6 +7,109 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-09 — Larmet om kontomejl: ett mejl, sedan en påminnelse nästa dag (Anton)
+
+**Beslutet:** Snajps interna larm om mejl som rör kundens konto hos en leverantör går en gång
+per omgång: när det första kontomejlet kommer (eller när ett nytt kommer efter att kön tömts), högst
+ett per kund och dygn. Ligger mejlen kvar i Att hantera dagen efter går en enda påminnelse, tidigast
+klockan 08. Därefter tystnad tills kön tömts. Kundens egen notis går som förut för varje mejl.
+
+**Resonemanget (Anton):** "Fortfarande samma fel, det räcker med ett mail, sedan en påminnelse
+nästa dag." Larmet kom tjugo gånger på ett dygn för samma kund. Spärren satt i processens minne
+och glömdes vid varje omstart och i varje replik; nyckeln per dygn (2026-12-08) räckte därför inte.
+
+**I koden:** `app/notifications/kontomejl_larm.py`. Spärren står i `ss_decision_log` (händelserna
+`kontomejl_larm` och `kontomejl_paminnelse`) och bokas med `storage.boka_beslut` under ett
+transaktionslås, så att två repliker inte larmar samtidigt. Påminnelsen sveps var 30:e minut av
+`app/jobs/kontomejl_paminnare.py` (`KONTOMEJL_PAMINNELSE_SEKUNDER`, 0 stänger av).
+
+## 2026-12-08 — "Koppla inkorg" är en punkt under "Egen domän" i Mejl-inställningarna (Sebbe)
+
+**Beslutet:** att koppla sin egen inkorg (Google, Microsoft eller IMAP) är det tredje
+alternativet i listan över sätt att skicka, direkt under "Egen domän", med samma form som de två
+andra punkterna och utan den stora rutan runt. Den kopplade inkorgen visas där som en kort lista.
+Det separata kortet "Inkorgar" längre ner visas bara för den som saknar leads.
+
+**Resonemanget (Sebbe):** knappen "Koppla inkorg" låg långt ner på sidan, och det var där man
+kopplade sitt konto som avsändare. Den "måste vara mer lättillgänglig". Buddy AB sa samma dag
+att de inte kunde koppla sin mejl som avsändare.
+
+**I koden:** `Mejlval` tar `efterListan`; `InkorgarSektion inbaddad="punkt"`. Hela vägen från
+inloggning till ett utskick från Gmail prövas i
+`test_buddy_kopplar_gmail_och_utskicket_gar_fran_gmail_hela_vagen`.
+
+## 2026-12-08 — Chattknapp med "Har du någon fråga?" i hörnet på alla Snajps sidor (Sebbe)
+
+**Beslutet:** varje sida på Snajps egen domän har en rund chattknapp nere till höger, med
+etiketten "Har du någon fråga?" ovanför. Formen är densamma som Livrustningswidgetens. Ett klick
+öppnar supportchatten. På marknadssidorna och inloggningen är det Snajps publika supportchatt
+(tenanten `snajp`, samma som `/chat/snajp`). I den inloggade appen öppnar knappen i stället
+Hjälprutan, för den som har hjälpen. Etikettens text skiljer sig med flit från Livrustnings
+"Behöver du hjälp?" (2026-11-30), som bara gäller Livrustning.
+
+**Resonemanget (Sebbe):** "Gör en chattikon på alla sidor så att chatt-supporten är lätt
+tillgänglig, snyggt och cleant, som på Livrustning-sidan: 'Har du någon fråga' ovanför
+chattikonen. När man klickar där ska chattbotten dyka upp."
+
+**Vad agenten valde:**
+
+- **En React-komponent, inte widget.js.** Snajp-tenanten har ingen publik nyckel för `/embed`,
+  och på vår egen domän behövs ingen iframe. `components/snajp/ChattKnapp.tsx` monteras i
+  rotlayouten och i CrmRam.
+- **Hjälprutan i appen.** En inloggad användare får svar med kontext till sitt konto där. En
+  andra, publik chatt bredvid den hade gett två svar på samma fråga.
+- **Undantagen:** kundens domän (där är kundens widget chatten), `/embed`, `/chat` och sidorna
+  i CrmRam, som bär sin egen knapp (`lib/snajp/chattknapp.ts`).
+- **Knappen ställer sig ovanför installationsraden** (`--installera-hojd`), och
+  laddningsrutan i `components/ui.tsx` flyttades upp så att den inte hamnar under knappen.
+
+## 2026-12-08 — Kopplad inkorg skickar från kundens egen adress, med inloggning hos Google eller Microsoft (Sebbe)
+
+**Beslutet:** en inkorg kan kopplas genom att kunden loggar in hos Google eller Microsoft
+(OAuth). En sådan inkorg läses med IMAP och XOAUTH2, och utskicken går *från inkorgens egen
+adress* genom Gmail API eller Microsoft Graph. Detta ersätter delvis P2:s val "Kopplad inkorg
+betyder att svaren kommer till inkorgen, inte att mejlen går därifrån" (2026-12-05). Det valet
+gäller fortfarande för en inkorg som är kopplad med app-lösenord, tills plattformen släpper ut
+SMTP (`INKORG_SMTP_SANDNING`).
+
+**Resonemanget (Sebbe):** "Fixa så att kunder kan använda sin kopplade mailadress vid koppling
+av inkorg och utskick. Buddy, vår första kund, skrev att de inte kan koppla sin avsändare. De har
+försökt koppla sin Gmail-adress, men det går inte. Lös detta så att Gmail, Outlook och IMAP
+fungerar."
+
+**Vad agenten fann och valde:**
+
+- **Felet var avsändaren, inte inloggningen.** I main är `SNAJP_AVSANDARDOMAN` inte satt, så
+  Snajp-adressen går inte att välja. Med valet Kopplad inkorg gick mejlen ändå från Snajp-adressen,
+  eftersom Resend inte skickar från gmail.com. Därför fanns ingen avsändare alls.
+- **SMTP är stängt från Railway.** `/api/admin/sandvag` svarade 2026-12-08 att 587, 465 och 2525
+  är stängda i både development och main, medan 993 är öppen. Att skicka genom kundens egen
+  SMTP-server med app-lösenordet hade därför aldrig fungerat. Gmail API och Graph går över HTTPS.
+- **Outlook och Microsoft 365 har inga app-lösenord längre.** Där finns bara OAuth.
+- **Inget nytt i databasen.** Inkorgen sparas i `ss_mailboxes` med providern `gmail` eller
+  `outlook`, och förnyelsenyckeln krypteras i `secret_enc` (`{"oauth", "fornyelse"}`), samma
+  kolumn och nyckel som app-lösenordet. Tillståndet i flödet är signerat och bär ingen rad.
+  PKCE-verifieraren härleds ur tillståndets nonce med INTEGRATION_NYCKEL.
+- **Kalenderns klienter räcker.** `INKORG_*_KLIENT_ID` faller tillbaka på `KALENDER_*`, så att
+  Anton bara behöver registrera en app hos varje leverantör.
+- **En verifierad egen domän skickar som förut genom Resend**, också när inkorgen ligger på den.
+  Inkorgen skickar själv bara när domänen inte är verifierad.
+- **Reply-To utelämnas** när svaren ändå går till avsändaren.
+- **Microsofts förnyelsenyckel byts vid varje förnyelse.** Den nya sparas på raden, annars hade
+  kopplingen dött efter 90 dagar.
+- **Supportsvaren (`email_pipeline/sender.py`) rörs inte**, samma avgränsning som i P2.
+
+**Det som krävs innan det fungerar skarpt (Anton):** klienterna hos Google och Microsoft med
+mejlbehörigheterna och omdirigeringsadresserna. Stegen står i `DEPLOY.md` under "Inkorgen med
+inloggning hos Google och Microsoft". Googles behörighet `mail.google.com` är begränsad. Utan
+Googles granskning ser kunden en varning, och appen räcker till högst 100 användare.
+
+**I koden:** `app/email_pipeline/inkorg_oauth.py`, `app/leads/inkorg_sandning.py`,
+`app/leads/avsandare.py` (`sandbara_inkorgar`, `Val.inkorg_id`), `scheduler.py` och
+`provmejl.py` (sändaren väljs ur valet), `api/inbox.py` (`/api/inbox/oauth/...`),
+`app/api/inkorg/aterkomst/[leverantor]/route.ts`, `KopplaInkorg.tsx`, `lib/crm/inkorgkoppling.ts`
+och `tests/leads/test_inkorg_oauth_och_sandning.py`.
+
 ## 2026-12-07 — Snajp-adressen bär företagsnamnet: foretag@viasnajp.se (Sebbe och Anton)
 
 **Beslutet:** avsändardomänen är `viasnajp.se` (köpt av Anton 2026-12-07). Kundens Snajp-adress

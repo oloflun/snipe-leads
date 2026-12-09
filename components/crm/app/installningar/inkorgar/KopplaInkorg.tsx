@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Link2, MessagesSquare } from "lucide-react";
+import { ExternalLink, Link2, LogIn, MessagesSquare } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Icon } from "@astryxdesign/core/Icon";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -47,6 +48,11 @@ import { useLocale, type Localized } from "@/lib/i18n";
  *   fel, också efter en omladdning.
  * - Öppnas guiden igen efter en lyckad koppling börjar den om helt (adress,
  *   syfte, server); efter Avbryt står det man skrivit kvar.
+ * - Logga in med Google eller Microsoft (Buddy 2026-12-08): när adressens
+ *   leverantör har inloggningen uppsatt (`upptackt.inloggning`) erbjuds den först.
+ *   Mejlen går då från inkorgens egen adress.
+ *   Outlook och Microsoft 365 har inga app-lösenord längre och kopplas bara så.
+ *   Tillbaka kommer kunden till sidan Mejl med utfallet (lib/crm/inkorgkoppling.ts).
  */
 
 const STEG_ADRESS = 0;
@@ -93,6 +99,8 @@ export function KopplaInkorg({
   const [kopplar, setKopplar] = useState(false);
   const [utfall, setUtfall] = useState<{ text: Localized; fel: boolean } | null>(null);
   const [hamtar, setHamtar] = useState(false);
+  const [startar, setStartar] = useState(false);
+  const [inloggningsfel, setInloggningsfel] = useState<Localized | null>(null);
   const egenInmatning = useRef(false);
   /** Stegets yta: fokus går hit tillbaka efter ett fel (lösenordsfältet eller felrutan). */
   const stegYta = useRef<HTMLDivElement>(null);
@@ -164,6 +172,22 @@ export function KopplaInkorg({
   }, [adress, oppen]);
 
   const behoverVard = upptackt !== null && !upptackt.host;
+  const inloggning = upptackt?.inloggning ?? null;
+  const levNamn = inloggning === "microsoft" ? "Microsoft" : "Google";
+
+  /** Till leverantörens inloggning. Tillbaka kommer kunden via /api/inkorg/aterkomst. */
+  async function loggaIn(lev: "google" | "microsoft") {
+    if (!skriv.far || startar) return;
+    setStartar(true);
+    setInloggningsfel(null);
+    try {
+      const { adress: dit } = await inkorgar.startaInloggning(lev, { syfte, adress: adress.trim() || undefined });
+      window.location.assign(dit);
+    } catch (orsak) {
+      setInloggningsfel(orsak instanceof CrmFel ? orsak.text : { sv: "Inloggningen gick inte att starta. Försök igen.", en: "The sign-in could not be started. Try again." });
+      setStartar(false);
+    }
+  }
   const guide = upptackt ? LOSENORDSGUIDE[upptackt.guide] : null;
   const doman = adress.split("@")[1]?.trim() || text({ sv: "erforetag.se", en: "yourcompany.com" });
 
@@ -175,6 +199,10 @@ export function KopplaInkorg({
     else if (!EPOST.test(ren)) fel.adress = { sv: "Adressen ser inte ut som en e-postadress.", en: "The address does not look like an email address." };
     else if (soker) fel.adress = { sv: "Vänta tills leverantören har letats upp.", en: "Wait until the provider has been looked up." };
     if (behoverVard && !imapVard.trim()) fel.vard = { sv: "Ange mejlservern för IMAP.", en: "Enter the IMAP mail server." };
+    // Outlook och Microsoft 365 har inga app-lösenord: med inloggningen uppsatt är den enda vägen.
+    if (!fel.adress && inloggning === "microsoft" && upptackt?.app_losenord === false) {
+      fel.adress = { sv: "Outlook och Microsoft 365 kopplas genom att logga in hos Microsoft, med knappen nedan.", en: "Outlook and Microsoft 365 are connected by signing in with Microsoft, using the button below." };
+    }
     setFaltfel(fel);
     return Object.keys(fel).length === 0;
   }
@@ -304,7 +332,7 @@ export function KopplaInkorg({
                 <strong className="font-semibold text-ink">{upptackt.leverantor}</strong>
                 {text({ sv: ", servern hittades automatiskt.", en: ", the server was found automatically." })}
                 {/* Sägs där adressen skrivs, inte först när kopplingen faller (KOPPLINGAR-VERIFIERING-2026-12-03). */}
-                {upptackt.guide === "microsoft"
+                {upptackt.guide === "microsoft" && !inloggning
                   ? ` ${text({ sv: "Outlook och Microsoft 365 går oftast inte att koppla på det här sättet än: Microsoft har stängt inloggning med app-lösenord.", en: "Outlook and Microsoft 365 usually cannot be connected this way yet: Microsoft has turned off sign-in with app passwords." })}`
                   : null}
               </span>
@@ -312,6 +340,34 @@ export function KopplaInkorg({
               text({ sv: "Vi känner inte igen leverantören. Ange mejlservern nedan.", en: "We do not recognise the provider. Enter the mail server below." })
             ) : null}
           </div>
+          {inloggning ? (
+            <div data-inloggning={inloggning} className="crm-kallkort flex flex-col gap-2.5 rounded-[12px] px-3.5 py-3">
+              <Text type="supporting">
+                {text({
+                  sv: `Logga in hos ${levNamn}, så går mejlen från er egen adress och svaren kommer till inkorgen.`,
+                  en: `Sign in with ${levNamn}, and the emails go from your own address and replies arrive in the mailbox.`
+                })}
+              </Text>
+              <span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  label={text({ sv: `Logga in med ${levNamn}`, en: `Sign in with ${levNamn}` })}
+                  icon={<Icon icon={LogIn} size="sm" />}
+                  onClick={() => void loggaIn(inloggning)}
+                  isLoading={startar}
+                  isDisabled={!skriv.far}
+                  tooltip={skriv.skal ?? undefined}
+                />
+              </span>
+              {inloggningsfel ? (
+                <p role="alert" className="text-[0.8125rem] leading-5 text-danger">
+                  {text(inloggningsfel)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <VanligaProblem levNamn={inloggning ? levNamn : null} />
           {behoverVard ? (
             <div className="flex flex-col gap-1.5">
               <TextInput
@@ -448,5 +504,83 @@ export function KopplaInkorg({
         </div>
       ) : null}
     </Stegguide>
+  );
+}
+
+/**
+ * "Fungerar det inte?" under kopplingen (Antons beställning 2026-12-09), stängd från början.
+ * Stegen är de som löste Antons egen Gmail 2026-12-08: Google nekade varje app-lösenord från
+ * Snajps servrar, och inloggningen med Google gick bara igenom via Avancerat och med rutan
+ * för Gmail ikryssad.
+ */
+const PROBLEM: { rubrik: Localized; text: Localized }[] = [
+  {
+    rubrik: { sv: "Inloggningen nekas fast app-lösenordet stämmer", en: "Sign-in is refused although the app password is right" },
+    text: {
+      sv: "Google stoppar ofta app-lösenord från servrar som Snajps. Koppla Gmail och Google Workspace med Logga in med Google i stället.",
+      en: "Google often blocks app passwords from servers like Snajp's. Connect Gmail and Google Workspace with Sign in with Google instead."
+    }
+  },
+  {
+    rubrik: { sv: "Google säger att appen inte är verifierad", en: "Google says the app is not verified" },
+    text: {
+      sv: "Tryck Avancerat längst ned och sedan länken som öppnar Snajp. Varningen försvinner när Google har granskat Snajp.",
+      en: "Press Advanced at the bottom, then the link that opens Snajp. The warning goes away once Google has reviewed Snajp."
+    }
+  },
+  {
+    rubrik: { sv: "Inkorgen kopplas inte efter inloggningen", en: "The mailbox is not connected after signing in" },
+    text: {
+      sv: "Kryssa i rutan för Gmail när Google frågar vad Snajp får komma åt. Utan den kan Snajp varken läsa eller skicka.",
+      en: "Tick the Gmail box when Google asks what Snajp may access. Without it Snajp can neither read nor send."
+    }
+  },
+  {
+    rubrik: { sv: "Fel konto blev kopplat", en: "The wrong account was connected" },
+    text: {
+      sv: "Är du inloggad i flera Google-konton, välj samma konto som adressen ovan i Googles lista.",
+      en: "If you are signed in to several Google accounts, pick the same account as the address above in Google's list."
+    }
+  },
+  {
+    rubrik: { sv: "App-lösenord för iCloud och andra brevlådor", en: "App passwords for iCloud and other mailboxes" },
+    text: {
+      sv: "Slå på tvåstegsverifiering, skapa lösenordet i samma konto som adressen och kopiera hela koden.",
+      en: "Turn on two-step verification, create the password in the same account as the address and copy the whole code."
+    }
+  },
+  {
+    rubrik: { sv: "Inkorgen står kvar med ett fel", en: "The mailbox still shows an error" },
+    text: {
+      sv: "Koppla ur den i listan över inkorgar och koppla den igen. Redan hämtade mejl ligger kvar.",
+      en: "Disconnect it in the list of mailboxes and connect it again. Emails already fetched stay."
+    }
+  }
+];
+
+function VanligaProblem({ levNamn }: Readonly<{ levNamn: string | null }>) {
+  const { text } = useLocale();
+  return (
+    <Collapsible
+      defaultIsOpen={false}
+      chevronPosition="start"
+      trigger={<span className="text-[0.8125rem] font-semibold text-ink-muted">{text({ sv: "Fungerar det inte? Vanliga problem", en: "Not working? Common problems" })}</span>}
+    >
+      <div className="flex flex-col gap-3 pb-1 pl-6 pt-2">
+        {PROBLEM.filter((p, i) => levNamn != null || i >= 4).map((p) => (
+          <div key={p.rubrik.sv} className="flex flex-col gap-0.5">
+            <Text type="supporting" weight="semibold">{text(p.rubrik)}</Text>
+            <Text type="supporting" color="secondary">{text(p.text)}</Text>
+          </div>
+        ))}
+        <Text type="supporting" color="secondary">
+          {text({ sv: "Går det ändå inte, ", en: "If it still does not work, " })}
+          <a href={mejlaOss(text({ sv: "Inkorgen går inte att koppla", en: "The mailbox will not connect" }))} className="underline underline-offset-4">
+            {text({ sv: `skriv till ${KONTAKT_MEJL}`, en: `write to ${KONTAKT_MEJL}` })}
+          </a>
+          .
+        </Text>
+      </div>
+    </Collapsible>
   );
 }

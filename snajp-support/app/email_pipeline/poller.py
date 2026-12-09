@@ -156,6 +156,36 @@ def losenord_for(mailbox: dict, tenant_slug: str) -> str:
 _OLASBARA: set[str] = set()
 
 
+def har_inloggning(mailbox: dict, tenant_slug: str) -> bool:
+    """Går inkorgen att logga in på: ett app-lösenord, eller en inloggning hos
+    Google eller Microsoft (inkorg_oauth)."""
+    from .inkorg_oauth import leverantor_for
+
+    return bool(losenord_for(mailbox, tenant_slug)) or bool(leverantor_for(mailbox))
+
+
+async def inloggning_for(
+    mailbox: dict, tenant_slug: str, *, storage: Storage | None = None, tenant_id: str | None = None
+) -> tuple[str, str | None]:
+    """(det IMAP-läsaren loggar in med, felet). App-lösenordet som förut;
+    för en inkorg kopplad med inloggningen en åtkomstnyckel i lösenordets
+    plats (`imap.xoauth2_losen`). En avvisad förnyelsenyckel ger ett fel som
+    börjar med `imap.NEKAD`, så att listan säger att inkorgen behöver kopplas
+    om."""
+    from . import inkorg_oauth
+
+    if inkorg_oauth.leverantor_for(mailbox) and not os.environ.get(password_env_name(tenant_slug)):
+        try:
+            token = await inkorg_oauth.atkomst(mailbox, "imap", storage=storage, tenant_id=tenant_id)
+        except inkorg_oauth.AvvisadNyckel:
+            return "", f"{imap.NEKAD} Inloggningen hos leverantören gäller inte längre: koppla om inkorgen."
+        except Exception as fel:  # noqa: BLE001 — nätfel hos leverantören prövas nästa varv
+            logger.warning("Åtkomsten till %s gick inte att förnya: %s", mailbox.get("address"), fel)
+            return "", "Inloggningen hos leverantören gick inte att förnya just nu. Vi försöker igen."
+        return imap.xoauth2_losen(token), None
+    return losenord_for(mailbox, tenant_slug), None
+
+
 def host_for_mailbox(mailbox: dict) -> str | None:
     """IMAP-värden för en inkorgsrad, eller None när den inte går att härleda.
 
@@ -215,7 +245,9 @@ async def sync_mailbox(
             "error": f"Ingen IMAP-värd angiven för {mailbox['address']} (sätt imap_host).",
         })
 
-    password = losenord_for(mailbox, tenant_slug)
+    password, inloggningsfel = await inloggning_for(mailbox, tenant_slug, storage=storage, tenant_id=tenant_id)
+    if inloggningsfel:
+        return await stampla({"fetched": 0, "processed": 0, "email_ids": [], "error": inloggningsfel})
     # Det globala OAuth-tokenet tillhör EN brevlåda (IMAP_USER). Samma klass
     # som incidenten 2026-09-29: globala uppgifter får aldrig lånas ut till en
     # annan kunds inkorgsrad.

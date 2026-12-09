@@ -6841,6 +6841,52 @@ class PostgresStorage:
             results.append(data)
         return results
 
+    async def senaste_beslut(self, tenant_id: str, event: str) -> datetime | None:
+        async with self._scoped(tenant_id) as conn:
+            return await conn.fetchval(
+                "select max(created_at) from ss_decision_log where tenant_id = $1 and event = $2",
+                tenant_id,
+                event,
+            )
+
+    async def boka_beslut(
+        self, tenant_id: str, *, event: str, sedan: datetime, detail: dict[str, Any]
+    ) -> bool:
+        # Låset gäller transaktionen ut: två repliker som larmar samtidigt för
+        # samma kund ställer sig i kö, och den andra ser den förstas rad.
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute("select pg_advisory_xact_lock(hashtext($1))", f"beslut:{event}:{tenant_id}")
+            finns = await conn.fetchval(
+                "select 1 from ss_decision_log where tenant_id = $1 and event = $2 and created_at >= $3 limit 1",
+                tenant_id,
+                event,
+                sedan,
+            )
+            if finns:
+                return False
+            await conn.execute(
+                "insert into ss_decision_log (tenant_id, email_id, event, detail) values ($1, null, $2, $3::jsonb)",
+                tenant_id,
+                event,
+                json.dumps(detail, ensure_ascii=False),
+            )
+            return True
+
+    async def antal_oppna_kontomejl(self, tenant_id: str) -> int:
+        async with self._scoped(tenant_id) as conn:
+            return int(
+                await conn.fetchval(
+                    """
+                    select count(distinct e.id) from ss_emails e
+                    join ss_decision_log d
+                      on d.tenant_id = e.tenant_id and d.email_id = e.id and d.event = 'kontomejl'
+                    where e.tenant_id = $1 and e.status = 'att_hantera' and not coalesce(e.is_test, false)
+                    """,
+                    tenant_id,
+                )
+                or 0
+            )
+
     # -- API-nycklar --------------------------------------------------------
 
     async def validate_api_key(self, raw_key: str) -> dict[str, Any] | None:

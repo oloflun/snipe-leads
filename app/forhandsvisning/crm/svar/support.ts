@@ -201,11 +201,12 @@ let forstaHamtningen = true;
 
 function upptack(adress: string) {
   const doman = adress.split("@")[1] ?? "";
-  if (doman === "gmail.com" || doman === "googlemail.com") return { provider: "gmail", host: "imap.gmail.com", leverantor: "Gmail", guide: "google" };
-  if (["outlook.com", "hotmail.com", "live.com", "outlook.se", "hotmail.se"].includes(doman)) return { provider: "outlook", host: "outlook.office365.com", leverantor: "Outlook", guide: "microsoft" };
-  if (["icloud.com", "me.com", "mac.com"].includes(doman)) return { provider: "imap", host: "imap.mail.me.com", leverantor: "iCloud", guide: "apple" };
+  // Inloggningen hos Google och Microsoft är uppsatt i förhandsvisningen (inkorg_oauth.py).
+  if (doman === "gmail.com" || doman === "googlemail.com") return { provider: "gmail", host: "imap.gmail.com", leverantor: "Gmail", guide: "google", inloggning: "google", app_losenord: true };
+  if (["outlook.com", "hotmail.com", "live.com", "outlook.se", "hotmail.se"].includes(doman)) return { provider: "outlook", host: "outlook.office365.com", leverantor: "Outlook", guide: "microsoft", inloggning: "microsoft", app_losenord: false };
+  if (["icloud.com", "me.com", "mac.com"].includes(doman)) return { provider: "imap", host: "imap.mail.me.com", leverantor: "iCloud", guide: "apple", inloggning: null, app_losenord: true };
   // Exempel: Exempelbolagets egen domän ligger hos Google Workspace (backenden läser MX-posten).
-  if (doman === "exempelbolaget.test") return { provider: "gmail", host: "imap.gmail.com", leverantor: "Google Workspace", guide: "google" };
+  if (doman === "exempelbolaget.test") return { provider: "gmail", host: "imap.gmail.com", leverantor: "Google Workspace", guide: "google", inloggning: "google", app_losenord: true };
   return null;
 }
 
@@ -280,6 +281,10 @@ function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string,
     return vanta(() => json({ mailboxes: rader, kan_synka: rader.some((m) => m.kan_synka) }));
   }
   if (v === "/inbox/mailboxes" && metod === "POST") return vanta(() => koppla(kropp), 1400);
+  // Inloggningen: förhandsvisningen hoppar över leverantören och landar direkt på utfallet.
+  if (/^\/inbox\/oauth\/(google|microsoft)\/start$/.test(v) && metod === "POST") {
+    return vanta(() => json({ adress: "?inkorg=kopplad#mejl-satt" }), 500);
+  }
   const id = v.match(/^\/inbox\/mailboxes\/([^/]+)$/);
   if (id && metod === "DELETE") {
     return vanta(() => {
@@ -330,6 +335,6 @@ export function svaraSupport(url: URL, init?: RequestInit): Promise<Response> | 
   const onskemal = v.match(/^\/agent\/onskemal\/support(\/.*)?$/);
   if (onskemal) return svaraOnskemal(onskemal[1] ?? "", metod, kropp);
 
-  if (v.startsWith("/inbox/mailboxes") || v === "/inbox/sync") return svaraInkorgar(v, metod, url, kropp);
+  if (v.startsWith("/inbox/mailboxes") || v.startsWith("/inbox/oauth/") || v === "/inbox/sync") return svaraInkorgar(v, metod, url, kropp);
   return null;
 }

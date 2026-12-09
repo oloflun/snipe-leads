@@ -525,6 +525,11 @@ class Settings(BaseSettings):
     # typ), så intervallet styr bara hur snabbt en ny kandidat upptäcks.
     trial_paminnelse_sekunder: int = 6 * 3600
 
+    # Påminnelsen om kontomejl som ligger kvar i Att hantera
+    # (app/jobs/kontomejl_paminnare.py). 0 stänger av svepet; larmet när
+    # mejlet kommer går ändå. Spärren står i beslutsloggen.
+    kontomejl_paminnelse_sekunder: int = 1800
+
     # Gallringen (app/jobs/gallring.py, migration 119). AV som standard: en
     # körning raderar kunddata, och den slås på av ägaren i main när varje
     # kund har en beslutad policy (scripts/gallra.py --policyns-period).
@@ -814,6 +819,23 @@ class Settings(BaseSettings):
     kalender_microsoft_klienthemlighet: str = ""
     kalender_google_klient_id: str = ""
     kalender_google_klienthemlighet: str = ""
+    # Inkorgen med inloggning hos Google eller Microsoft (Buddy 2026-12-08,
+    # app/email_pipeline/inkorg_oauth.py): kunden loggar in i stället för att
+    # skapa ett app-lösenord, och utskicken går FRÅN inkorgens adress genom
+    # Gmail API eller Microsoft Graph (HTTPS; Railway släpper inte ut SMTP).
+    # Tomt id och hemlighet = samma klient som kalendern (KALENDER_*), så att
+    # en registrering hos leverantören räcker. Återanropet är
+    # PUBLIK_BAS_URL + /api/inkorg/aterkomst/<google|microsoft>.
+    inkorg_google_klient_id: str = ""
+    inkorg_google_klienthemlighet: str = ""
+    inkorg_microsoft_klient_id: str = ""
+    inkorg_microsoft_klienthemlighet: str = ""
+    # En inkorg kopplad med app-lösenord (Gmail, iCloud, Loopia …) skickar
+    # från sin egen adress över SMTP bara när den här är satt. Railway
+    # blockerar utgående SMTP på allt under Pro (uppmätt 2026-12-08 med
+    # /api/admin/sandvag i båda miljöerna): sätt den först när
+    # sandvag svarar smtp_mojligt=true.
+    inkorg_smtp_sandning: bool = False
     # Den påhittade leverantören (app/kalender/pahittad.py): lokalt och i
     # testsviten ("1" eller "true"). Gäller aldrig i en miljö med riktig
     # kunddata, vad som än står här. Text och inte bool, så att ett tomt värde

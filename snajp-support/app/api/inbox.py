@@ -11,19 +11,25 @@ from ..email_pipeline.ingest import ingest_email
 from ..email_pipeline.models import InboundAttachment, InboundEmail
 from ..email_pipeline.poller import (
     host_for_mailbox,
+    har_inloggning,
     losenord_for,
     sync_mailbox,
     upptack_imap,
 )
 from ..email_pipeline.klassning import jev_lage, klassa
 from ..email_pipeline.processor import process_email
+from pydantic import BaseModel, Field
+
 from ..config import (
     CATEGORIES,
     DEFAULT_TENANT_ID,
     PUBLIC_DEMO_TENANT_ID,
+    get_settings,
 )
 from ..integrationer.hemligheter import IngenNyckelError, kryptera
+from ..email_pipeline import inkorg_oauth
 from ..leads import avsandare as avsandarval
+from ..leads import inkorg_sandning
 from ..scripts.seed_kb import ensure_tenant_kb
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
@@ -244,7 +250,11 @@ async def list_inbox_mailboxes(request: Request, tenant: dict = Depends(require_
             # UI:t kan skilja "ingen inkorg" från "inkorg utan nyckel".
             # Sedan migration 077 räcker radens egen krypterade hemlighet —
             # env-vägen är kvar och vinner (se poller.losenord_for).
-            "kan_synka": bool(host_for_mailbox(m)) and bool(losenord_for(m, slug)),
+            "kan_synka": bool(host_for_mailbox(m)) and har_inloggning(m, slug),
+            # Kopplad med inloggningen hos Google eller Microsoft (inkorg_oauth),
+            # och om utskicken går från inkorgens egen adress.
+            "inloggning": inkorg_oauth.leverantor_for(m),
+            "skickar_fran": bool(inkorg_sandning.sandsatt(m, slug)),
             # Mejlservern nekade den senaste hämtningen: inkorgen behöver kopplas
             # om. Förut stod den som "Kopplad" bredvid felet (bildfynd B8).
             "behover_kopplas_om": imap_connector.ar_nekad(m.get("last_error")),
@@ -263,8 +273,168 @@ async def upptack_inkorg(
     """Vem driver den här adressens mejl? Guiden i Inställningar → Inkorgar
     visar rätt steg för app-lösenordet utifrån svaret, och frågar efter en
     IMAP-server bara när varken domänen eller MX-posten känns igen."""
-    return await upptack_imap(adress.strip().lower()) or {
+    svar = await upptack_imap(adress.strip().lower()) or {
         "provider": None, "host": None, "leverantor": None, "guide": "annan"
+    }
+    # Inloggningen hos Google eller Microsoft när adressens leverantör har en
+    # och den är uppsatt i miljön (inkorg_oauth). Microsoft har inga
+    # app-lösenord längre: utan inloggningen går en sådan adress inte att koppla.
+    lev = {"gmail": "google", "outlook": "microsoft"}.get(str(svar.get("provider") or ""))
+    svar["inloggning"] = lev if lev in inkorg_oauth.tillgangliga() else None
+    svar["app_losenord"] = svar.get("provider") != "outlook"
+    return svar
+
+
+_OAUTH_FEL = {
+    "ej_tillganglig": (404, "Inloggningen går inte att använda här ännu.", "Sign-in is not available here yet."),
+    "ogiltigt_tillstand": (400, "Kopplingen gick inte att slutföra. Börja om.", "The connection could not be completed. Start again."),
+    "fel_anvandare": (
+        403, "Kopplingen startades av någon annan. Börja om från era egna inställningar.",
+        "The connection was started by someone else. Start again from your own settings.",
+    ),
+    "tillstandet_har_gatt_ut": (400, "Det tog för lång tid. Börja om.", "It took too long. Start again."),
+    "nekad_av_leverantoren": (
+        400, "Inloggningen godkändes inte. Försök igen och godkänn åtkomsten till mejlen.",
+        "The sign-in was not approved. Try again and allow access to the mailbox.",
+    ),
+    "ingen_fornyelsenyckel": (
+        400, "Leverantören lämnade ingen bestående åtkomst. Försök igen.",
+        "The provider did not grant lasting access. Try again.",
+    ),
+    "ingen_adress": (
+        400, "Kontots mejladress gick inte att läsa. Försök igen, eller koppla med app-lösenord.",
+        "The account's email address could not be read. Try again, or connect with an app password.",
+    ),
+    "reserverad_doman": (
+        422, "Adressen ligger på en domän som Snajp skickar från och kan inte kopplas som inkorg.",
+        "The address is on a domain Snajp sends from and cannot be connected as a mailbox.",
+    ),
+    "imap_nekad": (
+        422, "Inloggningen lyckades men mejlservern släppte inte in oss. Kontrollera att IMAP är påslaget för kontot.",
+        "The sign-in worked but the mail server did not let us in. Check that IMAP is enabled for the account.",
+    ),
+    "kundbesok": (
+        403, "Under ett kundbesök kopplas ingen inkorg: det hade varit din egen.",
+        "No mailbox is connected during a customer visit: it would have been your own.",
+    ),
+    "nyckel_saknas": (
+        503, "Hemligheter kan inte sparas i den här miljön ännu. Hör av er till oss.",
+        "Secrets cannot be stored in this environment yet. Contact us.",
+    ),
+}
+
+
+def _oauthfel(kod: str) -> HTTPException:
+    status, sv, en = _OAUTH_FEL.get(kod, (400, "Det gick inte.", "It did not work."))
+    return HTTPException(status_code=status, detail={"kod": kod, "code": kod, "message": sv, "message_en": en, "meddelande": sv})
+
+
+def _anvandare(request: Request) -> str | None:
+    varde = (request.headers.get("x-snajp-user") or "").strip()
+    try:
+        return str(uuid.UUID(varde))
+    except ValueError:
+        return None
+
+
+@router.get("/api/inbox/oauth")
+async def inloggningar(tenant: dict = Depends(require_tenant)) -> dict:
+    """Leverantörerna som går att logga in hos i den här miljön, och om en
+    inkorg med app-lösenord kan skicka från sin egen adress."""
+    return {
+        "leverantorer": inkorg_oauth.tillgangliga(),
+        "smtp": bool(get_settings().inkorg_smtp_sandning),
+    }
+
+
+class OauthStartRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    syfte: str = Field(default="leads", pattern=r"^(support|leads|bada)$")
+    adress: str | None = Field(default=None, max_length=254)
+
+
+@router.post("/api/inbox/oauth/{lev}/start", dependencies=[Depends(testlage.sparr)])
+async def starta_inloggning(
+    lev: str, payload: OauthStartRequest, request: Request, is_test: bool = Query(default=False),
+    tenant: dict = Depends(require_tenant),
+) -> dict:
+    """Adressen hos Google eller Microsoft. Webben skickar användaren dit."""
+    if is_test:
+        raise _oauthfel("kundbesok")
+    try:
+        adress = inkorg_oauth.starta(
+            tenant_id=tenant["tenant_id"], user_id=_anvandare(request), lev=lev,
+            syfte=payload.syfte, adress=payload.adress,
+        )
+    except inkorg_oauth.Oauthfel as fel:
+        raise _oauthfel(fel.kod) from None
+    except IngenNyckelError:
+        raise _oauthfel("nyckel_saknas") from None
+    return {"adress": adress}
+
+
+class OauthAterkomstRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    leverantor: str = Field(pattern=r"^(google|microsoft)$")
+    kod: str = Field(min_length=1, max_length=4096)
+    tillstand: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/api/inbox/oauth/aterkomst", dependencies=[Depends(testlage.sparr)])
+async def inloggningens_aterkomst(
+    payload: OauthAterkomstRequest, request: Request, is_test: bool = Query(default=False),
+    tenant: dict = Depends(require_tenant),
+) -> dict:
+    """Byter koden mot nycklar, provar IMAP-inloggningen och sparar inkorgen
+    med förnyelsenyckeln krypterad. Adressen är kontots egen, ur leverantörens
+    svar: den går inte att ange."""
+    if is_test:
+        raise _oauthfel("kundbesok")
+    storage = request.app.state.storage
+    lev = payload.leverantor
+    try:
+        tillstand = inkorg_oauth.las_tillstand(
+            payload.tillstand, tenant_id=tenant["tenant_id"], user_id=_anvandare(request), lev=lev
+        )
+        nycklar = await inkorg_oauth.byt_kod(lev=lev, kod=payload.kod, tillstand=tillstand)
+    except inkorg_oauth.Oauthfel as fel:
+        raise _oauthfel(fel.kod) from None
+    except IngenNyckelError:
+        raise _oauthfel("nyckel_saknas") from None
+    except inkorg_oauth.Leverantorsfel:
+        logger.warning("Inloggningen hos %s gick inte att slutföra för %s.", lev, tenant["tenant_id"])
+        raise _oauthfel("ogiltigt_tillstand") from None
+    if not nycklar.fornyelse:
+        raise _oauthfel("ingen_fornyelsenyckel")
+    adress = nycklar.konto_epost
+    if not adress:
+        raise _oauthfel("ingen_adress")
+    if avsandarval.ar_reserverad(adress):
+        raise _oauthfel("reserverad_doman")
+    # Provas innan något sparas, som app-lösenordet: ett konto utan IMAP
+    # påslaget (Microsoft 365 där IT stängt det) ska sägas nu, inte vid synken.
+    # Microsofts nyckel från bytet gäller IMAP-resursen (inkorg_oauth._MS_RESURS).
+    fel = await imap_connector.prova_inloggning(
+        inkorg_oauth.IMAP_VARD[lev], adress, imap_connector.xoauth2_losen(nycklar.atkomst)
+    )
+    if fel and not fel.startswith("Gick inte att nå"):
+        raise _oauthfel("imap_nekad")
+    try:
+        hemlighet = kryptera({"oauth": lev, "fornyelse": nycklar.fornyelse})
+    except IngenNyckelError:
+        raise _oauthfel("nyckel_saknas") from None
+    syfte = str(tillstand.get("s") or "leads")
+    rad = await storage.upsert_mailbox(
+        tenant["tenant_id"], provider=inkorg_oauth.PROVIDER[lev], address=adress, imap_host=None,
+        secret_enc=hemlighet, syfte=syfte if syfte in ("support", "leads", "bada") else "leads",
+    )
+    logger.info("Inkorgen kopplad med inloggningen hos %s för %s.", lev, tenant["tenant_id"])
+    return {
+        "connected": True,
+        "mailbox": {"id": rad.get("id"), "address": rad.get("address"), "provider": rad.get("provider"),
+                    "inloggning": lev, "kan_synka": True, "skickar_fran": True},
     }
 
 

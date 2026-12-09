@@ -181,6 +181,27 @@ def _xoauth2_bytes(user: str, access_token: str) -> bytes:
     return f"user={user}\x01auth=Bearer {access_token}\x01\x01".encode()
 
 
+#: Märket före en åtkomstnyckel i lösenordets plats (app/email_pipeline/
+#: inkorg_oauth.py): en inkorg kopplad med inloggningen hos Google eller
+#: Microsoft loggar in med XOAUTH2 i stället för ett app-lösenord. Ett NUL-tecken
+#: står aldrig i ett riktigt lösenord, så märket kan inte förväxlas med ett.
+XOAUTH2_MARKE = "\x00xoauth2\x00"
+
+
+def xoauth2_losen(access_token: str) -> str:
+    """Åtkomstnyckeln i lösenordets plats: varje funktion här tar den."""
+    return XOAUTH2_MARKE + access_token
+
+
+def _inloggning(client: imaplib.IMAP4_SSL, user: str, password: str) -> None:
+    """LOGIN med app-lösenordet, eller XOAUTH2 med en åtkomstnyckel."""
+    if password.startswith(XOAUTH2_MARKE):
+        token = password[len(XOAUTH2_MARKE):]
+        client.authenticate("XOAUTH2", lambda _: _xoauth2_bytes(user, token))
+    else:
+        client.login(user, password)
+
+
 def _logga_in(client: imaplib.IMAP4_SSL, user: str, password: str, *,
               oauth_client_id: str = "", oauth_client_secret: str = "",
               oauth_refresh_token: str = "",
@@ -191,7 +212,7 @@ def _logga_in(client: imaplib.IMAP4_SSL, user: str, password: str, *,
         )
         client.authenticate("XOAUTH2", lambda _: _xoauth2_bytes(user, access_token))
     else:
-        client.login(user, password)
+        _inloggning(client, user, password)
 
 
 #: IMAP:s datumform kräver engelska månadsnamn, oberoende av systemets språk.
@@ -376,7 +397,7 @@ def _radera_sync(host: str, user: str, password: str, folder: str, uids: list[st
     svarsbrevlåda (svarsmottagning.py), aldrig för kundens inkorg."""
     client = imaplib.IMAP4_SSL(host, timeout=30)
     try:
-        client.login(user, password)
+        _inloggning(client, user, password)
         client.select(folder)
         client.uid("store", ",".join(uids), "+FLAGS", "\\Deleted")
         client.expunge()
@@ -394,7 +415,7 @@ def _gallra_sync(host: str, user: str, password: str, folder: str, *, dagar: int
     förut tog gallringen också svar som stod olästa medan mottagningen var av."""
     client = imaplib.IMAP4_SSL(host, timeout=30)
     try:
-        client.login(user, password)
+        _inloggning(client, user, password)
         client.select(folder)
         grans = _imapdatum(date.today() - timedelta(days=dagar))
         status, data = client.uid("search", None, "SEEN", "BEFORE", grans)
@@ -435,7 +456,7 @@ async def gallra(host: str, user: str, password: str = "", folder: str = "INBOX"
 def _prova_sync(host: str, user: str, password: str) -> None:
     client = imaplib.IMAP4_SSL(host, timeout=15)
     try:
-        client.login(user, password)
+        _inloggning(client, user, password)
     finally:
         try:
             client.logout()
@@ -616,7 +637,7 @@ def _spara_skickat_sync(
 ) -> None:
     client = imaplib.IMAP4_SSL(host, timeout=30)
     try:
-        client.login(user, password)
+        _inloggning(client, user, password)
         meddelande = _skickat_meddelande(
             fran=fran or user, till=till, amne=amne, brodtext=brodtext, html=html, fran_namn=fran_namn,
         )

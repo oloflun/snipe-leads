@@ -216,7 +216,7 @@ async def test_kopplad_inkorg_tar_svaren_och_snajp_adressen_skickar_tills_domane
     assert data["idag"]["svar_till"] == "leads@exempelbolaget.test" and data["idag"]["svar_syns"] is True
     assert data["satt"]["inkorg"] == {
         "tillganglig": True, "klar": True, "inkorgar": ["leads@exempelbolaget.test"], "fran_inkorgen": False,
-        "microsoft365": "kommer_snart",
+        "microsoft365": "kommer_snart", "inloggning": [], "smtp": False,
     }
 
 

@@ -5138,6 +5138,38 @@ class MemoryStorage:
             if d["tenant_id"] == tenant_id and d["email_id"] == email_id
         ]
 
+    @staticmethod
+    def _beslutstid(d: dict[str, Any]) -> datetime:
+        t = d["created_at"]
+        t = t if isinstance(t, datetime) else datetime.fromisoformat(str(t))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+    async def senaste_beslut(self, tenant_id: str, event: str) -> datetime | None:
+        tider = [self._beslutstid(d) for d in self.decisions if d["tenant_id"] == tenant_id and d["event"] == event]
+        return max(tider) if tider else None
+
+    async def boka_beslut(
+        self, tenant_id: str, *, event: str, sedan: datetime, detail: dict[str, Any]
+    ) -> bool:
+        if any(
+            d["tenant_id"] == tenant_id and d["event"] == event and self._beslutstid(d) >= sedan
+            for d in self.decisions
+        ):
+            return False
+        await self.log_decision(tenant_id, email_id=None, event=event, detail=detail)
+        return True
+
+    async def antal_oppna_kontomejl(self, tenant_id: str) -> int:
+        kontomejl = {
+            d["email_id"] for d in self.decisions
+            if d["tenant_id"] == tenant_id and d["event"] == "kontomejl" and d["email_id"]
+        }
+        return sum(
+            1 for eid in kontomejl
+            if (e := self.emails.get(eid)) and e.get("tenant_id") == tenant_id
+            and e.get("status") == "att_hantera" and not e.get("is_test")
+        )
+
     # -- API-nycklar --------------------------------------------------------
 
     async def validate_api_key(self, raw_key: str) -> dict[str, Any] | None:

@@ -371,5 +371,11 @@ def test_lasrollen_far_lasa_varje_synkad_tabell(s):
     )
     for tabell in (*s.synk.SYNK, "ss_tenants", "synk_raderingar", "mirror_meta"):
         assert f"'{tabell}'" in sql or f"grant select on table public.{tabell} to synk_las" in senare, tabell
+    # Kundens uppsättning (KONFIG, 2026-12-07) läses också av synken i main:
+    # utan rätten kraschade den ("permission denied for table workspaces"),
+    # migration 208 ger den i en loop över tabellnamnen.
+    for tabell in getattr(s.synk, "KONFIG", ()):
+        assert f"'{tabell}'" in sql or f"'{tabell}'" in senare, tabell
     for rad in re.findall(r"grant\s+[^;]*to synk_las", senare):
-        assert re.match(r"grant select on table public\.\w+ to synk_las", rad), rad
+        # %i: tabellnamnet ur en loop (format('... public.%I ...'), migration 208). Bara select ändå.
+        assert re.match(r"grant select on table public\.(\w+|%i) to synk_las", rad), rad

@@ -8,6 +8,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Kolumnrubrik, Panelkort, Prick, Tabellskelett, grannfokus, useMedel, useRollratt, useSmal, type Skrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
@@ -55,12 +56,19 @@ const LEVERANTORER: Record<string, string> = { gmail: "Gmail", outlook: "Outlook
 export function InkorgarSektion({
   bas = "/dashboard",
   inbaddad = false,
+  inloggning = [],
   standardSyfte,
   andrad
 }: Readonly<{
   bas?: string;
-  /** Ritas som ett kort på sidan Mejl (`#mejl-inkorgar`), inte som en egen sektion. */
-  inbaddad?: boolean;
+  /**
+   * `true`: ett kort på sidan Mejl (`#mejl-inkorgar`), inte en egen sektion. `"punkt"`: en
+   * punkt direkt under de tre sätten i kortet Hur ni skickar, utan eget kort och utan den stora
+   * tomrutan (Sebbe 2026-12-08: knappen Koppla inkorg ska vara lätt att hitta).
+   */
+  inbaddad?: boolean | "punkt";
+  /** Leverantörerna kunden kan logga in hos (mejlöversikten, inkorg_oauth.py). */
+  inloggning?: readonly string[];
   /** Vad en ny brevlåda föreslås användas till. Utan Support: leads. */
   standardSyfte?: Syfte;
   /** En inkorg kopplades eller kopplades ur. */
@@ -212,6 +220,14 @@ export function InkorgarSektion({
         <span className="flex min-w-0 flex-col gap-0.5 py-1">
           <span className="text-ink2">{leverantorsnamn(m.provider)}</span>
           {m.host ? <span className="break-all text-[0.8125rem] text-ink-muted">{m.host}</span> : null}
+          {m.inloggning ? (
+            <span data-inloggning={m.inloggning} className="text-[0.8125rem] text-ink-muted">
+              {text({ sv: `Inloggad med ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}`, en: `Signed in with ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}` })}
+            </span>
+          ) : null}
+          {m.skickar_fran ? (
+            <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Kan skicka från den här adressen", en: "Can send from this address" })}</span>
+          ) : null}
         </span>
       )
     },
@@ -279,7 +295,7 @@ export function InkorgarSektion({
       <div className="crm-tabellram mt-2">
         <Tabellskelett rader={2} kolumner={smal ? 2 : 4} markering={false} label={text({ sv: "Hämtar inkorgarna", en: "Loading the mailboxes" })} />
       </div>
-    ) : lista.length === 0 ? (
+    ) : lista.length === 0 && inbaddad === "punkt" ? null : lista.length === 0 ? (
       <div id="inkorgar-tomt" className="py-2">
         {/* Byggstenen har sin egen luft; en egen py-10 gjorde tomrummet mycket högt i kortet (bildfynd B9). */}
         <EmptyState
@@ -288,18 +304,19 @@ export function InkorgarSektion({
           description={
             harSupport
               ? text({
-                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så hämtar agenten era olästa kundmail automatiskt. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
-                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and the agent fetches your unread customer email automatically. Outlook and Microsoft 365 cannot be connected this way yet."
+                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så hämtar agenten era olästa kundmail automatiskt.",
+                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and the agent fetches your unread customer email automatically."
                 })
               : text({
-                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så kommer svaren på era leadsmejl in i Snajp. Outlook och Microsoft 365 går inte att koppla på det här sättet än.",
-                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and replies to your lead emails come into Snajp. Outlook and Microsoft 365 cannot be connected this way yet."
+                  sv: "Koppla Gmail, iCloud eller en annan brevlåda med IMAP och app-lösenord, så kommer svaren på era leadsmejl in i Snajp.",
+                  en: "Connect Gmail, iCloud or another mailbox with IMAP and an app password, and replies to your lead emails come into Snajp."
                 })
           }
           actions={<HStack justify="center">{kopplaKnapp}</HStack>}
         />
       </div>
-    ) : smal ? (
+    ) : smal || inbaddad === "punkt" ? (
+      // Raderna också i punkten under de tre sätten: tabellen är för bred för den spalten.
       <div className="crm-tabellram mt-2">
         <List hasDividers density="balanced" edge="padded">
           {lista.map((m) => (
@@ -313,6 +330,16 @@ export function InkorgarSektion({
               description={
                 <span className="flex flex-col gap-0.5">
                   <span className="text-[0.8125rem] text-ink-muted">{[lageEtikett(m), leverantor(m)].filter(Boolean).join(" · ")}</span>
+                  {m.inloggning || m.skickar_fran ? (
+                    <span data-inloggning={m.inloggning ?? ""} className="text-[0.8125rem] text-ink-muted">
+                      {[
+                        m.inloggning ? text({ sv: `Inloggad med ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}`, en: `Signed in with ${m.inloggning === "microsoft" ? "Microsoft" : "Google"}` }) : null,
+                        m.skickar_fran ? text({ sv: "kan skicka från adressen", en: "can send from the address" }) : null
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : null}
                   {m.last_error ? <span className="text-[0.8125rem] leading-5 text-danger">{m.last_error}</span> : null}
                 </span>
               }
@@ -391,8 +418,8 @@ export function InkorgarSektion({
         titel={text({ sv: "Koppla ur inkorgen?", en: "Disconnect the mailbox?" })}
         poster={urkoppling ? [{ id: urkoppling.id ?? "", namn: urkoppling.address ?? "", under: leverantor(urkoppling) || null }] : []}
         forklaring={text({
-          sv: "Agenten slutar hämta mejl ur inkorgen, och app-lösenordet raderas. Redan hämtade mail ligger kvar som ärenden. För att koppla igen behövs ett nytt app-lösenord.",
-          en: "The agent stops fetching email from the mailbox, and the app password is deleted. Email already fetched stays as cases. Connecting again needs a new app password."
+          sv: "Agenten slutar hämta mejl ur inkorgen, och inloggningen eller app-lösenordet raderas. Redan hämtade mail ligger kvar som ärenden. För att koppla igen loggar ni in på nytt eller skapar ett nytt app-lösenord.",
+          en: "The agent stops fetching email from the mailbox, and the sign-in or app password is deleted. Email already fetched stays as cases. To connect again, sign in again or create a new app password."
         })}
         handling={text({ sv: "Koppla ur", en: "Disconnect" })}
         farlig
@@ -402,6 +429,59 @@ export function InkorgarSektion({
       />
       </LastITestlage>
   );
+
+  if (inbaddad === "punkt") {
+    const medInloggning = inloggning.length > 0;
+    const leverantorer = inloggning.includes("google") && inloggning.includes("microsoft") ? "Google eller Microsoft" : inloggning.includes("microsoft") ? "Microsoft" : "Google";
+    const leverantorerEn = inloggning.includes("google") && inloggning.includes("microsoft") ? "Google or Microsoft" : inloggning.includes("microsoft") ? "Microsoft" : "Google";
+    const vad = harSupport
+      ? { sv: "kundmejlen och svaren på era leadsmejl", en: "customer email and replies to your lead emails" }
+      : { sv: "svaren på era leadsmejl", en: "replies to your lead emails" };
+    // Knapparna i punkten: Koppla inkorg först. Uppdatera och Hämta nya mejl bara när det finns en inkorg.
+    const punktknappar = last ? null : (
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span id="inkorgar-koppla">{kopplaKnapp}</span>
+        {lista && lista.length > 0 ? (
+          <>
+            <Button
+              variant="secondary"
+              label={text({ sv: "Hämta nya mejl", en: "Fetch new email" })}
+              icon={<Icon icon={Download} size="sm" />}
+              isLoading={hamtar}
+              isDisabled={!skriv.far || kopplade === 0}
+              tooltip={skriv.skal ?? (kopplade === 0 ? text({ sv: "Ingen inkorg är kopplad.", en: "No mailbox is connected." }) : undefined)}
+              onClick={() => void hamtaNu()}
+            />
+            <Button variant="ghost" label={text({ sv: "Uppdatera", en: "Refresh" })} icon={<Icon icon={RefreshCw} size="sm" />} isLoading={laddar} onClick={() => void hamta()} />
+          </>
+        ) : null}
+      </div>
+    );
+    // En punkt som de tre sätten ovanför: ikonen i radioknapparnas kolumn, samma rubrik- och textstorlek.
+    return (
+      <div id="mejl-inkorgar" data-mejl="koppla-inkorg" className="flex scroll-mt-24 gap-2">
+        <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-ink/25 text-ink2">
+          <Inbox className="h-3.5 w-3.5" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className="pt-[3px] font-sans text-[14px] font-normal leading-[18px] tracking-normal text-ink">{text({ sv: "Koppla inkorg", en: "Connect mailbox" })}</h3>
+          <p className="max-w-[68ch] text-[13px] leading-[1.667] text-ink-muted">
+            {medInloggning
+              ? text({
+                  sv: `Logga in med ${leverantorer}, så går mejlen från er egen adress och ${vad.sv} kommer in i Snajp. Andra brevlådor kopplas med IMAP och ett app-lösenord.`,
+                  en: `Sign in with ${leverantorerEn}, and the emails go from your own address and ${vad.en} come into Snajp. Other mailboxes connect with IMAP and an app password.`
+                })
+              : text({
+                  sv: `Koppla Gmail, iCloud eller en annan brevlåda med IMAP och ett app-lösenord, så kommer ${vad.sv} in i Snajp.`,
+                  en: `Connect Gmail, iCloud or another mailbox with IMAP and an app password, and ${vad.en} come into Snajp.`
+                })}
+          </p>
+          {punktknappar}
+          {kropp}
+        </div>
+      </div>
+    );
+  }
 
   if (inbaddad) {
     return (

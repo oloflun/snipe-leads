@@ -11,6 +11,7 @@ import { KANONISK_ORIGIN } from "@/lib/kanonisk";
 import { DELNING } from "@/lib/seo";
 import { Felfangare } from "@/components/Felrapportor";
 import { InstalleraApp } from "@/components/InstalleraApp";
+import { ChattKnappPaSidan } from "@/components/snajp/ChattKnapp";
 
 export async function generateMetadata(): Promise<Metadata> {
   const tenant = await getCurrentTenant();
@@ -144,7 +145,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         {tenant ? <style>{paletteToCss(tenant.palette)}</style> : null}
       </head>
       <body>
-        <LocaleProvider>{children}</LocaleProvider>
+        <LocaleProvider>
+          {children}
+          {/* Chattknappen i hörnet (components/snajp/ChattKnapp.tsx). Inte på kundens domän:
+              där är kundens egen widget chatten. */}
+          {tenant ? null : <ChattKnappPaSidan />}
+        </LocaleProvider>
         {/* Oväntade svar på anrop från webbläsaren når Snajp direkt (lib/felrapport.ts). */}
         <Felfangare />
         {/* Inte på kundens domän. Där är vi supportchatten på deras sajt, och

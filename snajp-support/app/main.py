@@ -429,6 +429,14 @@ async def lifespan(app: FastAPI):
 
         trial_task = asyncio.create_task(run_trial_paminnare(app.state))
 
+    # Påminnelsen om kontomejl som ligger kvar: en gång, dagen efter larmet
+    # (Anton 2026-12-09). Se app/notifications/kontomejl_larm.py.
+    kontomejl_task = None
+    if settings.kontomejl_paminnelse_sekunder > 0:
+        from .jobs.kontomejl_paminnare import run_kontomejl_paminnare
+
+        kontomejl_task = asyncio.create_task(run_kontomejl_paminnare(app.state))
+
     # CRM:ets webhooks ut (migration 162): skickar köade leveranser med
     # omförsök. Se app/crm/webhooks.py. Körs alltid: utan webhooks är varvet
     # en läsning ur minnet.
@@ -469,7 +477,7 @@ async def lifespan(app: FastAPI):
     # ett pågående steg ska hinna ta emot avbrottet; Railway ger processen 30.
     uppgifter = [
         t
-        for t in (poller_task, send_scheduler_task, stadare_task, trial_task, gallring_task, vertex_task,
+        for t in (poller_task, send_scheduler_task, stadare_task, trial_task, kontomejl_task, gallring_task, vertex_task,
                   webhook_task, stadjobb_task, *chat_worker_tasks, *leads_worker_tasks)
         if t is not None
     ]

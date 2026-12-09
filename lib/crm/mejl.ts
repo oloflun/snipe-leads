@@ -50,7 +50,17 @@ export type Mejloversikt = {
   avsandare: Avsandare[];
   satt: {
     egen_doman: { tillganglig: boolean; klar: boolean; doman: string | null; status: string | null };
-    inkorg: { tillganglig: boolean; klar: boolean; inkorgar: string[]; fran_inkorgen: boolean; microsoft365: string };
+    inkorg: {
+      tillganglig: boolean;
+      klar: boolean;
+      inkorgar: string[];
+      fran_inkorgen: boolean;
+      microsoft365: string;
+      /** Leverantörerna kunden kan logga in hos (inkorg_oauth.py). Saknas hos en äldre backend. */
+      inloggning?: ("google" | "microsoft")[];
+      /** En inkorg med app-lösenord skickar från sin egen adress (SMTP). */
+      smtp?: boolean;
+    };
     snajp_adress: { tillganglig: boolean; skal: string | null; adress: string | null; klar: boolean };
   };
   /** Snajp-adressen har ingen brevlåda: utan kopplad inkorg behövs en adress dit svaren går. */
@@ -79,10 +89,10 @@ export const SATT: Record<Mejlval, { namn: Localized; mening: Localized; tid: Lo
   inkorg: {
     namn: { sv: "Kopplad inkorg", en: "Connected mailbox" },
     mening: {
-      sv: "Svaren kommer till er egen inkorg och syns i Snajp. Mejlen går från er Snajp-adress.",
-      en: "Replies come to your own mailbox and show in Snajp. The emails go from your Snajp address."
+      sv: "Svaren kommer till er egen inkorg och syns i Snajp.",
+      en: "Replies come to your own mailbox and show in Snajp."
     },
-    tid: { sv: "Ungefär fem minuter, med ett app-lösenord.", en: "About five minutes, with an app password." }
+    tid: { sv: "Ungefär två minuter med inloggning, fem med ett app-lösenord.", en: "About two minutes with sign-in, five with an app password." }
   },
   egen_doman: {
     namn: { sv: "Egen domän", en: "Your own domain" },
@@ -96,6 +106,44 @@ export const SATT: Record<Mejlval, { namn: Localized; mening: Localized; tid: Lo
     }
   }
 };
+
+/**
+ * Vilka brevlådor valet Kopplad inkorg gäller, och var mejlen går från: med
+ * inloggningen hos Google eller Microsoft från inkorgens egen adress, med
+ * app-lösenord från Snajp-adressen (utom när plattformen släpper ut SMTP).
+ */
+export function inkorgsrad(o: Mejloversikt): Localized {
+  const lev = o.satt.inkorg.inloggning ?? [];
+  const google = lev.includes("google");
+  const microsoft = lev.includes("microsoft");
+  if (google && microsoft) {
+    return {
+      sv: "Logga in med Google eller Microsoft (Gmail, Google Workspace, Outlook och Microsoft 365), så går mejlen från er egen adress. iCloud och andra brevlådor kopplas med app-lösenord.",
+      en: "Sign in with Google or Microsoft (Gmail, Google Workspace, Outlook and Microsoft 365), and the emails go from your own address. iCloud and other mailboxes connect with an app password."
+    };
+  }
+  if (google) {
+    return {
+      sv: "Logga in med Google (Gmail och Google Workspace), så går mejlen från er egen adress. iCloud och andra brevlådor kopplas med app-lösenord. Microsoft 365 och Outlook kommer snart.",
+      en: "Sign in with Google (Gmail and Google Workspace), and the emails go from your own address. iCloud and other mailboxes connect with an app password. Microsoft 365 and Outlook are coming soon."
+    };
+  }
+  if (microsoft) {
+    return {
+      sv: "Logga in med Microsoft (Outlook och Microsoft 365), så går mejlen från er egen adress. Gmail, iCloud och andra brevlådor kopplas med app-lösenord.",
+      en: "Sign in with Microsoft (Outlook and Microsoft 365), and the emails go from your own address. Gmail, iCloud and other mailboxes connect with an app password."
+    };
+  }
+  return o.satt.inkorg.smtp
+    ? {
+        sv: "Gmail, iCloud och andra brevlådor med IMAP, med ett app-lösenord. Microsoft 365 och Outlook kommer snart.",
+        en: "Gmail, iCloud and other mailboxes with IMAP, with an app password. Microsoft 365 and Outlook are coming soon."
+      }
+    : {
+        sv: "Gmail, iCloud och andra brevlådor med IMAP, med ett app-lösenord. Mejlen går då från er Snajp-adress och svaren till inkorgen. Microsoft 365 och Outlook kommer snart.",
+        en: "Gmail, iCloud and other mailboxes with IMAP, with an app password. The emails then go from your Snajp address and replies to the mailbox. Microsoft 365 and Outlook are coming soon."
+      };
+}
 
 /** Valet i löpande text ("Ni har valt er Snajp-adress"), samma ord som beredskapens krav (beredskap.py: `_VALETS_NAMN`). */
 export const VALT: Record<Mejlval, Localized> = {

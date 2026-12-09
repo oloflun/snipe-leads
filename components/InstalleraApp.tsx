@@ -2,7 +2,7 @@
 
 import { Download, X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInstallation } from "@/lib/pwa";
 
 /**
@@ -70,6 +70,27 @@ export function InstalleraApp() {
     }
   }, [iWidgeten]);
 
+  // Raden ligger i sidfoten: chattknappen i hörnet (ChattKnapp.tsx) ställer sig ovanför den
+  // genom --installera-hojd. Mätt, inte gissad: raden är högre på iOS (två rader text).
+  const radRef = useRef<HTMLDivElement>(null);
+  const synligRad = !iWidgeten && !avvisad && (plattform === "kan-installera" || plattform === "ios");
+  useEffect(() => {
+    const rad = radRef.current;
+    const rot = document.documentElement;
+    if (!synligRad || !rad) {
+      rot.style.removeProperty("--installera-hojd");
+      return;
+    }
+    const satt = () => rot.style.setProperty("--installera-hojd", `${rad.offsetHeight}px`);
+    satt();
+    const observator = new ResizeObserver(satt);
+    observator.observe(rad);
+    return () => {
+      observator.disconnect();
+      rot.style.removeProperty("--installera-hojd");
+    };
+  }, [synligRad]);
+
   function avvisa() {
     localStorage.setItem(AVVISAD, "1");
     setAvvisad(true);
@@ -94,6 +115,7 @@ export function InstalleraApp() {
 
   return (
     <div
+      ref={radRef}
       className="fixed inset-x-0 bottom-0 z-50 border-t border-ink/15 bg-paper2/95 backdrop-blur-xl"
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
     >
