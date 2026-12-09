@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Link2, LogIn, MessagesSquare } from "lucide-react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Icon } from "@astryxdesign/core/Icon";
 import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -374,6 +375,7 @@ export function KopplaInkorg({
               ) : null}
             </div>
           ) : null}
+          <VanligaProblem levNamn={inloggning ? levNamn : null} />
           {behoverVard ? (
             <div className="flex flex-col gap-1.5">
               <TextInput
@@ -510,5 +512,83 @@ export function KopplaInkorg({
         </div>
       ) : null}
     </Stegguide>
+  );
+}
+
+/**
+ * "Fungerar det inte?" under kopplingen (Antons beställning 2026-12-09), stängd från början.
+ * Stegen är de som löste Antons egen Gmail 2026-12-08: Google nekade varje app-lösenord från
+ * Snajps servrar, och inloggningen med Google gick bara igenom via Avancerat och med rutan
+ * för Gmail ikryssad.
+ */
+const PROBLEM: { rubrik: Localized; text: Localized }[] = [
+  {
+    rubrik: { sv: "Inloggningen nekas fast app-lösenordet stämmer", en: "Sign-in is refused although the app password is right" },
+    text: {
+      sv: "Google stoppar ofta app-lösenord från servrar som Snajps. Koppla Gmail och Google Workspace med Logga in med Google i stället.",
+      en: "Google often blocks app passwords from servers like Snajp's. Connect Gmail and Google Workspace with Sign in with Google instead."
+    }
+  },
+  {
+    rubrik: { sv: "Google säger att appen inte är verifierad", en: "Google says the app is not verified" },
+    text: {
+      sv: "Tryck Avancerat längst ned och sedan länken som öppnar Snajp. Varningen försvinner när Google har granskat Snajp.",
+      en: "Press Advanced at the bottom, then the link that opens Snajp. The warning goes away once Google has reviewed Snajp."
+    }
+  },
+  {
+    rubrik: { sv: "Inkorgen kopplas inte efter inloggningen", en: "The mailbox is not connected after signing in" },
+    text: {
+      sv: "Kryssa i rutan för Gmail när Google frågar vad Snajp får komma åt. Utan den kan Snajp varken läsa eller skicka.",
+      en: "Tick the Gmail box when Google asks what Snajp may access. Without it Snajp can neither read nor send."
+    }
+  },
+  {
+    rubrik: { sv: "Fel konto blev kopplat", en: "The wrong account was connected" },
+    text: {
+      sv: "Är du inloggad i flera Google-konton, välj samma konto som adressen ovan i Googles lista.",
+      en: "If you are signed in to several Google accounts, pick the same account as the address above in Google's list."
+    }
+  },
+  {
+    rubrik: { sv: "App-lösenord för iCloud och andra brevlådor", en: "App passwords for iCloud and other mailboxes" },
+    text: {
+      sv: "Slå på tvåstegsverifiering, skapa lösenordet i samma konto som adressen och kopiera hela koden.",
+      en: "Turn on two-step verification, create the password in the same account as the address and copy the whole code."
+    }
+  },
+  {
+    rubrik: { sv: "Inkorgen står kvar med ett fel", en: "The mailbox still shows an error" },
+    text: {
+      sv: "Koppla ur den i listan över inkorgar och koppla den igen. Redan hämtade mejl ligger kvar.",
+      en: "Disconnect it in the list of mailboxes and connect it again. Emails already fetched stay."
+    }
+  }
+];
+
+function VanligaProblem({ levNamn }: Readonly<{ levNamn: string | null }>) {
+  const { text } = useLocale();
+  return (
+    <Collapsible
+      defaultIsOpen={false}
+      chevronPosition="start"
+      trigger={<span className="text-[0.8125rem] font-semibold text-ink-muted">{text({ sv: "Fungerar det inte? Vanliga problem", en: "Not working? Common problems" })}</span>}
+    >
+      <div className="flex flex-col gap-3 pb-1 pl-6 pt-2">
+        {PROBLEM.filter((p, i) => levNamn != null || i >= 4).map((p) => (
+          <div key={p.rubrik.sv} className="flex flex-col gap-0.5">
+            <Text type="supporting" weight="semibold">{text(p.rubrik)}</Text>
+            <Text type="supporting" color="secondary">{text(p.text)}</Text>
+          </div>
+        ))}
+        <Text type="supporting" color="secondary">
+          {text({ sv: "Går det ändå inte, ", en: "If it still does not work, " })}
+          <a href={mejlaOss(text({ sv: "Inkorgen går inte att koppla", en: "The mailbox will not connect" }))} className="underline underline-offset-4">
+            {text({ sv: `skriv till ${KONTAKT_MEJL}`, en: `write to ${KONTAKT_MEJL}` })}
+          </a>
+          .
+        </Text>
+      </div>
+    </Collapsible>
   );
 }
