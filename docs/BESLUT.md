@@ -7,6 +7,22 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-09 — Larmet om kontomejl: ett mejl, sedan en påminnelse nästa dag (Anton)
+
+**Beslutet:** Snajps interna larm om mejl som rör kundens konto hos en leverantör går en gång
+per omgång: när det första kontomejlet kommer (eller när ett nytt kommer efter att kön tömts), högst
+ett per kund och dygn. Ligger mejlen kvar i Att hantera dagen efter går en enda påminnelse, tidigast
+klockan 08. Därefter tystnad tills kön tömts. Kundens egen notis går som förut för varje mejl.
+
+**Resonemanget (Anton):** "Fortfarande samma fel, det räcker med ett mail, sedan en påminnelse
+nästa dag." Larmet kom tjugo gånger på ett dygn för samma kund. Spärren satt i processens minne
+och glömdes vid varje omstart och i varje replik; nyckeln per dygn (2026-12-08) räckte därför inte.
+
+**I koden:** `app/notifications/kontomejl_larm.py`. Spärren står i `ss_decision_log` (händelserna
+`kontomejl_larm` och `kontomejl_paminnelse`) och bokas med `storage.boka_beslut` under ett
+transaktionslås, så att två repliker inte larmar samtidigt. Påminnelsen sveps var 30:e minut av
+`app/jobs/kontomejl_paminnare.py` (`KONTOMEJL_PAMINNELSE_SEKUNDER`, 0 stänger av).
+
 ## 2026-12-08 — "Koppla inkorg" är en punkt under "Egen domän" i Mejl-inställningarna (Sebbe)
 
 **Beslutet:** att koppla sin egen inkorg (Google, Microsoft eller IMAP) är det tredje

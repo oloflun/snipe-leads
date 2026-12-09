@@ -525,6 +525,11 @@ class Settings(BaseSettings):
     # typ), så intervallet styr bara hur snabbt en ny kandidat upptäcks.
     trial_paminnelse_sekunder: int = 6 * 3600
 
+    # Påminnelsen om kontomejl som ligger kvar i Att hantera
+    # (app/jobs/kontomejl_paminnare.py). 0 stänger av svepet; larmet när
+    # mejlet kommer går ändå. Spärren står i beslutsloggen.
+    kontomejl_paminnelse_sekunder: int = 1800
+
     # Gallringen (app/jobs/gallring.py, migration 119). AV som standard: en
     # körning raderar kunddata, och den slås på av ägaren i main när varje
     # kund har en beslutad policy (scripts/gallra.py --policyns-period).

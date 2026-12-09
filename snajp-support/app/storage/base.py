@@ -2745,6 +2745,21 @@ class Storage(Protocol):
         self, tenant_id: str, email_id: str
     ) -> list[dict[str, Any]]: ...
 
+    async def senaste_beslut(self, tenant_id: str, event: str) -> datetime | None:
+        """När händelsen senast loggades för kunden, eller None."""
+        ...
+
+    async def boka_beslut(
+        self, tenant_id: str, *, event: str, sedan: datetime, detail: dict[str, Any]
+    ) -> bool:
+        """Loggar händelsen bara om ingen likadan loggats sedan `sedan`, i ett
+        steg som håller mot två repliker samtidigt. True = den loggades nu."""
+        ...
+
+    async def antal_oppna_kontomejl(self, tenant_id: str) -> int:
+        """Kontomejl (händelsen kontomejl) som fortfarande ligger i Att hantera."""
+        ...
+
     # -- API-nycklar (validering sker INNAN tenant är känd) -----------------
 
     async def validate_api_key(self, raw_key: str) -> dict[str, Any] | None: ...
