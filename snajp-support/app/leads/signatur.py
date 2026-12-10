@@ -61,6 +61,25 @@ def normalisera(val: Any) -> dict[str, str] | None:
         return None
     if val.get("aktiv") is False:
         return None
+    galler = val.get("galler") if val.get("galler") in GALLER else None
+    if val.get("html"):
+        # Den formaterade signaturen (Inställningar › Mejl › Signatur): HTML:en
+        # saneras och textversionen byggs ur den. Namnraden är textens första
+        # rad, som `med_signatur` och `_foraldrat_start` känner igen blocket på.
+        from .signatur_html import sanera, som_text
+
+        ren_html = sanera(str(val["html"]))
+        text = som_text(ren_html)
+        if ren_html and text.strip():
+            forsta = next(r for r in text.split("\n") if r.strip())
+            rik = {"html": ren_html, "text": text, "namn": forsta[:200]}
+            epost = " ".join(str(val.get("epost") or "").split())
+            if epost:
+                rik["epost"] = epost[:200]
+            if galler:
+                rik["galler"] = galler
+            return rik
+        return None
     ren: dict[str, str] = {}
     for falt in (*_TEXTFALT, *_PLATSFALT, "bolag", "logotyp_url"):
         text = str(val.get(falt) or "").strip()
@@ -76,12 +95,92 @@ def normalisera(val: Any) -> dict[str, str] | None:
     url = ren.get("logotyp_url", "")
     if url and not url.startswith("https://"):
         ren.pop("logotyp_url", None)
+    if galler:
+        ren["galler"] = galler
     return ren
+
+
+#: Vilka mejl signaturen läggs under (Inställningar › Mejl › Signatur):
+#: alla, bara nya utskick (trådens första mejl) eller bara uppföljningar.
+GALLER = ("alla", "nya", "uppfoljningar")
+
+
+def galler_for(sig: dict[str, str] | None, *, uppfoljning: bool) -> bool:
+    """Gäller signaturen ett nytt utskick (`uppfoljning=False`) eller en uppföljning?"""
+    if not sig:
+        return False
+    galler = sig.get("galler") or "alla"
+    if galler == "nya":
+        return not uppfoljning
+    if galler == "uppfoljningar":
+        return uppfoljning
+    return True
+
+
+def lasad_till_foretaget(tenant_id: object) -> bool:
+    """Snajps eget konto med en fast avsändare (`avsandare.plattformens_egen`):
+    varje mejl bär då företagets signatur, avsändarens, vem som än är ansvarig
+    för leadet (Anton 2026-12-10: alla mejl från sebastian@snajp.se med hans
+    signatur, även de Anton skapar och godkänner)."""
+    if tenant_id is None:
+        return False
+    from .avsandare import plattformens_egen
+
+    return plattformens_egen(tenant_id) is not None
+
+
+def valj(
+    installningar: dict[str, Any] | None,
+    *,
+    anvandare: str | None = None,
+    uppfoljning: bool | None = None,
+    tenant_id: str | None = None,
+) -> dict[str, str] | None:
+    """Signaturen ett mejl ska bära, eller None.
+
+    Leadets ansvariga användare (`prospects.ansvarig_anvandare`) går före:
+    har hen en egen, påslagen signatur under `settings["signaturer"][id]`
+    gäller den, annars arbetsytans (`settings["signatur"]`). Med
+    `uppfoljning` satt prövas också signaturens val av nya utskick eller
+    uppföljningar; utan det (visning, delning av ett utkast) väljs bara vems.
+    """
+    s = installningar if isinstance(installningar, dict) else {}
+    sig = None
+    if lasad_till_foretaget(tenant_id):
+        anvandare = None
+    egna = s.get("signaturer")
+    if anvandare and isinstance(egna, dict):
+        sig = normalisera(egna.get(str(anvandare)))
+    if sig is None:
+        sig = normalisera(s.get("signatur"))
+    if sig is not None and uppfoljning is not None and not galler_for(sig, uppfoljning=uppfoljning):
+        return None
+    return sig
+
+
+def for_trad(
+    installningar: dict[str, Any] | None,
+    *,
+    prospekt: dict[str, Any] | None = None,
+    trad: dict[str, Any] | None = None,
+    uppfoljning: bool | None = None,
+    tenant_id: str | None = None,
+) -> dict[str, str] | None:
+    """`valj` för ett mejl i en tråd: den ansvariga ur leadet, och om mejlet
+    är en uppföljning ur tråden (ett mejl har redan gått ut) när inget anges.
+    `tenant_id`: kunden, för Snajps eget konto (`lasad_till_foretaget`)."""
+    if uppfoljning is None and trad is not None:
+        uppfoljning = int(trad.get("outbound_sent_count") or 0) > 0
+    anvandare = (prospekt or {}).get("ansvarig_anvandare")
+    return valj(installningar, anvandare=str(anvandare) if anvandare else None, uppfoljning=uppfoljning, tenant_id=tenant_id)
 
 
 def _persongrupp(sig: dict[str, str]) -> str:
     """Signaturens första grupp (namn, titel, telefon, e-post): det som känner
-    igen en föråldrad signatur vars plats- eller bolagsrad ändrats."""
+    igen en föråldrad signatur vars plats- eller bolagsrad ändrats. För den
+    formaterade signaturen: textens första stycke."""
+    if sig.get("html"):
+        return sig.get("text", "").split("\n\n", 1)[0]
     return "\n".join(sig[f] for f in _TEXTFALT if sig.get(f))
 
 
@@ -162,6 +261,9 @@ def bygg_signaturtext(sig: dict[str, str]) -> str:
     plats (ort/webb), bolag. Logotypen finns inte här; den hör HTML-delen
     till (se modulens docstring).
     """
+    if sig.get("html"):
+        # Den formaterade signaturen bär sin textversion färdig (signatur_html.som_text).
+        return sig.get("text", "")
     grupper: list[str] = []
     person = [sig[f] for f in _TEXTFALT if sig.get(f)]
     if person:
@@ -312,7 +414,45 @@ def med_aktuell_signatur(body: str, sig: dict[str, str] | None, *, halsning: str
         return body or ""
     brodtext, svans = dela_utkast(body or "", sig)
     ny = sla_ihop(brodtext, svans, sig, halsning=halsning)
-    return med_signatur_fore_fot(ny, sig, halsning=halsning)
+    ny = med_signatur_fore_fot(ny, sig, halsning=halsning)
+    # En tom rad mellan signaturen och foten: bytet lämnade "--" direkt under
+    # sista signaturraden, och textklienter visade dem som ett block.
+    i = ny.find(_FOTSTART)
+    if i > 0 and not ny[:i].endswith("\n"):
+        ny = f"{ny[:i]}\n{ny[i:]}"
+    return ny
+
+
+async def byt_i_utkast(storage: Any, tenant_id: str) -> int:
+    """Den aktuella signaturen i varje osänt utkast hos kunden, granskade och
+    köade (schemalagda) lika: Anton 2026-12-10, "om Henrik uppdaterar
+    signaturen innan utkasten gått iväg, även om de är schemalagda, måste den
+    bytas ut i alla. Det gäller alla kunder, även oss."
+
+    Samma val som sändvägen (`for_trad`: ansvarig användares egen, annars
+    företagets; Snajps konto alltid företagets) och samma byte
+    (`med_aktuell_signatur`), så att det granskaren ser nu är det som skickas.
+    Sändvägen gör bytet igen i sändögonblicket (scheduler._fot_vid_godkannande),
+    så ett utkast som skrivs under svepet får också rätt signatur. Returnerar
+    hur många utkast som ändrades."""
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    andrade: list[tuple[str, str]] = []
+    for utkast in await storage.osanda_utkast(tenant_id):
+        sig = for_trad(
+            installningar,
+            prospekt={"ansvarig_anvandare": utkast.get("ansvarig_anvandare")},
+            trad={"outbound_sent_count": utkast.get("outbound_sent_count")},
+            tenant_id=tenant_id,
+        )
+        if not sig:
+            continue
+        sprak = "en" if utkast.get("language_state") == "en_confirmed" else "sv"
+        fore = utkast.get("body") or ""
+        ny = med_aktuell_signatur(fore, sig, halsning=HALSNING[sprak])
+        if ny != fore:
+            andrade.append((str(utkast["message_id"]), ny))
+    await storage.skriv_utkasttexter(tenant_id, andrade)
+    return len(andrade)
 
 
 def med_signatur_fore_fot(body: str, sig: dict[str, str], *, halsning: str | None = None) -> str:
@@ -345,9 +485,20 @@ def _radbryt_till_html(text: str) -> str:
 
 _FOTLANK = re.compile(r"^(?P<fore>.*?)(?::\s*)?(?P<url>https?://\S+)\s*$")
 
-#: Avregistreringsradens länkord (utskicksfot.AVREGISTRERA, P3): bara de bär
-#: länken, frågan före dem står som text.
-_LANKORD = re.compile(r"^(?P<fraga>.*?\?)\s+(?P<ord>Klicka här|Click here)$")
+#: Avregistreringsraden (utskicksfot.AVREGISTRERA, P3). I HTML-delen är hela
+#: frågan länken, utan frågetecken och utan "Klicka här" (Anton 2026-12-10:
+#: "som det ser ut i mailet från oss"). Textdelen behåller raden ordagrant.
+_LANKORD = re.compile(r"^(?P<fraga>.*?)\?\s+(?:Klicka här|Click here)$")
+
+#: "org.nr" läses av mejlprogrammen som en webbadress (toppdomänen .nr) och
+#: blir en blå länk (Buddy 2026-12-10). Ett nollbrett mellanslag efter punkten
+#: bryter igenkänningen utan att synas. Bara i HTML-delen: textdelen är det
+#: guarden läser, och den rörs inte.
+_ORGNR = re.compile(r"\borg\.nr\b", re.IGNORECASE)
+
+
+def _utan_autolank(html_text: str) -> str:
+    return _ORGNR.sub(lambda m: m.group(0)[:4] + "&#8203;" + m.group(0)[4:], html_text)
 
 
 def _fot_html(fot: str) -> str:
@@ -364,15 +515,14 @@ def _fot_html(fot: str) -> str:
             ord_ = _LANKORD.match(fore)
             if ord_:
                 rader.append(
-                    f'{_html.escape(ord_.group("fraga"))} '
-                    f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("ord"))}</a>'
+                    f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("fraga").strip())}</a>'
                 )
             else:
                 rader.append(f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(fore)}</a>')
         elif rad.strip() == "--":
             continue
         else:
-            rader.append(_html.escape(rad))
+            rader.append(_utan_autolank(_html.escape(rad)))
     inre = "<br>".join(r for r in rader if r.strip())
     return (
         '<div style="margin-top:2em;color:#8a8a8a;font-size:11px;line-height:1.5;'
@@ -397,6 +547,17 @@ def _signatur_html(sig: dict[str, str]) -> str:
     — samma position som i tenantens egen Gmail-signatur. Inline-styles och
     en enkel div-struktur: mejlklienter stödjer varken <style>-block eller
     externa ark."""
+    if sig.get("html"):
+        # Den formaterade signaturen, redan sanerad i `normalisera`. Våra egna
+        # bilder och filer får webbens absoluta adress först här.
+        from ..config import get_settings
+        from .signatur_html import absoluta_adresser
+
+        inre_html = absoluta_adresser(sig["html"], get_settings().publik_bas_url)
+        return (
+            '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;'
+            f'line-height:1.5;color:#1a1a1a;margin:1.5em 0 0 0;">{inre_html}</div>'
+        )
     rad = '<div style="margin:0;">{}</div>'
     fet = '<div style="margin:0;font-weight:bold;">{}</div>'
     lank = 'style="color:#1a1a1a;"'
@@ -484,3 +645,78 @@ def bygg_html(brodtext: str, sig: dict[str, str]) -> str:
         f'line-height:1.6;color:#1a1a1a;max-width:600px;padding:16px;">{kropp}</div>'
         "</body></html>"
     )
+
+
+def editorhtml(varde: Any) -> str:
+    """Signaturen som editorn (Inställningar › Mejl › Signatur) ska börja med.
+
+    Det sparade värdet läses också när signaturen är avstängd, så att den
+    kommer tillbaka när den slås på. En formaterad signatur ges som den är
+    sparad (sanerad). En äldre fältsignatur (namn, titel, telefon …) görs om
+    till samma rader som mejlet visade, så att ingen behöver skriva om sin.
+    """
+    if not isinstance(varde, dict):
+        return ""
+    if varde.get("html"):
+        from .signatur_html import sanera
+
+        return sanera(str(varde["html"]))
+    sig = normalisera({**varde, "aktiv": True})
+    if not sig:
+        return ""
+    rad = "<div>{}</div>"
+    fet = "<div><b>{}</b></div>"
+    delar: list[str] = []
+    for falt in _TEXTFALT:
+        if not sig.get(falt):
+            continue
+        v = _html.escape(sig[falt])
+        if falt in ("namn", "titel"):
+            delar.append(fet.format(v))
+        elif falt == "epost" and "@" in sig[falt]:
+            delar.append(rad.format(f'<a href="mailto:{_html.escape(sig[falt], quote=True)}">{v}</a>'))
+        else:
+            delar.append(rad.format(v))
+    if sig.get("logotyp_url"):
+        alt = _html.escape(sig.get("bolag") or sig["namn"], quote=True)
+        delar.append(f'<div><img src="{_html.escape(sig["logotyp_url"], quote=True)}" alt="{alt}" width="120"></div>')
+    plats: list[str] = []
+    if sig.get("ort"):
+        plats.append(fet.format(_html.escape(sig["ort"])))
+    if sig.get("webb"):
+        href = sig["webb"] if sig["webb"].startswith("http") else f"https://{sig['webb']}"
+        plats.append(rad.format(f'<a href="{_html.escape(href, quote=True)}">{_html.escape(sig["webb"])}</a>'))
+    if plats:
+        delar.append("<div><br></div>" + "".join(plats))
+    if sig.get("bolag"):
+        delar.append("<div><br></div>" + rad.format(_html.escape(sig["bolag"])))
+    from .signatur_html import sanera
+
+    return sanera("".join(delar))
+
+
+async def for_trad_id(
+    storage: Any,
+    tenant_id: str,
+    thread_id: str | None,
+    installningar: dict[str, Any] | None,
+    *,
+    trad: dict[str, Any] | None = None,
+    prospekt: dict[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """`for_trad` när bara trådens id finns. Läser tråden och leadet bara när
+    svaret beror på dem: utan användarsignaturer och med arbetsytans signatur
+    på alla mejl är svaret detsamma för varje tråd, och då läses ingenting."""
+    s = installningar if isinstance(installningar, dict) else {}
+    egna = s.get("signaturer") if isinstance(s.get("signaturer"), dict) else {}
+    if lasad_till_foretaget(tenant_id):
+        egna = {}
+    standard = normalisera(s.get("signatur"))
+    if not egna and (standard is None or (standard.get("galler") or "alla") == "alla"):
+        return standard
+    if trad is None and thread_id:
+        trad = await storage.get_outreach_thread(tenant_id, str(thread_id)) or {}
+    trad = trad or {}
+    if prospekt is None and egna and trad.get("prospect_id"):
+        prospekt = await storage.get_prospect(tenant_id, str(trad["prospect_id"])) or {}
+    return for_trad(s, prospekt=prospekt, trad=trad, tenant_id=tenant_id)

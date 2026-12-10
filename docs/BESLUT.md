@@ -7,6 +7,115 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — En ändrad signatur byts i alla osända utkast, också de schemalagda (Anton)
+
+**Beslutet:** när en kund sparar sin signatur (företagets eller en användares) byts den i varje
+osänt utkast, både de som väntar på granskning och de som ligger i kön med en tid. Det gäller alla
+kunder, Snajp inräknat. Svaret på sparningen säger hur många utkast som ändrades.
+
+**Resonemanget (Anton):** "Om Henrik uppdaterar signaturen innan utkasten gått iväg, även om de är
+schemalagda, måste den bytas ut i alla. Det gäller alla kunder, även oss, och våra ändringar ska
+appliceras på våra alla utkast automatiskt också." Sändvägen bytte redan signaturen i
+sändögonblicket, men utkasten i granskningen visade den gamla fram till dess.
+
+**I koden:** `signatur.byt_i_utkast` (samma val som sändvägen, `for_trad`, och samma byte,
+`med_aktuell_signatur`), lagringens `osanda_utkast` och `skriv_utkasttexter` (i omfångsregistret:
+signaturen är kundens). Anropas från `PUT /api/leads/signaturer/standard`,
+`PUT /api/leads/signaturer/anvandare/{id}` och `PUT /api/leads/config` med signatur. Bytet lämnar
+nu en tom rad före foten.
+
+## 2026-12-10 — Avregistreringsraden är hela länken, "från mig" som kundval, org.nr ingen länk (Anton, Buddys önskan)
+
+**Beslutet:** i mejlets HTML-del är hela frågan länken, "Vill du inte få fler mejl från oss",
+utan frågetecken och utan "Klicka här". Textdelen är oförändrad (frågan, "Klicka här" och
+adressen). En kund kan få jag-form, "…från mig", genom `fot_avsandare: "jag"` i
+leads-inställningarna; Buddy har det. "org.nr" i foten blir inte längre en blå länk i
+mejlprogrammen. Ersätter P3:s antagande om länken på "Klicka här" (PLAN-BUDDY-2026-12-04, där
+antaget i väntan på Antons svar).
+
+**Resonemanget (Henrik på Buddy, Anton):** Henrik: "Skulle vilja att länken på orgnummer
+försvinner och '…mejl från mig' istället. Sen kanske hela den raden eller bara nått ord är en länk
+istället för klicka här." Anton: "som han skrev och som det ser ut i mailet från oss men med 'mig'
+istället."
+
+**I koden:** `utskicksfot.avregistreringsrad(jag=…)`, `utskicksfot.jagform`, `leads_tools.lagstadgad_fot`
+läser inställningen. `signatur._LANKORD` och `_fot_html` gör hela frågan till länken;
+`signatur._ORGNR` lägger ett nollbrett mellanslag efter "org." i HTML-delen (mejlprogrammen läste
+"org.nr" som en webbadress på toppdomänen .nr). Spärrarnas mönster läser adressen, inte orden, och
+är orörda. Ingen yta för valet än: plattformsadmin sätter det.
+
+## 2026-12-10 — Policylänken står med också i den korta foten (Anton)
+
+**Beslutet:** utskicksfoten till en funktionsadress (info@, kontakt@) tar med raden "Så behandlar
+<bolaget> personuppgifter: <länk>" när kunden har en policylänk i kundregistret. Foten är i övrigt
+lika kort som förut: avsändaren, org.nr och adress när de finns, och avregistreringen.
+
+**Resonemanget (Anton):** "Ser att vi saknar [länken till integritetspolicyn] på våran,
+dubbelkolla och lös gärna detta." Snajps senaste mejl till en funktionsadress bar bara namnet och
+avregistreringen, fast `https://www.snajp.se/integritetspolicy` låg i kundregistret. Den korta
+foten (Sebbe 2026-10-24) tog bort GDPR-styckena för att mejlen inte skulle se ut som massutskick;
+en enda rad med länken ändrar inte det.
+
+**I koden:** `app/leads/utskicksfot.py:bygg_fot`, grenen `not personlig`. En personlig adress med
+kort fot stoppas fortfarande, nu av regel 4 (art. 14-styckena saknas) i stället för regel 2.
+
+## 2026-12-10 — Snajps eget konto skickar allt från sebastian@snajp.se, kunderna aldrig från snajp.se (Anton)
+
+**Beslutet:** varje utskick från Snajps eget konto går från `sebastian@snajp.se` med Sebastians
+signatur, vem som än skrev eller godkände mejlet, också det Anton skapar och godkänner från sitt
+eget konto. Svaren går till Sebastians adress. Ingen kund kan skicka från adressen eller domänen.
+
+**Resonemanget (Anton):** "Vi själva på Snajp ska kunna skicka mail från vår egen adress, kunder
+ska inte kunna det. Sätt ALLA utgående mail från Snajp-kontot från sebastian@snajp.se MED hans
+signatur intakt, ÄVEN de jag skapar och godkänner från mitt eget konto." Bakgrunden: sedan
+releasen 2026-12-06/07 gick inga leadsmejl från plattformens adress längre, och Snajps konto
+(kopplad inkorg med app-lösenord, ingen Snajp-adress) stod still med 720 godkända mejl i kön.
+
+**I koden:** variabeln `SNAJP_EGEN_AVSANDARE` ("Sebastian Bergman <sebastian@snajp.se>") gäller bara
+`SNAJP_TENANT_ID` (`avsandare.plattformens_egen`, först i `avsandare.valj`). Mejlet går genom
+Resend på den verifierade domänen. Adressens domän räknas till de reserverade, så ingen kund får
+den som egen domän eller genom en inkorg. Snajps konto bär alltid företagets signatur, som är
+Sebastians (`signatur.lasad_till_foretaget`): användarnas egna signaturer gäller inte där.
+Testerna: `tests/leads/test_snajps_egen_avsandare.py`.
+
+## 2026-12-10 — Gmail och Outlook kopplas bara med inloggningen, aldrig med app-lösenord (Anton)
+
+**Beslutet:** när adressen i guiden Koppla inkorg går att logga in med hos Google eller Microsoft
+är inloggningen den enda vägen. Guiden har då två steg, Adressen och Logga in, och visar varken
+steget för app-lösenord eller länken till Googles sida för app-lösenord. iCloud och andra
+brevlådor kopplas med app-lösenord som förut.
+
+**Resonemanget (Anton):** "instruktionerna behöver förtydligas så att man inte promptas att skapa
+ett App-lösenord via Google, vilket länken för det under guiden för Koppla inkorg går till." Buddy
+kopplade sin Gmail med app-lösenord. En sådan inkorg tar emot svaren men kan inte skicka, eftersom
+Railway stänger SMTP, och utkasten stod still tills inloggningen med Google gjordes.
+
+**I koden:** `components/crm/app/installningar/inkorgar/KopplaInkorg.tsx` (`baraInloggning`,
+`INLOGGNING_GOOGLE`, `PROBLEM_FOR`).
+
+## 2026-12-10 — Signaturen får en egen flik under Mejl, med editor, bild och val per användare (Sebbe)
+
+**Beslutet:** Inställningar › Mejl får underfliken Signatur, synlig när Mejl eller Signatur är
+vald. Där skrivs signaturen i en editor som i Gmail (fet, kursiv, understruken, storlek, färg,
+länk), med bild och fil från datorn och bildens storlek inställbar. Kryssrutor avgör om
+signaturen står under nya utskick, uppföljningar och svar, eller båda. Ägare och admin väljer i en
+lista vems signatur de ändrar: företagets eller en användares egen. En säljare ser bara sin egen.
+"Skicka testmejl till mig" skickar signaturen till den inloggades egen adress från kundens
+avsändaradress. Det gamla fältformuläret under Iris › Utskick ersätts av en länk hit.
+
+**Resonemanget (Sebbe):** signaturen ska fungera som Gmails: skriva fritt, lägga in en bild eller
+fil och ändra storleken, välja var den gäller och redigera varje användares egen. Man ska kunna
+se hur den ser ut i en riktig inkorg innan något går ut. "Fixa detta riktigt bra, välanpassat och
+snyggt."
+
+**I koden:** `app/leads/signatur_html.py` sanerar varje sparning med en tillåtelselista (samma lista
+i `lib/crm/signatur.ts` för det som klistras in), så att signaturen aldrig bär skript eller
+främmande stilar in i mejlen. `signatur.for_trad`/`for_trad_id` väljer signaturen per mejl:
+ansvarig användares egen om den är på och gäller mejlslaget, annars företagets. Bilder och filer
+ligger i tabellen `signaturfiler` (migration 210) och nås publikt under `/epost/signatur/<id>`
+(slumpat uuid, ingen lista), eftersom mottagarens mejlklient hämtar dem utan inloggning.
+Vägarna: `app/api/leads_signatur.py`. Fliken: `components/crm/app/installningar/SignaturSektion.tsx`.
+
 ## 2026-12-09 — Larmet om kontomejl: ett mejl, sedan en påminnelse nästa dag (Anton)
 
 **Beslutet:** Snajps interna larm om mejl som rör kundens konto hos en leverantör går en gång

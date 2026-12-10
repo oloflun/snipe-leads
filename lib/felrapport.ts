@@ -67,7 +67,16 @@ export type Felrapport = {
   /** Backendens `referens` ur felsvaret, eller Nexts `digest`. */
   referens?: string | null;
   feltyp: "felgrans" | "fetch";
+  /**
+   * Felgränsens felklass (`error.name`, t.ex. ChunkLoadError eller TypeError), aldrig
+   * meddelandet: klassen säger vad som föll utan att bära text ur sidan. Utan den gick
+   * F-REMR och F-ET9N (2026-12-08) inte att följa upp.
+   */
+  felnamn?: string | null;
 };
+
+/** En felklass är ett namn som `TypeError`: bokstäver, siffror och understreck. */
+const FELNAMN = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
 /** Rapportens kropp som `/api/felrapport` tar emot, eller null om den inte ska skickas. */
 export function rapportkropp(f: Felrapport): Record<string, string | number> | null {
@@ -80,6 +89,8 @@ export function rapportkropp(f: Felrapport): Record<string, string | number> | n
   if (["GET", "POST", "PUT", "PATCH", "DELETE"].includes(metod)) kropp.metod = metod;
   const referens = String(f.referens ?? "").replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 64);
   if (referens) kropp.referens = referens;
+  const felnamn = String(f.felnamn ?? "");
+  if (f.feltyp === "felgrans" && FELNAMN.test(felnamn) && felnamn !== "Error") kropp.felnamn = felnamn;
   return kropp;
 }
 

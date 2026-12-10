@@ -171,7 +171,10 @@ function kategorinod(k: (typeof KATEGORIDATA)[number]): Nod {
 function sektionsnod(s: Sektionsdata): Nod {
   const grupp = INSTALLNINGSGRUPPER.find((g) => g.nyckel === s.grupp)!;
   // Företagets sektioner står direkt under Inställningar i hjälpens sidnamn (Företaget, Vad ni säljer ...).
-  const meny = s.grupp === "foretaget" ? sti([INSTALLNINGAR, s.namn]) : sti([INSTALLNINGAR, grupp.namn, s.namn]);
+  // En underflik står efter föräldern: Inställningar › Mejl › Signatur.
+  const foralder = s.forelder ? SEKTIONSDATA.find((f) => f.nyckel === s.forelder) : undefined;
+  const namn = foralder ? [foralder.namn, s.namn] : [s.namn];
+  const meny = s.grupp === "foretaget" ? sti([INSTALLNINGAR, ...namn]) : sti([INSTALLNINGAR, grupp.namn, ...namn]);
   const nod: Nod = {
     id: `installning:${s.nyckel}`,
     slag: "installning",

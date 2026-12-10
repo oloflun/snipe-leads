@@ -49,14 +49,19 @@ import { useLocale, type Localized } from "@/lib/i18n";
  * - Öppnas guiden igen efter en lyckad koppling börjar den om helt (adress,
  *   syfte, server); efter Avbryt står det man skrivit kvar.
  * - Logga in med Google eller Microsoft (Buddy 2026-12-08): när adressens
- *   leverantör har inloggningen uppsatt (`upptackt.inloggning`) erbjuds den först.
- *   Mejlen går då från inkorgens egen adress.
- *   Outlook och Microsoft 365 har inga app-lösenord längre och kopplas bara så.
- *   Tillbaka kommer kunden till sidan Mejl med utfallet (lib/crm/inkorgkoppling.ts).
+ *   leverantör har inloggningen uppsatt (`upptackt.inloggning`) är den den enda
+ *   vägen, i två steg: Adressen och Logga in. Steget för app-lösenord och länken
+ *   till Googles sida för app-lösenord visas då inte (Anton 2026-12-10: Buddy
+ *   skapade ett app-lösenord för Gmail, som bara kan ta emot och inte skicka).
+ *   Mejlen går från inkorgens egen adress. Outlook och Microsoft 365 har inga
+ *   app-lösenord längre. Tillbaka kommer kunden till sidan Mejl med utfallet
+ *   (lib/crm/inkorgkoppling.ts).
  */
 
 const STEG_ADRESS = 0;
 const STEG_LOSENORD = 1;
+/** Med inloggningen: det andra och sista steget. */
+const STEG_LOGGA_IN = 1;
 const STEG_KOPPLA = 2;
 /** Efter det sista steget: framsteget står helt ifyllt och utfallet i steget. */
 const STEG_KLART = 3;
@@ -174,6 +179,8 @@ export function KopplaInkorg({
   const behoverVard = upptackt !== null && !upptackt.host;
   const inloggning = upptackt?.inloggning ?? null;
   const levNamn = inloggning === "microsoft" ? "Microsoft" : "Google";
+  /** Inloggningen finns för adressen: den är då den enda vägen, inget app-lösenord. */
+  const baraInloggning = inloggning !== null;
 
   /** Till leverantörens inloggning. Tillbaka kommer kunden via /api/inkorg/aterkomst. */
   async function loggaIn(lev: "google" | "microsoft") {
@@ -199,10 +206,6 @@ export function KopplaInkorg({
     else if (!EPOST.test(ren)) fel.adress = { sv: "Adressen ser inte ut som en e-postadress.", en: "The address does not look like an email address." };
     else if (soker) fel.adress = { sv: "Vänta tills leverantören har letats upp.", en: "Wait until the provider has been looked up." };
     if (behoverVard && !imapVard.trim()) fel.vard = { sv: "Ange mejlservern för IMAP.", en: "Enter the IMAP mail server." };
-    // Outlook och Microsoft 365 har inga app-lösenord: med inloggningen uppsatt är den enda vägen.
-    if (!fel.adress && inloggning === "microsoft" && upptackt?.app_losenord === false) {
-      fel.adress = { sv: "Outlook och Microsoft 365 kopplas genom att logga in hos Microsoft, med knappen nedan.", en: "Outlook and Microsoft 365 are connected by signing in with Microsoft, using the button below." };
-    }
     setFaltfel(fel);
     return Object.keys(fel).length === 0;
   }
@@ -269,14 +272,21 @@ export function KopplaInkorg({
     kopplad(ut);
   }
 
-  const titel = forsta ? text({ sv: "Koppla er inkorg i tre steg", en: "Connect your mailbox in three steps" }) : text({ sv: "Koppla en inkorg till", en: "Connect another mailbox" });
+  const titel = forsta
+    ? baraInloggning
+      ? text({ sv: "Koppla er inkorg i två steg", en: "Connect your mailbox in two steps" })
+      : text({ sv: "Koppla er inkorg i tre steg", en: "Connect your mailbox in three steps" })
+    : text({ sv: "Koppla en inkorg till", en: "Connect another mailbox" });
+  const steg = baraInloggning
+    ? [text({ sv: "Adressen", en: "Address" }), text({ sv: `Logga in hos ${levNamn}`, en: `Sign in with ${levNamn}` })]
+    : [text({ sv: "Adressen", en: "Address" }), text({ sv: "App-lösenord", en: "App password" }), text({ sv: "Koppla", en: "Connect" })];
 
   return (
     <Stegguide
       oppen={oppen}
       titel={titel}
       undertitel={text({ sv: "Agenten hämtar era olästa kundmail och svarar enligt reglerna.", en: "The agent fetches your unread customer email and replies according to the rules." })}
-      steg={[text({ sv: "Adressen", en: "Address" }), text({ sv: "App-lösenord", en: "App password" }), text({ sv: "Koppla", en: "Connect" })]}
+      steg={steg}
       aktivt={aktivt}
       onSteg={(i) => {
         setAllmantFel(null);
@@ -290,7 +300,16 @@ export function KopplaInkorg({
         stang();
       }}
       handling={
-        aktivt === STEG_KOPPLA
+        baraInloggning && inloggning && aktivt === STEG_LOGGA_IN
+          ? {
+              label: text({ sv: `Logga in med ${levNamn}`, en: `Sign in with ${levNamn}` }),
+              icon: <Icon icon={LogIn} size="sm" />,
+              onClick: () => void loggaIn(inloggning),
+              isLoading: startar,
+              isDisabled: !skriv.far,
+              tooltip: skriv.skal ?? undefined
+            }
+          : !baraInloggning && aktivt === STEG_KOPPLA
           ? {
               label: kopplar ? text({ sv: "Provar inloggningen …", en: "Testing the sign-in …" }) : text({ sv: "Koppla inkorgen", en: "Connect mailbox" }),
               icon: <Icon icon={Link2} size="sm" />,
@@ -344,30 +363,13 @@ export function KopplaInkorg({
             <div data-inloggning={inloggning} className="crm-kallkort flex flex-col gap-2.5 rounded-[12px] px-3.5 py-3">
               <Text type="supporting">
                 {text({
-                  sv: `Logga in hos ${levNamn}, så går mejlen från er egen adress och svaren kommer till inkorgen.`,
-                  en: `Sign in with ${levNamn}, and the emails go from your own address and replies arrive in the mailbox.`
+                  sv: `Adressen kopplas genom att logga in hos ${levNamn}, i nästa steg. Mejlen går då från er egen adress och svaren kommer till inkorgen. Inget app-lösenord behövs.`,
+                  en: `The address is connected by signing in with ${levNamn}, in the next step. The emails then go from your own address and replies arrive in the mailbox. No app password is needed.`
                 })}
               </Text>
-              <span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  label={text({ sv: `Logga in med ${levNamn}`, en: `Sign in with ${levNamn}` })}
-                  icon={<Icon icon={LogIn} size="sm" />}
-                  onClick={() => void loggaIn(inloggning)}
-                  isLoading={startar}
-                  isDisabled={!skriv.far}
-                  tooltip={skriv.skal ?? undefined}
-                />
-              </span>
-              {inloggningsfel ? (
-                <p role="alert" className="text-[0.8125rem] leading-5 text-danger">
-                  {text(inloggningsfel)}
-                </p>
-              ) : null}
             </div>
           ) : null}
-          <VanligaProblem levNamn={inloggning ? levNamn : null} />
+          {baraInloggning ? null : <VanligaProblem lage="losenord" />}
           {behoverVard ? (
             <div className="flex flex-col gap-1.5">
               <TextInput
@@ -399,7 +401,26 @@ export function KopplaInkorg({
         </div>
       ) : null}
 
-      {aktivt === STEG_LOSENORD ? (
+      {baraInloggning && aktivt === STEG_LOGGA_IN ? (
+        <div data-logga-in-steg className="flex flex-col gap-4">
+          <Stegrubrik rubrik={text({ sv: `Logga in hos ${levNamn}`, en: `Sign in with ${levNamn}` })} rad={adress.trim()} />
+          <div className="crm-kallkort flex flex-col gap-3 rounded-[12px] px-3.5 py-3">
+            <ol className="flex list-decimal flex-col gap-1 pl-5 text-[0.875rem] leading-6 text-ink">
+              {(inloggning === "google" ? INLOGGNING_GOOGLE : INLOGGNING_MICROSOFT).map((rad) => (
+                <li key={rad.sv}>{text({ sv: rad.sv.replace("{adress}", adress.trim()), en: rad.en.replace("{adress}", adress.trim()) })}</li>
+              ))}
+            </ol>
+          </div>
+          {inloggningsfel ? (
+            <p role="alert" className="text-[0.8125rem] leading-5 text-danger">
+              {text(inloggningsfel)}
+            </p>
+          ) : null}
+          <VanligaProblem lage={inloggning === "google" ? "google" : "microsoft"} />
+        </div>
+      ) : null}
+
+      {!baraInloggning && aktivt === STEG_LOSENORD ? (
         <div className="flex flex-col gap-4">
           <Stegrubrik
             rubrik={text({ sv: "Skapa ett app-lösenord", en: "Create an app password" })}
@@ -441,7 +462,7 @@ export function KopplaInkorg({
         </div>
       ) : null}
 
-      {aktivt === STEG_KOPPLA ? (
+      {!baraInloggning && aktivt === STEG_KOPPLA ? (
         <div ref={stegYta} className="flex flex-col gap-4">
           <Stegrubrik rubrik={text({ sv: "Klistra in och koppla", en: "Paste and connect" })} rad={adress.trim()} />
           <TextInput
@@ -507,6 +528,22 @@ export function KopplaInkorg({
   );
 }
 
+/** Inloggningsstegets punkter. `{adress}` byts mot adressen från första steget. */
+const INLOGGNING_GOOGLE: Localized[] = [
+  { sv: "Tryck Logga in med Google och välj kontot {adress}.", en: "Press Sign in with Google and pick the account {adress}." },
+  {
+    sv: "Säger Google att appen inte är verifierad: tryck Avancerat längst ned och sedan länken till Snajp.",
+    en: "If Google says the app is not verified: press Advanced at the bottom, then the link to Snajp."
+  },
+  { sv: "Kryssa i rutan för Gmail när Google frågar vad Snajp får komma åt.", en: "Tick the Gmail box when Google asks what Snajp may access." },
+  { sv: "Ni kommer tillbaka hit, och inkorgen står i listan.", en: "You come back here, and the mailbox is in the list." }
+];
+const INLOGGNING_MICROSOFT: Localized[] = [
+  { sv: "Tryck Logga in med Microsoft och välj kontot {adress}.", en: "Press Sign in with Microsoft and pick the account {adress}." },
+  { sv: "Godkänn det Snajp ber om att få komma åt.", en: "Accept what Snajp asks to access." },
+  { sv: "Ni kommer tillbaka hit, och inkorgen står i listan.", en: "You come back here, and the mailbox is in the list." }
+];
+
 /**
  * "Fungerar det inte?" under kopplingen (Antons beställning 2026-12-09), stängd från början.
  * Stegen är de som löste Antons egen Gmail 2026-12-08: Google nekade varje app-lösenord från
@@ -558,7 +595,10 @@ const PROBLEM: { rubrik: Localized; text: Localized }[] = [
   }
 ];
 
-function VanligaProblem({ levNamn }: Readonly<{ levNamn: string | null }>) {
+/** Vilka problem som hör till vägen: Googles inloggning, Microsofts, eller app-lösenordet. */
+const PROBLEM_FOR: Record<"google" | "microsoft" | "losenord", number[]> = { google: [1, 2, 3, 5], microsoft: [5], losenord: [4, 5] };
+
+function VanligaProblem({ lage }: Readonly<{ lage: "google" | "microsoft" | "losenord" }>) {
   const { text } = useLocale();
   return (
     <Collapsible
@@ -567,7 +607,7 @@ function VanligaProblem({ levNamn }: Readonly<{ levNamn: string | null }>) {
       trigger={<span className="text-[0.8125rem] font-semibold text-ink-muted">{text({ sv: "Fungerar det inte? Vanliga problem", en: "Not working? Common problems" })}</span>}
     >
       <div className="flex flex-col gap-3 pb-1 pl-6 pt-2">
-        {PROBLEM.filter((p, i) => levNamn != null || i >= 4).map((p) => (
+        {PROBLEM.filter((_, i) => PROBLEM_FOR[lage].includes(i)).map((p) => (
           <div key={p.rubrik.sv} className="flex flex-col gap-0.5">
             <Text type="supporting" weight="semibold">{text(p.rubrik)}</Text>
             <Text type="supporting" color="secondary">{text(p.text)}</Text>

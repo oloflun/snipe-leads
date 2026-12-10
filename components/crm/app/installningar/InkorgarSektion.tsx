@@ -105,6 +105,7 @@ export function InkorgarSektion({
   const [urkoppling, setUrkoppling] = useState<Inkorg | null>(null);
   const [kopplarUr, setKopplarUr] = useState(false);
   const [besked, setBesked] = useState<{ text: Localized; fel: boolean } | null>(null);
+  const [loggarIn, setLoggarIn] = useState<string | null>(null);
 
   const hamta = useCallback(async () => {
     setLaddar(true);
@@ -202,6 +203,52 @@ export function InkorgarSektion({
       />
     ) : null;
 
+  /** Till leverantörens inloggning för samma adress: den ersätter app-lösenordet (Buddy 2026-12-10). */
+  async function loggaIn(m: Inkorg) {
+    if (!m.kan_logga_in || !skriv.far || loggarIn) return;
+    setLoggarIn(m.id ?? m.address);
+    setBesked(null);
+    try {
+      const { adress: dit } = await anrop.startaInloggning(m.kan_logga_in, { syfte: m.syfte ?? "leads", adress: m.address ?? undefined });
+      window.location.assign(dit);
+    } catch (orsak) {
+      setBesked({ text: orsak instanceof CrmFel ? orsak.text : { sv: "Inloggningen gick inte att starta. Försök igen.", en: "The sign-in could not be started. Try again." }, fel: true });
+      setLoggarIn(null);
+    }
+  }
+
+  /**
+   * En inkorg för leads som tar emot svaren men inte kan skicka: det sägs på raden, med steget som
+   * saknas. Förut stod den bara som "Kopplad", och utskicken stoppades med "inte klar än".
+   */
+  const kanInteSkicka = (m: Inkorg) => {
+    if (!harLeads || m.syfte === "support" || m.status !== "active" || m.skickar_fran !== false) return null;
+    const lev = m.kan_logga_in ? (m.kan_logga_in === "microsoft" ? "Microsoft" : "Google") : null;
+    return (
+      <span data-kan-inte-skicka className="flex flex-col items-start gap-1.5 pt-0.5">
+        <span className="text-[0.8125rem] leading-5 text-ink2">
+          {lev
+            ? text({
+                sv: `Tar emot svaren men kan inte skicka, eftersom den är kopplad med app-lösenord. Logga in med ${lev} så går utskicken från adressen.`,
+                en: `Receives the replies but cannot send, because it is connected with an app password. Sign in with ${lev} and the emails go from the address.`
+              })
+            : text({ sv: "Tar emot svaren men kan inte skicka från adressen.", en: "Receives the replies but cannot send from the address." })}
+        </span>
+        {lev ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            label={text({ sv: `Logga in med ${lev}`, en: `Sign in with ${lev}` })}
+            isLoading={loggarIn === (m.id ?? m.address)}
+            isDisabled={!skriv.far || (loggarIn !== null && loggarIn !== (m.id ?? m.address))}
+            tooltip={skriv.skal ?? undefined}
+            onClick={() => void loggaIn(m)}
+          />
+        ) : null}
+      </span>
+    );
+  };
+
   const adresscell = (m: Inkorg) => (
     <span data-inkorg={m.id ?? ""} className="flex min-w-0 flex-col gap-0.5 py-1">
       <span className="break-all text-[0.875rem] font-semibold text-ink">{m.address ?? "-"}</span>
@@ -228,6 +275,7 @@ export function InkorgarSektion({
           {m.skickar_fran ? (
             <span className="text-[0.8125rem] text-ink-muted">{text({ sv: "Kan skicka från den här adressen", en: "Can send from this address" })}</span>
           ) : null}
+          {kanInteSkicka(m)}
         </span>
       )
     },
@@ -341,6 +389,7 @@ export function InkorgarSektion({
                     </span>
                   ) : null}
                   {m.last_error ? <span className="text-[0.8125rem] leading-5 text-danger">{m.last_error}</span> : null}
+                  {kanInteSkicka(m)}
                 </span>
               }
               endContent={kopplaUrKnapp(m) ?? undefined}

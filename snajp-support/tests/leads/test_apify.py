@@ -184,6 +184,10 @@ def _modulkonstanter(trad: ast.Module) -> dict[str, str]:
 #: står här för att testet ska veta att de är kända.
 PRODUKTSPEGELN = ("produkter", "segment", "offentlig_sektor", "erbjudanden")
 
+#: Signaturen (Inställningar › Mejl › Signatur, app/api/leads_signatur.py) skriver arbetsytans
+#: och användarnas signaturer en nyckel i taget. Inte riktade: kunden äger dem.
+SIGNATURNYCKLARNA = ("signatur", "signaturer")
+
 
 def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
     """Varje anrop som sätter en riktad inställning har en KONSTANT nyckel som inte är
@@ -207,7 +211,7 @@ def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():
             else:
                 assert isinstance(nyckel, ast.Name) and nyckel.id in konstanter, f"{fil}: nyckeln är inte en konstant"
                 varde = konstanter[nyckel.id]
-            assert varde in (*RIKTADE_INSTALLNINGAR, *PRODUKTSPEGELN) and varde != apify.BRYTARE, (fil, varde)
+            assert varde in (*RIKTADE_INSTALLNINGAR, *PRODUKTSPEGELN, *SIGNATURNYCKLARNA) and varde != apify.BRYTARE, (fil, varde)
     assert hittade >= 1  # testläget
     # Inget i gränssnittet heller.
     rot = APP.parents[1]

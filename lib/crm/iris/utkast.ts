@@ -18,6 +18,8 @@ import { sandskal } from "@/lib/leads/utkast";
 export type Signatur = {
   text: string;
   namn: string;
+  /** Den formaterade signaturen (Inställningar › Mejl › Signatur), sanerad av backenden. */
+  html?: string;
   titel?: string;
   verksamhet?: string;
   telefon?: string;
@@ -33,6 +35,8 @@ export type Kopost = {
   id: string;
   subject?: string | null;
   body?: string | null;
+  /** Utkastets egen signatur när den inte är arbetsytans: den ansvarigas (Inställningar › Mejl › Signatur). */
+  signatur?: Signatur | null;
   /** Det granskaren och AI:n arbetar på (signatur.dela_utkast). */
   brodtext?: string | null;
   /** Signaturen och den lagstadgade foten: visas, redigeras aldrig. */

@@ -76,6 +76,7 @@ from ..leads.icp import (
 from ..leads.icp import is_empty as icp_ar_tomt
 from ..leads.halsning import normalisera_utkast
 from ..leads.signatur import HALSNING, bygg_signaturtext, dela_utkast, med_signatur_fore_fot, sla_ihop
+from ..leads.signatur import for_trad_id
 from ..leads.signatur import normalisera as normalisera_signatur
 from ..leads.sni import SNI_NAMN, beskriv_kod
 from ..leads.onboarding_state import REQUIRED_KINDS, get_onboarding_state
@@ -888,7 +889,7 @@ async def senaste_utkast(
     if not lage or not lage.get("body"):
         return {"utkast": None, "thread_id": trad_id, "i_test": i_test, **status}
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = normalisera_signatur(settings.get("signatur"))
+    sig = await for_trad_id(storage, tenant_id, trad_id, settings, prospekt=prospect)
     brodtext, svans = dela_utkast(lage["body"], sig)
     svar: dict = {
         "utkast": {
@@ -1931,6 +1932,15 @@ async def put_leads_config(
     saved = await storage.set_agent_settings(
         tenant["tenant_id"], agent_type="leads", settings=merged
     )
+    if payload.signatur is not None:
+        # Den nya signaturen i alla osända utkast, också de köade (Anton
+        # 2026-12-10). Ett fel fäller inte sparningen: sändvägen byter igen.
+        from ..leads.signatur import byt_i_utkast
+
+        try:
+            await byt_i_utkast(storage, tenant["tenant_id"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Signaturen kunde inte bytas i utkasten för %s.", tenant["tenant_id"])
     # Produkterna är rader sedan migration 195 (planen P6): listan här är den
     # gamla skrivvägen, och tabellen följer den. Segmenten och offentlig sektor
     # hamnar på den första produkten när kunden har produkter.
@@ -2521,7 +2531,7 @@ async def list_review_queue(
     storage = request.app.state.storage
     items = await storage.list_review_queue(tenant["tenant_id"], limit=min(limit, 200))
     settings = await storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")
-    sig = normalisera_signatur(settings.get("signatur"))
+    sig = svar_sig = normalisera_signatur(settings.get("signatur"))
     # Brödtexten är det granskaren och AI-knapparna arbetar på; svansen
     # (signatur + lagstadgad fot) är kodens text och visas, men redigeras
     # aldrig — se signatur.dela_utkast.
@@ -2532,6 +2542,11 @@ async def list_review_queue(
         # signaturen före foten. Idempotent — efter första läsningen ändras
         # ingenting, och granskningstexten förblir utskickstexten.
         sprak = "en" if item.get("language_state") == "en_confirmed" else "sv"
+        # Utkastets egen signatur: den ansvarigas, och valet av nya eller
+        # uppföljningar. Utan användarsignaturer är den arbetsytans (ingen läsning).
+        sig = await for_trad_id(storage, tenant["tenant_id"], item.get("thread_id"), settings)
+        if sig and sig.get("text") != (svar_sig or {}).get("text"):
+            item["signatur"] = {**sig, "text": bygg_signaturtext(sig)}
         brodtext, svans = dela_utkast(item.get("body") or "", sig)
         if not brodtext.strip():
             # Inget utkast att rätta — en post utan text ska synas som en
@@ -2552,8 +2567,8 @@ async def list_review_queue(
             item["body"] = ny
         item["brodtext"], item["svans"] = dela_utkast(item.get("body") or "", sig)
     svar: dict = {"items": items}
-    if sig:
-        svar["signatur"] = {**sig, "text": bygg_signaturtext(sig)}
+    if svar_sig:
+        svar["signatur"] = {**svar_sig, "text": bygg_signaturtext(svar_sig)}
     return svar
 
 
@@ -2601,7 +2616,7 @@ async def spara_utkasttext(
     # send_guard (foten saknas). Skickas hela mejlet (`body`, äldre klient)
     # skalas en eventuell svans av först, så att den inte hamnar dubbelt.
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = normalisera_signatur(settings.get("signatur"))
+    sig = await for_trad_id(storage, tenant_id, thread_id, settings)
     _, svans = dela_utkast(meddelande.get("body") or "", sig)
     if not ar_brodtext:
         text, _ = dela_utkast(text, sig)

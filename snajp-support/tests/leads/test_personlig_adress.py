@@ -204,7 +204,9 @@ def test_forenamnsadress_med_kort_fot_blockeras():
     )
     beslut = _dom("anna@bolaget.se", TEXT + kort)
     assert beslut.atgard == BLOCKERA
-    assert beslut.regel == "2_avregistrering"
+    # Den korta foten bär policyraden sedan 2026-12-10, så regel 2 släpper den;
+    # art. 14-styckena saknas och regel 4 stoppar.
+    assert beslut.regel == "4_personuppgiftsflagga"
 
 
 def test_forenamnsadress_utan_policy_url_blockeras_med_besked():

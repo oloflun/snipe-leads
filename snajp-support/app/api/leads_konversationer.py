@@ -36,8 +36,7 @@ from pydantic import BaseModel, Field
 
 from ..jobs import bakgrund
 from ..leads import konversation, moten
-from ..leads.signatur import dela_utkast
-from ..leads.signatur import normalisera as normalisera_signatur
+from ..leads.signatur import dela_utkast, for_trad, for_trad_id
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
 
@@ -260,7 +259,7 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
     handelser = await storage.list_handelser(tenant_id, thread_id=thread_id)
     samtal = await storage.list_lead_samtal(tenant_id, prospect_id=str(prospekt["id"]))
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = normalisera_signatur(installningar.get("signatur"))
+    sig = for_trad(installningar, prospekt=prospekt, trad=trad_rad, tenant_id=tenant_id)
     trads_moten = await storage.list_moten(tenant_id, thread_ids=[thread_id])
     mote = next((m for m in trads_moten if m.get("lage") in moten.BOKADE + ("forhandlas", "ombokas", "utan_tid")), None)
     mote = mote or (trads_moten[-1] if trads_moten else None)
@@ -400,7 +399,8 @@ async def skicka(
     if meddelande is None:
         raise HTTPException(status_code=409, detail="Konversationen har inget utkast att skicka.")
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    brodtext, _ = dela_utkast(meddelande.get("body") or "", normalisera_signatur(installningar.get("signatur")))
+    sig = await for_trad_id(storage, tenant_id, thread_id, installningar, prospekt=prospekt)
+    brodtext, _ = dela_utkast(meddelande.get("body") or "", sig)
     handlingar = konversation.handlingspastaenden(brodtext)
     if handlingar and not payload.bekraftat_handlingar:
         raise HTTPException(

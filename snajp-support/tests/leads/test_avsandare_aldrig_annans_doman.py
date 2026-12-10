@@ -32,6 +32,10 @@ from tests.leads.test_scheduler import TENANT, WITHIN_WINDOW_UTC, _seed
 pytestmark = pytest.mark.anyio
 B = "tenant-b"
 PLATTFORMEN = "hej@plattform.test"
+#: Kund A:s Snajp-adress. Den bär företagsnamnet (`company_name`, seedens
+#: "Testbolaget AB") sedan af0d4b0c 2026-12-07, inte slugen; fotens
+#: avsändargrind kräver samma företagsnamn, så seeden byts inte.
+KUND_A = "testbolaget@utskick.test"
 
 
 @pytest.fixture
@@ -73,7 +77,7 @@ async def test_en_inkorg_pa_en_reserverad_doman_blir_aldrig_from(monkeypatch, ad
     storage, post = await _kund_a_med_inkorg(monkeypatch, adress)
     val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
     assert val.fran_adress != adress, f"valj ger kund A From {val.fran_adress} (slag {val.slag})"
-    assert val.fran_adress == "kund-a@utskick.test"
+    assert val.fran_adress == KUND_A
     # Inkorgen på en reserverad domän blir inte heller svarsadress (andra
     # rättningsrundan 2026-12-06): svaren hade gått till kund B eller till
     # plattformen. Utan annan svarsväg stoppas utskicket med kravet.
@@ -91,7 +95,7 @@ async def test_med_vidare_adress_gar_mejlet_fran_snajpadressen_med_svaren_dit(mo
         await storage.andra_avsandare(TENANT, rad["id"], {"vidare_till": "vd@kund-a.test"})
     sandare = _Sandare()
     utfall = await scheduler.process_due_item(storage, TENANT, post, sandare, now=WITHIN_WINDOW_UTC)
-    assert [(m["from_email"], m["reply_to"]) for m in sandare.skickat] == [("kund-a@utskick.test", "vd@kund-a.test")], (utfall, storage.send_queue[TENANT][-1].get("gate_checks"))
+    assert [(m["from_email"], m["reply_to"]) for m in sandare.skickat] == [(KUND_A, "vd@kund-a.test")], (utfall, storage.send_queue[TENANT][-1].get("gate_checks"))
 
 
 async def test_en_inkorg_pa_kundens_verifierade_doman_ar_from(monkeypatch):
@@ -113,7 +117,7 @@ async def test_kundens_verifierade_doman_galler_inte_nar_den_ar_plattformens(mon
         "from_name": "Kund A", "reply_to": "", "status": "verified", "dns_records": [],
     }
     val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
-    assert val.fran_adress == "kund-a@utskick.test"
+    assert val.fran_adress == KUND_A
     assert all(r["skickar_fran"] != PLATTFORMEN for r in (await avsandare.oversikt(storage, TENANT))["avsandare"])
 
 
@@ -188,6 +192,6 @@ async def test_en_inkorg_med_punkt_sist_blir_varken_from_eller_svarsadress(monke
     From eller svarsadress: svaren hade gått till kund B eller plattformen."""
     storage, post = await _kund_a_med_inkorg(monkeypatch, adress)
     val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
-    assert val.fran_adress == "kund-a@utskick.test"
+    assert val.fran_adress == KUND_A
     assert avsandare.normalisera_adress(val.svar_till or "") != avsandare.normalisera_adress(adress)
     assert not avsandare.ar_reserverad(val.svar_till or "")

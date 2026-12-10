@@ -420,6 +420,21 @@ class Storage(Protocol):
         profiles och auth.users går bara att läsa utan tenant-kontext."""
         ...
 
+    async def spara_signaturfil(
+        self, tenant_id: str, *, filnamn: str, mime: str, data: bytes
+    ) -> dict[str, Any]:
+        """Lagrar en bild eller fil till mejlsignaturen (migration 210).
+        Returnerar {id, filnamn, mime, storlek}."""
+        ...
+
+    async def hamta_signaturfil(self, fil_id: str) -> dict[str, Any] | None:
+        """EN fil till den publika vägen, utan tenant: {mime, filnamn, data}, eller None."""
+        ...
+
+    async def rakna_signaturfiler(self, tenant_id: str) -> tuple[int, int]:
+        """(antal, byte) som kunden lagrat, för taket per kund."""
+        ...
+
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
     ) -> str | None:
@@ -2899,6 +2914,19 @@ class Storage(Protocol):
     async def list_review_queue(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         """Utkast som väntar på granskning (send_queue.status='awaiting_review'),
         nyaste utkastet först (Sebbe 2026-10-29), så att gränsen klipper de äldsta."""
+        ...
+
+    async def osanda_utkast(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Varje osänt utkast som väntar på granskning eller ligger i kön
+        (`awaiting_review`, `queued`): `message_id`, `body`, `thread_id`,
+        `language_state`, `outbound_sent_count` och leadets
+        `ansvarig_anvandare`. Signaturbytet läser det (signatur.byt_i_utkast,
+        Anton 2026-12-10)."""
+        ...
+
+    async def skriv_utkasttexter(self, tenant_id: str, texter: list[tuple[str, str]]) -> None:
+        """Skriver om brödtexten i flera EJ skickade utkast, `(message_id, body)`,
+        i ett svep. Ett skickat meddelande rörs aldrig."""
         ...
 
     # -- Admin: cross-tenant-läsning (Fas 6, kräver master-nyckel) ----------

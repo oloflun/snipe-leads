@@ -150,6 +150,13 @@ export type Inkorg = {
   inloggning?: "google" | "microsoft" | null;
   /** Utskicken går från inkorgens egen adress (inkorg_sandning.py). */
   skickar_fran?: boolean;
+  /**
+   * Kan inte skicka, men kan loggas in hos den här leverantören i stället för app-lösenordet
+   * (inkorg_oauth.inloggning_for_inkorg). Då är det steget som saknas. Saknas hos en äldre backend.
+   */
+  kan_logga_in?: "google" | "microsoft" | null;
+  /** Vad inkorgen används till. Följer med när den loggas in på nytt. */
+  syfte?: Syfte | null;
 };
 
 export type Guide = "google" | "microsoft" | "apple" | "annan";

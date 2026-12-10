@@ -419,20 +419,38 @@ def test_dubbel_fot_gammal_utan_avgransare_och_ny_efter_ger_en_signatur():
 # -- P3: avregistreringsraden i HTML-delen ----------------------------------
 
 
-def test_fotens_lank_sitter_bara_pa_klicka_har():
+def test_avregistreringsfragan_ar_hela_lanken_utan_klicka_har():
+    """Anton 2026-12-10: som i Snajps eget mejl. Hela frågan är länken, utan
+    frågetecken och utan "Klicka här"; textdelen behåller raden ordagrant."""
     from app.leads.signatur import _fot_html
 
     html = _fot_html("--\nBolaget AB\nVill du inte få fler mejl från oss? Klicka här: https://snajp.se/a/abcdefghijklmnop")
-    assert 'Vill du inte få fler mejl från oss? <a href="https://snajp.se/a/abcdefghijklmnop"' in html
-    assert ">Klicka här</a>" in html
-    assert "<a" not in html.split("Klicka här</a>")[0].split("oss?")[0]
+    assert '<a href="https://snajp.se/a/abcdefghijklmnop" style="color:#8a8a8a;">Vill du inte få fler mejl från oss</a>' in html
+    assert "Klicka här" not in html and "oss?" not in html
 
 
-def test_engelska_raden_har_lanken_pa_click_here():
+def test_jagformen_ar_hela_lanken():
+    from app.leads.signatur import _fot_html
+
+    html = _fot_html("--\nVill du inte få fler mejl från mig? Klicka här: https://snajp.se/a/abcdefghijklmnop")
+    assert ">Vill du inte få fler mejl från mig</a>" in html
+
+
+def test_engelska_fragan_ar_hela_lanken():
     from app.leads.signatur import _fot_html
 
     html = _fot_html("--\nDon't want more emails from us? Click here: https://snajp.se/a/abcdefghijklmnop")
-    assert "Don&#x27;t want more emails from us? <a href=" in html and ">Click here</a>" in html
+    assert ">Don&#x27;t want more emails from us</a>" in html and "Click here" not in html
+
+
+def test_orgnr_blir_ingen_lank_i_mejlprogrammen():
+    """Buddy 2026-12-10: "org.nr" lästes som en webbadress (.nr) och blev blå.
+    Ett nollbrett mellanslag efter punkten i HTML-delen; textdelen orörd."""
+    from app.leads.signatur import _fot_html
+
+    html = _fot_html("--\nBuddy AB, org.nr 556679-8848\nVill du inte få fler mejl från mig? Klicka här: https://snajp.se/a/abcdefghijklmnop")
+    assert "Buddy AB, org.&#8203;nr 556679-8848" in html
+    assert "org.nr" not in html
 
 
 def test_policyraden_ar_fortfarande_en_lank_pa_hela_raden():

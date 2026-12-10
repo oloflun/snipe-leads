@@ -24,7 +24,7 @@ from ..leads.language_gate import LanguageGateError, check_send_gate
 from ..leads.outreach_playbook import finalize_outreach_body
 from ..leads.signatur import HALSNING, med_signatur, normalisera as normalisera_signatur
 from ..leads.timing_gate import check_cold_outreach_gate
-from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot
+from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot, jagform
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from .leads_context import OnboardingContext, OutreachContext
 
@@ -128,6 +128,12 @@ async def lagstadgad_fot(
         return brodtext
 
     token = await storage.avregistreringstoken(tenant_id, email=prospect_email)
+    # "…mejl från mig" när kunden valt jag-form (Anton 2026-12-10). En
+    # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
+    try:
+        jag = jagform(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+    except Exception:  # noqa: BLE001
+        jag = False
     return byt_fot(
         brodtext,
         fot=bygg_fot(
@@ -149,6 +155,7 @@ async def lagstadgad_fot(
             or Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
             # Avregistreringsraden på utkastets språk (P3); resten av foten är svensk.
             sprak=sprak,
+            jag=jag,
         ),
     )
 
@@ -280,7 +287,14 @@ async def _queue_outreach_draft_impl(
     agent_settings = await outreach.storage.get_agent_settings(
         outreach.tenant_id, agent_type="leads"
     )
-    signatur = normalisera_signatur(agent_settings.get("signatur"))
+    # Den ansvarigas egen signatur före arbetsytans, och signaturens val av
+    # nya utskick eller uppföljningar (Inställningar › Mejl › Signatur).
+    from ..leads.signatur import for_trad as signatur_for_trad
+
+    signatur = signatur_for_trad(
+        agent_settings, prospekt=prospekt, uppfoljning=int(outreach.sequence_index or 0) > 0,
+        tenant_id=outreach.tenant_id,
+    )
     if signatur:
         finalized_body = med_signatur(finalized_body, signatur, halsning=HALSNING[sprak])
 

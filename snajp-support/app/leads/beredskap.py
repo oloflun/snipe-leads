@@ -423,7 +423,8 @@ async def utskicksberedskap(
     except Exception:  # noqa: BLE001 — läget får aldrig fälla beredskapen
         logger.exception("Avsändaren gick inte att läsa för %s", tenant_id)
         val = None
-    krav.extend(_mejlkrav(tenant.get("mejlval"), val, galler))
+    stum = await _stum_inkorg(storage, tenant_id, slug) if tenant.get("mejlval") == "inkorg" else None
+    krav.extend(_mejlkrav(tenant.get("mejlval"), val, galler, stum=stum))
 
     # Signaturen: en rekommendation, ingen spärr.
     installningar: dict = {}
@@ -488,7 +489,55 @@ _VALETS_NAMN = {
 _VALETS_SLAG = {"egen_doman": "egen", "inkorg": "inkorg", "snajp_adress": "snajp"}
 
 
-def _mejlkrav(mejlval: object, val: Any, galler: Any) -> list[dict[str, Any]]:
+async def _stum_inkorg(storage: Any, tenant_id: str, slug: str | None) -> tuple[str, str | None] | None:
+    """Den första aktiva inkorgen som inte kan skicka, och leverantören den kan
+    loggas in hos i stället: (adress, "google" | "microsoft" | None). None när
+    ingen inkorg är kopplad eller alla kan skicka. Buddy 2026-12-10: inkorgen
+    var kopplad med app-lösenord, och beskedet sa bara att den "inte är klar"."""
+    from ..email_pipeline import inkorg_oauth
+    from . import avsandare as avsandarval
+    from .inkorg_sandning import sandsatt
+
+    try:
+        for m in await avsandarval.aktiva_inkorgar(storage, tenant_id):
+            if not sandsatt(m, slug or ""):
+                return str(m.get("address") or "").strip().lower(), inkorg_oauth.inloggning_for_inkorg(m)
+    except Exception:  # noqa: BLE001 — beskedet får aldrig fälla beredskapen
+        logger.exception("Inkorgarna gick inte att läsa för %s", tenant_id)
+    return None
+
+
+_LEV_NAMN = {"google": "Google", "microsoft": "Microsoft"}
+
+
+def _saknad_avsandare(sv: str, en: str, stum: tuple[str, str | None] | None) -> tuple[str, str]:
+    """Beskedet när det valda sättet inte kan skicka: det steg som saknas, när det går att säga."""
+    if stum and stum[1]:
+        adress, lev = stum[0], _LEV_NAMN[stum[1]]
+        return (
+            f"Inkorgen {adress} är kopplad med app-lösenord. Den tar emot svaren men kan inte skicka. "
+            f"Logga in med {lev} under Inställningar › Mejl, så går mejlen från adressen. "
+            "Inget utskick går förrän det är gjort.",
+            f"The mailbox {adress} is connected with an app password. It receives the replies but cannot send. "
+            f"Sign in with {lev} under Settings › Email, and the emails go from the address. "
+            "No email goes out until that is done.",
+        )
+    if stum:
+        return (
+            f"Inkorgen {stum[0]} tar emot svaren men kan inte skicka. Koppla en inkorg med Google- eller "
+            "Microsoft-inloggning, eller välj er egen domän. Inget utskick går förrän det är gjort.",
+            f"The mailbox {stum[0]} receives the replies but cannot send. Connect a mailbox with Google or "
+            "Microsoft sign-in, or choose your own domain. No email goes out until that is done.",
+        )
+    return (
+        f"Avsändare saknas. Ni har valt {sv}, men den är inte klar än, och Snajp-adresser går inte att "
+        "använda just nu. Inget utskick går förrän en avsändare finns.",
+        f"No sender. You chose {en}, but it is not ready yet, and Snajp addresses cannot be used right now. "
+        "No email goes out until there is a sender.",
+    )
+
+
+def _mejlkrav(mejlval: object, val: Any, galler: Any, *, stum: tuple[str, str | None] | None = None) -> list[dict[str, Any]]:
     """Kraven mejlval, avsandare och svarsvag ur avsändarens val (`avsandare.Val`).
     `val` är None när avsändaren inte gick att läsa: då sägs det rakt ut, och
     inget påstås om vad som stoppar."""
@@ -520,11 +569,8 @@ def _mejlkrav(mejlval: object, val: Any, galler: Any) -> list[dict[str, Any]]:
         )))
         return ut
     if val.hinder == "saknas" or not val.fran_adress:
-        ut.append(_krav("avsandare", uppfyllt=False, galler=galler(ALLA, False), lage=(
-            f"Avsändare saknas. Ni har valt {sv}, men den är inte klar än, och Snajp-adresser går inte att "
-            "använda just nu. Inget utskick går förrän en avsändare finns.",
-            f"No sender. You chose {en}, but it is not ready yet, and Snajp addresses cannot be used right now. "
-            "No email goes out until there is a sender.",
+        ut.append(_krav("avsandare", uppfyllt=False, galler=galler(ALLA, False), lage=_saknad_avsandare(
+            sv, en, stum if valt == "inkorg" else None,
         )))
         ut.append(_krav("svarsvag", uppfyllt=False, stoppar=None, galler=False, lage=(
             "Vart svaren går bestäms när avsändaren finns.", "Where replies go is set once there is a sender.",

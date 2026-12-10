@@ -25,8 +25,9 @@ from tests.leads.test_svar import _tradd_med_skickat as _svarstrad
 STHLM = ZoneInfo("Europe/Stockholm")
 #: Måndag 7 december 2026 kl 10.15 svensk tid.
 MOTTAGET = datetime(2026, 12, 7, 10, 15, tzinfo=STHLM)
-#: När utskicket går, samma dag kl 11.
-UTSKICK = MOTTAGET + timedelta(minutes=45)
+#: När utskicket går, samma dag kl 11.30: efter sändvägens 60 minuters
+#: minsta väntan sedan prospektets svar (`timing_gate.MIN_REPLY_DELAY`).
+UTSKICK = MOTTAGET + timedelta(minutes=75)
 
 
 @pytest.fixture
@@ -54,7 +55,28 @@ async def _svar(storage, thread_id, body, steg, *, mottaget=MOTTAGET):
             storage, TENANT, thread_id=thread_id, body=body, tenant_name="Snajp",
             context_pack="## Kontextpaket\nSnajp säljer AI-support till e-handlare.", mottaget=mottaget,
         )
+    bakdatera_svaret(storage, thread_id, mottaget)
     return resultat, notis
+
+
+def bakdatera_svaret(storage: MemoryStorage, thread_id: str, mottaget: datetime) -> None:
+    """Svaret kom in `mottaget`, inte när testet kördes.
+
+    Minneslagret stämplar ett inkommet svar med väggklockan (`app.klocka`),
+    men testerna skickar på ett fast datum (`UTSKICK`). Så länge väggklockan
+    stod före 7 december 2026 låg svaret långt före utskicket. Från den
+    morgonen låg det efter, sändvägens 60-minutersspärr
+    (`timing_gate.check_thread_reply_gate`) köade om varje svar, och fyra
+    testfiler blev röda utan att koden ändrats. Här får svaret den tid testet
+    säger att det kom."""
+    tid = mottaget.astimezone(timezone.utc).isoformat()
+    inkomna = [
+        m for m in storage.outreach_messages.get(TENANT, [])
+        if m["thread_id"] == thread_id and m["direction"] == "inbound"
+    ]
+    if inkomna:
+        inkomna[-1]["sent_at"] = tid
+        storage.outreach_threads[TENANT][thread_id]["last_inbound_at"] = tid
 
 
 def _seed_tenant(storage: MemoryStorage) -> None:

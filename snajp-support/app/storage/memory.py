@@ -235,6 +235,8 @@ class MemoryStorage:
         # Medlemmarna i kundens arbetsyta (profiles i Postgres), per kund: användarnas id.
         self.medlemmar: dict[str, set[str]] = {}
         self.notis_utskick: list[dict[str, Any]] = []
+        # Signaturens bilder och filer (migration 210).
+        self.signaturfiler: list[dict[str, Any]] = []
         self.customers: dict[str, dict[str, Any]] = {}
         # (tenant_id, typ, värde) → customer_id: samma e-post kan finnas hos flera tenants.
         self.identifiers: dict[tuple[str, str, str], str] = {}
@@ -757,6 +759,28 @@ class MemoryStorage:
 
     async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
         return [copy.deepcopy(r) for r in self.notismottagare.get(tenant_id, []) if r.get("email")]
+
+    async def spara_signaturfil(
+        self, tenant_id: str, *, filnamn: str, mime: str, data: bytes
+    ) -> dict[str, Any]:
+        if not 1 <= len(filnamn) <= 200 or not 3 <= len(mime) <= 100 or not 1 <= len(data) <= 5242880:
+            raise ValueError("signaturfiler-checken (210)")
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "filnamn": filnamn, "mime": mime,
+            "storlek": len(data), "data": bytes(data), "created_at": datetime.now(timezone.utc),
+        }
+        self.signaturfiler.append(rad)
+        return {k: rad[k] for k in ("id", "filnamn", "mime", "storlek")}
+
+    async def hamta_signaturfil(self, fil_id: str) -> dict[str, Any] | None:
+        for rad in self.signaturfiler:
+            if rad["id"] == str(fil_id):
+                return {"mime": rad["mime"], "filnamn": rad["filnamn"], "data": rad["data"]}
+        return None
+
+    async def rakna_signaturfiler(self, tenant_id: str) -> tuple[int, int]:
+        rader = [r for r in self.signaturfiler if r["tenant_id"] == tenant_id]
+        return len(rader), sum(r["storlek"] for r in rader)
 
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
@@ -5458,6 +5482,40 @@ class MemoryStorage:
         # Nyaste utkastet först, som Postgres (Sebbe 2026-10-29).
         svar.sort(key=lambda r: r.pop("_utkast_at"), reverse=True)
         return svar[:limit]
+
+    async def osanda_utkast(self, tenant_id: str) -> list[dict[str, Any]]:
+        trader = self.outreach_threads.get(tenant_id, {})
+        prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
+        sett: set[str] = set()
+        svar: list[dict[str, Any]] = []
+        for item in self.send_queue.get(tenant_id, []):
+            if item["status"] not in ("awaiting_review", "queued"):
+                continue
+            m = await self.get_pending_outreach_message(tenant_id, item["thread_id"])
+            if not m or m["id"] in sett:
+                continue
+            sett.add(m["id"])
+            trad = trader.get(item["thread_id"]) or {}
+            skickade = sum(
+                1
+                for x in self.outreach_messages.get(tenant_id, [])
+                if x.get("thread_id") == item["thread_id"] and x.get("direction") == "outbound" and x.get("sent_at")
+            )
+            svar.append({
+                "message_id": m["id"],
+                "body": m.get("body"),
+                "thread_id": item["thread_id"],
+                "language_state": trad.get("language_state"),
+                "outbound_sent_count": skickade,
+                "ansvarig_anvandare": prospekt.get(trad.get("prospect_id"), {}).get("ansvarig_anvandare"),
+            })
+        return svar
+
+    async def skriv_utkasttexter(self, tenant_id: str, texter: list[tuple[str, str]]) -> None:
+        nya = dict(texter)
+        for message in self.outreach_messages.get(tenant_id, []):
+            if message["id"] in nya and message["sent_at"] is None:
+                message["body"] = nya[message["id"]]
 
     # -- Rate limiting ------------------------------------------------------
     #

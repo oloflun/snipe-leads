@@ -150,6 +150,8 @@ def test_kort_fot_till_funktionsadress():
     )
     assert "personuppgiftsansvarig" not in kort and "hämtad" not in kort
     assert AVSANDARE.orgnr in kort and "Klicka här: https://snajp.se/a/" in kort
+    # Policylänken står med också i den korta foten (Anton 2026-12-10).
+    assert "personuppgifter: https://livrustning.example/integritetspolicy" in kort
     assert len(kort) < len(FOT) / 2
     text = "Hej,\n\nEtt kort och relevant erbjudande.\n\n" + kort
     assert _dom(text, personlig=False).atgard == SKICKA
@@ -281,7 +283,7 @@ def test_varje_vag_som_lagger_pa_foten_lamnar_utkastets_sprak():
 
 def test_engelska_lanken_kanns_igen_av_guarden_foten_och_signaturen():
     """S5: `?l=en` efter koden. Guarden, foten (har_fot, byt_fot) och signaturens
-    fotmönster känner igen länken som förut, och HTML-delen länkar bara orden."""
+    fotmönster känner igen länken som förut, och HTML-delen länkar hela frågan."""
     from app.leads import send_guard, signatur
 
     rad = f"Don't want more emails from us? Click here: {NY_LANK}?l=en"
@@ -291,7 +293,7 @@ def test_engelska_lanken_kanns_igen_av_guarden_foten_och_signaturen():
     assert byt_fot(text, fot=FOT).endswith(FOT) and "?l=en" not in byt_fot(text, fot=FOT)
     assert signatur._SER_UT_SOM_FOT.search(rad)
     html = signatur._fot_html(f"--\n{rad}")
-    assert f'href="{NY_LANK}?l=en"' in html and ">Click here</a>" in html
+    assert f'href="{NY_LANK}?l=en"' in html and ">Don&#x27;t want more emails from us</a>" in html
 
 
 # -- Granskningen 2026-12-06, småsakerna i P3 ----------------------------------
@@ -331,3 +333,19 @@ def test_signaturens_fotmonster_ar_skiftlageskansligt_for_koden_som_guarden():
     assert not signatur._SER_UT_SOM_FOT.search(lank)
     assert not send_guard._OPT_OUT_MONSTER.search(lank)
     assert signatur._SER_UT_SOM_FOT.search("https://firma.se/a/abcdefghijklmnop")
+
+
+def test_jagform_ger_fran_mig_pa_bada_sprak():
+    """Anton 2026-12-10 (Buddy): kundvalet fot_avsandare = "jag" ger "från mig"."""
+    from app.leads.utskicksfot import FOT_JAG, jagform
+
+    lank = avregistreringslank("https://snajp.se", "a" * 16)
+    fot = bygg_fot(foretagsnamn="Buddy AB", orgnr="556679-8848", postadress="", lank=lank,
+                   policy_url="https://buddy.example/policy", personlig=False, jag=True)
+    assert "Vill du inte få fler mejl från mig? Klicka här: https://snajp.se/a/" in fot
+    assert "från oss" not in fot
+    assert "Don't want more emails from me? Click here:" in bygg_fot(
+        foretagsnamn="Buddy AB", orgnr="", postadress="", lank=lank, personlig=False, sprak="en", jag=True)
+    assert jagform({FOT_JAG: "jag"}) and not jagform({}) and not jagform(None) and not jagform({FOT_JAG: "vi"})
+    # Standard är fortfarande "oss".
+    assert "från oss?" in bygg_fot(foretagsnamn="Snajp", orgnr="", postadress="", lank=lank, personlig=False)

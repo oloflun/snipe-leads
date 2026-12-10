@@ -32,6 +32,7 @@ import gdpr_verktyg  # noqa: E402
 #: hemma i ett annat flöde. Nyckel "tabell.kolumn", värde motiveringen.
 UNDANTAG = {
     "workspaces.name": "Arbetsytans (kundbolagets) namn.",
+    "signaturfiler.filnamn": "Namnet på en fil kunden själv laddat upp till sin mejlsignatur (210). Kundens material, inte en registrerads; raden försvinner med kunden (on delete cascade).",
     "profiles.full_name": "Kontoanvändare: kontoflödet (auth.users, scripts/admin_cleanup.py), nämns i NAMNS_MANUELLT.",
     "companies.name": "Bolagsnamn i den gamla leadsmodellen.",
     "campaigns.name": "Kampanjens namn.",
