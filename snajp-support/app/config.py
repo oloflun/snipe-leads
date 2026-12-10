@@ -800,6 +800,12 @@ class Settings(BaseSettings):
     # inget rykte). Lågt de första veckorna. 0 = inga utskick från
     # Snajp-adresser.
     snajp_adress_dagstak: int = 50
+    # SNAJP_EGEN_AVSANDARE: avsändaren för Snajps eget konto (SNAJP_TENANT_ID)
+    # och bara det, t.ex. "Sebastian Bergman <sebastian@snajp.se>". Alla Snajps
+    # utskick går därifrån, via Resend på plattformens verifierade domän, vem
+    # som än skrev eller godkände dem (Anton 2026-12-10). Ingen kund kan få den
+    # (avsandare.plattformens_egen). Tom = Snajps konto väljer som en kund.
+    snajp_egen_avsandare: str = ""
     resend_webhook_secret: str = ""
 
     # Integrationer och kanaler (bd snipe-36u): kundernas API-nycklar, MCP-

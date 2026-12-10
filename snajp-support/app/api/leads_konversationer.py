@@ -259,7 +259,7 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
     handelser = await storage.list_handelser(tenant_id, thread_id=thread_id)
     samtal = await storage.list_lead_samtal(tenant_id, prospect_id=str(prospekt["id"]))
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = for_trad(installningar, prospekt=prospekt, trad=trad_rad)
+    sig = for_trad(installningar, prospekt=prospekt, trad=trad_rad, tenant_id=tenant_id)
     trads_moten = await storage.list_moten(tenant_id, thread_ids=[thread_id])
     mote = next((m for m in trads_moten if m.get("lage") in moten.BOKADE + ("forhandlas", "ombokas", "utan_tid")), None)
     mote = mote or (trads_moten[-1] if trads_moten else None)

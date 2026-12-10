@@ -186,7 +186,9 @@ def reserverade_domaner() -> set[str]:
     (INV-AVS-001)."""
     s = get_settings()
     ut = {d for d in (avsandardoman(), svarsdoman()) if d}
-    for adress in (s.smtp_from, s.smtp_user):
+    # Snajps egen avsändare (`plattformens_egen`) är plattformens också: ingen
+    # kund får skicka från dess domän, inte ens om SMTP_FROM byts.
+    for adress in (s.smtp_from, s.smtp_user, s.snajp_egen_avsandare):
         doman = _doman(_domandel(parseaddr(str(adress or ""))[1]))
         if doman:
             ut.add(doman)
@@ -197,6 +199,26 @@ def ar_reserverad(adress: object) -> bool:
     """Ligger adressen på en domän som aldrig är en kunds egen?"""
     doman = _domandel(adress)
     return bool(doman) and doman in reserverade_domaner()
+
+
+def plattformens_egen(tenant_id: object) -> tuple[str, str | None] | None:
+    """(adress, namn) som Snajps eget konto skickar alla utskick från, eller None.
+
+    Anton 2026-12-10: "Vi själva på Snajp ska kunna skicka mail från vår egen
+    adress, kunder ska inte kunna det." Bara `SNAJP_TENANT_ID` får den, och bara
+    när `SNAJP_EGEN_AVSANDARE` är satt. Undantaget från regeln om plattformens
+    domän (INV-AVS-001) gäller därför Snajp självt och aldrig en kund: kundens
+    id är aldrig plattformens, och kundens egna vägar (domän, inkorg) nekar
+    fortfarande de reserverade domänerna."""
+    from ..config import SNAJP_TENANT_ID
+
+    if str(tenant_id or "") != SNAJP_TENANT_ID:
+        return None
+    namn, adress = parseaddr(str(get_settings().snajp_egen_avsandare or ""))
+    adress = normalisera_adress(adress)
+    if not adress:
+        return None
+    return adress, (" ".join(namn.split()) or None)
 
 
 def _kundens_domaner(domancfg: dict | None) -> set[str]:
@@ -433,6 +455,17 @@ async def valj(
     till; med den får svarsadressen trådens kod när svaren tas emot av Snajp.
     """
     tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
+    egen = plattformens_egen(tenant_id)
+    if egen:
+        # Snajps eget konto: alltid samma adress, vem som än skrev eller
+        # godkände mejlet, och svaren till adressen själv. Mejlet går genom
+        # standardsändaren (Resend på plattformens verifierade domän).
+        adress, namn = egen
+        inkorg = any(str(m.get("address") or "").strip().lower() == adress for m in await aktiva_inkorgar(storage, tenant_id))
+        return Val(
+            fran_adress=adress, fran_namn=namn or _foretagsnamn(tenant) or None, svar_till=adress,
+            slag="egen", svarsvag="egen_doman", svar_syns=inkorg,
+        )
     if not tenant.get("mejlval"):
         return Val(hinder=HINDER_MEJLVAL)
     if avsandare_id is None and trad_id:

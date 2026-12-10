@@ -408,7 +408,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # ut med gamla blocket som rå text och loggan ensam längst ner). Före
     # foten, som alltid är sist.
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = for_trad(installningar, prospekt=prospekt, trad=thread)
+    sig = for_trad(installningar, prospekt=prospekt, trad=thread, tenant_id=tenant_id)
     if sig:
         sprak = "en" if thread.get("language_state") == "en_confirmed" else "sv"
         ny = med_aktuell_signatur(ny, sig, halsning=HALSNING[sprak])
