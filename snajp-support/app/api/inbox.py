@@ -255,6 +255,10 @@ async def list_inbox_mailboxes(request: Request, tenant: dict = Depends(require_
             # och om utskicken går från inkorgens egen adress.
             "inloggning": inkorg_oauth.leverantor_for(m),
             "skickar_fran": bool(inkorg_sandning.sandsatt(m, slug)),
+            # Kan inte skicka men kan loggas in hos Google eller Microsoft: då är
+            # det steget som saknas, och raden erbjuder det (Buddy 2026-12-10).
+            "kan_logga_in": None if inkorg_sandning.sandsatt(m, slug) else inkorg_oauth.inloggning_for_inkorg(m),
+            "syfte": m.get("syfte"),
             # Mejlservern nekade den senaste hämtningen: inkorgen behöver kopplas
             # om. Förut stod den som "Kopplad" bredvid felet (bildfynd B8).
             "behover_kopplas_om": imap_connector.ar_nekad(m.get("last_error")),

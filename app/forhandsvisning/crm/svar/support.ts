@@ -15,7 +15,8 @@
  *   `DELETE /inbox/mailboxes/{id}` → `{ deleted }` eller 404 "Inkorgen finns inte.";
  *   `POST /inbox/sync` → `{ fetched, processed, connected, processing, error }` (api/inbox.py).
  *
- * Lägen i adressen, för bilderna: `?inkorgar=tom` (ingen inkorg), `?inkorgar=fel` (listan går
+ * Lägen i adressen, för bilderna: `?inkorgar=tom` (ingen inkorg), `?inkorgar=app-losenord` (leadsinkorgen
+ * kopplad med app-lösenord, kan inte skicka), `?inkorgar=fel` (listan går
  * inte att läsa), `?regler=fel` (inställningarna går inte att nå), `?hamtning=delvis` (en inkorg
  * går inte att läsa men de andra hämtas, som backenden svarar då: `fetched` från de andra och
  * `error` satt) och `?hamtning=fel` (`/inbox/sync` svarar 502).
@@ -172,7 +173,19 @@ function svaraOnskemal(rest: string, metod: string, kropp: Record<string, unknow
 // Inkorgarna
 // ---------------------------------------------------------------------------
 
-type Inkorg = { id: string; address: string; provider: string; status: string; host: string; last_sync_at: string | null; last_error: string | null; kan_synka: boolean };
+type Inkorg = {
+  id: string;
+  address: string;
+  provider: string;
+  status: string;
+  host: string;
+  last_sync_at: string | null;
+  last_error: string | null;
+  kan_synka: boolean;
+  syfte?: "support" | "leads" | "bada";
+  skickar_fran?: boolean;
+  kan_logga_in?: "google" | "microsoft" | null;
+};
 
 const INKORGAR: Inkorg[] = [
   {
@@ -277,7 +290,11 @@ function svaraInkorgar(v: string, metod: string, url: URL, kropp: Record<string,
   if (v === "/inbox/mailboxes" && metod === "GET") {
     if (lage("inkorgar") === "fel") return vanta(() => json({ detail: "Inkorgarna gick inte att läsa just nu. Ladda om sidan om en stund." }, 503));
     // Som backenden: en nekad inloggning betyder att inkorgen behöver kopplas om. Exemplets fel är alltid en sådan.
-    const rader = (lage("inkorgar") === "tom" ? [] : INKORGAR).map((m) => ({ ...m, behover_kopplas_om: m.last_error != null }));
+    // `?inkorgar=app-losenord`: leadsinkorgen är kopplad med app-lösenord och kan inte skicka (Buddy i main
+    // 2026-12-10). Raden säger det och erbjuder inloggningen hos Google, som ersätter lösenordet.
+    const appLosenord: Inkorg[] = [{ ...INKORGAR[0], address: "salj@exempelbolaget.test", syfte: "leads", skickar_fran: false, kan_logga_in: "google" }];
+    const kalla = lage("inkorgar") === "tom" ? [] : lage("inkorgar") === "app-losenord" ? appLosenord : INKORGAR;
+    const rader = kalla.map((m) => ({ ...m, behover_kopplas_om: m.last_error != null }));
     return vanta(() => json({ mailboxes: rader, kan_synka: rader.some((m) => m.kan_synka) }));
   }
   if (v === "/inbox/mailboxes" && metod === "POST") return vanta(() => koppla(kropp), 1400);

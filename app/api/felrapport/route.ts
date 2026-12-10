@@ -35,17 +35,21 @@ export async function POST(request: Request): Promise<Response> {
 
     const text = await request.text();
     if (text.length > MAXLANGD) return KLART();
-    const ra = JSON.parse(text) as { kod?: unknown; vag?: unknown; metod?: unknown; referens?: unknown; feltyp?: unknown };
+    const ra = JSON.parse(text) as { kod?: unknown; vag?: unknown; metod?: unknown; referens?: unknown; feltyp?: unknown; felnamn?: unknown };
     const kropp = rapportkropp({
       kod: typeof ra.kod === "number" ? ra.kod : null,
       vag: typeof ra.vag === "string" ? ra.vag : "",
       metod: typeof ra.metod === "string" ? ra.metod : null,
       referens: typeof ra.referens === "string" ? ra.referens : null,
-      feltyp: ra.feltyp === "felgrans" ? "felgrans" : "fetch"
+      feltyp: ra.feltyp === "felgrans" ? "felgrans" : "fetch",
+      felnamn: typeof ra.felnamn === "string" ? ra.felnamn : null
     });
     if (!kropp) return KLART();
 
-    await skickaTillBackenden({ ...kropp, kalla: "webb", ...kundfalt(context.workspace.slug) });
+    // Backenden har ett fält för sorten: felgränsens felklass står där, "felgrans: TypeError".
+    const { felnamn, ...rest } = kropp;
+    const feltyp = felnamn ? `${rest.feltyp}: ${felnamn}` : rest.feltyp;
+    await skickaTillBackenden({ ...rest, feltyp, kalla: "webb", ...kundfalt(context.workspace.slug) });
   } catch {
     // En rapport som inte går att läsa eller skicka är inget användaren ska märka.
   }

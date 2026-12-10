@@ -49,10 +49,11 @@ export function Felfangare() {
 
 /**
  * Felgränsernas rapport: felet som fick vyn att falla skickas till Snajp en
- * gång. Sökvägen och Nexts opaka `digest` följer med, aldrig felmeddelandet.
+ * gång. Sökvägen, Nexts opaka `digest` och felklassen (`error.name`) följer med,
+ * aldrig felmeddelandet.
  */
 export function useRapporteratFel(error: Error & { digest?: string }, pa = true) {
   useEffect(() => {
-    if (pa) rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans" });
+    if (pa) rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name });
   }, [error, pa]);
 }

@@ -335,6 +335,20 @@ def hemlighet_for(mailbox: dict) -> dict[str, str]:
         return {}
 
 
+def inloggning_for_inkorg(mailbox: dict) -> str | None:
+    """Leverantören en inkorg med app-lösenord kan loggas in hos i stället
+    (`google` för Gmail, `microsoft` för Outlook), eller None. Inloggningen på
+    samma adress ersätter app-lösenordet (`upsert_mailbox`), och sedan går
+    utskicken från adressen. Buddy 2026-12-10: inkorgen var kopplad med
+    app-lösenord, kunde bara ta emot svaren, och inget sa vilket steg som saknades."""
+    if leverantor_for(mailbox):
+        return None
+    vard = str(mailbox.get("imap_host") or "").strip().lower()
+    lev = next((l for l, p in PROVIDER.items() if p == mailbox.get("provider")), None)
+    lev = lev or next((l for l, v in IMAP_VARD.items() if v == vard), None)
+    return lev if lev and lev in tillgangliga() else None
+
+
 def leverantor_for(mailbox: dict) -> str | None:
     """`google` eller `microsoft` för en inkorg kopplad med inloggningen."""
     lev = hemlighet_for(mailbox).get("oauth")

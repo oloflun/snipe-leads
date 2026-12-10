@@ -39,7 +39,7 @@ export default function GlobalError({
   const [sprak, setSprak] = useState<"sv" | "en">("sv");
   useEffect(() => {
     if (!navigator.language?.toLowerCase().startsWith("sv")) setSprak("en");
-    rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans" });
+    rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name });
   }, [error]);
   return (
     <html lang={sprak}>

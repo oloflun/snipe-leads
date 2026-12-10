@@ -29,6 +29,18 @@ test("rapportens kropp bär bara felets yttre form", () => {
   assert.deepEqual(rapportkropp({ kod: 200, vag: "/dashboard/oversikt", metod: "TRACE", feltyp: "fetch" }), { vag: "/dashboard/oversikt", feltyp: "fetch" });
 });
 
+test("felgränsens felklass följer med, men aldrig text som inte är ett klassnamn", () => {
+  assert.deepEqual(rapportkropp({ kod: null, vag: "/admin", feltyp: "felgrans", felnamn: "ChunkLoadError" }), {
+    vag: "/admin",
+    feltyp: "felgrans",
+    felnamn: "ChunkLoadError"
+  });
+  for (const felnamn of ["Error", "anna@example.com", "Type Error", "x".repeat(41), "", null])
+    assert.equal(rapportkropp({ kod: null, vag: "/admin", feltyp: "felgrans", felnamn })?.felnamn, undefined, String(felnamn));
+  // Ett fetch-fel bär sin kod; klassen hör bara till felgränsen.
+  assert.equal(rapportkropp({ kod: 500, vag: "/api/x", feltyp: "fetch", felnamn: "TypeError" })?.felnamn, undefined);
+});
+
 test("rapportvägens egna fel rapporteras aldrig", () => {
   assert.equal(rapportkropp({ kod: 500, vag: "/api/felrapport", metod: "POST", feltyp: "fetch" }), null);
   assert.equal(rapportkropp({ kod: 500, vag: "https://snajp.se/api/felrapport?x=1", feltyp: "fetch" }), null);

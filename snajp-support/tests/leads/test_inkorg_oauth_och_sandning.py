@@ -412,3 +412,58 @@ async def test_buddy_kopplar_gmail_och_utskicket_gar_fran_gmail_hela_vagen(monke
     (anrop,) = leverantor.sant(inkorg_sandning.GMAIL_SKICKA)
     mejl = message_from_bytes(base64.urlsafe_b64decode(json.loads(anrop.content)["raw"]))
     assert GMAIL in mejl["From"] and mejl["To"] == "info@example.se"
+
+
+async def test_buddy_i_main_app_losenord_sager_vilket_steg_som_saknas(monkeypatch):
+    """Buddy 2026-12-10, main: Gmail kopplad med app-lösenord, SMTP spärrat hos
+    Railway och inga Snajp-adresser. Inkorgen tar emot svaren men kan inte
+    skicka. Beskedet ska säga att det är Google-inloggningen som saknas, och
+    inkorgsraden ska erbjuda den. Inloggningen på samma adress ersätter
+    sedan app-lösenordet, och mejlen går från adressen."""
+    from app.leads import beredskap
+
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", "")
+    get_settings.cache_clear()
+    storage, post = await _buddy_med_gmail()
+    rad = (await storage.list_mailboxes(TENANT))[0]
+    rad.update({"provider": "gmail", "imap_host": "imap.gmail.com",
+                "secret_enc": hemligheter.kryptera({"losenord": "abcdefghijklmnop"})})
+
+    val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
+    assert val.hinder == avsandare.HINDER_SAKNAS
+    svar = await beredskap.utskicksberedskap(storage, TENANT)
+    avs = next(k for k in svar["krav"] if k["nyckel"] == "avsandare")
+    assert avs["uppfyllt"] is False
+    assert GMAIL in avs["lage"]["sv"] and "Logga in med Google" in avs["lage"]["sv"]
+    assert "Sign in with Google" in avs["lage"]["en"]
+
+    async with AsyncClient(transport=ASGITransport(app=_app(storage)), base_url="http://t") as klient:
+        lista = (await klient.get("/api/inbox/mailboxes")).json()["mailboxes"]
+    assert lista[0]["skickar_fran"] is False and lista[0]["kan_logga_in"] == "google"
+    assert lista[0]["syfte"] == "leads"
+
+    # Efter inloggningen: samma rad, nu med Google-nyckeln, och mejlen går från adressen.
+    await storage.upsert_mailbox(
+        TENANT, provider="gmail", address=GMAIL, syfte="leads",
+        secret_enc=hemligheter.kryptera({"oauth": "google", "fornyelse": "f"}),
+    )
+    assert len(await storage.list_mailboxes(TENANT)) == 1
+    val = await avsandare.valj(storage, TENANT, trad_id=post["thread_id"])
+    assert val.hinder is None and val.fran_adress == GMAIL
+    async with AsyncClient(transport=ASGITransport(app=_app(storage)), base_url="http://t") as klient:
+        lista = (await klient.get("/api/inbox/mailboxes")).json()["mailboxes"]
+    assert lista[0]["skickar_fran"] is True and lista[0]["kan_logga_in"] is None
+
+
+async def test_utan_google_klienten_sager_beskedet_inte_logga_in(monkeypatch):
+    from app.leads import beredskap
+
+    monkeypatch.setenv("SNAJP_AVSANDARDOMAN", "")
+    monkeypatch.setenv("INKORG_GOOGLE_KLIENT_ID", "")
+    get_settings.cache_clear()
+    storage, _ = await _buddy_med_gmail()
+    rad = (await storage.list_mailboxes(TENANT))[0]
+    rad["secret_enc"] = hemligheter.kryptera({"losenord": "abcdefghijklmnop"})
+    svar = await beredskap.utskicksberedskap(storage, TENANT)
+    avs = next(k for k in svar["krav"] if k["nyckel"] == "avsandare")
+    assert "Logga in med" not in avs["lage"]["sv"] and "kan inte skicka" in avs["lage"]["sv"]
