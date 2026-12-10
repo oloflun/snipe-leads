@@ -1932,6 +1932,15 @@ async def put_leads_config(
     saved = await storage.set_agent_settings(
         tenant["tenant_id"], agent_type="leads", settings=merged
     )
+    if payload.signatur is not None:
+        # Den nya signaturen i alla osända utkast, också de köade (Anton
+        # 2026-12-10). Ett fel fäller inte sparningen: sändvägen byter igen.
+        from ..leads.signatur import byt_i_utkast
+
+        try:
+            await byt_i_utkast(storage, tenant["tenant_id"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Signaturen kunde inte bytas i utkasten för %s.", tenant["tenant_id"])
     # Produkterna är rader sedan migration 195 (planen P6): listan här är den
     # gamla skrivvägen, och tabellen följer den. Segmenten och offentlig sektor
     # hamnar på den första produkten när kunden har produkter.

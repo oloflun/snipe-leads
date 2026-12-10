@@ -33,6 +33,10 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "markera_autosvar": "Svarshanteringen märker ett inkommet autosvar; ingen begäran.",
     "boka_uppfoljning": "Uppföljningssvepet bokar sin plats i liggaren; ingen rad lämnar.",
     "autopilot_idag": "Autopiloten räknar dagens körningar för kunden.",
+    "osanda_utkast": (
+        "Signaturbytet (signatur.byt_i_utkast) gäller alla kundens osända utkast, vem som än sparade "
+        "signaturen (Anton 2026-12-10); bara text, ingen rad lämnar till användaren."
+    ),
     "boka_iris_korning": "Dagstaket bokar körningen mot kundens tak, som gäller alla användare.",
     "summa_iris_bestallt": "Dagstaket räknar kundens beställda leads; taket gäller alla användare.",
     "list_andra_korningars_bolag": "Dubblettskyddet: en körning får aldrig ta ett bolag en annan körning har, vems den än är.",
@@ -106,6 +110,10 @@ OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     "satt_prospekt_produkt": "Iris sätter produkten på ett lead den nyss skapat i körningen; ingen begärans id.",
     "update_send_queue_status": "Köpostens id prövas i vägen (/queue/{item_id}) eller hämtas med get_send_queue_item, som filtrerar.",
     "update_outreach_message_text": "Meddelandet hämtas genom tråden, vars id prövats i vägen.",
+    "skriv_utkasttexter": (
+        "Signaturbytet skriver den aktuella signaturen i alla kundens osända utkast (osanda_utkast); "
+        "signaturen är kundens, inte en användares urval."
+    ),
     "reschedule_pending_sends": "Tråden hämtas ur en köpost som get_send_queue_item (filtrerad) gett.",
     "cancel_pending_sends": "Tråden kommer ur en filtrerad läsning eller ur motorn (svar, möten, uppföljning).",
     "aterstall_utkast": "/konversationer/{thread_id}/utkast/...: trådens id prövas i vägen.",

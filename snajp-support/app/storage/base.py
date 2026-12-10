@@ -2916,6 +2916,19 @@ class Storage(Protocol):
         nyaste utkastet först (Sebbe 2026-10-29), så att gränsen klipper de äldsta."""
         ...
 
+    async def osanda_utkast(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Varje osänt utkast som väntar på granskning eller ligger i kön
+        (`awaiting_review`, `queued`): `message_id`, `body`, `thread_id`,
+        `language_state`, `outbound_sent_count` och leadets
+        `ansvarig_anvandare`. Signaturbytet läser det (signatur.byt_i_utkast,
+        Anton 2026-12-10)."""
+        ...
+
+    async def skriv_utkasttexter(self, tenant_id: str, texter: list[tuple[str, str]]) -> None:
+        """Skriver om brödtexten i flera EJ skickade utkast, `(message_id, body)`,
+        i ett svep. Ett skickat meddelande rörs aldrig."""
+        ...
+
     # -- Admin: cross-tenant-läsning (Fas 6, kräver master-nyckel) ----------
     #
     # Ingen tenant_id-parameter är inte en glömd scoping — det ÄR poängen.

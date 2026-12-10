@@ -153,6 +153,17 @@ def _lagrad(body: SignaturBody, tidigare: Any) -> dict[str, Any]:
     return varde
 
 
+async def _byt_i_utkast(storage: Any, tenant_id: str) -> int:
+    """Den nya signaturen i alla osända utkast, granskade och köade (Anton
+    2026-12-10). Ett fel här fäller aldrig sparningen: sändvägen byter
+    signaturen igen i sändögonblicket."""
+    try:
+        return await signatur_modul.byt_i_utkast(storage, tenant_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Signaturen kunde inte bytas i utkasten för %s.", tenant_id)
+        return 0
+
+
 @router.put("/api/leads/signaturer/standard")
 async def spara_standard(request: Request, body: SignaturBody, tenant: dict = Depends(require_tenant)) -> dict:
     _, far_andra = _rattigheter()
@@ -165,7 +176,7 @@ async def spara_standard(request: Request, body: SignaturBody, tenant: dict = De
     installningar = await storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")
     varde = _lagrad(body, installningar.get("signatur"))
     await storage.satt_agent_installning(tenant["tenant_id"], agent_type="leads", nyckel="signatur", varde=varde)
-    return _vy(varde)
+    return {**_vy(varde), "utkast_uppdaterade": await _byt_i_utkast(storage, tenant["tenant_id"])}
 
 
 @router.put("/api/leads/signaturer/anvandare/{anvandare_id}")
@@ -186,7 +197,7 @@ async def spara_egen(
     varde = _lagrad(body, egna.get(uid))
     egna[uid] = varde
     await storage.satt_agent_installning(tenant["tenant_id"], agent_type="leads", nyckel="signaturer", varde=egna)
-    return _vy(varde)
+    return {**_vy(varde), "utkast_uppdaterade": await _byt_i_utkast(storage, tenant["tenant_id"])}
 
 
 @router.post("/api/leads/signaturer/filer")

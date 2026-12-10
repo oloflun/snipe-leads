@@ -7350,6 +7350,44 @@ class PostgresStorage:
             )
         return [_row(r) for r in records]
 
+    async def osanda_utkast(self, tenant_id: str) -> list[dict[str, Any]]:
+        async with self._scoped(tenant_id) as conn:
+            records = await conn.fetch(
+                """
+                select distinct on (m.id)
+                       m.id as message_id, m.body, m.thread_id,
+                       t.language_state, p.ansvarig_anvandare,
+                       (select count(*) from outreach_messages x
+                         where x.thread_id = t.id and x.direction = 'outbound'
+                           and x.sent_at is not null) as outbound_sent_count
+                from send_queue q
+                join outreach_threads t on t.id = q.thread_id
+                left join prospects p on p.id = t.prospect_id
+                join lateral (
+                  -- Samma val som get_pending_outreach_message: texten som skickas.
+                  select om.id, om.body, om.thread_id from outreach_messages om
+                  where om.thread_id = q.thread_id and om.direction = 'outbound'
+                    and om.sent_at is null and om.kasserad_at is null
+                  order by om.created_at desc, om.id desc limit 1
+                ) m on true
+                where q.tenant_id = $1 and q.status in ('awaiting_review', 'queued')
+                """,
+                tenant_id,
+            )
+        return [_row(r) for r in records]
+
+    async def skriv_utkasttexter(self, tenant_id: str, texter: list[tuple[str, str]]) -> None:
+        if not texter:
+            return
+        async with self._scoped(tenant_id) as conn:
+            await conn.executemany(
+                """
+                update outreach_messages set body = $3
+                 where tenant_id = $1 and id = $2 and sent_at is null
+                """,
+                [(tenant_id, mid, body) for mid, body in texter],
+            )
+
     # -- Rate limiting ------------------------------------------------------
 
     async def count_rate_events(

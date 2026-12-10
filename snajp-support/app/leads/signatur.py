@@ -414,7 +414,45 @@ def med_aktuell_signatur(body: str, sig: dict[str, str] | None, *, halsning: str
         return body or ""
     brodtext, svans = dela_utkast(body or "", sig)
     ny = sla_ihop(brodtext, svans, sig, halsning=halsning)
-    return med_signatur_fore_fot(ny, sig, halsning=halsning)
+    ny = med_signatur_fore_fot(ny, sig, halsning=halsning)
+    # En tom rad mellan signaturen och foten: bytet lämnade "--" direkt under
+    # sista signaturraden, och textklienter visade dem som ett block.
+    i = ny.find(_FOTSTART)
+    if i > 0 and not ny[:i].endswith("\n"):
+        ny = f"{ny[:i]}\n{ny[i:]}"
+    return ny
+
+
+async def byt_i_utkast(storage: Any, tenant_id: str) -> int:
+    """Den aktuella signaturen i varje osänt utkast hos kunden, granskade och
+    köade (schemalagda) lika: Anton 2026-12-10, "om Henrik uppdaterar
+    signaturen innan utkasten gått iväg, även om de är schemalagda, måste den
+    bytas ut i alla. Det gäller alla kunder, även oss."
+
+    Samma val som sändvägen (`for_trad`: ansvarig användares egen, annars
+    företagets; Snajps konto alltid företagets) och samma byte
+    (`med_aktuell_signatur`), så att det granskaren ser nu är det som skickas.
+    Sändvägen gör bytet igen i sändögonblicket (scheduler._fot_vid_godkannande),
+    så ett utkast som skrivs under svepet får också rätt signatur. Returnerar
+    hur många utkast som ändrades."""
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    andrade: list[tuple[str, str]] = []
+    for utkast in await storage.osanda_utkast(tenant_id):
+        sig = for_trad(
+            installningar,
+            prospekt={"ansvarig_anvandare": utkast.get("ansvarig_anvandare")},
+            trad={"outbound_sent_count": utkast.get("outbound_sent_count")},
+            tenant_id=tenant_id,
+        )
+        if not sig:
+            continue
+        sprak = "en" if utkast.get("language_state") == "en_confirmed" else "sv"
+        fore = utkast.get("body") or ""
+        ny = med_aktuell_signatur(fore, sig, halsning=HALSNING[sprak])
+        if ny != fore:
+            andrade.append((str(utkast["message_id"]), ny))
+    await storage.skriv_utkasttexter(tenant_id, andrade)
+    return len(andrade)
 
 
 def med_signatur_fore_fot(body: str, sig: dict[str, str], *, halsning: str | None = None) -> str:

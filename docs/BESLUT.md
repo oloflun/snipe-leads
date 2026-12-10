@@ -7,6 +7,23 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — En ändrad signatur byts i alla osända utkast, också de schemalagda (Anton)
+
+**Beslutet:** när en kund sparar sin signatur (företagets eller en användares) byts den i varje
+osänt utkast, både de som väntar på granskning och de som ligger i kön med en tid. Det gäller alla
+kunder, Snajp inräknat. Svaret på sparningen säger hur många utkast som ändrades.
+
+**Resonemanget (Anton):** "Om Henrik uppdaterar signaturen innan utkasten gått iväg, även om de är
+schemalagda, måste den bytas ut i alla. Det gäller alla kunder, även oss, och våra ändringar ska
+appliceras på våra alla utkast automatiskt också." Sändvägen bytte redan signaturen i
+sändögonblicket, men utkasten i granskningen visade den gamla fram till dess.
+
+**I koden:** `signatur.byt_i_utkast` (samma val som sändvägen, `for_trad`, och samma byte,
+`med_aktuell_signatur`), lagringens `osanda_utkast` och `skriv_utkasttexter` (i omfångsregistret:
+signaturen är kundens). Anropas från `PUT /api/leads/signaturer/standard`,
+`PUT /api/leads/signaturer/anvandare/{id}` och `PUT /api/leads/config` med signatur. Bytet lämnar
+nu en tom rad före foten.
+
 ## 2026-12-10 — Avregistreringsraden är hela länken, "från mig" som kundval, org.nr ingen länk (Anton, Buddys önskan)
 
 **Beslutet:** i mejlets HTML-del är hela frågan länken, "Vill du inte få fler mejl från oss",

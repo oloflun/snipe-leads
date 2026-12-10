@@ -5483,6 +5483,40 @@ class MemoryStorage:
         svar.sort(key=lambda r: r.pop("_utkast_at"), reverse=True)
         return svar[:limit]
 
+    async def osanda_utkast(self, tenant_id: str) -> list[dict[str, Any]]:
+        trader = self.outreach_threads.get(tenant_id, {})
+        prospekt = {p["id"]: p for p in self.prospects.get(tenant_id, [])}
+        sett: set[str] = set()
+        svar: list[dict[str, Any]] = []
+        for item in self.send_queue.get(tenant_id, []):
+            if item["status"] not in ("awaiting_review", "queued"):
+                continue
+            m = await self.get_pending_outreach_message(tenant_id, item["thread_id"])
+            if not m or m["id"] in sett:
+                continue
+            sett.add(m["id"])
+            trad = trader.get(item["thread_id"]) or {}
+            skickade = sum(
+                1
+                for x in self.outreach_messages.get(tenant_id, [])
+                if x.get("thread_id") == item["thread_id"] and x.get("direction") == "outbound" and x.get("sent_at")
+            )
+            svar.append({
+                "message_id": m["id"],
+                "body": m.get("body"),
+                "thread_id": item["thread_id"],
+                "language_state": trad.get("language_state"),
+                "outbound_sent_count": skickade,
+                "ansvarig_anvandare": prospekt.get(trad.get("prospect_id"), {}).get("ansvarig_anvandare"),
+            })
+        return svar
+
+    async def skriv_utkasttexter(self, tenant_id: str, texter: list[tuple[str, str]]) -> None:
+        nya = dict(texter)
+        for message in self.outreach_messages.get(tenant_id, []):
+            if message["id"] in nya and message["sent_at"] is None:
+                message["body"] = nya[message["id"]]
+
     # -- Rate limiting ------------------------------------------------------
     #
     # Speglar Postgres-beteendet, inklusive att räknaren INTE är tenant-skopad.
