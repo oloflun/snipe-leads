@@ -280,7 +280,13 @@ async def _queue_outreach_draft_impl(
     agent_settings = await outreach.storage.get_agent_settings(
         outreach.tenant_id, agent_type="leads"
     )
-    signatur = normalisera_signatur(agent_settings.get("signatur"))
+    # Den ansvarigas egen signatur före arbetsytans, och signaturens val av
+    # nya utskick eller uppföljningar (Inställningar › Mejl › Signatur).
+    from ..leads.signatur import for_trad as signatur_for_trad
+
+    signatur = signatur_for_trad(
+        agent_settings, prospekt=prospekt, uppfoljning=int(outreach.sequence_index or 0) > 0
+    )
     if signatur:
         finalized_body = med_signatur(finalized_body, signatur, halsning=HALSNING[sprak])
 

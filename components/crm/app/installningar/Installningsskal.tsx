@@ -60,9 +60,14 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
     const alla = menyGrupper({ products, addons, isPlatformAdmin, vy, testkund, roll });
     // Den publika demon (/demo) visar bara det som går att öppna där: en sektion som ännu bara finns i
     // arbetsytan leder till den riktiga appen, och i demon hade posten stått som en död knapp.
-    if (!arPublikDemo(bas)) return alla;
-    return alla.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
-  }, [products, addons, isPlatformAdmin, vy, testkund, bas]);
+    // En underflik (Mejl › Signatur) står bara när föräldern eller fliken själv är öppen, som i Gmail.
+    const oppnaFamiljen = (s: Installningssektion) => !s.forelder || aktiv === s.forelder || aktiv === s.nyckel;
+    const synliga = alla.map((g) => ({ ...g, sektioner: g.sektioner.filter(oppnaFamiljen) }));
+    if (!arPublikDemo(bas)) return synliga;
+    return synliga.map((g) => ({ ...g, sektioner: g.sektioner.filter((s) => s.byggd) })).filter((g) => g.sektioner.length > 0);
+  }, [products, addons, isPlatformAdmin, vy, testkund, bas, roll, aktiv]);
+  // Telefonens val visar alla flikar, också underflikarna, så att Signatur går att välja direkt.
+  const allaGrupper = useMemo(() => menyGrupper({ products, addons, isPlatformAdmin, vy, testkund, roll }), [products, addons, isPlatformAdmin, vy, testkund, roll]);
   const iArbetsytan = text({ sv: "öppnas i arbetsytan", en: "opens in the workspace" });
   const kommerSnart = text({ sv: "Kommer snart", en: "Coming soon" });
   const sektion = INSTALLNINGSSEKTIONER.find((s) => s.nyckel === aktiv) ?? null;
@@ -109,6 +114,20 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
                     startContent={<Icon icon={s.ikon} size="sm" color="secondary" />}
                     endContent={<span className="crm-navsnart">{kommerSnart}</span>}
                   />
+                ) : s.byggd && s.forelder ? (
+                  // Underflik: indragen under föräldern med en tunn linje, som Gmails inställningar.
+                  <ListItem
+                    key={s.nyckel}
+                    label={text(s.namn)}
+                    href={menyvag(bas, s) ?? undefined}
+                    startContent={
+                      <span className="crm-underflik flex items-center gap-2">
+                        <span aria-hidden className="crm-underflik-linje" />
+                        <Icon icon={s.ikon} size="sm" color={s.nyckel === aktiv ? "primary" : "secondary"} />
+                      </span>
+                    }
+                    isSelected={s.nyckel === aktiv}
+                  />
                 ) : s.byggd ? (
                   <ListItem
                     key={s.nyckel}
@@ -149,13 +168,18 @@ export function Installningsskal({ bas, aktiv: angiven, children }: Readonly<{ b
               size="md"
               value={aktiv}
               onChange={(v) => v && byt(String(v))}
-              options={grupper.map((g) => ({
+              options={(arPublikDemo(bas) ? grupper : allaGrupper).map((g) => ({
                 type: "section" as const,
                 title: text(g.namn),
-                options: g.sektioner.map((s) => ({
-                  value: s.nyckel,
-                  label: s.kommerSnart ? `${text(s.namn)} (${kommerSnart})` : s.byggd ? text(s.namn) : `${text(s.namn)} (${iArbetsytan})`
-                }))
+                options: g.sektioner.map((s) => {
+                  // Underfliken står efter föräldern: "Mejl › Signatur".
+                  const foralder = s.forelder ? INSTALLNINGSSEKTIONER.find((f) => f.nyckel === s.forelder) : undefined;
+                  const namn = foralder ? `${text(foralder.namn)} › ${text(s.namn)}` : text(s.namn);
+                  return {
+                    value: s.nyckel,
+                    label: s.kommerSnart ? `${namn} (${kommerSnart})` : s.byggd ? namn : `${namn} (${iArbetsytan})`
+                  };
+                })
               }))}
             />
           </div>

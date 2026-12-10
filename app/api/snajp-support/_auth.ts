@@ -22,7 +22,7 @@ export const IDENTITET_HUVUD = "X-Snajp-Identitet";
  * backendrutt som når en sändning matchar.
  */
 export const UTSKICK_VAGAR =
-  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
+  /^\/api\/(leads\/(queue\/[^/?]+\/(approve|skicka-nu)|queue\/schemalagg|provmejl|signaturer\/prov|korningar\/[^/?]+\/utkast\/skicka(-jobb)?|konversationer\/[^/?]+\/utkast\/skicka|kampanjer\/[^/?]+\/skicka(-jobb)?|listor\/[^/?]+\/items\/[^/?]+\/koa)|drafts\/[^/?]+\/approve|chattar\/[^/?]+\/(svar|aterlamna)|(kanaler|integrationer)\/[^/?]+\/prova)(\?|$)/;
 
 /**
  * Läsningar som annars skriver (granskningen av P6): GET /api/leads/produkter

@@ -322,6 +322,11 @@ export type Sektionsdata = {
    * serveråtgärden prövar testkunden igen (lib/actions/testlage.ts).
    */
   barTestkund?: boolean;
+  /**
+   * Underflik till en annan sektion (`mejl/signatur` under `mejl`, Sebbe 2026-12-10). Står i
+   * menyn indragen direkt under föräldern, och bara när föräldern eller fliken själv är öppen.
+   */
+  forelder?: string;
   /** Falskt tills steget som bygger sektionen slår på den. En sektion som inte är byggd nås inte. */
   byggd: boolean;
   /**
@@ -376,6 +381,21 @@ export const SEKTIONSDATA: Sektionsdata[] = [
     namn: { sv: "Mejl", en: "Email" },
     beskrivning: { sv: "Varifrån era mejl går, vart svaren kommer och vilka inkorgar som är kopplade.", en: "Where your emails go from, where replies arrive and which mailboxes are connected." },
     produkter: ["leads", "support"],
+    byggd: true
+  },
+  {
+    // Sebbe 2026-12-10: signaturen under Mejl, som i Gmail (SignaturSektion.tsx). Arbetsytans och
+    // varje användares egen; den läggs under leadsmejlen, så sektionen följer Leads. Var och en
+    // skriver sin egen, ägaren och admin alla (snajp-support/app/api/leads_signatur.py).
+    nyckel: "mejl/signatur",
+    grupp: "foretaget",
+    forelder: "mejl",
+    namn: { sv: "Signatur", en: "Signature" },
+    beskrivning: {
+      sv: "Det som står sist i era mejl: text, bild och filer. Företagets signatur och var och ens egen.",
+      en: "What ends your emails: text, image and files. The company signature and everyone's own."
+    },
+    produkt: "leads",
     byggd: true
   },
   // Iris: steg 4.5, inlyft i skalet i steg 5.1 (installningar/iris/IrisInstallningarVy.tsx).

@@ -78,7 +78,11 @@ export function Mejlsvans({ signatur, svans }: Readonly<{ signatur: Signatur | n
   return (
     <section className="crm-kallkort flex flex-col gap-3 rounded-[16px] px-4 py-3.5" aria-label={text({ sv: "Signatur och fot", en: "Signature and footer" })}>
       <span className="text-[0.75rem] text-ink-muted">{text({ sv: "Läggs till sist i mejlet, så som mottagaren ser det", en: "Added at the end of the email, as the recipient sees it" })}</span>
-      {sig ? (
+      {sig?.html ? (
+        // Den formaterade signaturen (Inställningar › Mejl › Signatur), sanerad av backenden
+        // (snajp-support/app/leads/signatur_html.py) innan den lämnade servern.
+        <div className="crm-sig-forhand-sig text-[0.8125rem] leading-[1.55] text-ink" data-signatur="formaterad" dangerouslySetInnerHTML={{ __html: sig.html }} />
+      ) : sig ? (
         <div className="text-[0.8125rem] leading-[1.55] text-ink">
           <p className="font-semibold">{sig.namn}</p>
           {sig.titel ? <p className="font-semibold">{sig.titel}</p> : null}

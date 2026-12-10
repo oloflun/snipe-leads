@@ -151,8 +151,11 @@ async def skicka_provmejl(
         storage, tenant_id, queue_item_id=queue_item_id, message_id=message_id
     )
     body = message.get("body") or ""
-    sig = normalisera_signatur(
-        (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("signatur")
+    from .signatur import for_trad_id
+
+    sig = await for_trad_id(
+        storage, tenant_id, (thread or {}).get("id"),
+        await storage.get_agent_settings(tenant_id, agent_type="leads"), trad=thread or {},
     )
     if sig and not message.get("sent_at"):
         # Ett utkast köat före signaturen får den vid godkännandet, och en
@@ -225,3 +228,90 @@ async def skicka_provmejl(
         ) from error
     logger.info("Provmejl skickat för %s (%s)", tenant_id, "utkast" if queue_item_id else "skickat mejl")
     return {"till": adress, "saknar_fot": saknar_fot}
+
+
+#: Brödtexten i signaturens testmejl (Inställningar › Mejl › Signatur).
+_SIGNATURPROV = {
+    "sv": (
+        "Testmejl: din signatur",
+        "Hej!\n\nDet här är ett testmejl från Snajp. Det går från er avsändaradress, "
+        "så att du ser signaturen precis som mottagaren av ett utskick ser den.\n\n"
+        "Inget lead har fått det här mejlet.",
+    ),
+    "en": (
+        "Test email: your signature",
+        "Hi!\n\nThis is a test email from Snajp. It is sent from your sender address, "
+        "so that you see the signature exactly as the recipient of an outreach email sees it.\n\n"
+        "No lead has received this email.",
+    ),
+}
+
+
+async def skicka_signaturprov(
+    storage: Storage,
+    tenant_id: str,
+    provider: SendProvider,
+    *,
+    till: str,
+    signatur: dict | None,
+    sprak: str = "sv",
+) -> dict:
+    """Skickar ett testmejl med `signatur` (osparad går bra) till användarens
+    egen adress, från kundens avsändare, så som ett utskick går. Rör inget
+    lead, ingen kö och inget Skickat. Returnerar {till, avsandare}."""
+    from .. import testlage
+
+    try:
+        i_testlage = await testlage.ar_testlage(storage, tenant_id)
+    except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas
+        raise ProvmejlFel(503, "Testmejlet gick inte att skicka just nu. Försök igen om en stund.") from fel
+    if i_testlage:
+        raise ProvmejlFel(403, testlage.detalj())
+    adress = _adress(till)
+    if not adress:
+        raise ProvmejlFel(422, "Din adress gick inte att läsa. Logga in igen och försök på nytt.")
+    if not getattr(provider, "levererar", False):
+        raise ProvmejlFel(503, "Utskick är inte påslagna i den här miljön, så testmejlet kan inte levereras.")
+    sig = normalisera_signatur(signatur)
+    if not sig:
+        raise ProvmejlFel(422, "Signaturen är tom eller avstängd. Skriv något i den först.")
+
+    sprak = "en" if sprak == "en" else "sv"
+    amne, brodtext = _SIGNATURPROV[sprak]
+    from .signatur import med_signatur
+
+    body = med_signatur(f"{brodtext}\n\n{HALSNING[sprak]}", sig, halsning=HALSNING[sprak])
+
+    from .scheduler import AvsandareSaknas, _avsandaridentitet
+
+    try:
+        identitet = await _avsandaridentitet(storage, tenant_id, None)
+    except AvsandareSaknas as fel:
+        raise ProvmejlFel(409, str(fel)) from fel
+    inkorg_id = identitet.pop("inkorg_id", None)
+    if inkorg_id:
+        from .inkorg_sandning import sandare_for
+
+        try:
+            provider = await sandare_for(storage, tenant_id, inkorg_id, provider)
+        except RuntimeError as fel:
+            raise ProvmejlFel(409, "Inkorgen ni skickar från går inte att nå just nu. Koppla om den under Inställningar › Mejl.") from fel
+
+    params = inspect.signature(provider.send).parameters
+    har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if not ("from_email" in params or har_kwargs):
+        logger.error("Sändaren tar ingen avsändare: signaturens testmejl skickas inte (%s)", tenant_id)
+        raise ProvmejlFel(503, "Utskick är inte rätt inställda i den här miljön, så testmejlet kan inte skickas.")
+    extra: dict = {}
+    if "html" in params or har_kwargs:
+        extra["html"] = bygg_html(body, sig)
+    extra.update({k: v for k, v in identitet.items() if k in params or har_kwargs})
+    if "headers" in params or har_kwargs:
+        extra["headers"] = dict(PROVHEADRAR)
+    try:
+        await provider.send(to=adress, subject=amne, body=body, **extra)
+    except Exception as error:  # noqa: BLE001 — loggas, kunden får en fast mening
+        logger.exception("Signaturens testmejl misslyckades för %s", tenant_id)
+        raise ProvmejlFel(502, "Testmejlet kunde inte skickas just nu. Försök igen om en stund.") from error
+    logger.info("Signaturens testmejl skickat för %s", tenant_id)
+    return {"till": adress, "avsandare": identitet.get("from_email")}

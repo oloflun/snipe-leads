@@ -129,6 +129,8 @@ SKRIVHANDLINGAR: tuple[tuple[str, str], ...] = (
     (r"^POST /api/leads/uppfoljning/svep$", "kora_iris"),
     (r"^\w+ /api/leads/kampanjer(/|$)", "kora_iris"),
     # Arbeta: godkänna utkast, ringa, svara, anteckna, kön och samtalen.
+    # Signaturen: var och en sin egen; arbetsytans och andras prövas i vägen (leads_signatur.py).
+    (r"^\w+ /api/leads/signaturer(/|$)", "arbeta"),
     (r"^\w+ /api/leads/(prospects|queue|konversationer|korningar|listor|uppgifter|uppfoljningar|vyer|notiser|webblank|provmejl|outreach|svar)(/|$)", "arbeta"),
     (r"^\w+ /api/(drafts|chattar|inbox|triage|chat|hjalp|plattformsarenden|kalender)(/|$)", "arbeta"),
 )

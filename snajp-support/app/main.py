@@ -59,6 +59,7 @@ from .api import (
     leads_kampanjer,
     leads_produkter,
     leads_konversationer,
+    leads_signatur,
     leads_massatgard,
     leads_suite,
     leads_uppfoljningar,
@@ -553,6 +554,8 @@ app.include_router(uteslutning.router)
 app.include_router(sakerhet.router)
 # Iris-konversationerna och notiserna (migration 149); se api/leads_konversationer.py.
 app.include_router(leads_konversationer.router)
+# Inställningar › Mejl › Signatur (2026-12-10); se api/leads_signatur.py.
+app.include_router(leads_signatur.router)
 # Kalendern: möten, uppgifter och återkomdatum på en tidslinje (planen 2026-12-04, del H).
 app.include_router(kalender.router)
 # Kalenderkopplingen mot Microsoft 365 och Google (planen 2026-12-04, del F).
