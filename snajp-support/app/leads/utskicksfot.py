@@ -186,7 +186,11 @@ def bygg_fot(
         # regel 4), och fyra meningar GDPR-text lika långa som mejlet fick
         # varje utskick att se ut som ett massutskick. Avsändaren och
         # avregistreringen står kvar: de krävs i alla mejl (regel 1 och 2).
-        return "\n".join([*identitet, avregistreringsrad(lank, sprak)])
+        # Policylänken står med när kunden har en (Anton 2026-12-10: Snajps
+        # egna mejl till info@ saknade den fast länken fanns i kundregistret).
+        # En rad, ingen GDPR-text: den korta foten förblir kort.
+        policy = [policyrad(foretagsnamn, policy_url)] if policy_url.strip() else []
+        return "\n".join([*identitet, *policy, avregistreringsrad(lank, sprak)])
 
     # Två meningar i stället för fyra (Anton 2026-11-23: "utan gdpr-block";
     # blocket var lika långt som mejlet). Art. 14 gäller fortfarande en

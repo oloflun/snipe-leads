@@ -150,6 +150,8 @@ def test_kort_fot_till_funktionsadress():
     )
     assert "personuppgiftsansvarig" not in kort and "hämtad" not in kort
     assert AVSANDARE.orgnr in kort and "Klicka här: https://snajp.se/a/" in kort
+    # Policylänken står med också i den korta foten (Anton 2026-12-10).
+    assert "personuppgifter: https://livrustning.example/integritetspolicy" in kort
     assert len(kort) < len(FOT) / 2
     text = "Hej,\n\nEtt kort och relevant erbjudande.\n\n" + kort
     assert _dom(text, personlig=False).atgard == SKICKA

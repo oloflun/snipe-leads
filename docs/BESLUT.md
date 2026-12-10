@@ -7,6 +7,21 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — Policylänken står med också i den korta foten (Anton)
+
+**Beslutet:** utskicksfoten till en funktionsadress (info@, kontakt@) tar med raden "Så behandlar
+<bolaget> personuppgifter: <länk>" när kunden har en policylänk i kundregistret. Foten är i övrigt
+lika kort som förut: avsändaren, org.nr och adress när de finns, och avregistreringen.
+
+**Resonemanget (Anton):** "Ser att vi saknar [länken till integritetspolicyn] på våran,
+dubbelkolla och lös gärna detta." Snajps senaste mejl till en funktionsadress bar bara namnet och
+avregistreringen, fast `https://www.snajp.se/integritetspolicy` låg i kundregistret. Den korta
+foten (Sebbe 2026-10-24) tog bort GDPR-styckena för att mejlen inte skulle se ut som massutskick;
+en enda rad med länken ändrar inte det.
+
+**I koden:** `app/leads/utskicksfot.py:bygg_fot`, grenen `not personlig`. En personlig adress med
+kort fot stoppas fortfarande, nu av regel 4 (art. 14-styckena saknas) i stället för regel 2.
+
 ## 2026-12-10 — Snajps eget konto skickar allt från sebastian@snajp.se, kunderna aldrig från snajp.se (Anton)
 
 **Beslutet:** varje utskick från Snajps eget konto går från `sebastian@snajp.se` med Sebastians
