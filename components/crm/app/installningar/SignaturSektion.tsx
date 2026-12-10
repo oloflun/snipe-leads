@@ -567,7 +567,7 @@ function Signatureditor({ html, andra, las, platshallare }: Readonly<{ html: str
     const { startContainer: n, startOffset: i } = r;
     if (n.nodeType === Node.TEXT_NODE) return i > 0 && !/\s/.test((n as Text).data[i - 1] ?? "");
     const fore = i > 0 ? n.childNodes[i - 1] : null;
-    return !!fore && fore.nodeName !== "BR" && !!fore.textContent?.trim();
+    return !!fore && fore.nodeName !== "BR" && (fore.nodeName === "IMG" || !!fore.textContent?.trim());
   };
   const infoga = (stycke: string) => {
     aterstall();

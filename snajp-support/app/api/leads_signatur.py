@@ -205,7 +205,14 @@ async def ladda_upp(request: Request, body: FilBody, tenant: dict = Depends(requ
     try:
         data = base64.b64decode(body.data, validate=True)
     except (binascii.Error, ValueError) as fel:
-        raise HTTPException(status_code=422, detail="Filen gick inte att läsa.") from fel
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "signatur_olasbar",
+                "message": "The file could not be read.",
+                "meddelande": "Filen gick inte att läsa.",
+            },
+        ) from fel
     if not data or len(data) > MAX_FIL:
         raise HTTPException(
             status_code=413,
@@ -216,7 +223,14 @@ async def ladda_upp(request: Request, body: FilBody, tenant: dict = Depends(requ
             },
         )
     if mime in _MAGI and not data.startswith(_MAGI[mime]):
-        raise HTTPException(status_code=415, detail="Filen är inte den bild den säger sig vara.")
+        raise HTTPException(
+            status_code=415,
+            detail={
+                "code": "signatur_falsk_bild",
+                "message": "The file is not the image it claims to be.",
+                "meddelande": "Filen är inte den bild den säger sig vara.",
+            },
+        )
     storage = request.app.state.storage
     antal, byte = await storage.rakna_signaturfiler(tenant["tenant_id"])
     if antal >= MAX_FILER_PER_KUND or byte + len(data) > MAX_BYTE_PER_KUND:
@@ -248,7 +262,14 @@ async def skicka_prov(
     from ..leads.send_provider import get_send_provider
 
     if omfang.begaran() is None or not x_snajp_egen_adress:
-        raise HTTPException(status_code=422, detail="Testmejlet går bara till den inloggades egen adress.")
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "signatur_prov_adress",
+                "message": "The test email only goes to the signed-in user's own address.",
+                "meddelande": "Testmejlet går bara till den inloggades egen adress.",
+            },
+        )
     try:
         return await skicka_signaturprov(
             request.app.state.storage,
