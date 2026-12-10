@@ -117,11 +117,24 @@ def galler_for(sig: dict[str, str] | None, *, uppfoljning: bool) -> bool:
     return True
 
 
+def lasad_till_foretaget(tenant_id: object) -> bool:
+    """Snajps eget konto med en fast avsändare (`avsandare.plattformens_egen`):
+    varje mejl bär då företagets signatur, avsändarens, vem som än är ansvarig
+    för leadet (Anton 2026-12-10: alla mejl från sebastian@snajp.se med hans
+    signatur, även de Anton skapar och godkänner)."""
+    if tenant_id is None:
+        return False
+    from .avsandare import plattformens_egen
+
+    return plattformens_egen(tenant_id) is not None
+
+
 def valj(
     installningar: dict[str, Any] | None,
     *,
     anvandare: str | None = None,
     uppfoljning: bool | None = None,
+    tenant_id: str | None = None,
 ) -> dict[str, str] | None:
     """Signaturen ett mejl ska bära, eller None.
 
@@ -133,6 +146,8 @@ def valj(
     """
     s = installningar if isinstance(installningar, dict) else {}
     sig = None
+    if lasad_till_foretaget(tenant_id):
+        anvandare = None
     egna = s.get("signaturer")
     if anvandare and isinstance(egna, dict):
         sig = normalisera(egna.get(str(anvandare)))
@@ -149,13 +164,15 @@ def for_trad(
     prospekt: dict[str, Any] | None = None,
     trad: dict[str, Any] | None = None,
     uppfoljning: bool | None = None,
+    tenant_id: str | None = None,
 ) -> dict[str, str] | None:
     """`valj` för ett mejl i en tråd: den ansvariga ur leadet, och om mejlet
-    är en uppföljning ur tråden (ett mejl har redan gått ut) när inget anges."""
+    är en uppföljning ur tråden (ett mejl har redan gått ut) när inget anges.
+    `tenant_id`: kunden, för Snajps eget konto (`lasad_till_foretaget`)."""
     if uppfoljning is None and trad is not None:
         uppfoljning = int(trad.get("outbound_sent_count") or 0) > 0
     anvandare = (prospekt or {}).get("ansvarig_anvandare")
-    return valj(installningar, anvandare=str(anvandare) if anvandare else None, uppfoljning=uppfoljning)
+    return valj(installningar, anvandare=str(anvandare) if anvandare else None, uppfoljning=uppfoljning, tenant_id=tenant_id)
 
 
 def _persongrupp(sig: dict[str, str]) -> str:
@@ -644,6 +661,8 @@ async def for_trad_id(
     på alla mejl är svaret detsamma för varje tråd, och då läses ingenting."""
     s = installningar if isinstance(installningar, dict) else {}
     egna = s.get("signaturer") if isinstance(s.get("signaturer"), dict) else {}
+    if lasad_till_foretaget(tenant_id):
+        egna = {}
     standard = normalisera(s.get("signatur"))
     if not egna and (standard is None or (standard.get("galler") or "alla") == "alla"):
         return standard
@@ -652,4 +671,4 @@ async def for_trad_id(
     trad = trad or {}
     if prospekt is None and egna and trad.get("prospect_id"):
         prospekt = await storage.get_prospect(tenant_id, str(trad["prospect_id"])) or {}
-    return for_trad(s, prospekt=prospekt, trad=trad)
+    return for_trad(s, prospekt=prospekt, trad=trad, tenant_id=tenant_id)

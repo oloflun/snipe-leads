@@ -285,7 +285,8 @@ async def _queue_outreach_draft_impl(
     from ..leads.signatur import for_trad as signatur_for_trad
 
     signatur = signatur_for_trad(
-        agent_settings, prospekt=prospekt, uppfoljning=int(outreach.sequence_index or 0) > 0
+        agent_settings, prospekt=prospekt, uppfoljning=int(outreach.sequence_index or 0) > 0,
+        tenant_id=outreach.tenant_id,
     )
     if signatur:
         finalized_body = med_signatur(finalized_body, signatur, halsning=HALSNING[sprak])

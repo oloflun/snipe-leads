@@ -7,6 +7,25 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — Snajps eget konto skickar allt från sebastian@snajp.se, kunderna aldrig från snajp.se (Anton)
+
+**Beslutet:** varje utskick från Snajps eget konto går från `sebastian@snajp.se` med Sebastians
+signatur, vem som än skrev eller godkände mejlet, också det Anton skapar och godkänner från sitt
+eget konto. Svaren går till Sebastians adress. Ingen kund kan skicka från adressen eller domänen.
+
+**Resonemanget (Anton):** "Vi själva på Snajp ska kunna skicka mail från vår egen adress, kunder
+ska inte kunna det. Sätt ALLA utgående mail från Snajp-kontot från sebastian@snajp.se MED hans
+signatur intakt, ÄVEN de jag skapar och godkänner från mitt eget konto." Bakgrunden: sedan
+releasen 2026-12-06/07 gick inga leadsmejl från plattformens adress längre, och Snajps konto
+(kopplad inkorg med app-lösenord, ingen Snajp-adress) stod still med 720 godkända mejl i kön.
+
+**I koden:** variabeln `SNAJP_EGEN_AVSANDARE` ("Sebastian Bergman <sebastian@snajp.se>") gäller bara
+`SNAJP_TENANT_ID` (`avsandare.plattformens_egen`, först i `avsandare.valj`). Mejlet går genom
+Resend på den verifierade domänen. Adressens domän räknas till de reserverade, så ingen kund får
+den som egen domän eller genom en inkorg. Snajps konto bär alltid företagets signatur, som är
+Sebastians (`signatur.lasad_till_foretaget`): användarnas egna signaturer gäller inte där.
+Testerna: `tests/leads/test_snajps_egen_avsandare.py`.
+
 ## 2026-12-10 — Gmail och Outlook kopplas bara med inloggningen, aldrig med app-lösenord (Anton)
 
 **Beslutet:** när adressen i guiden Koppla inkorg går att logga in med hos Google eller Microsoft
