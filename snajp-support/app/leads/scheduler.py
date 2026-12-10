@@ -49,6 +49,7 @@ from .send_guard import (
 from .send_provider import SandningAvvisad, SendProvider, get_send_provider
 from .signatur import HALSNING, med_aktuell_signatur
 from .signatur import bygg_html as bygg_signatur_html
+from .signatur import for_trad, for_trad_id
 from .signatur import normalisera as normalisera_signatur
 from .timing_gate import STOCKHOLM, check_cold_outreach_gate, is_blocked_day
 
@@ -407,7 +408,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     # ut med gamla blocket som rå text och loggan ensam längst ner). Före
     # foten, som alltid är sist.
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = normalisera_signatur(installningar.get("signatur"))
+    sig = for_trad(installningar, prospekt=prospekt, trad=thread)
     if sig:
         sprak = "en" if thread.get("language_state") == "en_confirmed" else "sv"
         ny = med_aktuell_signatur(ny, sig, halsning=HALSNING[sprak])
@@ -1092,8 +1093,9 @@ async def _behandla_post(
         extra: dict = {}
         params = inspect.signature(provider.send).parameters
         har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-        sig = normalisera_signatur(
-            (await storage.get_agent_settings(tenant_id, agent_type="leads")).get("signatur")
+        sig = await for_trad_id(
+            storage, tenant_id, item["thread_id"],
+            await storage.get_agent_settings(tenant_id, agent_type="leads"), trad=thread,
         )
         # Varje mejl bär HTML-delen med signaturen och logotypen, också trådens
         # första (Anton 2026-11-23). Mellan 2026-10-24 och dess gick det första

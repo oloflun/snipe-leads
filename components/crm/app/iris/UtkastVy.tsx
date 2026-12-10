@@ -1109,7 +1109,7 @@ export function UtkastVy({ bas = "/dashboard" }: Readonly<{ bas?: string }>) {
 
       <UtkastPanel
         post={oppen}
-        signatur={signatur}
+        signatur={(oppen?.slag === "granska" ? oppen.ko.signatur : null) ?? signatur}
         offer={offer}
         bas={bas}
         skriv={skriv}

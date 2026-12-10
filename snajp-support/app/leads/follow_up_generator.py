@@ -497,7 +497,9 @@ async def _en_uppfoljning(
     # de skickade mejlen nämner först (signaturen bortskalad, den nämner
     # kundens alla agenter).
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    sig = normalisera_signatur(installningar.get("signatur"))
+    from .signatur import for_trad_id
+
+    sig = await for_trad_id(storage, tenant_id, thread_id, installningar, trad=thread)
     skickat = "\n\n".join(
         f"{m.get('subject') or ''}\n{dela_utkast(m.get('body') or '', sig)[0]}"
         for m in meddelanden

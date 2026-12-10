@@ -235,6 +235,8 @@ class MemoryStorage:
         # Medlemmarna i kundens arbetsyta (profiles i Postgres), per kund: användarnas id.
         self.medlemmar: dict[str, set[str]] = {}
         self.notis_utskick: list[dict[str, Any]] = []
+        # Signaturens bilder och filer (migration 210).
+        self.signaturfiler: list[dict[str, Any]] = []
         self.customers: dict[str, dict[str, Any]] = {}
         # (tenant_id, typ, värde) → customer_id: samma e-post kan finnas hos flera tenants.
         self.identifiers: dict[tuple[str, str, str], str] = {}
@@ -757,6 +759,28 @@ class MemoryStorage:
 
     async def list_notismottagare(self, tenant_id: str) -> list[dict[str, Any]]:
         return [copy.deepcopy(r) for r in self.notismottagare.get(tenant_id, []) if r.get("email")]
+
+    async def spara_signaturfil(
+        self, tenant_id: str, *, filnamn: str, mime: str, data: bytes
+    ) -> dict[str, Any]:
+        if not 1 <= len(filnamn) <= 200 or not 3 <= len(mime) <= 100 or not 1 <= len(data) <= 5242880:
+            raise ValueError("signaturfiler-checken (210)")
+        rad = {
+            "id": str(uuid.uuid4()), "tenant_id": tenant_id, "filnamn": filnamn, "mime": mime,
+            "storlek": len(data), "data": bytes(data), "created_at": datetime.now(timezone.utc),
+        }
+        self.signaturfiler.append(rad)
+        return {k: rad[k] for k in ("id", "filnamn", "mime", "storlek")}
+
+    async def hamta_signaturfil(self, fil_id: str) -> dict[str, Any] | None:
+        for rad in self.signaturfiler:
+            if rad["id"] == str(fil_id):
+                return {"mime": rad["mime"], "filnamn": rad["filnamn"], "data": rad["data"]}
+        return None
+
+    async def rakna_signaturfiler(self, tenant_id: str) -> tuple[int, int]:
+        rader = [r for r in self.signaturfiler if r["tenant_id"] == tenant_id]
+        return len(rader), sum(r["storlek"] for r in rader)
 
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str

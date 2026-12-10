@@ -1,0 +1,287 @@
+"""Inställningar › Mejl › Signatur (Sebbe 2026-12-10).
+
+Signaturen skrivs i en editor som i Gmail: text med formatering, bilder och
+filer från datorn i den storlek man vill, och ett val av vilka mejl den
+läggs under (nya utskick, uppföljningar eller båda). Varje användare kan ha
+en egen. Var och en läggs under mejlen till leads där användaren är
+ansvarig (`prospects.ansvarig_anvandare`); övriga mejl får arbetsytans
+signatur. Valet görs i kod i `leads/signatur.py:valj`.
+
+Lagringen:
+
+* arbetsytans signatur i `agent_configs.settings["signatur"]` (samma nyckel
+  som förut, så att alla läsare av den gamla fältsignaturen fortsätter att
+  fungera),
+* användarnas i `settings["signaturer"][<användarens id>]`,
+* bilder och filer i `signaturfiler` (migration 210), publika på webbens
+  `/epost/signatur/<id>`.
+
+Rätten: var och en skriver sin egen signatur (rollen arbeta); arbetsytans och
+andras kräver ägare eller admin (rollen mejl). Ett anrop utan användare
+(skript) får allt, som i resten av API:t (omfang.py).
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import logging
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from .. import omfang, testlage
+from ..leads import signatur as signatur_modul
+from ..leads.signatur_html import MAX_HTML
+from .deps import kraev_uuid, require_tenant
+
+logger = logging.getLogger("snajp-support.leads")
+
+router = APIRouter()
+
+#: Största fil som går att ladda upp, och taket per kund.
+MAX_FIL = 5 * 1024 * 1024
+MAX_FILER_PER_KUND = 200
+MAX_BYTE_PER_KUND = 100 * 1024 * 1024
+
+#: Filtyperna som går att ladda upp. Bilderna visas i mejlet; de andra blir en länk.
+BILDTYPER = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+FILTYPER = BILDTYPER | {
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+    "text/calendar",
+    "text/vcard",
+}
+
+#: Filens första byte per bildtyp: en fil som påstår sig vara en bild ska vara en.
+_MAGI = {
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+    "image/webp": (b"RIFF",),
+}
+
+Galler = Literal["alla", "nya", "uppfoljningar"]
+
+
+class SignaturBody(BaseModel):
+    aktiv: bool = True
+    html: str = Field("", max_length=MAX_HTML * 2)
+    galler: Galler = "alla"
+
+
+class FilBody(BaseModel):
+    filnamn: str = Field(..., min_length=1, max_length=200)
+    mime: str = Field(..., min_length=3, max_length=100)
+    data: str = Field(..., min_length=4, max_length=(MAX_FIL * 4) // 3 + 8)
+
+
+class ProvBody(BaseModel):
+    html: str = Field("", max_length=MAX_HTML * 2)
+    galler: Galler = "alla"
+    sprak: Literal["sv", "en"] = "sv"
+
+
+def _rattigheter() -> tuple[str | None, bool]:
+    """(användarens id, får ändra arbetsytans och andras signaturer)."""
+    o = omfang.begaran()
+    if o is None:
+        return None, True
+    return omfang.som_uuid(o.anvandare), o.far("mejl")
+
+
+def _nekad(sv: str, en: str) -> HTTPException:
+    return HTTPException(status_code=403, detail={"code": "signatur_nekad", "message": en, "meddelande": sv})
+
+
+def _vy(varde: Any) -> dict[str, Any]:
+    """En signatur som editorn läser den: också en avstängd kommer tillbaka."""
+    lagrad = varde if isinstance(varde, dict) else {}
+    html = signatur_modul.editorhtml(lagrad)
+    galler = lagrad.get("galler") if lagrad.get("galler") in signatur_modul.GALLER else "alla"
+    return {
+        "aktiv": bool(html) and lagrad.get("aktiv") is not False,
+        "html": html,
+        "galler": galler,
+        # En äldre fältsignatur visas omgjord; den sparas formaterad först när någon sparar.
+        "fran_falt": bool(html) and not lagrad.get("html"),
+    }
+
+
+@router.get("/api/leads/signaturer")
+async def hamta_signaturer(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
+    """Arbetsytans signatur och användarnas egna. En säljare ser bara sin egen."""
+    installningar = await request.app.state.storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")
+    jag, far_andra = _rattigheter()
+    egna_lagrade = installningar.get("signaturer") if isinstance(installningar.get("signaturer"), dict) else {}
+    egna = {
+        uid: _vy(v)
+        for uid, v in egna_lagrade.items()
+        if omfang.som_uuid(uid) and (far_andra or uid == jag)
+    }
+    return {
+        "standard": _vy(installningar.get("signatur")),
+        "egna": egna,
+        "jag": jag,
+        "far_andra": far_andra,
+    }
+
+
+def _lagrad(body: SignaturBody, tidigare: Any) -> dict[str, Any]:
+    """Värdet som sparas. Den formaterade signaturen ersätter fälten, men en
+    tidigare e-post står kvar: provmejlet läser den som kundens egen adress."""
+    ren = signatur_modul.normalisera({"html": body.html, "aktiv": True})
+    if body.aktiv and not ren:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "signatur_tom",
+                "message": "The signature needs at least one line of text.",
+                "meddelande": "Signaturen behöver minst en rad text.",
+            },
+        )
+    varde: dict[str, Any] = {"aktiv": body.aktiv, "html": ren["html"] if ren else "", "galler": body.galler}
+    if isinstance(tidigare, dict) and tidigare.get("epost"):
+        varde["epost"] = tidigare["epost"]
+    return varde
+
+
+@router.put("/api/leads/signaturer/standard")
+async def spara_standard(request: Request, body: SignaturBody, tenant: dict = Depends(require_tenant)) -> dict:
+    _, far_andra = _rattigheter()
+    if not far_andra:
+        raise _nekad(
+            "Bara arbetsytans ägare och admin kan ändra företagets signatur.",
+            "Only the workspace owner and admins can change the company signature.",
+        )
+    storage = request.app.state.storage
+    installningar = await storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")
+    varde = _lagrad(body, installningar.get("signatur"))
+    await storage.satt_agent_installning(tenant["tenant_id"], agent_type="leads", nyckel="signatur", varde=varde)
+    return _vy(varde)
+
+
+@router.put("/api/leads/signaturer/anvandare/{anvandare_id}")
+async def spara_egen(
+    request: Request, anvandare_id: str, body: SignaturBody, tenant: dict = Depends(require_tenant)
+) -> dict:
+    kraev_uuid(anvandare_id, "Användaren")
+    uid = omfang.som_uuid(anvandare_id)
+    jag, far_andra = _rattigheter()
+    if uid != jag and not far_andra:
+        raise _nekad(
+            "Du kan bara ändra din egen signatur. Ägaren eller en admin ändrar andras.",
+            "You can only change your own signature. The owner or an admin changes others'.",
+        )
+    storage = request.app.state.storage
+    installningar = await storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")
+    egna = dict(installningar.get("signaturer") or {}) if isinstance(installningar.get("signaturer"), dict) else {}
+    varde = _lagrad(body, egna.get(uid))
+    egna[uid] = varde
+    await storage.satt_agent_installning(tenant["tenant_id"], agent_type="leads", nyckel="signaturer", varde=egna)
+    return _vy(varde)
+
+
+@router.post("/api/leads/signaturer/filer")
+async def ladda_upp(request: Request, body: FilBody, tenant: dict = Depends(require_tenant)) -> dict:
+    """En bild eller fil till signaturen. Svarar med adressen som editorn lägger in."""
+    mime = body.mime.strip().lower()
+    if mime not in FILTYPER:
+        raise HTTPException(
+            status_code=415,
+            detail={
+                "code": "signatur_filtyp",
+                "message": "That file type cannot be used. Images (PNG, JPG, GIF, WebP), PDF and Office files work.",
+                "meddelande": "Den filtypen går inte att använda. Bilder (PNG, JPG, GIF, WebP), PDF och Office-filer fungerar.",
+            },
+        )
+    try:
+        data = base64.b64decode(body.data, validate=True)
+    except (binascii.Error, ValueError) as fel:
+        raise HTTPException(status_code=422, detail="Filen gick inte att läsa.") from fel
+    if not data or len(data) > MAX_FIL:
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "code": "signatur_for_stor",
+                "message": "The file is larger than 5 MB.",
+                "meddelande": "Filen är större än 5 MB.",
+            },
+        )
+    if mime in _MAGI and not data.startswith(_MAGI[mime]):
+        raise HTTPException(status_code=415, detail="Filen är inte den bild den säger sig vara.")
+    storage = request.app.state.storage
+    antal, byte = await storage.rakna_signaturfiler(tenant["tenant_id"])
+    if antal >= MAX_FILER_PER_KUND or byte + len(data) > MAX_BYTE_PER_KUND:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "signatur_tak",
+                "message": "Your workspace has reached its limit for signature files.",
+                "meddelande": "Arbetsytan har nått taket för signaturfiler.",
+            },
+        )
+    filnamn = " ".join(body.filnamn.replace("/", " ").replace("\\", " ").split())[:200] or "fil"
+    rad = await storage.spara_signaturfil(tenant["tenant_id"], filnamn=filnamn, mime=mime, data=data)
+    return {**rad, "url": f"/epost/signatur/{rad['id']}", "bild": mime in BILDTYPER}
+
+
+@router.post("/api/leads/signaturer/prov", dependencies=[Depends(testlage.sparr)])
+async def skicka_prov(
+    request: Request,
+    body: ProvBody,
+    tenant: dict = Depends(require_tenant),
+    x_snajp_egen_adress: str | None = Header(default=None),
+) -> dict:
+    """Ett testmejl med signaturen i editorn (också osparad) till användarens
+    egen inloggningsadress, från kundens avsändare. Adressen sätts av webbens
+    server ur sessionen (app/api/snajp-support/leads/signaturer/prov/route.ts)
+    och litas bara på med ett användaromfång, som bara servern kan sätta."""
+    from ..leads.provmejl import ProvmejlFel, skicka_signaturprov
+    from ..leads.send_provider import get_send_provider
+
+    if omfang.begaran() is None or not x_snajp_egen_adress:
+        raise HTTPException(status_code=422, detail="Testmejlet går bara till den inloggades egen adress.")
+    try:
+        return await skicka_signaturprov(
+            request.app.state.storage,
+            tenant["tenant_id"],
+            get_send_provider(),
+            till=x_snajp_egen_adress,
+            signatur={"html": body.html, "galler": body.galler},
+            sprak=body.sprak,
+        )
+    except ProvmejlFel as fel:
+        raise HTTPException(status_code=fel.status, detail=fel.text) from fel
+
+
+@router.get("/api/publik/signaturfil/{fil_id}")
+async def publik_fil(request: Request, fil_id: str) -> Response:
+    """Bilden eller filen, utan nyckel: mottagarens mejlklient hämtar den.
+    Id:t är ett slumpat uuid; ingen lista finns att läsa."""
+    if not omfang.som_uuid(fil_id):
+        raise HTTPException(status_code=404, detail="Hittades inte.")
+    fil = await request.app.state.storage.hamta_signaturfil(fil_id)
+    if not fil:
+        raise HTTPException(status_code=404, detail="Hittades inte.")
+    bild = fil["mime"] in BILDTYPER
+    namn = fil["filnamn"].encode("ascii", "replace").decode().replace('"', "")
+    return Response(
+        content=fil["data"],
+        media_type=fil["mime"],
+        headers={
+            # En fil byts aldrig: en ny uppladdning får ett nytt id.
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Content-Disposition": f'{"inline" if bild else "attachment"}; filename="{namn}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+

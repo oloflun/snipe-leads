@@ -961,6 +961,29 @@
       ]
     },
     {
+      "id": "installning:mejl/signatur",
+      "slag": "installning",
+      "namn": {
+        "sv": "Signatur",
+        "en": "Signature"
+      },
+      "meny": {
+        "sv": "Inställningar › Mejl › Signatur",
+        "en": "Settings › Email › Signature"
+      },
+      "adress": "/dashboard/installningar/mejl/signatur",
+      "vem": "alla",
+      "byggd": true,
+      "grupp": "foretaget",
+      "kraver": {
+        "produkt": "leads"
+      },
+      "text": {
+        "sv": "Det som står sist i era mejl: text, bild och filer. Företagets signatur och var och ens egen.",
+        "en": "What ends your emails: text, image and files. The company signature and everyone's own."
+      }
+    },
+    {
       "id": "installning:iris",
       "slag": "installning",
       "namn": {

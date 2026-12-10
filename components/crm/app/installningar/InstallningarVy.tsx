@@ -11,6 +11,7 @@ import { KanalerSektion } from "@/components/crm/app/installningar/KanalerSektio
 import { KundtjanstSektion } from "@/components/crm/app/installningar/KundtjanstSektion";
 import { KunskapsbasSektion } from "@/components/crm/app/installningar/KunskapsbasSektion";
 import { MejlSektion } from "@/components/crm/app/installningar/MejlSektion";
+import { SignaturSektion } from "@/components/crm/app/installningar/SignaturSektion";
 import { NotiserSektion } from "@/components/crm/app/installningar/NotiserSektion";
 import { PlanSektion } from "@/components/crm/app/installningar/PlanSektion";
 import { ProvperiodSektion, type Provperiodatgard } from "@/components/crm/app/installningar/ProvperiodSektion";
@@ -96,6 +97,8 @@ export function InstallningarVy({
       {post.nyckel === "rost" ? <RostSektion /> : null}
       {/* P2: avsändaren, svaren och inkorgarna, som förut var en egen sektion (lib/crm/vyregister.ts: SEKTIONSALIAS). */}
       {post.nyckel === "mejl" ? <MejlSektion bas={bas} /> : null}
+      {/* Underfliken Mejl › Signatur (2026-12-10). */}
+      {post.nyckel === "mejl/signatur" ? <SignaturSektion /> : null}
       {post.nyckel === "iris" ? <IrisInstallningarVy bas={bas} /> : null}
       {post.nyckel === "kundtjanst" ? <KundtjanstSektion bas={bas} /> : null}
       {post.nyckel === "kanaler" ? <KanalerSektion /> : null}

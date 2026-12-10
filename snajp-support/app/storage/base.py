@@ -420,6 +420,21 @@ class Storage(Protocol):
         profiles och auth.users går bara att läsa utan tenant-kontext."""
         ...
 
+    async def spara_signaturfil(
+        self, tenant_id: str, *, filnamn: str, mime: str, data: bytes
+    ) -> dict[str, Any]:
+        """Lagrar en bild eller fil till mejlsignaturen (migration 210).
+        Returnerar {id, filnamn, mime, storlek}."""
+        ...
+
+    async def hamta_signaturfil(self, fil_id: str) -> dict[str, Any] | None:
+        """EN fil till den publika vägen, utan tenant: {mime, filnamn, data}, eller None."""
+        ...
+
+    async def rakna_signaturfiler(self, tenant_id: str) -> tuple[int, int]:
+        """(antal, byte) som kunden lagrat, för taket per kund."""
+        ...
+
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
     ) -> str | None:

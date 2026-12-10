@@ -7,6 +7,29 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — Signaturen får en egen flik under Mejl, med editor, bild och val per användare (Sebbe)
+
+**Beslutet:** Inställningar › Mejl får underfliken Signatur, synlig när Mejl eller Signatur är
+vald. Där skrivs signaturen i en editor som i Gmail (fet, kursiv, understruken, storlek, färg,
+länk), med bild och fil från datorn och bildens storlek inställbar. Kryssrutor avgör om
+signaturen står under nya utskick, uppföljningar och svar, eller båda. Ägare och admin väljer i en
+lista vems signatur de ändrar: företagets eller en användares egen. En säljare ser bara sin egen.
+"Skicka testmejl till mig" skickar signaturen till den inloggades egen adress från kundens
+avsändaradress. Det gamla fältformuläret under Iris › Utskick ersätts av en länk hit.
+
+**Resonemanget (Sebbe):** signaturen ska fungera som Gmails: skriva fritt, lägga in en bild eller
+fil och ändra storleken, välja var den gäller och redigera varje användares egen. Man ska kunna
+se hur den ser ut i en riktig inkorg innan något går ut. "Fixa detta riktigt bra, välanpassat och
+snyggt."
+
+**I koden:** `app/leads/signatur_html.py` sanerar varje sparning med en tillåtelselista (samma lista
+i `lib/crm/signatur.ts` för det som klistras in), så att signaturen aldrig bär skript eller
+främmande stilar in i mejlen. `signatur.for_trad`/`for_trad_id` väljer signaturen per mejl:
+ansvarig användares egen om den är på och gäller mejlslaget, annars företagets. Bilder och filer
+ligger i tabellen `signaturfiler` (migration 210) och nås publikt under `/epost/signatur/<id>`
+(slumpat uuid, ingen lista), eftersom mottagarens mejlklient hämtar dem utan inloggning.
+Vägarna: `app/api/leads_signatur.py`. Fliken: `components/crm/app/installningar/SignaturSektion.tsx`.
+
 ## 2026-12-09 — Larmet om kontomejl: ett mejl, sedan en påminnelse nästa dag (Anton)
 
 **Beslutet:** Snajps interna larm om mejl som rör kundens konto hos en leverantör går en gång

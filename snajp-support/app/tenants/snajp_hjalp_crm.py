@@ -472,7 +472,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "föreslår tider ur dem. Har den som håller mötena kopplat sin kalender skapas mötet där "
             "och Iris föreslår bara tider då personen är ledig; annars bär bekräftelsen en "
             "kalenderfil.\n"
-            "• Utskick: signaturen under varje mejl, avsändaren, schemat och spärrlistan.\n"
+            "• Utskick: avsändaren, schemat och spärrlistan. Signaturen skrivs under Inställningar › Mejl › "
+            "Signatur; Öppna Signatur leder dit.\n"
             "• Önskemål: skriv med egna ord vad Iris ska göra annorlunda. Önskemålen styr ton och "
             "fokus, inte reglerna för vad Iris får påstå. Tryck Förhandsgranska, så ser ni "
             "ändringarna innan något sparas."
@@ -557,6 +558,39 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Inkorgar: brevlådorna Snajp hämtar mejl ur. Tryck Koppla inkorg och följ stegen. Med "
             "en kopplad inkorg kommer svaren på era leadsmejl in under Konversationer, och "
             "supportagenten hämtar kundmejlen ur den."
+        ),
+    },
+    {
+        "title": "Snajp CRM: Signatur, det som står sist i era mejl",
+        "noder": ("installning:mejl/signatur",),
+        "kontrolltal": "f438a864630a",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/SignaturSektion.tsx", "lib/crm/signatur.ts", "lib/crm/vyregister.ts"),
+        "etiketter": ("Vems signatur", "Signaturen du ändrar", "Företagets signatur (standard)",
+                      "Lägg signaturen under mejlen", "Använd en egen signatur", "Nya utskick",
+                      "Uppföljningar och svar", "Bildens storlek", "Ta bort bilden", "Skicka testmejl till mig",
+                      "Spara signaturen", "Så ser mottagaren det"),
+        "content": (
+            "Under Inställningar › Företaget › Mejl › Signatur skriver ni signaturen som står under "
+            "era leadsmejl, efter texten och före den lagstadgade foten. Fliken Signatur syns under "
+            "Mejl när Mejl är vald.\n"
+            "• Vems signatur: i listan Signaturen du ändrar väljer arbetsytans ägare och admin "
+            "Företagets signatur (standard) eller en användares egen. En säljare ser bara sin egen. "
+            "En användares egen signatur läggs under mejlen till de leads hen är ansvarig för; alla "
+            "andra mejl får företagets. Reglaget Lägg signaturen under mejlen slår av och på "
+            "företagets signatur, och Använd en egen signatur gör detsamma för en användare.\n"
+            "• Editorn fungerar som i Gmail: fet, kursiv och understruken text, storlek, färg och "
+            "länkar. Lägg in en bild eller bifoga en fil från datorn (bilder, PDF och Office-filer, "
+            "högst 5 MB). Klicka på bilden för Bildens storlek: Liten, Mellan, Stor eller ett eget "
+            "mått, och Ta bort bilden. Text som klistras in från Word eller en webbsida rensas från "
+            "främmande formatering.\n"
+            "• Lägg signaturen under: kryssa i Nya utskick, Uppföljningar och svar eller båda. Minst "
+            "en måste vara ikryssad.\n"
+            "• Skicka testmejl till mig skickar signaturen till din egen adress från er "
+            "avsändaradress, med osparade ändringar, så att du ser den i en riktig inkorg. Tryck "
+            "Spara signaturen när den är klar. Så ser mottagaren det visar mejlet både som nytt "
+            "utskick och som uppföljning."
         ),
     },
     {

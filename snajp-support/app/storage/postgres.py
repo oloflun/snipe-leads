@@ -1060,6 +1060,40 @@ class PostgresStorage:
             for r in records
         ]
 
+    async def spara_signaturfil(
+        self, tenant_id: str, *, filnamn: str, mime: str, data: bytes
+    ) -> dict[str, Any]:
+        # Plattformstabell (210): skrivs utan tenant-kontext, med kundens id i raden.
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                """
+                insert into signaturfiler (tenant_id, filnamn, mime, storlek, data)
+                values ($1::uuid, $2, $3, $4, $5)
+                returning id::text as id, filnamn, mime, storlek
+                """,
+                tenant_id,
+                filnamn,
+                mime,
+                len(data),
+                data,
+            )
+        return dict(rad)
+
+    async def hamta_signaturfil(self, fil_id: str) -> dict[str, Any] | None:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select mime, filnamn, data from signaturfiler where id = $1::uuid", fil_id
+            )
+        return {"mime": rad["mime"], "filnamn": rad["filnamn"], "data": bytes(rad["data"])} if rad else None
+
+    async def rakna_signaturfiler(self, tenant_id: str) -> tuple[int, int]:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select count(*) as antal, coalesce(sum(storlek), 0) as byte from signaturfiler where tenant_id = $1::uuid",
+                tenant_id,
+            )
+        return int(rad["antal"]), int(rad["byte"])
+
     async def reservera_notis(
         self, tenant_id: str, *, user_id: str, handelse: str, objekt: str
     ) -> str | None:

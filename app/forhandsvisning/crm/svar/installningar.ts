@@ -295,6 +295,46 @@ function bakaIn(dokument: string, feedback: string) {
 }
 
 /** Svarar på inställningarnas vägar, och `null` för allt annat. */
+/** Signaturerna i förhandsvisningen (Inställningar › Mejl › Signatur). Robin har en egen. */
+const SIGNATURER: {
+  standard: { aktiv: boolean; html: string; galler: string; fran_falt: boolean };
+  egna: Record<string, { aktiv: boolean; html: string; galler: string; fran_falt: boolean }>;
+} = {
+  standard: {
+    aktiv: true,
+    html:
+      '<p><b>Kim Exempel</b><br>Försäljningschef</p><p><span style="color: #1f6f5c"><b>Exempelbolaget AB</b></span><br>Storgatan 1, 903 26 Umeå<br><a href="tel:+46701234567">070-123 45 67</a> · <a href="https://exempelbolaget.se">exempelbolaget.se</a></p>',
+    galler: "alla",
+    fran_falt: false
+  },
+  egna: {
+    "m-2": {
+      aktiv: true,
+      html: "<p>Vänliga hälsningar<br><b>Robin Exempel</b><br>Kundansvarig, Exempelbolaget AB<br>070-765 43 21</p>",
+      galler: "uppfoljningar",
+      fran_falt: false
+    }
+  }
+};
+
+/**
+ * Uppladdningen i förhandsvisningen. Filen lämnas till `/epost/signatur/<id>`, som i
+ * utvecklingsläget håller den i minnet (app/epost/signatur/[id]/route.ts), så att bilden syns
+ * i editorn under samma adressform som i drift. I den publika demon finns inget minne:
+ * uppladdningen säger då ifrån i stället för att visa en trasig bild.
+ */
+async function laddaUppSignaturfil(kropp: Record<string, unknown>): Promise<Response> {
+  const data = typeof kropp.data === "string" ? kropp.data : "";
+  const mime = typeof kropp.mime === "string" ? kropp.mime : "application/octet-stream";
+  const filnamn = typeof kropp.filnamn === "string" ? kropp.filnamn : "fil";
+  const id = crypto.randomUUID();
+  const svar = await fetch(`/epost/signatur/${id}`, { method: "POST", body: JSON.stringify({ mime, filnamn, data }) }).catch(() => null);
+  if (!svar?.ok) {
+    return json({ detail: "Uppladdning går inte att prova i demon. / Uploading can't be tried in the demo." }, 503);
+  }
+  return json({ id, url: `/epost/signatur/${id}`, filnamn, mime, storlek: Math.floor((data.length * 3) / 4), bild: mime.startsWith("image/") });
+}
+
 export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Response> | null {
   const v = url.pathname.replace(/^\/api\/snajp-support/, "");
   const metod = (init?.method ?? "GET").toUpperCase();
@@ -306,6 +346,28 @@ export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Respon
     }
   })();
   const vanta = (svar: () => Response, ms = 220) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
+
+  // Inställningar › Mejl › Signatur (Sebbe 2026-12-10): signaturerna, uppladdningen och testmejlet.
+  if (v.startsWith("/leads/signaturer")) {
+    if (v === "/leads/signaturer" && metod === "GET") {
+      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true }));
+    }
+    const vem = v === "/leads/signaturer/standard" ? "standard" : v.match(/^\/leads\/signaturer\/anvandare\/([^/]+)$/)?.[1];
+    if (vem && metod === "PUT") {
+      return vanta(() => {
+        const html = typeof kropp.html === "string" ? kropp.html : "";
+        const galler = kropp.galler === "nya" || kropp.galler === "uppfoljningar" ? kropp.galler : "alla";
+        const vy = { aktiv: Boolean(kropp.aktiv) && html.trim() !== "", html, galler, fran_falt: false };
+        if (vem === "standard") SIGNATURER.standard = vy;
+        else SIGNATURER.egna[decodeURIComponent(vem)] = vy;
+        return json(vy);
+      }, 380);
+    }
+    if (v === "/leads/signaturer/filer" && metod === "POST") return laddaUppSignaturfil(kropp);
+    if (v === "/leads/signaturer/prov" && metod === "POST") {
+      return vanta(() => json({ till: "kim@exempelbolaget.se", avsandare: "Kim Exempel <kim@exempelbolaget.se>" }), 1100);
+    }
+  }
 
   if (v === "/leads/config" && metod === "GET") return vanta(() => json(helkonfig()));
   if (v === "/leads/config" && metod === "PUT") return vanta(() => sparaKonfig(kropp), 420);
