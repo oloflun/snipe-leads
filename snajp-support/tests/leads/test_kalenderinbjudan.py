@@ -36,6 +36,7 @@ from tests.leads.test_moten import (
     _skicka_utkastet,
     _svar,
     _tradd_med_skickat,
+    bakdatera_svaret,
 )
 
 FIXTURER = Path(__file__).parent / "fixtures"
@@ -199,11 +200,13 @@ async def _svar_med_inbjudan(storage, thread_id, inbjudningar, *, klass="positiv
     with patch("app.leads.svar.run_step", new=korare), patch(
         "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)
     ), patch("app.notifications.kundnotis.skicka_kundnotis", new=AsyncMock(return_value=1)):
-        return await hantera_prospektsvar(
+        resultat = await hantera_prospektsvar(
             storage, TENANT, thread_id=thread_id, body="Hej! Vi skickar en inbjudan, välkomna.",
             tenant_name="Snajp", context_pack="## Kontextpaket\nSnajp säljer AI-support.", mottaget=mottaget,
             inbjudningar=inbjudningar,
         )
+    bakdatera_svaret(storage, thread_id, mottaget)
+    return resultat
 
 
 @pytest.mark.anyio
