@@ -12,7 +12,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
-import { useLamna, useOsparat } from "@/components/crm/app/installningar/Osparat";
+import { OsparatSkydd, useLamna, useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { CrmFel } from "@/lib/crm/api";
 import {
@@ -66,7 +66,17 @@ const STORLEKAR: { varde: string; namn: Localized }[] = [
   { varde: "20px", namn: { sv: "Störst", en: "Huge" } }
 ];
 
-const FARGER = ["#1a1a1a", "#5f6368", "#1a56db", "#0f7b6c", "#b45309", "#b91c1c", "#7e22ce", "#be185d"];
+/** Färgerna i paletten, med namn för skärmläsaren. */
+const FARGER: { varde: string; namn: Localized }[] = [
+  { varde: "#1a1a1a", namn: { sv: "Svart", en: "Black" } },
+  { varde: "#5f6368", namn: { sv: "Grå", en: "Grey" } },
+  { varde: "#1a56db", namn: { sv: "Blå", en: "Blue" } },
+  { varde: "#0f7b6c", namn: { sv: "Grön", en: "Green" } },
+  { varde: "#b45309", namn: { sv: "Orange", en: "Orange" } },
+  { varde: "#b91c1c", namn: { sv: "Röd", en: "Red" } },
+  { varde: "#7e22ce", namn: { sv: "Lila", en: "Purple" } },
+  { varde: "#be185d", namn: { sv: "Rosa", en: "Pink" } }
+];
 
 const BILDSTORLEKAR: { bredd: number; namn: Localized }[] = [
   { bredd: 80, namn: { sv: "Liten", en: "Small" } },
@@ -124,22 +134,25 @@ export function SignaturSektion() {
     void hamta();
   }, [hamta]);
 
+  // Skyddet frågar innan osparade ändringar går förlorade: vid byte av signatur och när man lämnar sidan.
   return (
-    <Sektion>
-      <div className="flex flex-col gap-4 pt-2">
-        {fel && !data ? (
-          <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
-        ) : !data ? (
-          <Panelkort id="sig-laddar" titel={text({ sv: "Signatur", en: "Signature" })}>
-            <Text type="supporting" color="secondary">
-              {text({ sv: "Hämtar signaturerna …", en: "Loading the signatures …" })}
-            </Text>
-          </Panelkort>
-        ) : (
-          <Signaturvyn data={data} medlemmar={medlemmar} uppdatera={setData} />
-        )}
-      </div>
-    </Sektion>
+    <OsparatSkydd>
+      <Sektion>
+        <div className="flex flex-col gap-4 pt-2">
+          {fel && !data ? (
+            <Felruta fel={fel} igen={<Button size="sm" label={text({ sv: "Försök igen", en: "Try again" })} onClick={() => void hamta()} />} />
+          ) : !data ? (
+            <Panelkort id="sig-laddar" titel={text({ sv: "Signatur", en: "Signature" })}>
+              <Text type="supporting" color="secondary">
+                {text({ sv: "Hämtar signaturerna …", en: "Loading the signatures …" })}
+              </Text>
+            </Panelkort>
+          ) : (
+            <Signaturvyn data={data} medlemmar={medlemmar} uppdatera={setData} />
+          )}
+        </div>
+      </Sektion>
+    </OsparatSkydd>
   );
 }
 
@@ -357,7 +370,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
               <Text type="supporting" color="secondary">
                 {arStandard
                   ? text({ sv: "Signaturen är avstängd. Mejlen slutar med texten och den lagstadgade foten.", en: "The signature is turned off. The emails end with the text and the legal footer." })
-                  : text({ sv: "Mejlen till leads som den här användaren är ansvarig för får företagets signatur, som syns till höger.", en: "Emails to leads this user is responsible for get the company signature, shown on the right." })}
+                  : text({ sv: "Mejlen till leads som den här användaren är ansvarig för får företagets signatur, som syns i förhandsvisningen nedan.", en: "Emails to leads this user is responsible for get the company signature, shown in the preview below." })}
               </Text>
             )}
 
@@ -546,9 +559,19 @@ function Signatureditor({ html, andra, las, platshallare }: Readonly<{ html: str
     rapportera();
   };
 
+  // En bild eller fil får en egen rad när markören står mitt i en textrad: "Umeå" och filnamnet
+  // ska inte klistras ihop till "UmeåPrislista.pdf".
+  const mittIRad = () => {
+    const r = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
+    if (!r) return false;
+    const { startContainer: n, startOffset: i } = r;
+    if (n.nodeType === Node.TEXT_NODE) return i > 0 && !/\s/.test((n as Text).data[i - 1] ?? "");
+    const fore = i > 0 ? n.childNodes[i - 1] : null;
+    return !!fore && fore.nodeName !== "BR" && !!fore.textContent?.trim();
+  };
   const infoga = (stycke: string) => {
     aterstall();
-    document.execCommand("insertHTML", false, stycke);
+    document.execCommand("insertHTML", false, (mittIRad() ? "<br>" : "") + stycke);
     rapportera();
   };
 
@@ -663,12 +686,13 @@ function Signatureditor({ html, andra, las, platshallare }: Readonly<{ html: str
           </button>
           {meny === "farg" ? (
             <div className="absolute left-0 top-[36px] z-20 grid w-[176px] grid-cols-4 gap-2 rounded-[10px] border border-ink/[0.1] bg-paper p-3 shadow-lg" role="menu">
-              {FARGER.map((f) => (
+              {FARGER.map(({ varde: f, namn }) => (
                 <button
                   key={f}
                   type="button"
                   role="menuitem"
-                  aria-label={f}
+                  aria-label={text(namn)}
+                  title={text(namn)}
                   className="h-7 w-7 rounded-full border border-ink/[0.12] transition-transform hover:scale-110"
                   style={{ background: f }}
                   onMouseDown={(e) => e.preventDefault()}
@@ -692,11 +716,12 @@ function Signatureditor({ html, andra, las, platshallare }: Readonly<{ html: str
           ) : null}
         </div>
         <span className="crm-sig-skiljare" aria-hidden />
-        <div className="relative">
+        {/* Länkrutan förankras i verktygsraden (inte i knappen), så att den ryms i editorn på alla bredder. */}
+        <div>
           {knapp({ sv: "Lägg in länk", en: "Insert link" }, Link2, () => setMeny(meny === "lank" ? null : "lank"), meny === "lank")}
           {meny === "lank" ? (
             <form
-              className="absolute left-0 top-[36px] z-20 flex w-[300px] flex-col gap-2 rounded-[10px] border border-ink/[0.1] bg-paper p-3 shadow-lg"
+              className="absolute inset-x-2 top-[calc(100%+4px)] z-20 flex flex-col gap-2 rounded-[10px] border border-ink/[0.1] bg-paper p-3 shadow-lg"
               onSubmit={(e) => {
                 e.preventDefault();
                 laggInLank();

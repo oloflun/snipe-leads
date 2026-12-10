@@ -45,6 +45,7 @@ _STILAR = frozenset({
     "text-decoration", "text-align", "line-height", "width", "height", "max-width",
     "margin", "margin-top", "margin-bottom", "vertical-align",
 })
+_STILNAMN = {"text-decoration-line": "text-decoration"}
 _STILVARDE = re.compile(r"^[#a-zA-Z0-9 .,%()'\"\-]{1,120}$")
 
 #: Bildens bredd i pixlar: reglaget i editorn går mellan de här.
@@ -80,6 +81,9 @@ def _ren_stil(varde: str) -> str:
             continue
         namn, _, v = deklaration.partition(":")
         namn = namn.strip().lower()
+        # Webbläsarens understrykning (`execCommand` med CSS) heter text-decoration-line;
+        # mejlklienterna, Outlook först, läser text-decoration.
+        namn = _STILNAMN.get(namn, namn)
         v = v.strip()
         if namn not in _STILAR or not _STILVARDE.match(v):
             continue

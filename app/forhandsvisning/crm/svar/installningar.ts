@@ -330,7 +330,15 @@ async function laddaUppSignaturfil(kropp: Record<string, unknown>): Promise<Resp
   const id = crypto.randomUUID();
   const svar = await fetch(`/epost/signatur/${id}`, { method: "POST", body: JSON.stringify({ mime, filnamn, data }) }).catch(() => null);
   if (!svar?.ok) {
-    return json({ detail: "Uppladdning går inte att prova i demon. / Uploading can't be tried in the demo." }, 503);
+    return json(
+      {
+        detail: {
+          meddelande: "Bilder och filer går inte att ladda upp i demon. Skapa ett testkonto för att prova.",
+          message: "Images and files can't be uploaded in the demo. Create a test account to try it."
+        }
+      },
+      503
+    );
   }
   return json({ id, url: `/epost/signatur/${id}`, filnamn, mime, storlek: Math.floor((data.length * 3) / 4), bild: mime.startsWith("image/") });
 }

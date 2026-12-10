@@ -121,7 +121,9 @@ function renStil(v: string): string {
     .map((d) => {
       const i = d.indexOf(":");
       if (i < 0) return null;
-      const namn = d.slice(0, i).trim().toLowerCase();
+      // Understrykningen heter text-decoration-line när webbläsaren skriver den; mejlklienterna läser text-decoration.
+      const raa = d.slice(0, i).trim().toLowerCase();
+      const namn = raa === "text-decoration-line" ? "text-decoration" : raa;
       const varde = d.slice(i + 1).trim();
       if (!STILAR.has(namn) || !STILVARDE.test(varde)) return null;
       if (varde.includes("(") && !/^rgba?\([0-9 ,.%]+\)$/i.test(varde)) return null;

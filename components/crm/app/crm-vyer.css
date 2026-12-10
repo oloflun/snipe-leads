@@ -490,7 +490,8 @@
   border: 1px solid oklch(var(--ink) / 0.12);
   border-radius: 14px;
   background: oklch(var(--paper, 1 0 0));
-  overflow: hidden;
+  /* Ingen klippning: länkrutan och menyerna får sticka ut, och en klippande ram rullade åt
+     sidan när fokus hamnade i dem. Hörnen rundas i stället på delarna. */
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .crm-sig-ram:focus-within {
@@ -499,6 +500,7 @@
 }
 .crm-sig-ram[data-las="true"] { opacity: 0.7; }
 .crm-sig-verktyg {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -506,7 +508,9 @@
   padding: 6px 8px;
   border-bottom: 1px solid oklch(var(--ink) / 0.08);
   background: oklch(var(--ink) / 0.025);
+  border-radius: 13px 13px 0 0;
 }
+.crm-sig-ram > :last-child { border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; }
 .crm-sig-knapp {
   display: inline-flex;
   align-items: center;

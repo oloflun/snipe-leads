@@ -242,3 +242,10 @@ async def test_testmejlet_gar_bara_till_den_inloggades_egen_adress(monkeypatch):
             tom = await client.post("/api/leads/signaturer/prov", headers={**kim, "X-Snajp-Egen-Adress": "kim@exempel.se"}, json={"html": "", "galler": "alla"})
             assert tom.status_code == 422
     assert json.dumps(provider.skickat[0]["headers"])
+
+
+def test_understrykningen_fran_webblasaren_overlever_saneringen():
+    """execCommand skriver text-decoration-line; mejlklienterna läser text-decoration (fel funnet 2026-12-10)."""
+    ren = sanera('<p><span style="font-weight: bold; text-decoration-line: underline;">Hej</span></p>')
+    assert "text-decoration:underline" in ren
+    assert "text-decoration-line" not in ren
