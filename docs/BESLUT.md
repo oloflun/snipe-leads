@@ -7,6 +7,21 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — Gmail och Outlook kopplas bara med inloggningen, aldrig med app-lösenord (Anton)
+
+**Beslutet:** när adressen i guiden Koppla inkorg går att logga in med hos Google eller Microsoft
+är inloggningen den enda vägen. Guiden har då två steg, Adressen och Logga in, och visar varken
+steget för app-lösenord eller länken till Googles sida för app-lösenord. iCloud och andra
+brevlådor kopplas med app-lösenord som förut.
+
+**Resonemanget (Anton):** "instruktionerna behöver förtydligas så att man inte promptas att skapa
+ett App-lösenord via Google, vilket länken för det under guiden för Koppla inkorg går till." Buddy
+kopplade sin Gmail med app-lösenord. En sådan inkorg tar emot svaren men kan inte skicka, eftersom
+Railway stänger SMTP, och utkasten stod still tills inloggningen med Google gjordes.
+
+**I koden:** `components/crm/app/installningar/inkorgar/KopplaInkorg.tsx` (`baraInloggning`,
+`INLOGGNING_GOOGLE`, `PROBLEM_FOR`).
+
 ## 2026-12-09 — Larmet om kontomejl: ett mejl, sedan en påminnelse nästa dag (Anton)
 
 **Beslutet:** Snajps interna larm om mejl som rör kundens konto hos en leverantör går en gång
