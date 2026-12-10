@@ -59,9 +59,22 @@ def ny_token() -> str:
 #: art. 14-textens svenska nyckelord.
 AVREGISTRERA = "Vill du inte få fler mejl från oss? Klicka här"
 AVREGISTRERA_EN = "Don't want more emails from us? Click here"
+#: Samma rad när avsändaren skriver i jag-form (Anton 2026-12-10, Buddys
+#: önskan: "…mejl från mig"). Kundval i leads-inställningarna, se FOT_JAG.
+AVREGISTRERA_JAG = "Vill du inte få fler mejl från mig? Klicka här"
+AVREGISTRERA_JAG_EN = "Don't want more emails from me? Click here"
+
+#: Nyckeln i agent_configs.settings (leads) som ger foten jag-form: "jag".
+#: Utan värdet, eller med något annat, skriver foten "oss".
+FOT_JAG = "fot_avsandare"
 
 
-def avregistreringsrad(lank: str, sprak: str = "sv") -> str:
+def jagform(installningar: dict | None) -> bool:
+    """Om kundens fot ska säga "från mig" i stället för "från oss"."""
+    return isinstance(installningar, dict) and installningar.get(FOT_JAG) == "jag"
+
+
+def avregistreringsrad(lank: str, sprak: str = "sv", *, jag: bool = False) -> str:
     """Fotens sista rad: frågan och länken.
 
     På engelska bär länken språket (`?l=en`), så att sidan `/a/<kod>` möter en
@@ -69,8 +82,8 @@ def avregistreringsrad(lank: str, sprak: str = "sv") -> str:
     känner igen länken (send_guard, utskicksfot, signatur) tillåter
     frågesträngen efter koden."""
     if sprak == "en":
-        return f"{AVREGISTRERA_EN}: {lank}?l=en"
-    return f"{AVREGISTRERA}: {lank}"
+        return f"{AVREGISTRERA_JAG_EN if jag else AVREGISTRERA_EN}: {lank}?l=en"
+    return f"{AVREGISTRERA_JAG if jag else AVREGISTRERA}: {lank}"
 
 
 def avregistreringslank(bas_url: str, token: str) -> str:
@@ -155,6 +168,7 @@ def bygg_fot(
     kalla: str = "offentliga företagsuppgifter",
     personlig: bool = True,
     sprak: str = "sv",
+    jag: bool = False,
 ) -> str:
     """Bottenraden. Fyra stycken, i den ordning en mottagare läser dem.
 
@@ -190,7 +204,7 @@ def bygg_fot(
         # egna mejl till info@ saknade den fast länken fanns i kundregistret).
         # En rad, ingen GDPR-text: den korta foten förblir kort.
         policy = [policyrad(foretagsnamn, policy_url)] if policy_url.strip() else []
-        return "\n".join([*identitet, *policy, avregistreringsrad(lank, sprak)])
+        return "\n".join([*identitet, *policy, avregistreringsrad(lank, sprak, jag=jag)])
 
     # Två meningar i stället för fyra (Anton 2026-11-23: "utan gdpr-block";
     # blocket var lika långt som mejlet). Art. 14 gäller fortfarande en
@@ -213,7 +227,7 @@ def bygg_fot(
         # kosmetik. Ordet "personuppgifter" på samma rad som länken är det
         # guarden letar efter — se _POLICY_MONSTER i send_guard.py.
         rader.append(policyrad(foretagsnamn, policy_url))
-    rader.append(avregistreringsrad(lank, sprak))
+    rader.append(avregistreringsrad(lank, sprak, jag=jag))
     return "\n".join(rader)
 
 

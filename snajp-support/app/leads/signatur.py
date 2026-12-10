@@ -447,9 +447,20 @@ def _radbryt_till_html(text: str) -> str:
 
 _FOTLANK = re.compile(r"^(?P<fore>.*?)(?::\s*)?(?P<url>https?://\S+)\s*$")
 
-#: Avregistreringsradens länkord (utskicksfot.AVREGISTRERA, P3): bara de bär
-#: länken, frågan före dem står som text.
-_LANKORD = re.compile(r"^(?P<fraga>.*?\?)\s+(?P<ord>Klicka här|Click here)$")
+#: Avregistreringsraden (utskicksfot.AVREGISTRERA, P3). I HTML-delen är hela
+#: frågan länken, utan frågetecken och utan "Klicka här" (Anton 2026-12-10:
+#: "som det ser ut i mailet från oss"). Textdelen behåller raden ordagrant.
+_LANKORD = re.compile(r"^(?P<fraga>.*?)\?\s+(?:Klicka här|Click here)$")
+
+#: "org.nr" läses av mejlprogrammen som en webbadress (toppdomänen .nr) och
+#: blir en blå länk (Buddy 2026-12-10). Ett nollbrett mellanslag efter punkten
+#: bryter igenkänningen utan att synas. Bara i HTML-delen: textdelen är det
+#: guarden läser, och den rörs inte.
+_ORGNR = re.compile(r"\borg\.nr\b", re.IGNORECASE)
+
+
+def _utan_autolank(html_text: str) -> str:
+    return _ORGNR.sub(lambda m: m.group(0)[:4] + "&#8203;" + m.group(0)[4:], html_text)
 
 
 def _fot_html(fot: str) -> str:
@@ -466,15 +477,14 @@ def _fot_html(fot: str) -> str:
             ord_ = _LANKORD.match(fore)
             if ord_:
                 rader.append(
-                    f'{_html.escape(ord_.group("fraga"))} '
-                    f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("ord"))}</a>'
+                    f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("fraga").strip())}</a>'
                 )
             else:
                 rader.append(f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(fore)}</a>')
         elif rad.strip() == "--":
             continue
         else:
-            rader.append(_html.escape(rad))
+            rader.append(_utan_autolank(_html.escape(rad)))
     inre = "<br>".join(r for r in rader if r.strip())
     return (
         '<div style="margin-top:2em;color:#8a8a8a;font-size:11px;line-height:1.5;'

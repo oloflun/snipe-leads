@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-10 — Avregistreringsraden är hela länken, "från mig" som kundval, org.nr ingen länk (Anton, Buddys önskan)
+
+**Beslutet:** i mejlets HTML-del är hela frågan länken, "Vill du inte få fler mejl från oss",
+utan frågetecken och utan "Klicka här". Textdelen är oförändrad (frågan, "Klicka här" och
+adressen). En kund kan få jag-form, "…från mig", genom `fot_avsandare: "jag"` i
+leads-inställningarna; Buddy har det. "org.nr" i foten blir inte längre en blå länk i
+mejlprogrammen. Ersätter P3:s antagande om länken på "Klicka här" (PLAN-BUDDY-2026-12-04, där
+antaget i väntan på Antons svar).
+
+**Resonemanget (Henrik på Buddy, Anton):** Henrik: "Skulle vilja att länken på orgnummer
+försvinner och '…mejl från mig' istället. Sen kanske hela den raden eller bara nått ord är en länk
+istället för klicka här." Anton: "som han skrev och som det ser ut i mailet från oss men med 'mig'
+istället."
+
+**I koden:** `utskicksfot.avregistreringsrad(jag=…)`, `utskicksfot.jagform`, `leads_tools.lagstadgad_fot`
+läser inställningen. `signatur._LANKORD` och `_fot_html` gör hela frågan till länken;
+`signatur._ORGNR` lägger ett nollbrett mellanslag efter "org." i HTML-delen (mejlprogrammen läste
+"org.nr" som en webbadress på toppdomänen .nr). Spärrarnas mönster läser adressen, inte orden, och
+är orörda. Ingen yta för valet än: plattformsadmin sätter det.
+
 ## 2026-12-10 — Policylänken står med också i den korta foten (Anton)
 
 **Beslutet:** utskicksfoten till en funktionsadress (info@, kontakt@) tar med raden "Så behandlar
