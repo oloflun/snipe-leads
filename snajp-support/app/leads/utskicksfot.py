@@ -74,6 +74,18 @@ def jagform(installningar: dict | None) -> bool:
     return isinstance(installningar, dict) and installningar.get(FOT_JAG) == "jag"
 
 
+#: Nyckeln i agent_configs.settings (leads) som ger den minimala foten:
+#: "minimal". Bolaget med org.nr, policylänken och avregistreringen, inget
+#: annat (Anton 2026-12-11, Buddys önskan). Utan värdet gäller den vanliga foten.
+FOT_FORM = "fot_form"
+
+
+def minimalfot(installningar: dict | None) -> bool:
+    """Om kunden valt den minimala foten. Kunden är personuppgiftsansvarig och
+    låter då sin integritetspolicy bära upplysningarna i art. 14; se `bygg_fot`."""
+    return isinstance(installningar, dict) and installningar.get(FOT_FORM) == "minimal"
+
+
 def avregistreringsrad(lank: str, sprak: str = "sv", *, jag: bool = False) -> str:
     """Fotens sista rad: frågan och länken.
 
@@ -169,8 +181,15 @@ def bygg_fot(
     personlig: bool = True,
     sprak: str = "sv",
     jag: bool = False,
+    minimal: bool = False,
 ) -> str:
     """Bottenraden. Fyra stycken, i den ordning en mottagare läser dem.
+
+    `minimal` (kundval, `minimalfot`): bara bolaget med org.nr, policylänken
+    och avregistreringen. Ingen postadress och inget stycke om
+    personuppgifter: policyn bär upplysningarna. Därför gäller valet bara när
+    kunden HAR en policylänk; utan den byggs den vanliga foten, så att ett
+    mejl till en namngiven person aldrig går ut helt utan upplysningarna.
 
     Formuleringarna är inte fritt valda. `send_guard._ART14_KRAV` letar efter
     fyra saker i texten — vem som är ansvarig, varför, varifrån uppgiften kom
@@ -184,6 +203,14 @@ def bygg_fot(
     "snyggare" formatering här (mellanslag i organisationsnumret, förkortad
     gatuadress) hade blockerat varje utskick.
     """
+    if minimal and policy_url.strip():
+        return "\n".join([
+            "--",
+            f"{foretagsnamn}, org.nr {orgnr}" if orgnr.strip() else foretagsnamn,
+            policyrad(foretagsnamn, policy_url),
+            avregistreringsrad(lank, sprak, jag=jag),
+        ])
+
     kontakt = (kontakt_epost or _FALLBACK_KONTAKT).strip()
     kontaktrad = f" Du når oss på {kontakt}." if kontakt else ""
 

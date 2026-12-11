@@ -24,7 +24,7 @@ from ..leads.language_gate import LanguageGateError, check_send_gate
 from ..leads.outreach_playbook import finalize_outreach_body
 from ..leads.signatur import HALSNING, med_signatur, normalisera as normalisera_signatur
 from ..leads.timing_gate import check_cold_outreach_gate
-from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot, jagform
+from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot, jagform, minimalfot
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from .leads_context import OnboardingContext, OutreachContext
 
@@ -123,6 +123,10 @@ async def lagstadgad_fot(
         return brodtext
 
     token = await storage.avregistreringstoken(tenant_id, email=prospect_email)
+    # En kontakt med en registrerad källa (Kaspr) får alltid meningen om
+    # varifrån uppgiften kom, också hos en kund med den minimala foten:
+    # Kasprs villkor (15.2) kräver att källan sägs i mejlet.
+    underlag["minimal"] = underlag["minimal"] and not kontakt_kalla
     return byt_fot(
         brodtext,
         fot=bygg_fot(
@@ -150,10 +154,13 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
     tenant = await storage.get_tenant(tenant_id) or {}
     # "…mejl från mig" när kunden valt jag-form (Anton 2026-12-10). En
     # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
+    # Samma sak för den minimala foten (Anton 2026-12-11): går valet inte att
+    # läsa byggs den vanliga foten, som bär alla upplysningar.
     try:
-        jag = jagform(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+        installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+        jag, minimal = jagform(installningar), minimalfot(installningar)
     except Exception:  # noqa: BLE001
-        jag = False
+        jag = minimal = False
     return get_settings().publik_bas_url, {
         "foretagsnamn": str(tenant.get("company_name") or tenant.get("name") or "").strip(),
         "orgnr": str(tenant.get("orgnr") or "").strip(),
@@ -164,6 +171,7 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
         # fail-closed-mönster som resten av underlaget.
         "policy_url": str(tenant.get("policy_url") or "").strip(),
         "jag": jag,
+        "minimal": minimal,
     }
 
 

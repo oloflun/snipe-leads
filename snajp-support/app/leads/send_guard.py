@@ -100,6 +100,10 @@ class Avsandare:
     foretagsnamn: str
     orgnr: str
     postadress: str
+    #: Kunden har valt den minimala foten (utskicksfot.minimalfot, Anton
+    #: 2026-12-11): bolaget, org.nr, policylänken och avregistreringen. Regel 4
+    #: godtar då policylänken i stället för stycket om personuppgifter.
+    minimal_fot: bool = False
 
 
 @dataclass(frozen=True)
@@ -436,6 +440,13 @@ def _regel_4_personuppgiftsflagga(*, avsandare, utskick, historik, nu) -> GuardB
     är ett extra stycke text, och vid missat utslag ett regelbrott.
     """
     if not utskick.personlig_adress:
+        return None
+    # Kundens val (Anton 2026-12-11, Buddys önskan): den minimala foten låter
+    # integritetspolicyn bära upplysningarna, ett lager till i stället för ett
+    # stycke i mejlet. Kunden är personuppgiftsansvarig och väljer formen;
+    # spärren kräver då att länken till policyn FINNS i mejlet. Utan den
+    # gäller de fyra upplysningarna som förut.
+    if avsandare.minimal_fot and har_policylank(utskick.brodtext):
         return None
 
     text = _normaliserad(utskick.brodtext)

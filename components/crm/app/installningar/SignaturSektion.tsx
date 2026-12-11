@@ -409,7 +409,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
         </Panelkort>
 
         <Panelkort id="sig-forhand" titel={text({ sv: "Så ser mottagaren det", en: "How the recipient sees it" })}>
-          <Forhandsvisning signatur={galler} arAnnans={!arStandard && !v.aktiv} fot={data.fot ?? null} />
+          <Forhandsvisning signatur={galler} arAnnans={!arStandard && !v.aktiv} fot={data.fot ?? null} minimal={data.fot_minimal === true} />
         </Panelkort>
       </div>
     </>
@@ -417,7 +417,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
 }
 
 /** Mejlet som mottagaren ser det, som nytt utskick och som uppföljning. */
-function Forhandsvisning({ signatur, arAnnans, fot }: Readonly<{ signatur: Utkast; arAnnans: boolean; fot: { sv: string; en: string } | null }>) {
+function Forhandsvisning({ signatur, arAnnans, fot, minimal }: Readonly<{ signatur: Utkast; arAnnans: boolean; fot: { sv: string; en: string } | null; minimal: boolean }>) {
   const { text } = useLocale();
   // Foten på det språk vyn visas på, som mejlet på det språket bär den.
   const fottext = fot ? text(fot) : "";
@@ -473,7 +473,12 @@ function Forhandsvisning({ signatur, arAnnans, fot }: Readonly<{ signatur: Utkas
       </article>
       <Text type="supporting" color="secondary">
         {arAnnans ? text({ sv: "Företagets signatur, som de här mejlen får. ", en: "The company signature, which these emails get. " }) : null}
-        {fottext
+        {fottext && minimal
+          ? text({
+              sv: "Sist står foten med ert bolag, länken till er integritetspolicy och avregistreringen, som i varje utskick.",
+              en: "Last comes the footer with your company, the link to your privacy policy and the unsubscribe link, as in every outreach email."
+            })
+          : fottext
           ? text({
               sv: "Sist står foten med era uppgifter och avregistreringen, som i varje utskick. Mejl till en funktionsadress, som info@, får den utan stycket om personuppgifter.",
               en: "Last comes the footer with your details and the unsubscribe link, as in every outreach email. Emails to a role address, such as info@, get it without the paragraph on personal data."

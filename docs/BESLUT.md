@@ -7,6 +7,37 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-11 — Den minimala foten som kundval: bolaget, org.nr, policylänken och avregistreringen (Anton, Buddys önskan)
+
+**Beslutet:** en kund kan välja en fot med bara bolaget och org.nr, länken till kundens
+integritetspolicy och avregistreringslänken. Ingen postadress och inget stycke om personuppgifter.
+Valet gäller mejl till både namngivna personer och funktionsadresser. Buddy har det; övriga kunder
+har den vanliga foten.
+
+**Resonemanget (Anton):** "Se till att anpassa policydelen som han önskade, med endast bolaget,
+orgnummer och länken till policyn samt avregistreringslänken utan den övriga texten." Henrik på
+Buddy: "för att följa regler räcker det ju att vissa delar finns i policyn och länk till denna."
+Kunden är personuppgiftsansvarig för sina utskick och väljer hur upplysningarna i art. 14 lämnas;
+med valet bär kundens policy dem, ett lager bort i stället för i mejlet.
+
+**Gränserna, som koden håller:**
+- Valet gäller bara när kunden har en policylänk. Utan den byggs den vanliga foten, och regel 4
+  kräver de fyra upplysningarna som förut.
+- En kontakt hämtad från Kaspr får alltid meningen om varifrån uppgiften kom: Kasprs villkor
+  (15.2) kräver att källan sägs i mejlet.
+- Avsändarens namn (regel 1) och avregistreringslänken (regel 2) krävs som förut.
+
+**Det valet lägger på kunden:** mejlet säger inte längre varifrån adressen kom eller att
+mottagaren kan invända. Kundens policy behöver säga det. Det är kundens ansvar som
+personuppgiftsansvarig och ska sägas till kunden när valet slås på.
+
+**I koden:** `agent_configs.settings["fot_form"] = "minimal"` (leads), läst av
+`utskicksfot.minimalfot`; `bygg_fot(minimal=True)`; `leads_tools._fotunderlag` och
+`lagstadgad_fot` (Kaspr-undantaget); `send_guard.Avsandare.minimal_fot` och regel 4;
+`scheduler._minimal_fot`. Förhandsvisningen och testmejlet följer valet (`provfot`).
+`scripts/byt_fot_i_utkast.py` bygger om foten i en kunds osända utkast. Inget val i
+gränssnittet än: det sätts av Snajp.
+
 ## 2026-12-11 — Hela mejlet visas som mottagaren ser det, foten med (Anton, efter Buddys fråga)
 
 **Beslutet:** varje yta som visar ett mejl visar foten så som mottagaren ser den: finstilt och grå,

@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from .. import omfang, testlage
 from ..leads import signatur as signatur_modul
 from ..leads.signatur_html import MAX_HTML
+from ..leads.utskicksfot import minimalfot
 from .deps import kraev_uuid, require_tenant
 
 logger = logging.getLogger("snajp-support.leads")
@@ -132,6 +133,8 @@ async def hamta_signaturer(request: Request, tenant: dict = Depends(require_tena
         "jag": jag,
         "far_andra": far_andra,
         "fot": await _provfot(request.app.state.storage, tenant["tenant_id"]),
+        # Kundens val av den minimala foten: samma fot till alla adresser.
+        "fot_minimal": minimalfot(installningar),
     }
 
 

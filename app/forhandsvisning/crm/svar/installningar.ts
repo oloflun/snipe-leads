@@ -315,6 +315,12 @@ const PROVFOT = {
   ].join("\n")
 };
 
+/** Den minimala foten: bolaget med org.nr, policylänken och avregistreringen (raderna 1, 4 och 5). */
+function minimalFot(fot: string): string {
+  const rader = fot.split("\n");
+  return [rader[0], rader[1], rader[4], rader[5]].join("\n");
+}
+
 /** Signaturerna i förhandsvisningen (Inställningar › Mejl › Signatur). Robin har en egen. */
 const SIGNATURER: {
   standard: { aktiv: boolean; html: string; galler: string; fran_falt: boolean };
@@ -378,7 +384,10 @@ export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Respon
   // Inställningar › Mejl › Signatur (Sebbe 2026-12-10): signaturerna, uppladdningen och testmejlet.
   if (v.startsWith("/leads/signaturer")) {
     if (v === "/leads/signaturer" && metod === "GET") {
-      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true, fot: PROVFOT }));
+      // `?fot=minimal` i sidans adress visar kundvalet med den minimala foten (utskicksfot.minimalfot).
+      const minimal = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fot") === "minimal";
+      const fot = minimal ? { sv: minimalFot(PROVFOT.sv), en: minimalFot(PROVFOT.en) } : PROVFOT;
+      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true, fot, fot_minimal: minimal }));
     }
     const vem = v === "/leads/signaturer/standard" ? "standard" : v.match(/^\/leads\/signaturer\/anvandare\/([^/]+)$/)?.[1];
     if (vem && metod === "PUT") {

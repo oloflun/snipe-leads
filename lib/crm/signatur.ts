@@ -35,6 +35,8 @@ export type Signaturer = {
    * (leads_tools.provfot). Tom när kundregistret saknar underlaget.
    */
   fot?: { sv: string; en: string };
+  /** Kunden har den minimala foten (bolaget, org.nr, policylänken, avregistreringen): samma fot till alla adresser. */
+  fot_minimal?: boolean;
 };
 
 export type Medlem = { id: string; label: string; role: string; sjalv?: boolean };

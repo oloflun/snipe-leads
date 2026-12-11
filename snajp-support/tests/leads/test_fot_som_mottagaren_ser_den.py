@@ -171,3 +171,84 @@ async def test_signaturens_vy_och_testmejl_bar_foten(monkeypatch):
             assert mejl["body"].rstrip().endswith("https://snajp.se/a/prov")
             assert '<a href="https://snajp.se/a/prov" style="color:#8a8a8a;">Vill du inte få fler mejl från oss</a>' in mejl["html"]
             assert "<b>Kim Karlsson</b>" in mejl["html"] and "Klicka här" not in mejl["html"]
+
+
+# --- Den minimala foten (Anton 2026-12-11, Buddys önskan) -------------------------------
+
+
+def _minimal(**over) -> str:
+    return bygg_fot(**{
+        "foretagsnamn": "Exempelbolaget AB", "orgnr": "556000-0000", "postadress": "Storgatan 1, 111 22 Stockholm",
+        "lank": "https://snajp.se/a/abcdefghijklmnop", "policy_url": "https://exempelbolaget.se/integritet",
+        "kontakt_epost": "hej@exempelbolaget.se", "jag": True, "minimal": True, **over,
+    })
+
+
+def test_den_minimala_foten_ar_bolaget_policyn_och_avregistreringen():
+    assert _minimal().split(chr(10)) == [
+        "--",
+        "Exempelbolaget AB, org.nr 556000-0000",
+        "Så behandlar Exempelbolaget AB personuppgifter: https://exempelbolaget.se/integritet",
+        "Vill du inte få fler mejl från mig? Klicka här: https://snajp.se/a/abcdefghijklmnop",
+    ]
+    # Samma fot till en funktionsadress.
+    assert _minimal(personlig=False) == _minimal()
+    # I mejlet: tre finstilta rader, två av dem länkar.
+    html = bygg_html("Hej!" + chr(10) * 2 + _minimal(), None)
+    assert "Storgatan" not in html and "personuppgiftsansvarig" not in html
+    assert ">Så behandlar Exempelbolaget AB personuppgifter</a>" in html
+    assert ">Vill du inte få fler mejl från mig</a>" in html
+
+
+def test_utan_policylank_galler_den_vanliga_foten():
+    # Policyn bär upplysningarna; utan länken hade ett mejl till en namngiven
+    # person gått ut helt utan dem.
+    fot = _minimal(policy_url="")
+    assert "personuppgiftsansvarig" in fot and "Storgatan 1" in fot
+
+
+def test_regel_4_godtar_policylanken_bara_hos_kunden_som_valt_det():
+    from datetime import datetime, timezone
+
+    from app.leads.send_guard import Avsandare, TenantHistorik, Utskick, _regel_2_avregistrering, _regel_4_personuppgiftsflagga
+
+    def prova(*, minimal_fot: bool, text: str):
+        kw = {
+            "avsandare": Avsandare(foretagsnamn="Exempelbolaget AB", orgnr="556000-0000", postadress="", minimal_fot=minimal_fot),
+            "utskick": Utskick(mottagare="anna.andersson@bolaget.se", amne="Hej", brodtext=text, foretagsnyckel="x", personlig_adress=True),
+            "historik": None, "nu": datetime(2026, 12, 11, 9, tzinfo=timezone.utc),
+        }
+        return _regel_2_avregistrering(**kw) or _regel_4_personuppgiftsflagga(**kw)
+
+    assert TenantHistorik  # importen prövar att modulen står kvar som den var
+    mejl = "Hej Anna!" + chr(10) * 2 + _minimal()
+    assert prova(minimal_fot=True, text=mejl) is None
+    # Samma text hos en kund utan valet stoppas, som förut.
+    stoppad = prova(minimal_fot=False, text=mejl)
+    assert stoppad is not None and stoppad.regel == "4_personuppgiftsflagga"
+    # Valet släpper aldrig ett mejl utan policylänken.
+    utan = "Hej Anna!" + chr(10) * 2 + "--" + chr(10) + "Exempelbolaget AB" + chr(10) + "Klicka här: https://snajp.se/a/abcdefghijklmnop"
+    assert prova(minimal_fot=True, text=utan) is not None
+
+
+@pytest.mark.anyio
+async def test_utkastets_fot_foljer_kundens_val_men_kaspr_kontakten_far_kallan(monkeypatch):
+    from app.agent.leads_tools import lagstadgad_fot
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", "https://snajp.se")
+    storage = MemoryStorage()
+    storage.tenants[TENANT] = {
+        "id": TENANT, "name": "Exempelbolaget", "company_name": "Exempelbolaget AB", "orgnr": "556000-0000",
+        "postal_address": "Storgatan 1, 111 22 Stockholm", "policy_url": "https://exempelbolaget.se/integritet",
+    }
+    storage.agent_settings[(TENANT, "leads")] = {"fot_form": "minimal"}
+
+    text = await lagstadgad_fot(storage, TENANT, "anna.andersson@bolaget.se", "Hej Anna!")
+    fot = text[text.index("--"):].split(chr(10))
+    assert len(fot) == 4 and fot[1] == "Exempelbolaget AB, org.nr 556000-0000"
+    assert fot[2].endswith("https://exempelbolaget.se/integritet") and "/a/" in fot[3]
+    assert (await provfot(storage, TENANT)).count(chr(10)) == 3
+
+    # Kasprs villkor kräver att källan sägs i mejlet: den kontakten får hela stycket.
+    kaspr = await lagstadgad_fot(storage, TENANT, "anna.andersson@bolaget.se", "Hej Anna!", kontakt_kalla="kaspr")
+    assert "personuppgiftsansvarig" in kaspr and "Kaspr" in kaspr
