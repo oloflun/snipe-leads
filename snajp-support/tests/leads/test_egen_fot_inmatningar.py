@@ -181,6 +181,24 @@ def test_det_som_inte_gar_sagas_tydligt(over, kod):
         assert len(besked) > 20 and "{" not in besked and besked.strip().endswith((".", '".'))
 
 
+@pytest.mark.parametrize("publik_adress", ["", "https://snajp.se", "https://web-development.example"])
+def test_en_egen_avregistreringslank_nekas_i_varje_miljo(monkeypatch, publik_adress):
+    """Provet mot development 2026-12-11: raden släpptes igenom där, eftersom spärrens kontroll
+    bara godtar den publika adressens värd och development har en annan än länken. Regeln får
+    inte bero på miljön."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "publik_bas_url", publik_adress)
+    grund = {"policytext": "Integritetspolicy", "avregistreringstext": "Avregistrera"}
+    for rad in (f"Sluta: {LANK}", "https://annan.example/a/abcdefghijklmnop", "Sluta här https://exempel.se/avregistrera/abc", "https://exempel.se/unsubscribe"):
+        with pytest.raises(egen_fot.EgenFotFel) as fel:
+            egen_fot.normalisera({**grund, "text": f"Buddy AB\n{rad}"}, foretagsnamn=NAMN, policy_url=POLICYADRESSER[0])
+        assert fel.value.kod == "text_lank", rad
+    # En vanlig adress med /a/ i sökvägen är ingen avregistreringslänk och får stå.
+    ok = egen_fot.normalisera({**grund, "text": "Buddy AB\nhttps://buddy.se/a/erbjudande"}, foretagsnamn=NAMN, policy_url=POLICYADRESSER[0])
+    assert "https://buddy.se/a/erbjudande" in ok["text"]
+
+
 @pytest.mark.parametrize("skrivet", ["buddy ab", "BUDDY AB", "Buddy  AB", f"Buddy{HART_BLANK}AB", "Hälsningar från Buddy AB!"])
 def test_foretagsnamnet_kanns_igen_hur_det_an_ar_skrivet(skrivet):
     delar = egen_fot.normalisera(

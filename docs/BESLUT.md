@@ -52,6 +52,12 @@ rättades: fotbytet i utkasten kunde ta en adress i kundens egna rader för avre
 - Förhandsvisningen har sin egen höjd och följer med vid skroll på bred skärm. Förut sträcktes
   kortet ut till vänsterkolumnens höjd och blev mestadels tomt, eftersom kolumnen fått två kort.
 
+**Provat mot development med riktig databas** (som Buddy, och återställt utkast för utkast): det
+hittade ett fel testerna inte såg. En rad med en egen avregistreringslänk släpptes igenom där,
+eftersom spärrens kontroll bara godtar den publika adressens värd och development har en annan.
+Kontrollen i `egen_fot.normalisera` går nu på länkens form, vilken värd den än har, och testet
+körs med tre olika publika adresser.
+
 Lagrummen i förklaringstexten är lästa i källorna: EUR-Lex (förordningens svenska text),
 riksdagen.se (marknadsföringslagen) och riktlinjerna WP260 rev.01, punkt 35–36.
 

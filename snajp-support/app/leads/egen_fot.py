@@ -89,7 +89,10 @@ def normalisera(varde: Any, *, foretagsnamn: str, policy_url: str) -> dict[str, 
             f"Foten får ha högst {MAX_RADER} rader, och en rad högst {MAX_RAD} tecken.",
             f"The footer can have at most {MAX_RADER} lines, and a line at most {MAX_RAD} characters.",
         )
-    if send_guard.har_avregistreringslank("\n".join(rader)):
+    # Formen avgör, vilken värd länken än har (utskicksfot.har_fot). Spärrens egen kontroll
+    # (send_guard.har_avregistreringslank) godtar bara den publika adressens värd, och då hade en
+    # sådan rad släppts igenom i varje miljö med en annan adress (development 2026-12-11).
+    if utskicksfot.har_fot("\n".join(rader)):
         raise EgenFotFel(
             "text_lank",
             "Skriv inte in avregistreringslänken själv. Snajp lägger in den, med mottagarens egen kod.",
