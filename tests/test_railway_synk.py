@@ -243,3 +243,24 @@ def test_migration_206_bar_samma_tabeller_som_konfig():
     text = sql.read_text(encoding="utf-8")
     for t in set(synk.KONFIG) - synk.UTAN_FONSTER:
         assert f"'{t}'" in text, t
+
+
+def test_arbetsytans_nyckel_gors_giltig_i_development_utan_att_nyckeltabellen_speglas():
+    """Buddy 2026-12-11: arbetsytan och dess nyckel speglades, men utan rad i
+    developments ss_api_keys svarade backenden "Ogiltig API-nyckel"."""
+    assert "ss_api_keys" in synk.EJ_SPEGLAS and "workspace_tenant_keys" in synk.KONFIG
+    sql = " ".join(synk.ARBETSYTENYCKLAR_SQL.split())
+    # Kontrollsumman som backenden slår upp (sha256 i hex), bara för en kund som finns.
+    assert "encode(sha256(convert_to(k.api_key, 'UTF8')), 'hex')" in sql
+    assert "join public.ss_tenants t on t.id = k.ss_tenant_id" in sql
+    # En rad som redan finns rörs inte: en spärrad nyckel förblir spärrad.
+    assert sql.endswith("on conflict (key_hash) do nothing") and "update" not in sql.lower()
+
+    class Markor:
+        rowcount = 3
+
+        def execute(self, fraga):
+            self.fraga = fraga
+
+    dc = Markor()
+    assert synk.sakra_arbetsytenycklar(dc) == 3 and dc.fraga == synk.ARBETSYTENYCKLAR_SQL

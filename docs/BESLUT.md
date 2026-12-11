@@ -7,6 +7,21 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-11 — Synken gör arbetsytans nyckel giltig i development (Anton)
+
+**Beslutet:** varje arbetsyta som speglas till development får sin nyckel mot backenden giltig där.
+Kundernas egna integrationsnycklar speglas fortfarande aldrig.
+
+**Resonemanget (Anton):** "Lös synken till development så jag kan se de faktiska ändringarna, MED
+deras senaste data och körningar." Buddy gick inte att öppna i development: varje sida svarade
+"Ogiltig API-nyckel". Datan var färsk, men synken speglade arbetsytan och dess nyckel utan att
+nyckeln fick någon rad i developments nyckeltabell. Det drabbade varje kund som kommit till i main
+efter den första speglingen, fyra av åtta arbetsytor.
+
+**I koden:** `scripts/railway_synk.py: sakra_arbetsytenycklar` (kontrollsumman av nyckeln i
+`workspace_tenant_keys` läggs i `ss_api_keys`, en befintlig rad rörs inte). Körd för hand mot
+development 2026-12-11; tjänsten `synk` kör koden från `main` och gör det själv efter releasen.
+
 ## 2026-12-11 — Den minimala foten som kundval: bolaget, org.nr, policylänken och avregistreringen (Anton, Buddys önskan)
 
 **Beslutet:** en kund kan välja en fot med bara bolaget och org.nr, länken till kundens
