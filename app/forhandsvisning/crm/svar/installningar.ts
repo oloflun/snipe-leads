@@ -336,6 +336,8 @@ function fotvy() {
   return {
     fot: egenFot ? { sv: egen("sv"), en: egen("en") } : standard,
     fot_standard: standard,
+    // Till en funktionsadress: utan stycket om personuppgifter (rad 3).
+    fot_standard_funktion: minimal ? standard : { sv: utanStycket(PROVFOT.sv), en: utanStycket(PROVFOT.en) },
     fot_minimal: minimal || Boolean(egenFot),
     fotredigering: {
       egen: egenFot,
@@ -346,6 +348,11 @@ function fotvy() {
       provlank: PROVLANK
     }
   };
+}
+
+/** Standardfoten till en funktionsadress: allt utom stycket om personuppgifter. */
+function utanStycket(fot: string): string {
+  return fot.split(String.fromCharCode(10)).filter((_, i) => i !== 3).join(String.fromCharCode(10));
 }
 
 /** Signaturerna i förhandsvisningen (Inställningar › Mejl › Signatur). Robin har en egen. */

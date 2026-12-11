@@ -40,8 +40,10 @@ export type Signaturer = {
   fot?: { sv: string; en: string };
   /** Kunden har den minimala foten (bolaget, org.nr, policylänken, avregistreringen): samma fot till alla adresser. */
   fot_minimal?: boolean;
-  /** Foten utan kundens egen: det som går ut när den egna stängs av. */
+  /** Foten utan kundens egen: det som går ut när den egna stängs av. Till en namngiven person. */
   fot_standard?: { sv: string; en: string };
+  /** Samma fot till en funktionsadress, som info@: utan stycket om personuppgifter. */
+  fot_standard_funktion?: { sv: string; en: string };
   /** Det fotens editor behöver, eller null när kundregistret saknar underlaget till en fot. */
   fotredigering?: Fotredigering | null;
 };
@@ -60,7 +62,7 @@ export type Fotredigering = {
   provlank: string;
 };
 
-export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fotredigering">> & { utkast_uppdaterade: number };
+export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fotredigering">> & { utkast_uppdaterade: number };
 
 export const sparaFot = (delar: Fotdelar) => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "PUT", body: JSON.stringify(delar) });
 export const aterstallFot = () => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "DELETE" });

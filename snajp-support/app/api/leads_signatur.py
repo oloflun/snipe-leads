@@ -153,7 +153,7 @@ async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str,
     except Exception:  # noqa: BLE001 — foten får aldrig fälla signaturvyn
         logger.exception("Fotens underlag gick inte att läsa för %s", tenant_id)
         tom = {"sv": "", "en": ""}
-        return {"fot": tom, "fot_standard": tom, "fot_minimal": False, "fotredigering": None}
+        return {"fot": tom, "fot_standard": tom, "fot_standard_funktion": tom, "fot_minimal": False, "fotredigering": None}
     egen = underlag["egen"]
     redigering = None
     if bas_url and underlag["foretagsnamn"]:
@@ -174,20 +174,26 @@ async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str,
         "fot": await _provfot(storage, tenant_id),
         # Foten utan kundens egen: det förhandsvisningen visar när den egna stängs av.
         "fot_standard": await _provfot(storage, tenant_id, utan_egen=True),
+        # Samma fot till en funktionsadress (info@): utan stycket om personuppgifter. Fotkortet
+        # visar båda som exempel, med kundens egna uppgifter (Anton 2026-12-11).
+        "fot_standard_funktion": await _provfot(storage, tenant_id, utan_egen=True, personlig=False),
         # Samma fot till alla adresser: kundens egen, eller den minimala.
         "fot_minimal": bool(egen and underlag["policy_url"]) or minimalfot(installningar),
         "fotredigering": redigering,
     }
 
 
-async def _provfot(storage: Any, tenant_id: str, *, utan_egen: bool = False) -> dict[str, str]:
+async def _provfot(storage: Any, tenant_id: str, *, utan_egen: bool = False, personlig: bool = True) -> dict[str, str]:
     """Foten som följer under signaturen i varje utskick, på båda språken, med
     provlänken: förhandsvisningen visar hela mejlet (Anton 2026-12-11). Tom
     text när kundregistret saknar underlaget, och aldrig ett fel i vyn."""
     from ..agent.leads_tools import provfot
 
     try:
-        return {sprak: await provfot(storage, tenant_id, sprak=sprak, utan_egen=utan_egen) for sprak in ("sv", "en")}
+        return {
+            sprak: await provfot(storage, tenant_id, sprak=sprak, utan_egen=utan_egen, personlig=personlig)
+            for sprak in ("sv", "en")
+        }
     except Exception:  # noqa: BLE001
         logger.exception("Provfoten gick inte att bygga för %s", tenant_id)
         return {"sv": "", "en": ""}

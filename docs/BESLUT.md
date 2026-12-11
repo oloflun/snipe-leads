@@ -36,6 +36,11 @@ när den sparas); `PUT` och `DELETE /api/leads/signaturer/fot`; `GET /api/leads/
 `fotredigering` och `fot_standard`. I gränssnittet: `Fotkort` under signaturkortet, och
 förhandsvisningen bredvid följer det som skrivs. Den egna foten går före `fot_form = "minimal"`.
 
+**Tillägg samma dag (Anton):** "Standardfoten ska även visas som den ser ut i mailen som exempel,
+anpassat för kunden." Fotkortet visar Snajps fot med kundens egna uppgifter, så som den ser ut i
+mejlet: en ruta för en namngiven person och en för en adress som info@ (en enda när de är lika).
+Backenden bygger dem med utskickets kod (`fot_standard`, `fot_standard_funktion`).
+
 ## 2026-12-11 — Synken gör arbetsytans nyckel giltig i development (Anton)
 
 **Beslutet:** varje arbetsyta som speglas till development får sin nyckel mot backenden giltig där.

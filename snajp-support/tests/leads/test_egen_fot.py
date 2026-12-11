@@ -184,6 +184,12 @@ async def test_sparningen_byter_foten_i_osanda_utkast_och_aterstallningen_ger_st
             red = vy["fotredigering"]
             assert red["egen"] is None and red["standard"]["text"] == namn and red["policy_url"] == POLICY
             assert red["provlank"] == "https://snajp.se/a/prov"
+            # Standardfoten som exempel, med kundens egna uppgifter: till en namngiven person
+            # med stycket om personuppgifter, till en funktionsadress utan.
+            person, funktion = vy["fot_standard"]["sv"], vy["fot_standard_funktion"]["sv"]
+            assert person.startswith(f"--\n{namn}") and "personuppgiftsansvarig" in person
+            assert funktion.startswith(f"--\n{namn}") and "personuppgiftsansvarig" not in funktion
+            assert POLICY in person and POLICY in funktion and funktion.endswith("https://snajp.se/a/prov")
 
             # En säljare får inte ändra foten.
             saljare = {**kund, "X-Snajp-User": kim, "X-Snajp-Roll": "saljare"}
@@ -199,6 +205,8 @@ async def test_sparningen_byter_foten_i_osanda_utkast_och_aterstallningen_ger_st
             assert sparad.status_code == 200, sparad.text
             assert sparad.json()["utkast_uppdaterade"] == 1 and sparad.json()["fotredigering"]["egen"] == ny
             assert sparad.json()["fot"]["sv"].split("\n")[-1] == "Slipp fler mejl: https://snajp.se/a/prov"
+            # Exemplet är fortfarande Snajps fot, inte kundens egen.
+            assert sparad.json()["fot_standard"]["sv"] == person and sparad.json()["fot_standard_funktion"]["sv"] == funktion
             nu = next(m for m in storage.outreach_messages[tenant_id] if m["id"] == meddelande["id"])["body"]
             assert "Vi skriver bara till företag." in nu and "personuppgiftsansvarig" not in nu
             # Utkastet behåller sin egen avregistreringslänk.

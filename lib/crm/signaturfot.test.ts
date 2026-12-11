@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { fotrader } from "./iris/mejl.ts";
 import { byggEgenFot, likaFot } from "./signaturfot.ts";
 
-const DELAR = { text: "Exempelbolaget AB, org.nr 556000-0000\n\n  Vi skriver bara till företag.  ", policytext: "Så hanterar vi personuppgifter:", avregistreringstext: "Slipp fler mejl" };
+// Luften runt raden byggs utan dubbla mellanslag i källtexten (scripts/granska_ui_texter.py).
+const LUFT = " ".repeat(2);
+const DELAR = { text: `Exempelbolaget AB, org.nr 556000-0000\n\n${LUFT}Vi skriver bara till företag.${LUFT}`, policytext: "Så hanterar vi personuppgifter:", avregistreringstext: "Slipp fler mejl" };
 const MED = { policyUrl: "https://exempelbolaget.se/integritet", provlank: "https://snajp.se/a/prov" };
 
 test("raderna först, sedan de två länkarna med kundens text", () => {

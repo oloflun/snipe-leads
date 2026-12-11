@@ -7,6 +7,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
+import { Mejlfot } from "@/components/crm/app/iris/Mejlfot";
 import { useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import {
@@ -21,6 +22,41 @@ import {
   type Signaturer
 } from "@/lib/crm/signatur";
 import { useLocale } from "@/lib/i18n";
+
+/**
+ * Snajps fot så som den ser ut i mejlet, med kundens egna uppgifter (Anton
+ * 2026-12-11: "standardfoten ska även visas som den ser ut i mailen som
+ * exempel, anpassat för kunden"). Backenden bygger den med samma kod som
+ * utskicket (leads_tools.provfot) och `Mejlfot` visar den som i mejlet: finstilt,
+ * med länktext. Två rutor när foten till en namngiven person skiljer sig från
+ * den till en funktionsadress; en när de är lika (den minimala foten).
+ */
+function Standardexempel({ data, somJamforelse }: Readonly<{ data: Signaturer; somJamforelse: boolean }>) {
+  const { text } = useLocale();
+  const person = data.fot_standard ? text(data.fot_standard) : "";
+  const funktion = data.fot_standard_funktion ? text(data.fot_standard_funktion) : "";
+  if (!person) return null;
+  const tva = Boolean(funktion) && funktion !== person;
+  const ruta = (fot: string, etikett: string | null) => (
+    <figure className="m-0 flex flex-col gap-1.5">
+      {etikett ? <figcaption className="text-[0.75rem] text-ink-muted">{etikett}</figcaption> : null}
+      <div className="crm-sig-forhand crm-fot-exempel">
+        <div className="crm-sig-forhand-kropp">
+          <Mejlfot fot={fot} />
+        </div>
+      </div>
+    </figure>
+  );
+  return (
+    <div className="flex flex-col gap-3" data-fot-exempel>
+      <span className="text-[0.875rem] font-semibold text-ink">
+        {somJamforelse ? text({ sv: "Snajps fot, som exempel", en: "Snajp's footer, as an example" }) : text({ sv: "Så ser Snajps fot ut i era mejl", en: "How Snajp's footer looks in your emails" })}
+      </span>
+      {ruta(person, tva ? text({ sv: "Till en namngiven person", en: "To a named person" }) : null)}
+      {tva ? ruta(funktion, text({ sv: "Till en adress som info@", en: "To an address such as info@" })) : null}
+    </div>
+  );
+}
 
 /**
  * Foten under signaturen (Anton 2026-12-11: "den delen av foten ska också kunna
@@ -123,8 +159,8 @@ export function Fotkort({
         <Switch
           label={text({ sv: "Skriv en egen fot", en: "Write your own footer" })}
           description={text({
-            sv: "Avstängd går Snajps fot ut: era uppgifter, varför mottagaren får mejlet och de två länkarna.",
-            en: "Switched off, Snajp's footer goes out: your details, why the recipient gets the email and the two links."
+            sv: "Avstängd går Snajps fot ut, med era uppgifter och de två länkarna. Den står här nedanför.",
+            en: "Switched off, Snajp's footer goes out, with your details and the two links. It is shown below."
           })}
           value={pa}
           onChange={(x) => {
@@ -133,6 +169,8 @@ export function Fotkort({
           }}
           isDisabled={las}
         />
+
+        <Standardexempel data={data} somJamforelse={pa} />
 
         {utanPolicy ? (
           <Text type="supporting" color="secondary">
