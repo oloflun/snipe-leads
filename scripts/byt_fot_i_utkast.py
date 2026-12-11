@@ -12,9 +12,9 @@ utkastet godkänns. Det här skriptet bygger om foten i de osända utkasten med
 samma kod som utskicket (`utskicksfot.bygg_fot`, underlaget ur
 `leads_tools._fotunderlag`).
 
-Varje utkast behåller sin egen avregistreringslänk, sitt språk och sin form:
-en fot med stycket om personuppgifter är till en namngiven person, och en fot
-som nämner Kaspr behåller källan (Kasprs villkor). Utkast utan fot eller utan
+Samma kod som när kunden sparar sin egen fot (`egen_fot.byt_i_utkast`). Varje
+utkast behåller sin egen avregistreringslänk och sitt språk; en kontakt från
+Kaspr behåller meningen om källan (Kasprs villkor). Utkast utan fot eller utan
 länk rörs inte. Status och godkännande rörs inte: foten är kodens text.
 
 Ingen mejltext skrivs ut, bara antal. Lösenordet läses ur .env.deploy.
@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import re
 import sys
 from pathlib import Path
 
@@ -36,31 +35,8 @@ import asyncpg  # noqa: E402
 from railway_migrate import dsn, env_read  # noqa: E402
 
 from app.agent.leads_tools import _fotunderlag  # noqa: E402
-from app.leads.utskicksfot import KALLOR, bygg_fot, byt_fot  # noqa: E402
+from app.leads.egen_fot import ny_text  # noqa: E402
 from app.storage.postgres import PostgresStorage  # noqa: E402
-
-_LANK = re.compile(r"https?://[^\s/]+/(?:a|avregistrera)/[A-Za-z0-9]+")
-_FOTSTART = "\n--\n"
-
-
-def ny_text(body: str, underlag: dict) -> str | None:
-    """Utkastets text med foten ombyggd, eller None när det inte finns en fot att byta."""
-    i = body.rfind(_FOTSTART)
-    if i < 0:
-        return None
-    gammal = body[i:]
-    lank = _LANK.search(gammal)
-    if not lank:
-        return None
-    kaspr = "kaspr" in gammal.lower()
-    fot = bygg_fot(
-        **{**underlag, "minimal": underlag["minimal"] and not kaspr},
-        lank=lank.group(0),
-        kalla=KALLOR["kaspr"] if kaspr else KALLOR[None],
-        personlig=kaspr or "personuppgiftsansvarig" in gammal,
-        sprak="en" if "?l=en" in gammal or "Click here" in gammal else "sv",
-    )
-    return byt_fot(body, fot=fot)
 
 
 async def main() -> None:
@@ -82,14 +58,14 @@ async def main() -> None:
         _, underlag = await _fotunderlag(storage, tenant_id)
         if not underlag["foretagsnamn"]:
             raise SystemExit("Företagsnamnet saknas i kundregistret. Inget ändrat.")
-        print(f"[{args.env}] {underlag['foretagsnamn']}: minimal fot = {underlag['minimal']}, jag-form = {underlag['jag']}, policylänk = {bool(underlag['policy_url'])}")
+        print(f"[{args.env}] {underlag['foretagsnamn']}: egen fot = {bool(underlag['egen'])}, minimal fot = {underlag['minimal']}, jag-form = {underlag['jag']}, policylänk = {bool(underlag['policy_url'])}")
 
         utkast = await storage.osanda_utkast(tenant_id)
         byten: list[tuple[str, str]] = []
         utan_fot = 0
         for u in utkast:
             body = u.get("body") or ""
-            ny = ny_text(body, underlag)
+            ny = ny_text(body, underlag, mottagare=u.get("mottagare"), kontakt_kalla=u.get("kontakt_kalla"))
             if ny is None:
                 utan_fot += 1
             elif ny != body:

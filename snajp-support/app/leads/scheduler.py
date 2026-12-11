@@ -345,10 +345,12 @@ def _alder_i_dagar(created_at, now) -> int:
 async def _minimal_fot(storage, tenant_id: str) -> bool:
     """Kundens val av den minimala foten, för regel 4. Går det inte att läsa
     gäller den vanliga regeln: spärren ska hellre stoppa än släppa."""
-    from .utskicksfot import minimalfot
+    from .utskicksfot import egen_fot, minimalfot
 
     try:
-        return minimalfot(await storage.get_agent_settings(tenant_id, agent_type="leads"))
+        installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+        # Kundens egen fot är samma val: policyn bär upplysningarna.
+        return minimalfot(installningar) or egen_fot(installningar) is not None
     except Exception:  # noqa: BLE001
         return False
 

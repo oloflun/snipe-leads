@@ -321,6 +321,33 @@ function minimalFot(fot: string): string {
   return [rader[0], rader[1], rader[4], rader[5]].join("\n");
 }
 
+/** Kundens egen fot i förhandsvisningen, eller null när standardfoten gäller. */
+let egenFot: { text: string; policytext: string; avregistreringstext: string } | null = null;
+const POLICY_URL = "https://exempelbolaget.se/integritetspolicy";
+const PROVLANK = "https://snajp.se/a/prov";
+
+/** Foten som backendens `_fotvy` lämnar den: texten som går ut, standardfoten och det editorn behöver. */
+function fotvy() {
+  // `?fot=minimal` i sidans adress visar kundvalet med den minimala foten (utskicksfot.minimalfot).
+  const minimal = (typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("fot")) === "minimal";
+  const standard = minimal ? { sv: minimalFot(PROVFOT.sv), en: minimalFot(PROVFOT.en) } : PROVFOT;
+  const egen = (sprak: "sv" | "en") =>
+    ["--", ...egenFot!.text.split("\n").filter((r) => r.trim()), `${egenFot!.policytext}: ${POLICY_URL}`, `${egenFot!.avregistreringstext}: ${PROVLANK}${sprak === "en" ? "?l=en" : ""}`].join("\n");
+  return {
+    fot: egenFot ? { sv: egen("sv"), en: egen("en") } : standard,
+    fot_standard: standard,
+    fot_minimal: minimal || Boolean(egenFot),
+    fotredigering: {
+      egen: egenFot,
+      egen_ur_bruk: false,
+      standard: { text: "Exempelbolaget AB, org.nr 556000-0000", policytext: "Så behandlar Exempelbolaget AB personuppgifter", avregistreringstext: "Vill du inte få fler mejl från oss" },
+      foretagsnamn: "Exempelbolaget AB",
+      policy_url: POLICY_URL,
+      provlank: PROVLANK
+    }
+  };
+}
+
 /** Signaturerna i förhandsvisningen (Inställningar › Mejl › Signatur). Robin har en egen. */
 const SIGNATURER: {
   standard: { aktiv: boolean; html: string; galler: string; fran_falt: boolean };
@@ -384,10 +411,22 @@ export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Respon
   // Inställningar › Mejl › Signatur (Sebbe 2026-12-10): signaturerna, uppladdningen och testmejlet.
   if (v.startsWith("/leads/signaturer")) {
     if (v === "/leads/signaturer" && metod === "GET") {
-      // `?fot=minimal` i sidans adress visar kundvalet med den minimala foten (utskicksfot.minimalfot).
-      const minimal = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fot") === "minimal";
-      const fot = minimal ? { sv: minimalFot(PROVFOT.sv), en: minimalFot(PROVFOT.en) } : PROVFOT;
-      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true, fot, fot_minimal: minimal }));
+      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true, ...fotvy() }));
+    }
+    // Kundens egen fot (snajp-support/app/api/leads_signatur.py: spara_fot, aterstall_fot).
+    if (v === "/leads/signaturer/fot" && (metod === "PUT" || metod === "DELETE")) {
+      return vanta(() => {
+        if (metod === "DELETE") {
+          egenFot = null;
+          return json({ ...fotvy(), utkast_uppdaterade: 14 });
+        }
+        const delar = { text: String(kropp.text ?? "").trim(), policytext: String(kropp.policytext ?? "").trim(), avregistreringstext: String(kropp.avregistreringstext ?? "").trim() };
+        if (!`${delar.text} ${delar.policytext} ${delar.avregistreringstext}`.toLowerCase().includes("exempelbolaget ab")) {
+          return json({ detail: { code: "fot_foretagsnamn_saknas", message: "The footer needs to state the company name, Exempelbolaget AB. The law requires that the recipient can see who is writing.", meddelande: "Foten behöver säga företagsnamnet, Exempelbolaget AB. Lagen kräver att mottagaren ser vem som skriver." } }, 422);
+        }
+        egenFot = delar;
+        return json({ ...fotvy(), utkast_uppdaterade: 14 });
+      }, 420);
     }
     const vem = v === "/leads/signaturer/standard" ? "standard" : v.match(/^\/leads\/signaturer\/anvandare\/([^/]+)$/)?.[1];
     if (vem && metod === "PUT") {

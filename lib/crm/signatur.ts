@@ -9,6 +9,9 @@
  * som försvinner vid sparningen.
  */
 import { irisAnrop } from "@/lib/crm/iris/anrop";
+import type { Fotdelar } from "@/lib/crm/signaturfot";
+
+export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, likaFot, type Fotdelar } from "@/lib/crm/signaturfot";
 
 /** Vilka mejl signaturen läggs under. */
 export type Galler = "alla" | "nya" | "uppfoljningar";
@@ -37,7 +40,30 @@ export type Signaturer = {
   fot?: { sv: string; en: string };
   /** Kunden har den minimala foten (bolaget, org.nr, policylänken, avregistreringen): samma fot till alla adresser. */
   fot_minimal?: boolean;
+  /** Foten utan kundens egen: det som går ut när den egna stängs av. */
+  fot_standard?: { sv: string; en: string };
+  /** Det fotens editor behöver, eller null när kundregistret saknar underlaget till en fot. */
+  fotredigering?: Fotredigering | null;
 };
+
+export type Fotredigering = {
+  /** Den sparade egna foten, eller null när standardfoten gäller. */
+  egen: Fotdelar | null;
+  /** En sparad egen fot som inte används längre: företagsnamnet har bytts sedan den skrevs. */
+  egen_ur_bruk: boolean;
+  /** Förvalet när kunden börjar skriva sin egen. */
+  standard: Fotdelar;
+  foretagsnamn: string;
+  /** Tom när kunden saknar policylänk: då går ingen egen fot att spara. */
+  policy_url: string;
+  /** Avregistreringslänken i förhandsvisningen. Den avregistrerar ingen. */
+  provlank: string;
+};
+
+export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fotredigering">> & { utkast_uppdaterade: number };
+
+export const sparaFot = (delar: Fotdelar) => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "PUT", body: JSON.stringify(delar) });
+export const aterstallFot = () => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "DELETE" });
 
 export type Medlem = { id: string; label: string; role: string; sjalv?: boolean };
 

@@ -24,7 +24,15 @@ from ..leads.language_gate import LanguageGateError, check_send_gate
 from ..leads.outreach_playbook import finalize_outreach_body
 from ..leads.signatur import HALSNING, med_signatur, normalisera as normalisera_signatur
 from ..leads.timing_gate import check_cold_outreach_gate
-from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot, jagform, minimalfot
+from ..leads.utskicksfot import (
+    avregistreringslank,
+    bar_foretagsnamnet,
+    bygg_fot,
+    byt_fot,
+    egen_fot,
+    jagform,
+    minimalfot,
+)
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from .leads_context import OnboardingContext, OutreachContext
 
@@ -127,6 +135,9 @@ async def lagstadgad_fot(
     # varifrån uppgiften kom, också hos en kund med den minimala foten:
     # Kasprs villkor (15.2) kräver att källan sägs i mejlet.
     underlag["minimal"] = underlag["minimal"] and not kontakt_kalla
+    # Detsamma gäller kundens egen fot (egen_fot.ny_text gör samma bedömning).
+    if kontakt_kalla:
+        underlag["egen"] = None
     return byt_fot(
         brodtext,
         fot=bygg_fot(
@@ -156,13 +167,19 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
     # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
     # Samma sak för den minimala foten (Anton 2026-12-11): går valet inte att
     # läsa byggs den vanliga foten, som bär alla upplysningar.
+    foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
     try:
         installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-        jag, minimal = jagform(installningar), minimalfot(installningar)
+        jag, minimal, egen = jagform(installningar), minimalfot(installningar), egen_fot(installningar)
     except Exception:  # noqa: BLE001
-        jag = minimal = False
+        jag, minimal, egen = False, False, None
+    # Kundens egen fot (Anton 2026-12-11) gäller bara så länge den säger
+    # företagsnamnet: byts namnet i kundregistret går standardfoten ut i
+    # stället för en fot som regel 1 stoppar.
+    if egen and not bar_foretagsnamnet(egen, foretagsnamn):
+        egen = None
     return get_settings().publik_bas_url, {
-        "foretagsnamn": str(tenant.get("company_name") or tenant.get("name") or "").strip(),
+        "foretagsnamn": foretagsnamn,
         "orgnr": str(tenant.get("orgnr") or "").strip(),
         "postadress": str(tenant.get("postal_address") or "").strip(),
         "kontakt_epost": str(tenant.get("contact_email") or "").strip(),
@@ -172,19 +189,25 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
         "policy_url": str(tenant.get("policy_url") or "").strip(),
         "jag": jag,
         "minimal": minimal,
+        "egen": egen,
     }
 
 
-async def provfot(storage, tenant_id: str, *, sprak: str = "sv", personlig: bool = True) -> str:
+async def provfot(
+    storage, tenant_id: str, *, sprak: str = "sv", personlig: bool = True, utan_egen: bool = False
+) -> str:
     """Kundens fot så som den står i ett utskick, med provlänken i stället för
     ett leads kod (`/a/prov` avregistrerar ingen). För signaturens
     förhandsvisning och testmejl (Anton 2026-12-11: hela mejlet ska synas som
-    mottagaren ser det). Tom när underlaget saknas, som i utkastet."""
+    mottagaren ser det). Tom när underlaget saknas, som i utkastet.
+    `utan_egen`: foten som går ut om kunden tar bort sin egen."""
     from ..leads.utskicksfot import provlank
 
     bas_url, underlag = await _fotunderlag(storage, tenant_id)
     if not (bas_url and underlag["foretagsnamn"]):
         return ""
+    if utan_egen:
+        underlag["egen"] = None
     # Språket sätter avregistreringsraden själv på länken (`?l=en`).
     return bygg_fot(**underlag, lank=provlank(bas_url), personlig=personlig, sprak=sprak)
 

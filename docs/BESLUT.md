@@ -7,6 +7,35 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-11 — Kunden kan skriva sin egen fot, med länkarna kvar (Anton)
+
+**Beslutet:** under Inställningar › Mejl › Signatur kan ägaren och admin skriva kundens egen fot:
+fotens rader, och vad länken till policyn och avregistreringslänken säger. Adresserna sätter Snajp,
+så de två länkarna står alltid sist i foten och går inte att ta bort. Avstängd gäller Snajps fot
+som förut.
+
+**Resonemanget (Anton):** "Se till att den delen av foten också kan anpassas, så länge den
+innehåller länkarna som behövs." Signaturen gick redan att skriva fritt; foten under den var
+kodens text, och Buddy ville ha den kortare och i sin egen ton.
+
+**Gränserna, som koden håller:**
+- Det som sparas prövas mot sändspärrens egna predikat, så att ingen sparar en fot som sedan
+  stoppar varje utskick: företagsnamnet ska stå i foten (regel 1), policyraden ska kännas igen som
+  en policylänk (regel 2), och kunden ska ha en policylänk i kundregistret.
+- Byts företagsnamnet i kundregistret så att foten inte längre säger det går Snajps fot ut tills
+  kunden rättat sin egen.
+- En kontakt från Kaspr får alltid Snajps fot med meningen om källan (Kasprs villkor 15.2).
+- Som för den minimala foten godtar regel 4 policylänken i stället för stycket om personuppgifter.
+  Kortet säger det till kunden: skriver ni till namngivna personer ska mottagaren få veta varifrån
+  adressen kom och att hen kan invända, här eller i er policy. Ansvaret är kundens som
+  personuppgiftsansvarig.
+
+**I koden:** `agent_configs.settings["fot_egen"]` (`utskicksfot.egen_fot`, `bygg_fot(egen=…)`);
+`leads/egen_fot.py` (`normalisera`, och `byt_i_utkast` som bygger om foten i kundens osända utkast
+när den sparas); `PUT` och `DELETE /api/leads/signaturer/fot`; `GET /api/leads/signaturer` lämnar
+`fotredigering` och `fot_standard`. I gränssnittet: `Fotkort` under signaturkortet, och
+förhandsvisningen bredvid följer det som skrivs. Den egna foten går före `fot_form = "minimal"`.
+
 ## 2026-12-11 — Synken gör arbetsytans nyckel giltig i development (Anton)
 
 **Beslutet:** varje arbetsyta som speglas till development får sin nyckel mot backenden giltig där.

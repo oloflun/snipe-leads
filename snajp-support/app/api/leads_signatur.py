@@ -84,6 +84,12 @@ class FilBody(BaseModel):
     data: str = Field(..., min_length=4, max_length=(MAX_FIL * 4) // 3 + 8)
 
 
+class FotBody(BaseModel):
+    text: str = Field("", max_length=2000)
+    policytext: str = Field("", max_length=400)
+    avregistreringstext: str = Field("", max_length=400)
+
+
 class ProvBody(BaseModel):
     html: str = Field("", max_length=MAX_HTML * 2)
     galler: Galler = "alla"
@@ -132,20 +138,56 @@ async def hamta_signaturer(request: Request, tenant: dict = Depends(require_tena
         "egna": egna,
         "jag": jag,
         "far_andra": far_andra,
-        "fot": await _provfot(request.app.state.storage, tenant["tenant_id"]),
-        # Kundens val av den minimala foten: samma fot till alla adresser.
-        "fot_minimal": minimalfot(installningar),
+        **await _fotvy(request.app.state.storage, tenant["tenant_id"], installningar),
     }
 
 
-async def _provfot(storage: Any, tenant_id: str) -> dict[str, str]:
+async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str, Any]:
+    """Foten som vyn läser den: texten som går ut (`fot`), och det editorn
+    behöver för att kunden ska kunna skriva sin egen (`fotredigering`)."""
+    from ..agent.leads_tools import _fotunderlag
+    from ..leads.utskicksfot import egen_fot, provlank, standarddelar
+
+    try:
+        bas_url, underlag = await _fotunderlag(storage, tenant_id)
+    except Exception:  # noqa: BLE001 — foten får aldrig fälla signaturvyn
+        logger.exception("Fotens underlag gick inte att läsa för %s", tenant_id)
+        tom = {"sv": "", "en": ""}
+        return {"fot": tom, "fot_standard": tom, "fot_minimal": False, "fotredigering": None}
+    egen = underlag["egen"]
+    redigering = None
+    if bas_url and underlag["foretagsnamn"]:
+        redigering = {
+            # Kundens egen fot, eller None när standardfoten gäller.
+            "egen": egen,
+            # En sparad egen fot som inte längre används (företagsnamnet har bytts).
+            "egen_ur_bruk": egen is None and egen_fot(installningar) is not None,
+            "standard": standarddelar(
+                foretagsnamn=underlag["foretagsnamn"], orgnr=underlag["orgnr"], jag=underlag["jag"]
+            ),
+            "foretagsnamn": underlag["foretagsnamn"],
+            "policy_url": underlag["policy_url"],
+            # Avregistreringslänken i förhandsvisningen: provlänken, som inte avregistrerar någon.
+            "provlank": provlank(bas_url),
+        }
+    return {
+        "fot": await _provfot(storage, tenant_id),
+        # Foten utan kundens egen: det förhandsvisningen visar när den egna stängs av.
+        "fot_standard": await _provfot(storage, tenant_id, utan_egen=True),
+        # Samma fot till alla adresser: kundens egen, eller den minimala.
+        "fot_minimal": bool(egen and underlag["policy_url"]) or minimalfot(installningar),
+        "fotredigering": redigering,
+    }
+
+
+async def _provfot(storage: Any, tenant_id: str, *, utan_egen: bool = False) -> dict[str, str]:
     """Foten som följer under signaturen i varje utskick, på båda språken, med
     provlänken: förhandsvisningen visar hela mejlet (Anton 2026-12-11). Tom
     text när kundregistret saknar underlaget, och aldrig ett fel i vyn."""
     from ..agent.leads_tools import provfot
 
     try:
-        return {sprak: await provfot(storage, tenant_id, sprak=sprak) for sprak in ("sv", "en")}
+        return {sprak: await provfot(storage, tenant_id, sprak=sprak, utan_egen=utan_egen) for sprak in ("sv", "en")}
     except Exception:  # noqa: BLE001
         logger.exception("Provfoten gick inte att bygga för %s", tenant_id)
         return {"sv": "", "en": ""}
@@ -194,6 +236,55 @@ async def spara_standard(request: Request, body: SignaturBody, tenant: dict = De
     varde = _lagrad(body, installningar.get("signatur"))
     await storage.satt_agent_installning(tenant["tenant_id"], agent_type="leads", nyckel="signatur", varde=varde)
     return {**_vy(varde), "utkast_uppdaterade": await _byt_i_utkast(storage, tenant["tenant_id"])}
+
+
+async def _spara_fot(request: Request, tenant: dict, varde: dict | None) -> dict:
+    """Sparar kundens egen fot (eller tar bort den, `None`) och bygger om foten
+    i de osända utkasten, så att granskaren ser det som skickas."""
+    from ..leads import egen_fot as egen_fot_modul
+
+    _, far_andra = _rattigheter()
+    if not far_andra:
+        raise _nekad(
+            "Bara arbetsytans ägare och admin kan ändra foten.",
+            "Only the workspace owner and admins can change the footer.",
+        )
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    if varde is not None:
+        kund = await storage.get_tenant(tenant_id) or {}
+        try:
+            varde = egen_fot_modul.normalisera(
+                varde,
+                foretagsnamn=str(kund.get("company_name") or kund.get("name") or "").strip(),
+                policy_url=str(kund.get("policy_url") or ""),
+            )
+        except egen_fot_modul.EgenFotFel as fel:
+            raise HTTPException(
+                status_code=422, detail={"code": f"fot_{fel.kod}", "message": fel.en, "meddelande": fel.sv}
+            ) from fel
+    # Nyckeln ordagrant (utskicksfot.FOT_EGEN): varje riktad skrivning har en konstant nyckel (test_apify).
+    await storage.satt_agent_installning(tenant_id, agent_type="leads", nyckel="fot_egen", varde=varde)
+    try:
+        utkast = await egen_fot_modul.byt_i_utkast(storage, tenant_id)
+    except Exception:  # noqa: BLE001 — sändvägen bygger om foten när utkastet godkänns
+        logger.exception("Foten kunde inte bytas i utkasten för %s.", tenant_id)
+        utkast = 0
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    return {**await _fotvy(storage, tenant_id, installningar), "utkast_uppdaterade": utkast}
+
+
+@router.put("/api/leads/signaturer/fot")
+async def spara_fot(request: Request, body: FotBody, tenant: dict = Depends(require_tenant)) -> dict:
+    """Kundens egen fot (Anton 2026-12-11): raderna och vad de två länkarna
+    säger. Adresserna sätter koden, så länkarna finns alltid kvar."""
+    return await _spara_fot(request, tenant, body.model_dump())
+
+
+@router.delete("/api/leads/signaturer/fot")
+async def aterstall_fot(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
+    """Tillbaka till standardfoten."""
+    return await _spara_fot(request, tenant, None)
 
 
 @router.put("/api/leads/signaturer/anvandare/{anvandare_id}")

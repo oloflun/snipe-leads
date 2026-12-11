@@ -11,6 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
+import { Fotkort } from "@/components/crm/app/installningar/Fotkort";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
 import { Mejlfot } from "@/components/crm/app/iris/Mejlfot";
 import { OsparatSkydd, useLamna, useOsparat } from "@/components/crm/app/installningar/Osparat";
@@ -172,6 +173,8 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
   const { sparar, utfall, setUtfall, kor } = useKortsparning();
   const [prov, setProv] = useState<{ text: Localized; fel: boolean } | null>(null);
   const [skickar, setSkickar] = useState(false);
+  // Foten medan den ändras i fotkortet: förhandsvisningen visar den i stället för den sparade.
+  const [fotUtkast, setFotUtkast] = useState<{ fot: { sv: string; en: string }; egen: boolean } | null>(null);
 
   const andrad = !lika(v, start);
   useOsparat("mejl-signatur", { sv: "signaturen", en: "the signature" }, andrad);
@@ -317,6 +320,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
       ) : null}
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
         <Panelkort id="sig-redigera" titel={arStandard ? text({ sv: "Företagets signatur", en: "Company signature" }) : vem === data.jag ? text({ sv: "Din signatur", en: "Your signature" }) : text({ sv: `Signatur för ${malnamn}`, en: `Signature for ${malnamn}` })}>
           <div className="flex flex-col gap-5" data-signatur-mal={arStandard ? "standard" : "anvandare"}>
             <Switch
@@ -407,9 +411,17 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
             </div>
           </div>
         </Panelkort>
+        {/* Foten är företagets, vems signatur som än är vald: kortet står under signaturen, som i mejlet. */}
+        <Fotkort data={data} uppdatera={(svar) => uppdatera({ ...data, fot: svar.fot, fot_minimal: svar.fot_minimal, fot_standard: svar.fot_standard, fotredigering: svar.fotredigering })} forhandsvisa={setFotUtkast} />
+        </div>
 
         <Panelkort id="sig-forhand" titel={text({ sv: "Så ser mottagaren det", en: "How the recipient sees it" })}>
-          <Forhandsvisning signatur={galler} arAnnans={!arStandard && !v.aktiv} fot={data.fot ?? null} minimal={data.fot_minimal === true} />
+          <Forhandsvisning
+            signatur={galler}
+            arAnnans={!arStandard && !v.aktiv}
+            fot={fotUtkast?.fot ?? data.fot ?? null}
+            minimal={fotUtkast ? fotUtkast.egen : data.fot_minimal === true}
+          />
         </Panelkort>
       </div>
     </>
