@@ -131,7 +131,21 @@ async def hamta_signaturer(request: Request, tenant: dict = Depends(require_tena
         "egna": egna,
         "jag": jag,
         "far_andra": far_andra,
+        "fot": await _provfot(request.app.state.storage, tenant["tenant_id"]),
     }
+
+
+async def _provfot(storage: Any, tenant_id: str) -> dict[str, str]:
+    """Foten som följer under signaturen i varje utskick, på båda språken, med
+    provlänken: förhandsvisningen visar hela mejlet (Anton 2026-12-11). Tom
+    text när kundregistret saknar underlaget, och aldrig ett fel i vyn."""
+    from ..agent.leads_tools import provfot
+
+    try:
+        return {sprak: await provfot(storage, tenant_id, sprak=sprak) for sprak in ("sv", "en")}
+    except Exception:  # noqa: BLE001
+        logger.exception("Provfoten gick inte att bygga för %s", tenant_id)
+        return {"sv": "", "en": ""}
 
 
 def _lagrad(body: SignaturBody, tidigare: Any) -> dict[str, Any]:

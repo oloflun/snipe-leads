@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Mejlfot } from "@/components/crm/app/iris/Mejlfot";
 import { EmailStudioEditor } from "@/components/email/EmailStudioEditor";
 import { EmptyState, SkeletonRows, btnLiten, btnPrimary, btnSecondary } from "@/components/ui";
 import type { EmailStudioData } from "@/lib/data/emails";
@@ -184,7 +185,7 @@ export function MejlSvans({ signatur, svans }: Readonly<{ signatur: Signatur | n
           className="mt-3 block h-auto w-[120px]"
         />
       ) : null}
-      {fot ? <p className="mt-4 whitespace-pre-wrap text-[0.75rem] leading-5 text-ink-subtle">{fot}</p> : null}
+      <Mejlfot fot={fot} className="mt-4" />
     </div>
   );
 }

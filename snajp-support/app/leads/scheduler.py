@@ -1103,7 +1103,10 @@ async def _behandla_post(
         # till skräpposten. Antagandet mättes aldrig: diagnosen den dagen
         # säger själv "en slutsats, inte en mätning", och det den pekade ut
         # som huvudorsak var volymdubbleringen. Beslutet: docs/BESLUT.md.
-        if sig and ("html" in params or har_kwargs):
+        # Också ett mejl utan signatur bär HTML-delen (Anton 2026-12-11): där
+        # står foten finstilt med länktext. Som ren text gick den ut med nakna
+        # adresser, lika stor som brödtexten.
+        if "html" in params or har_kwargs:
             extra["html"] = bygg_signatur_html(message["body"], sig)
         # Taggarna kommer tillbaka i Resends webhook och pekar ut meddelandet
         # vars studs eller klagomål det gäller (api/sending_domains_api.py).

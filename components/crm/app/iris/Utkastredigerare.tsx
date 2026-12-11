@@ -17,6 +17,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Prick, bada, useSkrivratt, useSmal } from "@/components/crm/app/kit";
+import { Mejlfot } from "@/components/crm/app/iris/Mejlfot";
 import { StrukturVal } from "@/components/crm/app/iris/StrukturVal";
 import { delaMejl } from "@/lib/crm/iris/mejl";
 import { CrmFel } from "@/lib/crm/api";
@@ -109,7 +110,7 @@ export function Mejlsvans({ signatur, svans }: Readonly<{ signatur: Signatur | n
         // eslint-disable-next-line @next/next/no-img-element -- samma externa adress som i mejlet
         <img src={logga} alt={signatur?.bolag ?? signatur?.namn ?? ""} width={120} className="block h-auto w-[120px]" />
       ) : null}
-      {fot ? <p className="whitespace-pre-wrap break-words text-[0.75rem] leading-5 text-ink-muted">{fot}</p> : null}
+      <Mejlfot fot={fot} />
     </section>
   );
 }

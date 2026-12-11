@@ -71,3 +71,41 @@ export function forstaMening(brodtext: string | null | undefined): string | null
   if (!rad) return null;
   return rad.length > 180 ? `${rad.slice(0, 177)}…` : rad;
 }
+
+/** En rad i den lagstadgade foten så som mottagaren ser den i mejlets HTML-del. */
+export type Fotrad = {
+  text: string;
+  /** Raden är en länk: hela texten är länktexten, adressen syns inte. */
+  href?: string;
+  /** Avregistreringslänken. En förhandsvisning visar den som länk men låter den inte gå att följa: den bär leadets kod. */
+  avregistrering?: boolean;
+};
+
+const FOTLANK = /^(.*?)(?::\s*)?(https?:\/\/\S+)\s*$/;
+const LANKORD = /^(.*?)\?\s+(?:Klicka här|Click here)$/;
+const AVREGISTRERING = /\/(?:a|avregistrera|avanmal|unsubscribe|optout|opt-out)(?:[/?]|$)/i;
+
+/**
+ * Foten rad för rad, som backendens `signatur._fot_html` sätter den: en rad
+ * som slutar med en adress blir en länk på radens egen text, avregistreringens
+ * fråga blir länken utan frågetecken och "Klicka här", och avgränsaren "--"
+ * syns inte. Ändras regeln där, ändra här. Textdelen bär alltid hela adressen;
+ * det här är vad mottagaren ser.
+ */
+export function fotrader(fot: string | null | undefined): Fotrad[] {
+  const ut: Fotrad[] = [];
+  for (const rad of String(fot ?? "").split("\n")) {
+    const ren = rad.trim();
+    if (!ren || ren === "--") continue;
+    const m = FOTLANK.exec(rad);
+    const fore = m?.[1].trim() ?? "";
+    if (!m || !fore || fore === "--") {
+      ut.push({ text: ren });
+      continue;
+    }
+    const fraga = LANKORD.exec(fore);
+    const avregistrering = Boolean(fraga) || AVREGISTRERING.test(m[2]);
+    ut.push({ text: (fraga ? fraga[1] : fore).trim(), href: m[2], ...(avregistrering ? { avregistrering } : {}) });
+  }
+  return ut;
+}

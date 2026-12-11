@@ -30,6 +30,11 @@ export type Signaturer = {
   jag: string | null;
   /** Ägare och admin: får ändra företagets och andras signaturer. */
   far_andra: boolean;
+  /**
+   * Foten som följer under signaturen i varje utskick, per språk, med provlänken
+   * (leads_tools.provfot). Tom när kundregistret saknar underlaget.
+   */
+  fot?: { sv: string; en: string };
 };
 
 export type Medlem = { id: string; label: string; role: string; sjalv?: boolean };

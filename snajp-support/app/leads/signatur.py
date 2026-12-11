@@ -598,7 +598,7 @@ def _signatur_html(sig: dict[str, str]) -> str:
     )
 
 
-def bygg_html(brodtext: str, sig: dict[str, str]) -> str:
+def bygg_html(brodtext: str, sig: dict[str, str] | None) -> str:
     """HTML-delen av mejlet, renderad ur den GRANSKADE texten.
 
     Textblocket som `med_signatur` la dit byts mot HTML-signaturen (med
@@ -611,8 +611,13 @@ def bygg_html(brodtext: str, sig: dict[str, str]) -> str:
     skärmbilderna). Finns inte heller persongruppen renderas texten som den
     är och bara loggan läggs till, före en eventuell fot (Sebbe 2026-10-09:
     loggan ska med i varje mejl). Ingen annan text som inte granskats.
+
+    Foten sätts ALLTID finstilt med länktext (`_fot_html`), också när mejlet
+    saknar signatur eller blocket inte står i texten (Anton 2026-12-11: foten
+    som rå text med nakna adresser såg stökig ut). `sig` får därför vara None.
     """
-    text = bygg_signaturtext(sig)
+    sig = sig or {}
+    text = bygg_signaturtext(sig) if sig else ""
     index = brodtext.find(text) if text else -1
     slut = index + len(text) if index >= 0 else -1
     if index < 0 and (i := _foraldrat_start(brodtext, sig)) >= 0:
@@ -620,19 +625,20 @@ def bygg_html(brodtext: str, sig: dict[str, str]) -> str:
         # foten (eller textens slut) ERSÄTTS av den aktuella signaturen.
         index = i
         slut = _foraldrat_slut(brodtext, i)
-    if index < 0 and sig.get("logotyp_url"):
+    if index < 0:
         # Blocket finns inte ordagrant (signaturen ändrades efter köningen,
-        # eller texten skrevs före den). Loggan ska ändå med i varje mejl
-        # (Sebbe 2026-10-09): texten renderas oförändrad och bara bilden
-        # läggs till, före en eventuell fot — ingen text som inte granskats.
-        fotstart = brodtext.find(_FOTSTART)
+        # texten skrevs före den, eller mejlet går utan signatur). Texten
+        # renderas oförändrad; loggan läggs till när signaturen har en
+        # (Sebbe 2026-10-09: loggan ska med i varje mejl), före foten. Foten
+        # är mejlets sista block: därför den sista "--"-raden.
+        fotstart = brodtext.rfind(_FOTSTART)
         fore = brodtext if fotstart < 0 else brodtext[:fotstart]
         efter = "" if fotstart < 0 else brodtext[fotstart + 1 :]
-        kropp = _radbryt_till_html(fore.rstrip()) + _logotyp_html(sig)
+        kropp = _radbryt_till_html(fore.rstrip())
+        if sig.get("logotyp_url"):
+            kropp += _logotyp_html(sig)
         if efter.strip():
             kropp += _fot_html(efter)
-    elif index < 0:
-        kropp = _radbryt_till_html(brodtext)
     else:
         fore = brodtext[:index].rstrip()
         efter = brodtext[slut:].strip("\n")

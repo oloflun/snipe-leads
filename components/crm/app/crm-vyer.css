@@ -590,6 +590,8 @@
 .crm-sig-forhand-sig p { margin: 0; }
 .crm-sig-forhand-sig a { color: #1a56db; }
 .crm-sig-forhand-tom { color: #8a8a8a; font-style: italic; }
+/* Foten som i mejlets HTML-del (signatur._fot_html): 11 px, grå, två rader luft över. */
+.crm-sig-forhand-kropp p.crm-sig-forhand-fot { margin: 2em 0 0; color: #8a8a8a; }
 @media (prefers-reduced-motion: reduce) {
   .crm-sig-ram, .crm-sig-knapp { transition: none; }
 }

@@ -295,6 +295,26 @@ function bakaIn(dokument: string, feedback: string) {
 }
 
 /** Svarar på inställningarnas vägar, och `null` för allt annat. */
+/** Foten som backenden lämnar (leads_tools.provfot): textdelen, med provlänken. */
+const PROVFOT = {
+  sv: [
+    "--",
+    "Exempelbolaget AB, org.nr 556000-0000",
+    "Storgatan 1, 903 26 Umeå",
+    "Du får mejlet därför att din adress är hämtad ur offentliga företagsuppgifter och vi vill ta en första affärskontakt. Exempelbolaget AB är personuppgiftsansvarig, och du kan invända mot behandlingen eller få dina uppgifter raderade.",
+    "Så behandlar Exempelbolaget AB personuppgifter: https://exempelbolaget.se/integritetspolicy",
+    "Vill du inte få fler mejl från oss? Klicka här: https://snajp.se/a/prov"
+  ].join("\n"),
+  en: [
+    "--",
+    "Exempelbolaget AB, org.nr 556000-0000",
+    "Storgatan 1, 903 26 Umeå",
+    "Du får mejlet därför att din adress är hämtad ur offentliga företagsuppgifter och vi vill ta en första affärskontakt. Exempelbolaget AB är personuppgiftsansvarig, och du kan invända mot behandlingen eller få dina uppgifter raderade.",
+    "Så behandlar Exempelbolaget AB personuppgifter: https://exempelbolaget.se/integritetspolicy",
+    "Don't want more emails from us? Click here: https://snajp.se/a/prov?l=en"
+  ].join("\n")
+};
+
 /** Signaturerna i förhandsvisningen (Inställningar › Mejl › Signatur). Robin har en egen. */
 const SIGNATURER: {
   standard: { aktiv: boolean; html: string; galler: string; fran_falt: boolean };
@@ -358,7 +378,7 @@ export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Respon
   // Inställningar › Mejl › Signatur (Sebbe 2026-12-10): signaturerna, uppladdningen och testmejlet.
   if (v.startsWith("/leads/signaturer")) {
     if (v === "/leads/signaturer" && metod === "GET") {
-      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true }));
+      return vanta(() => json({ standard: SIGNATURER.standard, egna: SIGNATURER.egna, jag: "m-1", far_andra: true, fot: PROVFOT }));
     }
     const vem = v === "/leads/signaturer/standard" ? "standard" : v.match(/^\/leads\/signaturer\/anvandare\/([^/]+)$/)?.[1];
     if (vem && metod === "PUT") {

@@ -12,6 +12,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Panelkort, useSkrivratt } from "@/components/crm/app/kit";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Sektion } from "@/components/crm/app/installningar/Installningsskal";
+import { Mejlfot } from "@/components/crm/app/iris/Mejlfot";
 import { OsparatSkydd, useLamna, useOsparat } from "@/components/crm/app/installningar/Osparat";
 import { Utfallsrad, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { CrmFel } from "@/lib/crm/api";
@@ -408,7 +409,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
         </Panelkort>
 
         <Panelkort id="sig-forhand" titel={text({ sv: "Så ser mottagaren det", en: "How the recipient sees it" })}>
-          <Forhandsvisning signatur={galler} arAnnans={!arStandard && !v.aktiv} />
+          <Forhandsvisning signatur={galler} arAnnans={!arStandard && !v.aktiv} fot={data.fot ?? null} />
         </Panelkort>
       </div>
     </>
@@ -416,8 +417,10 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
 }
 
 /** Mejlet som mottagaren ser det, som nytt utskick och som uppföljning. */
-function Forhandsvisning({ signatur, arAnnans }: Readonly<{ signatur: Utkast; arAnnans: boolean }>) {
+function Forhandsvisning({ signatur, arAnnans, fot }: Readonly<{ signatur: Utkast; arAnnans: boolean; fot: { sv: string; en: string } | null }>) {
   const { text } = useLocale();
+  // Foten på det språk vyn visas på, som mejlet på det språket bär den.
+  const fottext = fot ? text(fot) : "";
   const [slag, setSlag] = useState<"ny" | "uppfoljning">("ny");
   const ren = useMemo(() => (signatur.aktiv ? rensaHtml(signatur.html) : ""), [signatur.aktiv, signatur.html]);
   const med = signatur.aktiv && (slag === "ny" ? nyaIkryssad(signatur.galler) : uppfoljningarIkryssad(signatur.galler));
@@ -464,14 +467,20 @@ function Forhandsvisning({ signatur, arAnnans }: Readonly<{ signatur: Utkast; ar
                   : text({ sv: "Signaturen står inte under uppföljningar.", en: "The signature is not added to follow-ups." })}
             </p>
           )}
+          {/* Hela mejlet: foten står sist i varje utskick, finstilt som här (signatur._fot_html). */}
+          <Mejlfot fot={fottext} className="crm-sig-forhand-fot" />
         </div>
       </article>
       <Text type="supporting" color="secondary">
-        {arAnnans
-          ? text({ sv: "Företagets signatur, som de här mejlen får.", en: "The company signature, which these emails get." })
+        {arAnnans ? text({ sv: "Företagets signatur, som de här mejlen får. ", en: "The company signature, which these emails get. " }) : null}
+        {fottext
+          ? text({
+              sv: "Sist står foten med era uppgifter och avregistreringen, som i varje utskick. Mejl till en funktionsadress, som info@, får den utan stycket om personuppgifter.",
+              en: "Last comes the footer with your details and the unsubscribe link, as in every outreach email. Emails to a role address, such as info@, get it without the paragraph on personal data."
+            })
           : text({
-              sv: "Under signaturen följer den lagstadgade foten med avregistreringen, som i varje utskick.",
-              en: "Below the signature comes the legal footer with the unsubscribe link, as in every outreach email."
+              sv: "Foten med era uppgifter och avregistreringen läggs till sist i varje utskick. Den går inte att visa här förrän företagets uppgifter är ifyllda.",
+              en: "The footer with your details and the unsubscribe link is added last in every outreach email. It cannot be shown here until the company details are filled in."
             })}
       </Text>
     </div>

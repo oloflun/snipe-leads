@@ -7,6 +7,39 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-11 — Hela mejlet visas som mottagaren ser det, foten med (Anton, efter Buddys fråga)
+
+**Beslutet:** varje yta som visar ett mejl visar foten så som mottagaren ser den: finstilt och grå,
+med länktext i stället för nakna adresser. Signaturens förhandsvisning visar hela mejlet, alltså
+också foten, och testmejlet bär den. Ett mejl utan signatur går ut med samma HTML-del som ett med.
+
+**Resonemanget (Anton):** "Signatursektionen i inställningarna visar inte signaturen som den ser ut
+och inte heller hela signaturen i förhandsvisningen, se till att HELA visas som den ser ut och att
+den INTE ser ut som i Henriks mail." Henrik på Buddy hade kopierat foten ur utkastvyn, där den
+stod som rå text ("Klicka här: https://…") under rubriken "så som mottagaren ser det", och skrev
+att texten inte fanns med i testmejlet, så han visste inte vad kunderna får.
+
+**I koden:** `signatur.bygg_html` sätter alltid foten med `_fot_html`, också utan signatur och när
+signaturblocket inte står i texten; `scheduler` och `provmejl` skickar HTML-delen också utan
+signatur. `leads_tools.provfot` bygger kundens fot med provlänken (`/a/prov`), ur samma underlag
+som utskickets fot (`_fotunderlag`); den lämnas i `GET /api/leads/signaturer` (`fot`) och läggs i
+signaturens testmejl. I gränssnittet: `Mejlfot` (`lib/crm/iris/mejl.ts: fotrader`, samma regel som
+`_fot_html`) i utkasten, konversationen, dagens granskningskö och signaturens förhandsvisning.
+Avregistreringslänken går inte att klicka i en förhandsvisning: den bär leadets kod.
+
+## 2026-12-11 — Ett svar utan textdel läses in som text, inte som HTML-kod (Anton)
+
+**Beslutet:** har ett inkommet mejl bara en HTML-del läses texten ut ur den, med stycken och
+radbrytningar kvar. Det gäller leadsvaren och kundtjänstens inkorg, som delar inläsning.
+
+**Resonemanget (Anton):** "Se även över det konstigt inlästa mailet." Ett svar från Outlook i
+mobilen visades i konversationen som `<div dir="auto" style="font-family: Aptos …">` i stället för
+svaret. Inläsningen tog ett mejl utan delar som det stod, också när det var HTML.
+
+**I koden:** `app/email_pipeline/htmltext.py` (`som_text`, `html_till_text`), anropad från
+`connectors/imap.py: _extract_body_text`. En textdel som bär HTML-kod (ärendesystem) läses ut på
+samma sätt. `scripts/laga_htmlsvar.py` lagar det som redan låg sparat, torrkörning som standard.
+
 ## 2026-12-10 — En ändrad signatur byts i alla osända utkast, också de schemalagda (Anton)
 
 **Beslutet:** när en kund sparar sin signatur (företagets eller en användares) byts den i varje
