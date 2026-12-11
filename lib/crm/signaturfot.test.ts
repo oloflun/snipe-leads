@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fotrader } from "./iris/mejl.ts";
-import { byggEgenFot, likaFot } from "./signaturfot.ts";
+import { byggEgenFot, fotensRader, likaFot } from "./signaturfot.ts";
 
 // Luften runt raden byggs utan dubbla mellanslag i källtexten (scripts/granska_ui_texter.py).
 const LUFT = " ".repeat(2);
@@ -31,4 +31,30 @@ test("förhandsvisningen visar länktexterna, aldrig adresserna", () => {
 test("blanksteg och tomma rader är ingen ändring", () => {
   assert.equal(likaFot(DELAR, { text: "Exempelbolaget AB, org.nr 556000-0000\nVi skriver bara till företag.", policytext: " Så hanterar vi personuppgifter:", avregistreringstext: "Slipp fler mejl " }), true);
   assert.equal(likaFot(DELAR, { ...DELAR, avregistreringstext: "Avregistrera" }), false);
+});
+
+test("inmatning i olika format ger samma rader som backenden sparar", () => {
+  // Windows-radbrytningar, tabbar, Words radavgränsare och fotens egen avgränsare som rad.
+  const text = ["BUDDY" + " ".repeat(3) + "AB\r", "\r", "Stigbergstorget 1,\t41463 Göteborg\r", "--", " -- ", "---", `Rad två${String.fromCharCode(0x2028)}Rad tre${String.fromCharCode(0x85)}Rad fyra`].join("\n");
+  assert.deepEqual(fotensRader(text), ["BUDDY AB", "Stigbergstorget 1, 41463 Göteborg", "Rad två", "Rad tre", "Rad fyra"]);
+  assert.deepEqual(fotensRader(""), []);
+});
+
+test("länktexter med kolon, frågetecken och radbrytning håller ihop", () => {
+  const fot = byggEgenFot(
+    { text: "Buddy AB", policytext: " Policy:\tför personuppgifter:: ", avregistreringstext: "Avsluta: klicka här\r\nnu?" },
+    { ...MED, sprak: "sv" }
+  );
+  assert.deepEqual(fotrader(fot).slice(1), [
+    { text: "Policy: för personuppgifter", href: "https://exempelbolaget.se/integritet" },
+    { text: "Avsluta: klicka här nu?", href: "https://snajp.se/a/prov", avregistrering: true }
+  ]);
+});
+
+test("det kunden skriver blir aldrig kod eller en egen länk till avregistreringen", () => {
+  const fot = byggEgenFot({ text: "Buddy AB <b>fet</b> & co\nLäs mer: https://buddy.se/om-oss", policytext: "Integritetspolicy", avregistreringstext: "Avregistrera" }, { ...MED, sprak: "sv" });
+  const rader = fotrader(fot);
+  assert.deepEqual(rader[0], { text: "Buddy AB <b>fet</b> & co" });
+  assert.deepEqual(rader[1], { text: "Läs mer", href: "https://buddy.se/om-oss" });
+  assert.equal(rader.filter((r) => r.avregistrering).length, 1);
 });

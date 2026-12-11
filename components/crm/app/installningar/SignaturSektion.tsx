@@ -415,14 +415,21 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
         <Fotkort data={data} uppdatera={(svar) => uppdatera({ ...data, fot: svar.fot, fot_minimal: svar.fot_minimal, fot_standard: svar.fot_standard, fot_standard_funktion: svar.fot_standard_funktion, fotredigering: svar.fotredigering })} forhandsvisa={setFotUtkast} />
         </div>
 
-        <Panelkort id="sig-forhand" titel={text({ sv: "Så ser mottagaren det", en: "How the recipient sees it" })}>
-          <Forhandsvisning
-            signatur={galler}
-            arAnnans={!arStandard && !v.aktiv}
-            fot={fotUtkast?.fot ?? data.fot ?? null}
-            minimal={fotUtkast ? fotUtkast.egen : data.fot_minimal === true}
-          />
-        </Panelkort>
+        {/*
+          Förhandsvisningen i en egen ruta med sin egen höjd: kortet fyller annars hela radens höjd (Card height
+          100 %), och vänsterkolumnen har två kort. På bred skärm följer den med när man skrollar ner till foten,
+          så att det man skriver syns bredvid.
+        */}
+        <div className="min-w-0 xl:sticky xl:top-4">
+          <Panelkort id="sig-forhand" titel={text({ sv: "Så ser mottagaren det", en: "How the recipient sees it" })}>
+            <Forhandsvisning
+              signatur={galler}
+              arAnnans={!arStandard && !v.aktiv}
+              fot={fotUtkast?.fot ?? data.fot ?? null}
+              minimal={fotUtkast ? fotUtkast.egen : data.fot_minimal === true}
+            />
+          </Panelkort>
+        </div>
       </div>
     </>
   );

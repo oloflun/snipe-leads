@@ -32,6 +32,8 @@ import html as _html
 import re
 from typing import Any
 
+from .utskicksfot import AVREGISTRERA, AVREGISTRERA_EN, AVREGISTRERA_JAG, AVREGISTRERA_JAG_EN
+
 #: Fälten i settings["signatur"], i den ordning textblocket renderar dem.
 #: `verksamhet` (2026-11-23) är raden under titeln, "Snajp | AI för leads och
 #: kundtjänst", så att blocket kan stå som i avsändarens egen Gmail-signatur:
@@ -489,6 +491,10 @@ _FOTLANK = re.compile(r"^(?P<fore>.*?)(?::\s*)?(?P<url>https?://\S+)\s*$")
 #: frågan länken, utan frågetecken och utan "Klicka här" (Anton 2026-12-10:
 #: "som det ser ut i mailet från oss"). Textdelen behåller raden ordagrant.
 _LANKORD = re.compile(r"^(?P<fraga>.*?)\?\s+(?:Klicka här|Click here)$")
+#: Bara Snajps egna rader förkortas så. En länktext kunden själv skrivit
+#: (utskicksfot.FOT_EGEN) står ordagrant, också när den slutar på "Klicka här":
+#: det kunden skrev är det mottagaren ska se (Anton 2026-12-11).
+_STANDARDRADER = frozenset({AVREGISTRERA, AVREGISTRERA_EN, AVREGISTRERA_JAG, AVREGISTRERA_JAG_EN})
 
 #: "org.nr" läses av mejlprogrammen som en webbadress (toppdomänen .nr) och
 #: blir en blå länk (Buddy 2026-12-10). Ett nollbrett mellanslag efter punkten
@@ -512,7 +518,7 @@ def _fot_html(fot: str) -> str:
         if m and m.group("fore").strip() and m.group("fore").strip() != "--":
             url = _html.escape(m.group("url"), quote=True)
             fore = m.group("fore").strip()
-            ord_ = _LANKORD.match(fore)
+            ord_ = _LANKORD.match(fore) if fore in _STANDARDRADER else None
             if ord_:
                 rader.append(
                     f'<a href="{url}" style="color:#8a8a8a;">{_html.escape(ord_.group("fraga").strip())}</a>'

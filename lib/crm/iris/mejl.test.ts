@@ -46,3 +46,9 @@ test("ingen fot ger inga rader", () => {
   assert.deepEqual(fotrader(null), []);
   assert.deepEqual(fotrader("--\n\n"), []);
 });
+
+test("en länktext kunden själv skrivit står ordagrant, också med Klicka här", () => {
+  assert.deepEqual(fotrader("Vill du inte ha fler mejl? Klicka här: https://snajp.se/a/abcdefghijklmnop"), [
+    { text: "Vill du inte ha fler mejl? Klicka här", href: "https://snajp.se/a/abcdefghijklmnop", avregistrering: true }
+  ]);
+});

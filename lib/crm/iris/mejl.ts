@@ -83,6 +83,16 @@ export type Fotrad = {
 
 const FOTLANK = /^(.*?)(?::\s*)?(https?:\/\/\S+)\s*$/;
 const LANKORD = /^(.*?)\?\s+(?:Klicka här|Click here)$/;
+/**
+ * Bara Snajps egna avregistreringsrader (utskicksfot.AVREGISTRERA*) förkortas till frågan. En länktext kunden själv
+ * skrivit står ordagrant, också när den slutar på "Klicka här". Samma regel som backendens `_STANDARDRADER`.
+ */
+const STANDARDRADER = new Set([
+  "Vill du inte f\u00e5 fler mejl fr\u00e5n oss? Klicka h\u00e4r",
+  "Vill du inte f\u00e5 fler mejl fr\u00e5n mig? Klicka h\u00e4r",
+  "Don't want more emails from us? Click here",
+  "Don't want more emails from me? Click here"
+]);
 const AVREGISTRERING = /\/(?:a|avregistrera|avanmal|unsubscribe|optout|opt-out)(?:[/?]|$)/i;
 
 /**
@@ -103,7 +113,7 @@ export function fotrader(fot: string | null | undefined): Fotrad[] {
       ut.push({ text: ren });
       continue;
     }
-    const fraga = LANKORD.exec(fore);
+    const fraga = STANDARDRADER.has(fore) ? LANKORD.exec(fore) : null;
     const avregistrering = Boolean(fraga) || AVREGISTRERING.test(m[2]);
     ut.push({ text: (fraga ? fraga[1] : fore).trim(), href: m[2], ...(avregistrering ? { avregistrering } : {}) });
   }

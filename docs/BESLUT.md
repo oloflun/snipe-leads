@@ -7,6 +7,54 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-11 — Fotkortet: policylänken i eget fält, och skälen till stycket om personuppgifter (Anton, efter Buddys fråga)
+
+**Beslutet:** länken till kundens integritetspolicy går att se och ändra i fotkortet, i ett eget
+fält överst. Under exemplet på Snajps fot står en utfällbar text, "Varför behövs det här?", som
+kort säger varför stycket till namngivna personer finns, med lagrummen, och att ansvaret är
+kundens om stycket tas bort.
+
+**Resonemanget (Anton):** "gör även så att länken till företagets policy går att ändra i ett eget
+fält i samma meny, så att kunden enkelt kan se att det är rätt länk även om de döper den till något
+annat i signaturen. Buddy ifrågasatte varför han var tvungen att ha med det fältet för namngivna
+personer, lägg till en text som går att fälla ut, Varför behövs det här? Där du kortfattat redogör
+för de faktiska anledningarna grundat i fakta och med juridiska hänvisningar, samt en disclaimer om
+att det är på deras ansvar ifall de inte inkluderar den biten."
+
+**Lagrummen i texten** (`Fotkort.tsx: VARFOR_*`): dataskyddsförordningen artikel 4.1 och skäl 14
+(en adress som pekar ut en person är en personuppgift, info@ är det inte), artikel 14.1–14.3 b
+(upplysningarna och att de ska lämnas senast i det första mejlet), artikel 21.4 (rätten att invända
+mot direktmarknadsföring sägs uttryckligen, tydligt och skilt från annat), riktlinjerna om öppenhet
+WP260 rev.01 punkt 36 (information i lager, och vad det första lagret ska bära), artikel 83.5 b
+(sanktionsavgift) och marknadsföringslagen 9 § och 20 § (avsändaren och avregistreringen i alla
+mejl). Texten säger att den är Snajps sammanfattning och ingen juridisk rådgivning.
+
+**I koden:** `PUT /api/leads/signaturer/fot` tar `policy_url` (samma regler och samma fält i
+kundregistret som under Företaget, `kunduppgifter.policy_url_ur`); allt prövas innan något skrivs,
+så en fot som inte går att spara lämnar också länken orörd. En ändrad länk byts i kundens osända
+utkast. Spärrens policymönster (`send_guard._POLICY_MONSTER`) godtar nu samma ord i länktexten som
+i adressen ("Integritetspolicy" till en adress som `/om-oss`), annars hade en egen fot med den
+länktexten stoppats.
+
+**Prövat med många inmatningar** (`tests/leads/test_egen_fot_inmatningar.py`, 312 kombinationer
+genom hela kedjan): Windows-radbrytningar, tabbar, Words radavgränsare, osynliga tecken, HTML,
+citattecken, emoji, adresser i texten och fotens egen avgränsare som rad. Två fel hittades och
+rättades: fotbytet i utkasten kunde ta en adress i kundens egna rader för avregistreringslänken
+(nu läses länken ur fotens sista rad), och tabbar slog ihop ord.
+
+**Efter Antons "var mer noggrann" (samma dag), tre rättningar till:**
+- Kundens länktext står ordagrant i mejlet. Förut förkortades en länktext som slutade på
+  "? Klicka här" till frågan, eftersom regeln för Snajps egna rader slog till. Nu förkortas bara
+  Snajps fyra egna rader (`signatur._STANDARDRADER`, `mejl.ts: STANDARDRADER`).
+- En egen fot gäller bara så länge den håller mot spärren (`egen_fot.gallande`). Byts namnet eller
+  policylänken under Företaget, förbi fotkortet, går Snajps fot ut i stället för en fot som
+  spärren stoppar, och kortet säger varför med kundens text kvar i fälten.
+- Förhandsvisningen har sin egen höjd och följer med vid skroll på bred skärm. Förut sträcktes
+  kortet ut till vänsterkolumnens höjd och blev mestadels tomt, eftersom kolumnen fått två kort.
+
+Lagrummen i förklaringstexten är lästa i källorna: EUR-Lex (förordningens svenska text),
+riksdagen.se (marknadsföringslagen) och riktlinjerna WP260 rev.01, punkt 35–36.
+
 ## 2026-12-11 — Kunden kan skriva sin egen fot, med länkarna kvar (Anton)
 
 **Beslutet:** under Inställningar › Mejl › Signatur kan ägaren och admin skriva kundens egen fot:

@@ -85,9 +85,14 @@ class FilBody(BaseModel):
 
 
 class FotBody(BaseModel):
+    #: False: ingen egen fot (Snajps fot gäller); fälten nedan läses då inte.
+    egen: bool = True
     text: str = Field("", max_length=2000)
     policytext: str = Field("", max_length=400)
     avregistreringstext: str = Field("", max_length=400)
+    #: Länken till kundens integritetspolicy. None rör den inte; den sparas i
+    #: kundregistret, samma fält som under Inställningar › Företaget.
+    policy_url: str | None = Field(None, max_length=500)
 
 
 class ProvBody(BaseModel):
@@ -143,25 +148,44 @@ async def hamta_signaturer(request: Request, tenant: dict = Depends(require_tena
 
 
 async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str, Any]:
-    """Foten som vyn läser den: texten som går ut (`fot`), och det editorn
-    behöver för att kunden ska kunna skriva sin egen (`fotredigering`)."""
-    from ..agent.leads_tools import _fotunderlag
+    """Foten som vyn läser den: texten som går ut (`fot`), Snajps fot som
+    exempel (`fot_standard`, `fot_standard_funktion`) och det editorn behöver
+    för att kunden ska kunna skriva sin egen (`fotredigering`). Underlaget
+    läses en gång; varje fot byggs ur det med utskickets kod."""
+    from ..agent.leads_tools import _fotunderlag, provfot_ur
+    from ..leads import egen_fot as egen_fot_modul
     from ..leads.utskicksfot import egen_fot, provlank, standarddelar
 
+    tom = {"sv": "", "en": ""}
     try:
         bas_url, underlag = await _fotunderlag(storage, tenant_id)
+        _, ur_bruk = egen_fot_modul.gallande(
+            installningar, foretagsnamn=underlag["foretagsnamn"], policy_url=underlag["policy_url"]
+        )
+
+        def fot(**val: Any) -> dict[str, str]:
+            return {sprak: provfot_ur(bas_url, underlag, sprak=sprak, **val) for sprak in ("sv", "en")}
+
+        fotter = {
+            "fot": fot(),
+            # Foten utan kundens egen: det förhandsvisningen visar när den egna stängs av.
+            "fot_standard": fot(utan_egen=True),
+            # Samma fot till en funktionsadress (info@): utan stycket om personuppgifter. Fotkortet
+            # visar båda som exempel, med kundens egna uppgifter (Anton 2026-12-11).
+            "fot_standard_funktion": fot(utan_egen=True, personlig=False),
+        }
     except Exception:  # noqa: BLE001 — foten får aldrig fälla signaturvyn
-        logger.exception("Fotens underlag gick inte att läsa för %s", tenant_id)
-        tom = {"sv": "", "en": ""}
+        logger.exception("Foten gick inte att bygga för %s", tenant_id)
         return {"fot": tom, "fot_standard": tom, "fot_standard_funktion": tom, "fot_minimal": False, "fotredigering": None}
-    egen = underlag["egen"]
     redigering = None
     if bas_url and underlag["foretagsnamn"]:
         redigering = {
-            # Kundens egen fot, eller None när standardfoten gäller.
-            "egen": egen,
-            # En sparad egen fot som inte längre används (företagsnamnet har bytts).
-            "egen_ur_bruk": egen is None and egen_fot(installningar) is not None,
+            # Kundens sparade egna fot, också när den inte gäller just nu: fälten
+            # visar den, så att kunden kan rätta den. None: kunden har ingen egen.
+            "egen": egen_fot(installningar),
+            # Skälet när den sparade foten inte gäller och Snajps fot går ut i
+            # stället (egen_fot.gallande): "foretagsnamn", "policylank" eller "policytext".
+            "egen_ur_bruk": ur_bruk,
             "standard": standarddelar(
                 foretagsnamn=underlag["foretagsnamn"], orgnr=underlag["orgnr"], jag=underlag["jag"]
             ),
@@ -171,32 +195,11 @@ async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str,
             "provlank": provlank(bas_url),
         }
     return {
-        "fot": await _provfot(storage, tenant_id),
-        # Foten utan kundens egen: det förhandsvisningen visar när den egna stängs av.
-        "fot_standard": await _provfot(storage, tenant_id, utan_egen=True),
-        # Samma fot till en funktionsadress (info@): utan stycket om personuppgifter. Fotkortet
-        # visar båda som exempel, med kundens egna uppgifter (Anton 2026-12-11).
-        "fot_standard_funktion": await _provfot(storage, tenant_id, utan_egen=True, personlig=False),
+        **fotter,
         # Samma fot till alla adresser: kundens egen, eller den minimala.
-        "fot_minimal": bool(egen and underlag["policy_url"]) or minimalfot(installningar),
+        "fot_minimal": bool(underlag["egen"]) or minimalfot(installningar),
         "fotredigering": redigering,
     }
-
-
-async def _provfot(storage: Any, tenant_id: str, *, utan_egen: bool = False, personlig: bool = True) -> dict[str, str]:
-    """Foten som följer under signaturen i varje utskick, på båda språken, med
-    provlänken: förhandsvisningen visar hela mejlet (Anton 2026-12-11). Tom
-    text när kundregistret saknar underlaget, och aldrig ett fel i vyn."""
-    from ..agent.leads_tools import provfot
-
-    try:
-        return {
-            sprak: await provfot(storage, tenant_id, sprak=sprak, utan_egen=utan_egen, personlig=personlig)
-            for sprak in ("sv", "en")
-        }
-    except Exception:  # noqa: BLE001
-        logger.exception("Provfoten gick inte att bygga för %s", tenant_id)
-        return {"sv": "", "en": ""}
 
 
 def _lagrad(body: SignaturBody, tidigare: Any) -> dict[str, Any]:
@@ -244,10 +247,13 @@ async def spara_standard(request: Request, body: SignaturBody, tenant: dict = De
     return {**_vy(varde), "utkast_uppdaterade": await _byt_i_utkast(storage, tenant["tenant_id"])}
 
 
-async def _spara_fot(request: Request, tenant: dict, varde: dict | None) -> dict:
-    """Sparar kundens egen fot (eller tar bort den, `None`) och bygger om foten
-    i de osända utkasten, så att granskaren ser det som skickas."""
+async def _spara_fot(request: Request, tenant: dict, varde: dict | None, *, policy_url: str | None = None) -> dict:
+    """Sparar kundens egen fot (eller tar bort den, `None`), policylänken när
+    den skickats med, och bygger om foten i de osända utkasten, så att
+    granskaren ser det som skickas. Allt prövas innan något skrivs: en fot som
+    inte går att spara lämnar också länken orörd."""
     from ..leads import egen_fot as egen_fot_modul
+    from ..leads import kunduppgifter
 
     _, far_andra = _rattigheter()
     if not far_andra:
@@ -257,18 +263,37 @@ async def _spara_fot(request: Request, tenant: dict, varde: dict | None) -> dict
         )
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
+    kund = await storage.get_tenant(tenant_id) or {}
+    nuvarande = str(kund.get("policy_url") or "").strip()
+    lank = nuvarande
+    if policy_url is not None:
+        # Samma regler som fältet under Företaget (leads/kunduppgifter.py): en
+        # webbadress med domännamn, https:// läggs till när det saknas.
+        try:
+            lank = kunduppgifter.policy_url_ur(policy_url)
+        except kunduppgifter.Faltfel as fel:
+            raise HTTPException(
+                status_code=422, detail={"code": "fot_policy_url", "message": fel.en, "meddelande": fel.sv}
+            ) from fel
     if varde is not None:
-        kund = await storage.get_tenant(tenant_id) or {}
         try:
             varde = egen_fot_modul.normalisera(
                 varde,
                 foretagsnamn=str(kund.get("company_name") or kund.get("name") or "").strip(),
-                policy_url=str(kund.get("policy_url") or ""),
+                policy_url=lank,
             )
         except egen_fot_modul.EgenFotFel as fel:
             raise HTTPException(
                 status_code=422, detail={"code": f"fot_{fel.kod}", "message": fel.en, "meddelande": fel.sv}
             ) from fel
+    if lank != nuvarande:
+        await storage.spara_kunduppgifter(tenant_id, policy_url=lank)
+        await storage.log_platform_event(
+            level="info",
+            source="kunduppgifter",
+            message="Kunden ändrade sina uppgifter i utskicken: policy_url.",
+            tenant_id=tenant_id,
+        )
     # Nyckeln ordagrant (utskicksfot.FOT_EGEN): varje riktad skrivning har en konstant nyckel (test_apify).
     await storage.satt_agent_installning(tenant_id, agent_type="leads", nyckel="fot_egen", varde=varde)
     try:
@@ -277,14 +302,20 @@ async def _spara_fot(request: Request, tenant: dict, varde: dict | None) -> dict
         logger.exception("Foten kunde inte bytas i utkasten för %s.", tenant_id)
         utkast = 0
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-    return {**await _fotvy(storage, tenant_id, installningar), "utkast_uppdaterade": utkast}
+    return {
+        **await _fotvy(storage, tenant_id, installningar),
+        "utkast_uppdaterade": utkast,
+        "policy_url_andrad": lank != nuvarande,
+    }
 
 
 @router.put("/api/leads/signaturer/fot")
 async def spara_fot(request: Request, body: FotBody, tenant: dict = Depends(require_tenant)) -> dict:
-    """Kundens egen fot (Anton 2026-12-11): raderna och vad de två länkarna
-    säger. Adresserna sätter koden, så länkarna finns alltid kvar."""
-    return await _spara_fot(request, tenant, body.model_dump())
+    """Foten under signaturen (Anton 2026-12-11): kundens egen fot (raderna och
+    vad de två länkarna säger) och länken till kundens integritetspolicy.
+    Länkarnas adresser sätter koden, så länkarna finns alltid kvar."""
+    egen = body.model_dump(include={"text", "policytext", "avregistreringstext"}) if body.egen else None
+    return await _spara_fot(request, tenant, egen, policy_url=body.policy_url)
 
 
 @router.delete("/api/leads/signaturer/fot")

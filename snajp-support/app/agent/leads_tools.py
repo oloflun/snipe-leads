@@ -26,10 +26,8 @@ from ..leads.signatur import HALSNING, med_signatur, normalisera as normalisera_
 from ..leads.timing_gate import check_cold_outreach_gate
 from ..leads.utskicksfot import (
     avregistreringslank,
-    bar_foretagsnamnet,
     bygg_fot,
     byt_fot,
-    egen_fot,
     jagform,
     minimalfot,
 )
@@ -167,17 +165,19 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
     # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
     # Samma sak för den minimala foten (Anton 2026-12-11): går valet inte att
     # läsa byggs den vanliga foten, som bär alla upplysningar.
+    from ..leads import egen_fot as egen_fot_modul
+
     foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    policy_url = str(tenant.get("policy_url") or "").strip()
     try:
         installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
-        jag, minimal, egen = jagform(installningar), minimalfot(installningar), egen_fot(installningar)
+        jag, minimal = jagform(installningar), minimalfot(installningar)
+        # Kundens egen fot (Anton 2026-12-11) gäller bara så länge den håller
+        # mot spärren: byts namnet eller policylänken under Företaget går
+        # Snajps fot ut i stället för en fot som regel 1 eller 2 stoppar.
+        egen, _ = egen_fot_modul.gallande(installningar, foretagsnamn=foretagsnamn, policy_url=policy_url)
     except Exception:  # noqa: BLE001
         jag, minimal, egen = False, False, None
-    # Kundens egen fot (Anton 2026-12-11) gäller bara så länge den säger
-    # företagsnamnet: byts namnet i kundregistret går standardfoten ut i
-    # stället för en fot som regel 1 stoppar.
-    if egen and not bar_foretagsnamnet(egen, foretagsnamn):
-        egen = None
     return get_settings().publik_bas_url, {
         "foretagsnamn": foretagsnamn,
         "orgnr": str(tenant.get("orgnr") or "").strip(),
@@ -186,7 +186,7 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
         # Ur kundregistret (migration 073). Saknas den byggs foten utan
         # policyrad och send_guard regel 2 blockerar med besked — samma
         # fail-closed-mönster som resten av underlaget.
-        "policy_url": str(tenant.get("policy_url") or "").strip(),
+        "policy_url": policy_url,
         "jag": jag,
         "minimal": minimal,
         "egen": egen,
@@ -201,13 +201,19 @@ async def provfot(
     förhandsvisning och testmejl (Anton 2026-12-11: hela mejlet ska synas som
     mottagaren ser det). Tom när underlaget saknas, som i utkastet.
     `utan_egen`: foten som går ut om kunden tar bort sin egen."""
+    bas_url, underlag = await _fotunderlag(storage, tenant_id)
+    return provfot_ur(bas_url, underlag, sprak=sprak, personlig=personlig, utan_egen=utan_egen)
+
+
+def provfot_ur(bas_url: str, underlag: dict, *, sprak: str = "sv", personlig: bool = True, utan_egen: bool = False) -> str:
+    """Provfoten ur ett redan läst underlag (`_fotunderlag`). Signaturvyn
+    bygger sex fötter ur ett underlag i stället för att läsa kunden sex gånger."""
     from ..leads.utskicksfot import provlank
 
-    bas_url, underlag = await _fotunderlag(storage, tenant_id)
     if not (bas_url and underlag["foretagsnamn"]):
         return ""
     if utan_egen:
-        underlag["egen"] = None
+        underlag = {**underlag, "egen": None}
     # Språket sätter avregistreringsraden själv på länken (`?l=en`).
     return bygg_fot(**underlag, lank=provlank(bas_url), personlig=personlig, sprak=sprak)
 

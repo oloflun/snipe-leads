@@ -32,7 +32,16 @@ MAX_RADER = 6
 MAX_RAD = 200
 MAX_LANKTEXT = 120
 
-_STYRTECKEN = re.compile(r"[\x00-\x09\x0b-\x1f\x7f​-‏  ﻿]")
+_STYRTECKEN = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u2028\u2029\ufeff]")
+#: Radbrytningar så som de kommer ur olika program (Windows, Word, webbformulär): alla blir \n.
+_RADBRYT = re.compile(r"\r\n?|[\x0b\x0c\x85\u2028\u2029]")
+
+
+def _rader(text: Any) -> list[str]:
+    """Texten rad för rad: radbrytningar i alla former, tabbar som mellanslag,
+    inga styrtecken, blanksteg hopslagna och inga tomma rader."""
+    ren = _RADBRYT.sub("\n", str(text or "")).replace("\t", " ")
+    return [rad for rad in (" ".join(r.split()) for r in _STYRTECKEN.sub("", ren).split("\n")) if rad]
 
 
 class EgenFotFel(ValueError):
@@ -44,7 +53,8 @@ class EgenFotFel(ValueError):
 
 
 def _lanktext(varde: Any, *, vad_sv: str, vad_en: str) -> str:
-    text = " ".join(_STYRTECKEN.sub("", str(varde or "")).split()).rstrip(":").strip()
+    # En länktext är en rad: radbrytningar blir mellanslag.
+    text = " ".join(_rader(varde)).rstrip(":").strip()
     if not text:
         raise EgenFotFel("lanktext_tom", f"Skriv vad {vad_sv} ska säga.", f"Write what {vad_en} should say.")
     if len(text) > MAX_LANKTEXT:
@@ -67,12 +77,12 @@ def normalisera(varde: Any, *, foretagsnamn: str, policy_url: str) -> dict[str, 
     if not str(policy_url or "").strip():
         raise EgenFotFel(
             "policylank_saknas",
-            "Lägg först in länken till er integritetspolicy under Inställningar › Företaget. Foten behöver den.",
-            "First add the link to your privacy policy under Settings › Company. The footer needs it.",
+            "Fyll först i länken till er integritetspolicy. En egen fot behöver den.",
+            "First fill in the link to your privacy policy. A footer of your own needs it.",
         )
     varde = varde if isinstance(varde, dict) else {}
-    rader = [" ".join(rad.split()) for rad in _STYRTECKEN.sub("", str(varde.get("text") or "")).split("\n")]
-    rader = [rad for rad in rader if rad and rad != "--"]
+    # "--" är fotens avgränsare (utskicksfot.byt_fot letar efter den): aldrig en egen rad.
+    rader = [rad for rad in _rader(varde.get("text")) if rad.replace(" ", "").strip("-")]
     if len(rader) > MAX_RADER or any(len(rad) > MAX_RAD for rad in rader):
         raise EgenFotFel(
             "text_lang",
@@ -102,13 +112,42 @@ def normalisera(varde: Any, *, foretagsnamn: str, policy_url: str) -> dict[str, 
     if not send_guard.har_policylank(f"{delar['policytext']}: {policy_url.strip()}"):
         raise EgenFotFel(
             "policytext",
-            'Texten på länken till policyn behöver säga vad den leder till, till exempel "Så behandlar vi personuppgifter".',
-            'The text of the policy link needs to say what it leads to, for example "Så behandlar vi personuppgifter".',
+            'Texten på länken till policyn behöver säga vad den leder till, till exempel "Integritetspolicy" '
+            'eller "Så behandlar vi personuppgifter".',
+            'The text of the policy link needs to say what it leads to, for example "Privacy policy" '
+            'or "Integritetspolicy".',
         )
     return delar
 
 
-_LANK = re.compile(r"https?://[^\s/]+/(?:a|avregistrera)/[A-Za-z0-9]+")
+#: Fotens sista rad slutar alltid med avregistreringslänken (varje form av foten), med eller utan språket.
+def gallande(installningar: Any, *, foretagsnamn: str, policy_url: str) -> tuple[dict[str, str] | None, str | None]:
+    """Kundens egen fot om den gäller just nu, annars `(None, skälet)`. Utan
+    egen fot: `(None, None)`.
+
+    Foten prövades när den sparades, men det den prövades mot kan ha bytts
+    sedan dess under Företaget: namnet, eller länken till policyn. En fot som
+    spärren skulle stoppa går då inte ut; Snajps fot gör det, och skälet
+    visas i fotkortet så att kunden kan rätta sin egen. Skälen:
+
+    * `policylank`: kunden har ingen policylänk längre,
+    * `foretagsnamn`: foten säger inte företagsnamnet (regel 1),
+    * `policytext`: policyraden känns inte igen som en policylänk (regel 2).
+    """
+    egen = utskicksfot.egen_fot(installningar)
+    if egen is None:
+        return None, None
+    lank = str(policy_url or "").strip()
+    if not lank:
+        return None, "policylank"
+    if not utskicksfot.bar_foretagsnamnet(egen, foretagsnamn):
+        return None, "foretagsnamn"
+    if not send_guard.har_policylank(f"{egen['policytext']}: {lank}"):
+        return None, "policytext"
+    return egen, None
+
+
+_SISTA_LANK = re.compile(r"(?P<lank>https?://\S+?)(?:\?l=(?:sv|en))?\s*$")
 _FOTSTART = "\n--\n"
 
 
@@ -124,15 +163,16 @@ def ny_text(body: str, underlag: dict, *, mottagare: str | None, kontakt_kalla: 
     if i < 0:
         return None
     gammal = body[i:]
-    lank = _LANK.search(gammal)
-    if not lank:
+    # Bara fotens sista rad: en adress i kundens egna rader ("…/a/b") är inte avregistreringslänken.
+    lank = _SISTA_LANK.search(gammal.rstrip().rsplit("\n", 1)[-1])
+    if not lank or not utskicksfot.har_fot(gammal):
         return None
     valt = {**underlag}
     if kontakt_kalla:
         valt["minimal"], valt["egen"] = False, None
     fot = utskicksfot.bygg_fot(
         **valt,
-        lank=lank.group(0),
+        lank=lank.group("lank"),
         kalla=utskicksfot.fotkalla(kontakt_kalla),
         personlig=bool(kontakt_kalla) or Prospect(company_name="", contact_email=mottagare or "").epost_ar_personlig,
         sprak="en" if "?l=en" in gammal or "Click here" in gammal else "sv",

@@ -27,7 +27,7 @@ _STYCKE = frozenset({"p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"})
 
 #: Blanktecken som HTML slår ihop, och de osynliga tecken nyhetsbrev fyller
 #: förhandsraden med (nollbredd, mjukt bindestreck).
-_BLANK = re.compile(r"[ \t\r\n\f\v ​‌‍⁠﻿͏­]+")
+_BLANK = re.compile(r"[ \t\r\n\f\v\xa0\u200b\u200c\u200d\u2060\ufeff\u034f\xad]+")
 
 #: Så ser en text ut som är HTML fast delen säger "text/plain" (ärendesystem
 #: gör så): en blocktagg som öppnas, eller dokumentets början.

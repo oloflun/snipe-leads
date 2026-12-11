@@ -11,7 +11,7 @@
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Fotdelar } from "@/lib/crm/signaturfot";
 
-export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, likaFot, type Fotdelar } from "@/lib/crm/signaturfot";
+export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, fotensRader, likaFot, type Fotdelar } from "@/lib/crm/signaturfot";
 
 /** Vilka mejl signaturen läggs under. */
 export type Galler = "alla" | "nya" | "uppfoljningar";
@@ -49,10 +49,13 @@ export type Signaturer = {
 };
 
 export type Fotredigering = {
-  /** Den sparade egna foten, eller null när standardfoten gäller. */
+  /** Den sparade egna foten, också när den inte gäller just nu (`egen_ur_bruk`), eller null när kunden inte har någon. */
   egen: Fotdelar | null;
-  /** En sparad egen fot som inte används längre: företagsnamnet har bytts sedan den skrevs. */
-  egen_ur_bruk: boolean;
+  /**
+   * Skälet när den sparade egna foten inte gäller just nu och Snajps fot går ut i stället
+   * (backendens egen_fot.gallande): namnet eller policylänken har bytts sedan den sparades.
+   */
+  egen_ur_bruk: "foretagsnamn" | "policylank" | "policytext" | null;
   /** Förvalet när kunden börjar skriva sin egen. */
   standard: Fotdelar;
   foretagsnamn: string;
@@ -62,9 +65,14 @@ export type Fotredigering = {
   provlank: string;
 };
 
-export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fotredigering">> & { utkast_uppdaterade: number };
+export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fotredigering">> & { utkast_uppdaterade: number; policy_url_andrad?: boolean };
 
-export const sparaFot = (delar: Fotdelar) => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "PUT", body: JSON.stringify(delar) });
+/**
+ * Sparar foten: kundens egen (`egen: true` med delarna) eller Snajps (`egen: false`), och länken till
+ * integritetspolicyn när den skickas med (samma fält i kundregistret som under Företaget).
+ */
+export const sparaFot = (kropp: { egen: boolean; policy_url?: string } & Partial<Fotdelar>) =>
+  irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "PUT", body: JSON.stringify(kropp) });
 export const aterstallFot = () => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "DELETE" });
 
 export type Medlem = { id: string; label: string; role: string; sjalv?: boolean };

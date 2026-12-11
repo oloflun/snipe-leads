@@ -323,32 +323,41 @@ function minimalFot(fot: string): string {
 
 /** Kundens egen fot i förhandsvisningen, eller null när standardfoten gäller. */
 let egenFot: { text: string; policytext: string; avregistreringstext: string } | null = null;
+/** Länken så som den står i PROVFOT. `policyUrl` är den som gäller: fotkortet kan ändra den. */
 const POLICY_URL = "https://exempelbolaget.se/integritetspolicy";
+let policyUrl = POLICY_URL;
 const PROVLANK = "https://snajp.se/a/prov";
 
 /** Foten som backendens `_fotvy` lämnar den: texten som går ut, standardfoten och det editorn behöver. */
 function fotvy() {
   // `?fot=minimal` i sidans adress visar kundvalet med den minimala foten (utskicksfot.minimalfot).
   const minimal = (typeof window === "undefined" || arPublikDemo(window.location.pathname) ? null : new URLSearchParams(window.location.search).get("fot")) === "minimal";
-  const standard = minimal ? { sv: minimalFot(PROVFOT.sv), en: minimalFot(PROVFOT.en) } : PROVFOT;
+  // Utan policylänk bär Snajps fot ingen policyrad; annars länken som gäller nu.
+  const medLank = (fot: string) =>
+    policyUrl ? fot.split(POLICY_URL).join(policyUrl) : fot.split(String.fromCharCode(10)).filter((rad) => !rad.includes(POLICY_URL)).join(String.fromCharCode(10));
+  const person = { sv: medLank(minimal ? minimalFot(PROVFOT.sv) : PROVFOT.sv), en: medLank(minimal ? minimalFot(PROVFOT.en) : PROVFOT.en) };
+  const funktion = minimal ? person : { sv: medLank(utanStycket(PROVFOT.sv)), en: medLank(utanStycket(PROVFOT.en)) };
   const egen = (sprak: "sv" | "en") =>
-    ["--", ...egenFot!.text.split("\n").filter((r) => r.trim()), `${egenFot!.policytext}: ${POLICY_URL}`, `${egenFot!.avregistreringstext}: ${PROVLANK}${sprak === "en" ? "?l=en" : ""}`].join("\n");
+    ["--", ...egenFot!.text.split(String.fromCharCode(10)).filter((r) => r.trim()), `${egenFot!.policytext}: ${policyUrl}`, `${egenFot!.avregistreringstext}: ${PROVLANK}${sprak === "en" ? "?l=en" : ""}`].join(String.fromCharCode(10));
   return {
-    fot: egenFot ? { sv: egen("sv"), en: egen("en") } : standard,
-    fot_standard: standard,
+    fot: egenFot ? { sv: egen("sv"), en: egen("en") } : person,
+    fot_standard: person,
     // Till en funktionsadress: utan stycket om personuppgifter (rad 3).
-    fot_standard_funktion: minimal ? standard : { sv: utanStycket(PROVFOT.sv), en: utanStycket(PROVFOT.en) },
+    fot_standard_funktion: funktion,
     fot_minimal: minimal || Boolean(egenFot),
     fotredigering: {
       egen: egenFot,
-      egen_ur_bruk: false,
+      egen_ur_bruk: null,
       standard: { text: "Exempelbolaget AB, org.nr 556000-0000", policytext: "Så behandlar Exempelbolaget AB personuppgifter", avregistreringstext: "Vill du inte få fler mejl från oss" },
       foretagsnamn: "Exempelbolaget AB",
-      policy_url: POLICY_URL,
+      policy_url: policyUrl,
       provlank: PROVLANK
     }
   };
 }
+
+/** Adressen så som backenden sparar den: https:// läggs till när det saknas. */
+const somLank = (skrivet: string) => (/^https?:\/\//i.test(skrivet.trim()) ? skrivet.trim() : `https://${skrivet.trim()}`);
 
 /** Standardfoten till en funktionsadress: allt utom stycket om personuppgifter. */
 function utanStycket(fot: string): string {
@@ -423,16 +432,23 @@ export function svaraInstallningar(url: URL, init?: RequestInit): Promise<Respon
     // Kundens egen fot (snajp-support/app/api/leads_signatur.py: spara_fot, aterstall_fot).
     if (v === "/leads/signaturer/fot" && (metod === "PUT" || metod === "DELETE")) {
       return vanta(() => {
-        if (metod === "DELETE") {
+        const fel = (code: string, meddelande: string, message: string) => json({ detail: { code, message, meddelande } }, 422);
+        const fore = policyUrl;
+        if (metod === "DELETE" || kropp.egen === false) {
+          if (typeof kropp.policy_url === "string") policyUrl = kropp.policy_url.trim() ? somLank(kropp.policy_url) : "";
           egenFot = null;
-          return json({ ...fotvy(), utkast_uppdaterade: 14 });
+          return json({ ...fotvy(), utkast_uppdaterade: fore !== policyUrl ? 14 : 0, policy_url_andrad: fore !== policyUrl });
         }
+        const lank = typeof kropp.policy_url === "string" ? (kropp.policy_url.trim() ? somLank(kropp.policy_url) : "") : policyUrl;
+        if (!lank) return fel("fot_policylank_saknas", "Fyll först i länken till er integritetspolicy. En egen fot behöver den.", "First fill in the link to your privacy policy. A footer of your own needs it.");
+        if (/\s|^https?:\/\/[^.]+$/.test(lank)) return fel("fot_policy_url", "Länken ska vara en webbadress, till exempel https://bolaget.se/integritetspolicy.", "The link must be a web address, for example https://company.se/privacy.");
         const delar = { text: String(kropp.text ?? "").trim(), policytext: String(kropp.policytext ?? "").trim(), avregistreringstext: String(kropp.avregistreringstext ?? "").trim() };
         if (!`${delar.text} ${delar.policytext} ${delar.avregistreringstext}`.toLowerCase().includes("exempelbolaget ab")) {
-          return json({ detail: { code: "fot_foretagsnamn_saknas", message: "The footer needs to state the company name, Exempelbolaget AB. The law requires that the recipient can see who is writing.", meddelande: "Foten behöver säga företagsnamnet, Exempelbolaget AB. Lagen kräver att mottagaren ser vem som skriver." } }, 422);
+          return fel("fot_foretagsnamn_saknas", "Foten behöver säga företagsnamnet, Exempelbolaget AB. Lagen kräver att mottagaren ser vem som skriver.", "The footer needs to state the company name, Exempelbolaget AB. The law requires that the recipient can see who is writing.");
         }
+        policyUrl = lank;
         egenFot = delar;
-        return json({ ...fotvy(), utkast_uppdaterade: 14 });
+        return json({ ...fotvy(), utkast_uppdaterade: 14, policy_url_andrad: fore !== policyUrl });
       }, 420);
     }
     const vem = v === "/leads/signaturer/standard" ? "standard" : v.match(/^\/leads\/signaturer\/anvandare\/([^/]+)$/)?.[1];
