@@ -106,24 +106,30 @@ def mottagaradresser(message: email.message.Message) -> list[str]:
 
 
 def _extract_body_text(message: email.message.Message) -> str:
+    """Mejlets text. Textdelen först; har mejlet bara en HTML-del läses texten
+    ut ur den (htmltext.som_text), så att konversationen aldrig visar taggar.
+    Ett mejl utan delar som ÄR text/html går samma väg (Outlook i mobilen,
+    Snajp 2026-12-11), liksom en textdel som bär HTML-kod (ärendesystem)."""
+    from ..htmltext import som_text
+
     if message.is_multipart():
         for part in message.walk():
             if part.get_content_type() == "text/plain" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
-                    return _avkoda(payload, part.get_content_charset())
+                    return som_text(_avkoda(payload, part.get_content_charset()))
         for part in message.walk():
             if part.get_content_type() == "text/html" and not part.get_filename():
                 payload = part.get_payload(decode=True)
                 if payload:
-                    import re
-
-                    html = _avkoda(payload, part.get_content_charset())
-                    return re.sub(r"<[^>]+>", " ", html)
+                    return som_text(_avkoda(payload, part.get_content_charset()), ar_html=True)
         return ""
     payload = message.get_payload(decode=True)
     if payload:
-        return _avkoda(payload, message.get_content_charset())
+        return som_text(
+            _avkoda(payload, message.get_content_charset()),
+            ar_html=message.get_content_type() == "text/html",
+        )
     return ""
 
 
