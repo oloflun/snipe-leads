@@ -1,5 +1,16 @@
 # Snipra Status
 
+## 2026-12-12 — Claude — veckans kundfel är i main, och underlaget för supportagenten är skrivet
+
+- **Release-PR 146 är mergad till `main` av Anton** (`16a2988e`, 2026-12-12 08:27 UTC). Verify är grön på main, alla tjänster i produktion kör den, och inga PR:er är öppna. `development` bär samma kod.
+- **Byggt 6–12 december, efter mötet med Buddy:** Gmail och Outlook kopplas med inloggning hos leverantören, en inkorg som inte kan skicka säger det, Snajps egna utskick går från Snajps adress, en sparad signatur byts i alla osända utkast, foten under mejlen kan kunden skriva själv med länkarna kvar, fotkortet visar exemplet och förklarar stycket om personuppgifter, larmet om kontomejl kommer en gång per dygn, och development speglar mains kunder och arbetsytor. Skälen står i `docs/BESLUT.md` 2026-12-08 till 2026-12-12.
+- **Antons beslut 2026-12-12:** Snajps fot är standard. Den korta foten slås inte på för någon kund i produktion.
+- **Nästa agents uppgift är att vidareutveckla supportagenten** (hjälpagenten i Hjälprutan). Underlaget, med varje kundproblem från veckan, ligger lokalt och inte i git, eftersom repot är publikt: `C:\Users\Anton L\snipe-leads\docs\supportagent-lokalt\UNDERLAG-KUNDPROBLEM-2026-12-12.md`.
+- **Hjälpagenten ser inte kundens läge i produktion:** `HJALP_LAGESBILD_NYCKEL` saknas på `api` i main och development. Att sätta den är Antons steg (`DEPLOY.md`).
+- **Väntar på Anton:** lagningen av mejl som ligger som kod i kundtjänstens inkorg hos fyra kunder (`scripts/laga_htmlsvar.py`), formen på åtkomstloggen, granskningen av Googles app (tak 100 konton), Snajps org.nr och postadress, och frågan om repot ska vara publikt.
+- **Inte gjort:** provet med den skyddade kundlistan (P10).
+- Handoffen: `HANDOFF-2026-12-12-SUPPORTAGENTEN.md`. Logg: `session-logs/2026-12-12-session-log.md`.
+
 ## 2026-12-04 (3) — Claude — städningen av det nya gränssnittet är i main, och PR 135 blev grön
 
 - **PR 135 är mergad till `main` av Anton** (`0e041d38`, 2026-12-04 19:06 UTC). Verify är grön på `main` och `development`, och migrationerna 180 till 185 är körda mot main. `development` (`629d7252`) bär samma kod.

@@ -268,6 +268,7 @@ rebase. Ändringar behöver samordnas, inte bara pushas.
 
 ## Ändringslogg
 
+- 2026-12-12 — claude — i main (PR 146): kopplad inkorg med inloggning hos Google och Microsoft, Snajps egna utskick från Snajps adress, signaturbyte i osända utkast, kundens egen fot och fotkortet. Lucka i målbilden: hjälpagenten (supportagenten i Hjälprutan) har inget eget delmål, och den är nästa agents uppgift. Föreslaget, ej beslutat: slå på och bygg ut lägesbilden, skriv artiklarna ikapp, ett facit ur veckans kundärenden (`HANDOFF-2026-12-12-SUPPORTAGENTEN.md`).
 - 2026-12-04 — claude — byggt i `development` (PR 135), inte i main: mötet som post, Kalender, bolaget som helsida, notiser till kundens användare, kontomejl till Att hantera, mejlsvar på kundens språk, hjälpagentens lägesbild och funktionsgraf. Byggt men avstängt: kalenderkopplingen mot Microsoft och Google, Iris bokar själv, den kodande agenten. Besluten i `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md` avsnitt 5 är inte fattade av Anton.
 - 2026-12-04 — claude — det nya gränssnittet (Snajp CRM-skalet) är live i main på `/dashboard` och `/admin` (PR 131). Föreslaget, ej byggt: möten och kalender, samlad CRM-svit, hjälpagentens insyn och den kodande agenten (`docs/crm/plan-2026-12-04/PLAN.md`). Beslutat av Anton 2026-12-04: uppföljningar skickas automatiskt, och Iris bokar själv möten på nivån Till bokat möte.
 - 2026-10-10 — claude — delmål 2: hitta.se som kontaktkälla, listverktyg med förlopp, autopilot (avstängd) för dagliga körningar.

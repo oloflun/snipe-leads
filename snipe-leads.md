@@ -7,15 +7,15 @@ repo: C:\Users\Anton L\snipe-leads
 stage: launch
 money_weight: 4
 goal: "AI outbound SaaS: Snipra (leads-dashboard) + Snajp (support-agent) i ett repo, multi-tenant Next.js/Supabase"
-next_milestone: "main uppdaterad till samma kod som development, och Livrustning-tenantens garantiperiod bekraftad av kund"
+next_milestone: "Livrustning-tenantens garantiperiod bekraftad av kund; delmal for hjalpagenten inte bestamt an (main bar samma kod som development sedan 2026-12-12)"
 milestone_blockers:
-  - "PR #31 (release development -> main) vantar pa Antons ja till migrationerna 096-099 mot main (torrkorda 2026-10-06) och pa hans merge"
+  - "Hjalpagenten ser inte kundens lage i produktion: HJALP_LAGESBILD_NYCKEL saknas pa api i main (Antons steg, DEPLOY.md)"
   - "ScrapeGraph-krediten slut: 21 leads i development foll utan bedomning vid ombedomningen 2026-10-06 (kor ombedom_leads.py --utan-underlag efter pafyllning)"
   - "IMAP_PASSWORD_LIVRUSTNING saknas pa Railway api (bade main och development)"
   - "Vantar pa kundens bekraftelse av garantiperioden"
-  - "Migration 099 kord i development 2026-10-06; 101 (prompt_lager) och 102 (kundonskemal) ej korda nagonstans; 096-102 mot main vantar pa Antons ja"
+  - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 
 # Snipra / Snajp
@@ -427,6 +427,13 @@ inte uppdaterats till Railway-topologin.** Det gör de fem maskinella stegen
 mot den döda kedjan; en riktig onboarding just nu kräver manuella steg mot
 Railway tills skriptet är omskrivet. Se `TENANTS.md` för den nuvarande
 processen och flagga skriptet innan du litar på det.
+
+## Current status (2026-12-12)
+
+- `main` (`16a2988e`, release-PR 146) och `development` bär samma kod. Verify är grön på main, och inga PR:er är öppna. Migrationerna till och med 210 är körda i båda miljöerna.
+- Veckan 6–12 december gick åt till fel som kunder och Anton mötte efter mötet med Buddy: inkorgskopplingen (Gmail och Outlook med inloggning, aldrig app-lösenord), avsändaren, autopilotens lås i main, signaturen, foten under mejlen, larmen och speglingen till development. Skälen står i `docs/BESLUT.md`.
+- Nästa arbete är hjälpagenten i Hjälprutan. Underlaget ligger lokalt, inte i git: `docs/supportagent-lokalt/` i `C:\Users\Anton L\snipe-leads`. Handoffen: `HANDOFF-2026-12-12-SUPPORTAGENTEN.md`.
+- Öppet: lägesbildens nyckel saknas i main, mejl som kod i fyra kunders inkorg, åtkomstloggens form, provet med den skyddade kundlistan, Googles granskning av appen, och frågan om repot ska vara publikt.
 
 ## Current status (2026-12-04)
 
