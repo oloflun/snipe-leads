@@ -7,6 +7,204 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-12 — Snajps fot är standard: den korta foten slås inte på för Buddy i produktion (Anton)
+
+**Beslutet:** den korta foten (`fot_form = "minimal"`) slås inte på för Buddy i produktion. Snajps
+fot, med stycket till namngivna personer, är standard för alla kunder. En kund som vill ha en
+kortare fot skriver den själv i fotkortet, och ansvaret för upplysningarna är då kundens.
+
+**Resonemanget (Anton):** "Behåll nej som standard." Frågan till honom var om den korta foten
+skulle slås på för Buddy i produktion, så som Henrik önskade 2026-12-11. Underlaget han fick
+(agentens läsning, inte hans ord): Buddys publika policy säger varken varifrån adressen kommer
+eller att mottagaren kan invända, så stycket behövs i mejlen till namngivna personer.
+
+**I koden:** ingenting ändras. Kundvalet finns kvar men är inte satt för någon kund i main
+(läst 2026-12-12). I development var det påslaget för Buddy som prov sedan 2026-12-11, och
+synken skriver över det med produktionens värde.
+
+## 2026-12-12 — Fotkortet visar alltid exemplet med stycket till namngivna personer (Anton)
+
+**Beslutet:** Snajps hela fot till en namngiven person, med stycket om personuppgifter, står alltid
+som exempel i fotkortet, också hos en kund som har den korta foten. Hos den kunden visas först den
+korta foten ("går till alla adresser hos er"), sedan den hela, och förklaringen "Varför behövs det
+här?" står under den hela.
+
+**Resonemanget (Anton):** "Varför syns inte exemplet med en namngiven person, när de övriga delarna
+som varför behövs det här pushats?" Han såg Buddy i development, som har den korta foten påslagen
+där. Med den är foten till en namngiven person och till info@ samma text, och kortet visade därför
+ett enda exempel utan stycket. Förklaringen handlade då om ett stycke som inte gick att se.
+
+**I koden:** signaturvyn lämnar `fot_fullstandig` (`leads_tools.provfot_ur(fullstandig=True)`), och
+`lib/crm/signaturfot.ts: fotexempel` avgör vilka exempel kortet visar. Vad som går ut i mejlen är
+oförändrat. Tester: `tests/leads/test_fotkortets_exempel.py`, `lib/crm/signaturfot.test.ts`.
+
+## 2026-12-11 — Fotkortet: policylänken i eget fält, och skälen till stycket om personuppgifter (Anton, efter Buddys fråga)
+
+**Beslutet:** länken till kundens integritetspolicy går att se och ändra i fotkortet, i ett eget
+fält överst. Under exemplet på Snajps fot står en utfällbar text, "Varför behövs det här?", som
+kort säger varför stycket till namngivna personer finns, med lagrummen, och att ansvaret är
+kundens om stycket tas bort.
+
+**Resonemanget (Anton):** "gör även så att länken till företagets policy går att ändra i ett eget
+fält i samma meny, så att kunden enkelt kan se att det är rätt länk även om de döper den till något
+annat i signaturen. Buddy ifrågasatte varför han var tvungen att ha med det fältet för namngivna
+personer, lägg till en text som går att fälla ut, Varför behövs det här? Där du kortfattat redogör
+för de faktiska anledningarna grundat i fakta och med juridiska hänvisningar, samt en disclaimer om
+att det är på deras ansvar ifall de inte inkluderar den biten."
+
+**Lagrummen i texten** (`Fotkort.tsx: VARFOR_*`): dataskyddsförordningen artikel 4.1 och skäl 14
+(en adress som pekar ut en person är en personuppgift, info@ är det inte), artikel 14.1–14.3 b
+(upplysningarna och att de ska lämnas senast i det första mejlet), artikel 21.4 (rätten att invända
+mot direktmarknadsföring sägs uttryckligen, tydligt och skilt från annat), riktlinjerna om öppenhet
+WP260 rev.01 punkt 36 (information i lager, och vad det första lagret ska bära), artikel 83.5 b
+(sanktionsavgift) och marknadsföringslagen 9 § och 20 § (avsändaren och avregistreringen i alla
+mejl). Texten säger att den är Snajps sammanfattning och ingen juridisk rådgivning.
+
+**I koden:** `PUT /api/leads/signaturer/fot` tar `policy_url` (samma regler och samma fält i
+kundregistret som under Företaget, `kunduppgifter.policy_url_ur`); allt prövas innan något skrivs,
+så en fot som inte går att spara lämnar också länken orörd. En ändrad länk byts i kundens osända
+utkast. Spärrens policymönster (`send_guard._POLICY_MONSTER`) godtar nu samma ord i länktexten som
+i adressen ("Integritetspolicy" till en adress som `/om-oss`), annars hade en egen fot med den
+länktexten stoppats.
+
+**Prövat med många inmatningar** (`tests/leads/test_egen_fot_inmatningar.py`, 312 kombinationer
+genom hela kedjan): Windows-radbrytningar, tabbar, Words radavgränsare, osynliga tecken, HTML,
+citattecken, emoji, adresser i texten och fotens egen avgränsare som rad. Två fel hittades och
+rättades: fotbytet i utkasten kunde ta en adress i kundens egna rader för avregistreringslänken
+(nu läses länken ur fotens sista rad), och tabbar slog ihop ord.
+
+**Efter Antons "var mer noggrann" (samma dag), tre rättningar till:**
+- Kundens länktext står ordagrant i mejlet. Förut förkortades en länktext som slutade på
+  "? Klicka här" till frågan, eftersom regeln för Snajps egna rader slog till. Nu förkortas bara
+  Snajps fyra egna rader (`signatur._STANDARDRADER`, `mejl.ts: STANDARDRADER`).
+- En egen fot gäller bara så länge den håller mot spärren (`egen_fot.gallande`). Byts namnet eller
+  policylänken under Företaget, förbi fotkortet, går Snajps fot ut i stället för en fot som
+  spärren stoppar, och kortet säger varför med kundens text kvar i fälten.
+- Förhandsvisningen har sin egen höjd och följer med vid skroll på bred skärm. Förut sträcktes
+  kortet ut till vänsterkolumnens höjd och blev mestadels tomt, eftersom kolumnen fått två kort.
+
+**Provat mot development med riktig databas** (som Buddy, och återställt utkast för utkast): det
+hittade ett fel testerna inte såg. En rad med en egen avregistreringslänk släpptes igenom där,
+eftersom spärrens kontroll bara godtar den publika adressens värd och development har en annan.
+Kontrollen i `egen_fot.normalisera` går nu på länkens form, vilken värd den än har, och testet
+körs med tre olika publika adresser.
+
+Lagrummen i förklaringstexten är lästa i källorna: EUR-Lex (förordningens svenska text),
+riksdagen.se (marknadsföringslagen) och riktlinjerna WP260 rev.01, punkt 35–36.
+
+## 2026-12-11 — Kunden kan skriva sin egen fot, med länkarna kvar (Anton)
+
+**Beslutet:** under Inställningar › Mejl › Signatur kan ägaren och admin skriva kundens egen fot:
+fotens rader, och vad länken till policyn och avregistreringslänken säger. Adresserna sätter Snajp,
+så de två länkarna står alltid sist i foten och går inte att ta bort. Avstängd gäller Snajps fot
+som förut.
+
+**Resonemanget (Anton):** "Se till att den delen av foten också kan anpassas, så länge den
+innehåller länkarna som behövs." Signaturen gick redan att skriva fritt; foten under den var
+kodens text, och Buddy ville ha den kortare och i sin egen ton.
+
+**Gränserna, som koden håller:**
+- Det som sparas prövas mot sändspärrens egna predikat, så att ingen sparar en fot som sedan
+  stoppar varje utskick: företagsnamnet ska stå i foten (regel 1), policyraden ska kännas igen som
+  en policylänk (regel 2), och kunden ska ha en policylänk i kundregistret.
+- Byts företagsnamnet i kundregistret så att foten inte längre säger det går Snajps fot ut tills
+  kunden rättat sin egen.
+- En kontakt från Kaspr får alltid Snajps fot med meningen om källan (Kasprs villkor 15.2).
+- Som för den minimala foten godtar regel 4 policylänken i stället för stycket om personuppgifter.
+  Kortet säger det till kunden: skriver ni till namngivna personer ska mottagaren få veta varifrån
+  adressen kom och att hen kan invända, här eller i er policy. Ansvaret är kundens som
+  personuppgiftsansvarig.
+
+**I koden:** `agent_configs.settings["fot_egen"]` (`utskicksfot.egen_fot`, `bygg_fot(egen=…)`);
+`leads/egen_fot.py` (`normalisera`, och `byt_i_utkast` som bygger om foten i kundens osända utkast
+när den sparas); `PUT` och `DELETE /api/leads/signaturer/fot`; `GET /api/leads/signaturer` lämnar
+`fotredigering` och `fot_standard`. I gränssnittet: `Fotkort` under signaturkortet, och
+förhandsvisningen bredvid följer det som skrivs. Den egna foten går före `fot_form = "minimal"`.
+
+**Tillägg samma dag (Anton):** "Standardfoten ska även visas som den ser ut i mailen som exempel,
+anpassat för kunden." Fotkortet visar Snajps fot med kundens egna uppgifter, så som den ser ut i
+mejlet: en ruta för en namngiven person och en för en adress som info@ (en enda när de är lika).
+Backenden bygger dem med utskickets kod (`fot_standard`, `fot_standard_funktion`).
+
+## 2026-12-11 — Synken gör arbetsytans nyckel giltig i development (Anton)
+
+**Beslutet:** varje arbetsyta som speglas till development får sin nyckel mot backenden giltig där.
+Kundernas egna integrationsnycklar speglas fortfarande aldrig.
+
+**Resonemanget (Anton):** "Lös synken till development så jag kan se de faktiska ändringarna, MED
+deras senaste data och körningar." Buddy gick inte att öppna i development: varje sida svarade
+"Ogiltig API-nyckel". Datan var färsk, men synken speglade arbetsytan och dess nyckel utan att
+nyckeln fick någon rad i developments nyckeltabell. Det drabbade varje kund som kommit till i main
+efter den första speglingen, fyra av åtta arbetsytor.
+
+**I koden:** `scripts/railway_synk.py: sakra_arbetsytenycklar` (kontrollsumman av nyckeln i
+`workspace_tenant_keys` läggs i `ss_api_keys`, en befintlig rad rörs inte). Körd för hand mot
+development 2026-12-11; tjänsten `synk` kör koden från `main` och gör det själv efter releasen.
+
+## 2026-12-11 — Den minimala foten som kundval: bolaget, org.nr, policylänken och avregistreringen (Anton, Buddys önskan)
+
+**Beslutet:** en kund kan välja en fot med bara bolaget och org.nr, länken till kundens
+integritetspolicy och avregistreringslänken. Ingen postadress och inget stycke om personuppgifter.
+Valet gäller mejl till både namngivna personer och funktionsadresser. Buddy har det; övriga kunder
+har den vanliga foten.
+
+**Resonemanget (Anton):** "Se till att anpassa policydelen som han önskade, med endast bolaget,
+orgnummer och länken till policyn samt avregistreringslänken utan den övriga texten." Henrik på
+Buddy: "för att följa regler räcker det ju att vissa delar finns i policyn och länk till denna."
+Kunden är personuppgiftsansvarig för sina utskick och väljer hur upplysningarna i art. 14 lämnas;
+med valet bär kundens policy dem, ett lager bort i stället för i mejlet.
+
+**Gränserna, som koden håller:**
+- Valet gäller bara när kunden har en policylänk. Utan den byggs den vanliga foten, och regel 4
+  kräver de fyra upplysningarna som förut.
+- En kontakt hämtad från Kaspr får alltid meningen om varifrån uppgiften kom: Kasprs villkor
+  (15.2) kräver att källan sägs i mejlet.
+- Avsändarens namn (regel 1) och avregistreringslänken (regel 2) krävs som förut.
+
+**Det valet lägger på kunden:** mejlet säger inte längre varifrån adressen kom eller att
+mottagaren kan invända. Kundens policy behöver säga det. Det är kundens ansvar som
+personuppgiftsansvarig och ska sägas till kunden när valet slås på.
+
+**I koden:** `agent_configs.settings["fot_form"] = "minimal"` (leads), läst av
+`utskicksfot.minimalfot`; `bygg_fot(minimal=True)`; `leads_tools._fotunderlag` och
+`lagstadgad_fot` (Kaspr-undantaget); `send_guard.Avsandare.minimal_fot` och regel 4;
+`scheduler._minimal_fot`. Förhandsvisningen och testmejlet följer valet (`provfot`).
+`scripts/byt_fot_i_utkast.py` bygger om foten i en kunds osända utkast. Inget val i
+gränssnittet än: det sätts av Snajp.
+
+## 2026-12-11 — Hela mejlet visas som mottagaren ser det, foten med (Anton, efter Buddys fråga)
+
+**Beslutet:** varje yta som visar ett mejl visar foten så som mottagaren ser den: finstilt och grå,
+med länktext i stället för nakna adresser. Signaturens förhandsvisning visar hela mejlet, alltså
+också foten, och testmejlet bär den. Ett mejl utan signatur går ut med samma HTML-del som ett med.
+
+**Resonemanget (Anton):** "Signatursektionen i inställningarna visar inte signaturen som den ser ut
+och inte heller hela signaturen i förhandsvisningen, se till att HELA visas som den ser ut och att
+den INTE ser ut som i Henriks mail." Henrik på Buddy hade kopierat foten ur utkastvyn, där den
+stod som rå text ("Klicka här: https://…") under rubriken "så som mottagaren ser det", och skrev
+att texten inte fanns med i testmejlet, så han visste inte vad kunderna får.
+
+**I koden:** `signatur.bygg_html` sätter alltid foten med `_fot_html`, också utan signatur och när
+signaturblocket inte står i texten; `scheduler` och `provmejl` skickar HTML-delen också utan
+signatur. `leads_tools.provfot` bygger kundens fot med provlänken (`/a/prov`), ur samma underlag
+som utskickets fot (`_fotunderlag`); den lämnas i `GET /api/leads/signaturer` (`fot`) och läggs i
+signaturens testmejl. I gränssnittet: `Mejlfot` (`lib/crm/iris/mejl.ts: fotrader`, samma regel som
+`_fot_html`) i utkasten, konversationen, dagens granskningskö och signaturens förhandsvisning.
+Avregistreringslänken går inte att klicka i en förhandsvisning: den bär leadets kod.
+
+## 2026-12-11 — Ett svar utan textdel läses in som text, inte som HTML-kod (Anton)
+
+**Beslutet:** har ett inkommet mejl bara en HTML-del läses texten ut ur den, med stycken och
+radbrytningar kvar. Det gäller leadsvaren och kundtjänstens inkorg, som delar inläsning.
+
+**Resonemanget (Anton):** "Se även över det konstigt inlästa mailet." Ett svar från Outlook i
+mobilen visades i konversationen som `<div dir="auto" style="font-family: Aptos …">` i stället för
+svaret. Inläsningen tog ett mejl utan delar som det stod, också när det var HTML.
+
+**I koden:** `app/email_pipeline/htmltext.py` (`som_text`, `html_till_text`), anropad från
+`connectors/imap.py: _extract_body_text`. En textdel som bär HTML-kod (ärendesystem) läses ut på
+samma sätt. `scripts/laga_htmlsvar.py` lagar det som redan låg sparat, torrkörning som standard.
+
 ## 2026-12-10 — En ändrad signatur byts i alla osända utkast, också de schemalagda (Anton)
 
 **Beslutet:** när en kund sparar sin signatur (företagets eller en användares) byts den i varje

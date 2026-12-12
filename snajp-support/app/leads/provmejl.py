@@ -199,7 +199,7 @@ async def skicka_provmejl(
     # Samma regel som utskicket (scheduler._process_due_item): varje mejl bär
     # HTML-delen med signaturen och logotypen, också trådens första
     # (Anton 2026-11-23).
-    if sig and ("html" in params or har_kwargs):
+    if "html" in params or har_kwargs:
         extra["html"] = bygg_html(body, sig)
     # Provet går från kundens avsändare, som utskicket (P2): mottagaren ska se
     # det prospektet ser. Utan avsändare skickas inget prov, och aldrig från
@@ -281,6 +281,18 @@ async def skicka_signaturprov(
     from .signatur import med_signatur
 
     body = med_signatur(f"{brodtext}\n\n{HALSNING[sprak]}", sig, halsning=HALSNING[sprak])
+    # Foten som i ett utskick, med provlänken (Anton 2026-12-11: testmejlet
+    # saknade den, och kunden kunde inte se vad mottagaren får). Utan underlag
+    # i kundregistret går testmejlet utan fot, som ett utkast då gör.
+    from ..agent.leads_tools import provfot
+
+    try:
+        fot = await provfot(storage, tenant_id, sprak=sprak)
+    except Exception:  # noqa: BLE001 — foten får aldrig fälla testmejlet
+        logger.exception("Provfoten gick inte att bygga för %s", tenant_id)
+        fot = ""
+    if fot:
+        body = f"{body.rstrip()}\n\n{fot}"
 
     from .scheduler import AvsandareSaknas, _avsandaridentitet
 

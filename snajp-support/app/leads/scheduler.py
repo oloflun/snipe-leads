@@ -300,6 +300,7 @@ async def _sex_reglerna(storage, tenant_id: str, thread: dict, message: dict, *,
             foretagsnamn=str(tenant.get("company_name") or tenant.get("name") or ""),
             orgnr=str(tenant.get("orgnr") or ""),
             postadress=str(tenant.get("postal_address") or ""),
+            minimal_fot=await _minimal_fot(storage, tenant_id),
         ),
         utskick=Utskick(
             mottagare=svarsadress.mottagare(thread),
@@ -339,6 +340,19 @@ def _alder_i_dagar(created_at, now) -> int:
         return max((now - created_at).days, 0)
     except TypeError:
         return 0
+
+
+async def _minimal_fot(storage, tenant_id: str) -> bool:
+    """Kundens val av den minimala foten, för regel 4. Går det inte att läsa
+    gäller den vanliga regeln: spärren ska hellre stoppa än släppa."""
+    from .utskicksfot import egen_fot, minimalfot
+
+    try:
+        installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+        # Kundens egen fot är samma val: policyn bär upplysningarna.
+        return minimalfot(installningar) or egen_fot(installningar) is not None
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _ar_personlig(epost) -> bool:
@@ -1103,7 +1117,10 @@ async def _behandla_post(
         # till skräpposten. Antagandet mättes aldrig: diagnosen den dagen
         # säger själv "en slutsats, inte en mätning", och det den pekade ut
         # som huvudorsak var volymdubbleringen. Beslutet: docs/BESLUT.md.
-        if sig and ("html" in params or har_kwargs):
+        # Också ett mejl utan signatur bär HTML-delen (Anton 2026-12-11): där
+        # står foten finstilt med länktext. Som ren text gick den ut med nakna
+        # adresser, lika stor som brödtexten.
+        if "html" in params or har_kwargs:
             extra["html"] = bygg_signatur_html(message["body"], sig)
         # Taggarna kommer tillbaka i Resends webhook och pekar ut meddelandet
         # vars studs eller klagomål det gäller (api/sending_domains_api.py).

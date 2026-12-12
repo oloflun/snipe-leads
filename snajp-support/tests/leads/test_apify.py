@@ -185,8 +185,9 @@ def _modulkonstanter(trad: ast.Module) -> dict[str, str]:
 PRODUKTSPEGELN = ("produkter", "segment", "offentlig_sektor", "erbjudanden")
 
 #: Signaturen (Inställningar › Mejl › Signatur, app/api/leads_signatur.py) skriver arbetsytans
-#: och användarnas signaturer en nyckel i taget. Inte riktade: kunden äger dem.
-SIGNATURNYCKLARNA = ("signatur", "signaturer")
+#: och användarnas signaturer en nyckel i taget, och kundens egen fot (fot_egen, 2026-12-11).
+#: Inte riktade: kunden äger dem.
+SIGNATURNYCKLARNA = ("signatur", "signaturer", "fot_egen")
 
 
 def test_ingen_kod_slar_pa_brytaren_och_den_ar_riktad():

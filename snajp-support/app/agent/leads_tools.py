@@ -24,7 +24,13 @@ from ..leads.language_gate import LanguageGateError, check_send_gate
 from ..leads.outreach_playbook import finalize_outreach_body
 from ..leads.signatur import HALSNING, med_signatur, normalisera as normalisera_signatur
 from ..leads.timing_gate import check_cold_outreach_gate
-from ..leads.utskicksfot import avregistreringslank, bygg_fot, byt_fot, jagform
+from ..leads.utskicksfot import (
+    avregistreringslank,
+    bygg_fot,
+    byt_fot,
+    jagform,
+    minimalfot,
+)
 from ..notifications.prioriterat_mejl import skicka_prioriterat
 from .leads_context import OnboardingContext, OutreachContext
 
@@ -112,40 +118,29 @@ async def lagstadgad_fot(
     köposter i main var blockerade av regel 2 fast policy_url var åtgärdbar.
     Blocket byts mot den aktuella foten; avregistreringstoken är idempotent
     per (tenant, adress) så länken i tidigare mejl fortsätter gälla."""
-    from ..config import get_settings  # lokalt: undviker cirkulär import vid modulladdning
     from ..leads.sources.base import Prospect
     from ..leads.utskicksfot import fotkalla
 
-    bas_url = get_settings().publik_bas_url
-    tenant = await storage.get_tenant(tenant_id) or {}
-    foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
-    orgnr = str(tenant.get("orgnr") or "").strip()
-    postadress = str(tenant.get("postal_address") or "").strip()
+    bas_url, underlag = await _fotunderlag(storage, tenant_id)
 
     # Org.nr och postadress är inte krav (Anton 2026-10-10): foten tar med dem
     # när kundregistret har dem.
-    if not (bas_url and foretagsnamn and prospect_email):
+    if not (bas_url and underlag["foretagsnamn"] and prospect_email):
         return brodtext
 
     token = await storage.avregistreringstoken(tenant_id, email=prospect_email)
-    # "…mejl från mig" när kunden valt jag-form (Anton 2026-12-10). En
-    # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
-    try:
-        jag = jagform(await storage.get_agent_settings(tenant_id, agent_type="leads"))
-    except Exception:  # noqa: BLE001
-        jag = False
+    # En kontakt med en registrerad källa (Kaspr) får alltid meningen om
+    # varifrån uppgiften kom, också hos en kund med den minimala foten:
+    # Kasprs villkor (15.2) kräver att källan sägs i mejlet.
+    underlag["minimal"] = underlag["minimal"] and not kontakt_kalla
+    # Detsamma gäller kundens egen fot (egen_fot.ny_text gör samma bedömning).
+    if kontakt_kalla:
+        underlag["egen"] = None
     return byt_fot(
         brodtext,
         fot=bygg_fot(
-            foretagsnamn=foretagsnamn,
-            orgnr=orgnr,
-            postadress=postadress,
+            **underlag,
             lank=avregistreringslank(bas_url, token),
-            kontakt_epost=str(tenant.get("contact_email") or "").strip(),
-            # Ur kundregistret (migration 073). Saknas den byggs foten utan
-            # policyrad och send_guard regel 2 blockerar med besked — samma
-            # fail-closed-mönster som resten av underlaget.
-            policy_url=str(tenant.get("policy_url") or "").strip(),
             # Varifrån kontakten kom (migration 203, P12): Kaspr sägs vid namn.
             kalla=fotkalla(kontakt_kalla),
             # Samma bedömning som send_guard regel 4 får i scheduler. En kontakt
@@ -155,9 +150,86 @@ async def lagstadgad_fot(
             or Prospect(company_name="", contact_email=prospect_email).epost_ar_personlig,
             # Avregistreringsraden på utkastets språk (P3); resten av foten är svensk.
             sprak=sprak,
-            jag=jag,
         ),
     )
+
+
+async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
+    """Den publika adressen och det ur kundregistret och inställningarna som
+    foten byggs av. En källa för utskickets fot och för provfoten, så att
+    förhandsvisningen aldrig visar en annan fot än den som skickas."""
+    from ..config import get_settings  # lokalt: undviker cirkulär import vid modulladdning
+
+    tenant = await storage.get_tenant(tenant_id) or {}
+    # "…mejl från mig" när kunden valt jag-form (Anton 2026-12-10). En
+    # inställning som inte går att läsa ger "oss": foten fäller aldrig köningen.
+    # Samma sak för den minimala foten (Anton 2026-12-11): går valet inte att
+    # läsa byggs den vanliga foten, som bär alla upplysningar.
+    from ..leads import egen_fot as egen_fot_modul
+
+    foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    policy_url = str(tenant.get("policy_url") or "").strip()
+    try:
+        installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+        jag, minimal = jagform(installningar), minimalfot(installningar)
+        # Kundens egen fot (Anton 2026-12-11) gäller bara så länge den håller
+        # mot spärren: byts namnet eller policylänken under Företaget går
+        # Snajps fot ut i stället för en fot som regel 1 eller 2 stoppar.
+        egen, _ = egen_fot_modul.gallande(installningar, foretagsnamn=foretagsnamn, policy_url=policy_url)
+    except Exception:  # noqa: BLE001
+        jag, minimal, egen = False, False, None
+    return get_settings().publik_bas_url, {
+        "foretagsnamn": foretagsnamn,
+        "orgnr": str(tenant.get("orgnr") or "").strip(),
+        "postadress": str(tenant.get("postal_address") or "").strip(),
+        "kontakt_epost": str(tenant.get("contact_email") or "").strip(),
+        # Ur kundregistret (migration 073). Saknas den byggs foten utan
+        # policyrad och send_guard regel 2 blockerar med besked — samma
+        # fail-closed-mönster som resten av underlaget.
+        "policy_url": policy_url,
+        "jag": jag,
+        "minimal": minimal,
+        "egen": egen,
+    }
+
+
+async def provfot(
+    storage, tenant_id: str, *, sprak: str = "sv", personlig: bool = True, utan_egen: bool = False
+) -> str:
+    """Kundens fot så som den står i ett utskick, med provlänken i stället för
+    ett leads kod (`/a/prov` avregistrerar ingen). För signaturens
+    förhandsvisning och testmejl (Anton 2026-12-11: hela mejlet ska synas som
+    mottagaren ser det). Tom när underlaget saknas, som i utkastet.
+    `utan_egen`: foten som går ut om kunden tar bort sin egen."""
+    bas_url, underlag = await _fotunderlag(storage, tenant_id)
+    return provfot_ur(bas_url, underlag, sprak=sprak, personlig=personlig, utan_egen=utan_egen)
+
+
+def provfot_ur(
+    bas_url: str,
+    underlag: dict,
+    *,
+    sprak: str = "sv",
+    personlig: bool = True,
+    utan_egen: bool = False,
+    fullstandig: bool = False,
+) -> str:
+    """Provfoten ur ett redan läst underlag (`_fotunderlag`). Signaturvyn
+    bygger åtta fötter ur ett underlag i stället för att läsa kunden åtta gånger.
+
+    `fullstandig`: Snajps fot i sin hela form, också när kunden har den korta
+    foten eller en egen. Det är exemplet som bär stycket till namngivna
+    personer, och det ska gå att se också hos en kund som inte får det."""
+    from ..leads.utskicksfot import provlank
+
+    if not (bas_url and underlag["foretagsnamn"]):
+        return ""
+    if fullstandig:
+        underlag = {**underlag, "egen": None, "minimal": False}
+    elif utan_egen:
+        underlag = {**underlag, "egen": None}
+    # Språket sätter avregistreringsraden själv på länken (`?l=en`).
+    return bygg_fot(**underlag, lank=provlank(bas_url), personlig=personlig, sprak=sprak)
 
 
 async def _queue_outreach_draft_impl(

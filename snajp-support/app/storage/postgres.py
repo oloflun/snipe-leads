@@ -7357,6 +7357,9 @@ class PostgresStorage:
                 select distinct on (m.id)
                        m.id as message_id, m.body, m.thread_id,
                        t.language_state, p.ansvarig_anvandare,
+                       -- Fotbytet (egen_fot.byt_i_utkast): adressen mejlet går till och kontaktens källa.
+                       coalesce(nullif(t.svarsadress, ''), p.contact_email) as mottagare,
+                       to_jsonb(p)->>'kontakt_kalla' as kontakt_kalla,
                        (select count(*) from outreach_messages x
                          where x.thread_id = t.id and x.direction = 'outbound'
                            and x.sent_at is not null) as outbound_sent_count

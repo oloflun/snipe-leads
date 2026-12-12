@@ -9,6 +9,9 @@
  * som försvinner vid sparningen.
  */
 import { irisAnrop } from "@/lib/crm/iris/anrop";
+import type { Fotdelar } from "@/lib/crm/signaturfot";
+
+export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, fotensRader, fotexempel, likaFot, type Fotdelar, type Fotexempel } from "@/lib/crm/signaturfot";
 
 /** Vilka mejl signaturen läggs under. */
 export type Galler = "alla" | "nya" | "uppfoljningar";
@@ -30,7 +33,49 @@ export type Signaturer = {
   jag: string | null;
   /** Ägare och admin: får ändra företagets och andras signaturer. */
   far_andra: boolean;
+  /**
+   * Foten som följer under signaturen i varje utskick, per språk, med provlänken
+   * (leads_tools.provfot). Tom när kundregistret saknar underlaget.
+   */
+  fot?: { sv: string; en: string };
+  /** Kunden har den minimala foten (bolaget, org.nr, policylänken, avregistreringen): samma fot till alla adresser. */
+  fot_minimal?: boolean;
+  /** Foten utan kundens egen: det som går ut när den egna stängs av. Till en namngiven person. */
+  fot_standard?: { sv: string; en: string };
+  /** Samma fot till en funktionsadress, som info@: utan stycket om personuppgifter. */
+  fot_standard_funktion?: { sv: string; en: string };
+  /** Snajps fot till en namngiven person i sin hela form, med stycket om personuppgifter, också när kunden har den korta foten. */
+  fot_fullstandig?: { sv: string; en: string };
+  /** Det fotens editor behöver, eller null när kundregistret saknar underlaget till en fot. */
+  fotredigering?: Fotredigering | null;
 };
+
+export type Fotredigering = {
+  /** Den sparade egna foten, också när den inte gäller just nu (`egen_ur_bruk`), eller null när kunden inte har någon. */
+  egen: Fotdelar | null;
+  /**
+   * Skälet när den sparade egna foten inte gäller just nu och Snajps fot går ut i stället
+   * (backendens egen_fot.gallande): namnet eller policylänken har bytts sedan den sparades.
+   */
+  egen_ur_bruk: "foretagsnamn" | "policylank" | "policytext" | null;
+  /** Förvalet när kunden börjar skriva sin egen. */
+  standard: Fotdelar;
+  foretagsnamn: string;
+  /** Tom när kunden saknar policylänk: då går ingen egen fot att spara. */
+  policy_url: string;
+  /** Avregistreringslänken i förhandsvisningen. Den avregistrerar ingen. */
+  provlank: string;
+};
+
+export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fot_fullstandig" | "fotredigering">> & { utkast_uppdaterade: number; policy_url_andrad?: boolean };
+
+/**
+ * Sparar foten: kundens egen (`egen: true` med delarna) eller Snajps (`egen: false`), och länken till
+ * integritetspolicyn när den skickas med (samma fält i kundregistret som under Företaget).
+ */
+export const sparaFot = (kropp: { egen: boolean; policy_url?: string } & Partial<Fotdelar>) =>
+  irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "PUT", body: JSON.stringify(kropp) });
+export const aterstallFot = () => irisAnrop<Fotsvar>("/leads/signaturer/fot", { method: "DELETE" });
 
 export type Medlem = { id: string; label: string; role: string; sjalv?: boolean };
 

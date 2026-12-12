@@ -856,6 +856,30 @@ def radera_foraldralosa_arbetsytor(dc) -> int:
     return dc.rowcount
 
 
+#: Gör varje speglad arbetsytenyckel giltig i development. `ss_api_keys`
+#: speglas aldrig (EJ_SPEGLAS: kundernas egna integrationsnycklar ska inte gälla
+#: i development), men arbetsytans nyckel mot backenden speglas i klartext i
+#: `workspace_tenant_keys`. Utan en rad med nyckelns kontrollsumma svarar
+#: developments backend "Ogiltig API-nyckel" på varje sida hos en kund som
+#: kommit till i main efter den första speglingen (Buddy, 2026-12-11).
+#: Bara arbetsytans egen nyckel, bara för en kund som finns, och en rad som
+#: redan finns rörs inte: en nyckel som spärrats i development förblir spärrad.
+ARBETSYTENYCKLAR_SQL = """
+insert into public.ss_api_keys (tenant_id, tenant_name, key_prefix, key_hash)
+select k.ss_tenant_id, t.name, left(k.api_key, 12), encode(sha256(convert_to(k.api_key, 'UTF8')), 'hex')
+  from public.workspace_tenant_keys k
+  join public.ss_tenants t on t.id = k.ss_tenant_id
+ where coalesce(k.api_key, '') <> ''
+on conflict (key_hash) do nothing
+"""
+
+
+def sakra_arbetsytenycklar(dc) -> int:
+    """Antalet arbetsytenycklar som fick sin rad i developments `ss_api_keys`."""
+    dc.execute(ARBETSYTENYCKLAR_SQL)
+    return dc.rowcount
+
+
 def radera_kunder(dc, kunder: list[str]) -> int:
     """Raderar kundernas rader i varje tabell i development som bär tenant_id,
     och sist kunden själv. Körs i replica-läge (inga främmande nycklar, ingen
@@ -1043,6 +1067,7 @@ def synka(args, dev, mn, dc, mc) -> int:
               flush=True)
     if not forsta:
         print(f"raderat: {radera_foraldralosa_arbetsytor(dc)} arbetsytor i development vars kund inte finns", flush=True)
+        print(f"nycklar: {sakra_arbetsytenycklar(dc)} arbetsytenycklar gjorda giltiga i development", flush=True)
     for c in replikamal(dc, mc, forsta=forsta):
         c.execute("set session_replication_role = origin")
     fel += skriv_begransningar(dc, begransningar)

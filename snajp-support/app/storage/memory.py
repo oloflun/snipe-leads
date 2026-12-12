@@ -5508,6 +5508,10 @@ class MemoryStorage:
                 "language_state": trad.get("language_state"),
                 "outbound_sent_count": skickade,
                 "ansvarig_anvandare": prospekt.get(trad.get("prospect_id"), {}).get("ansvarig_anvandare"),
+                "mottagare": trad.get("svarsadress")
+                or prospekt.get(trad.get("prospect_id"), {}).get("contact_email")
+                or trad.get("prospect_email"),
+                "kontakt_kalla": prospekt.get(trad.get("prospect_id"), {}).get("kontakt_kalla"),
             })
         return svar
 

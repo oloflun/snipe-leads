@@ -100,6 +100,10 @@ class Avsandare:
     foretagsnamn: str
     orgnr: str
     postadress: str
+    #: Kunden har valt den minimala foten (utskicksfot.minimalfot, Anton
+    #: 2026-12-11): bolaget, org.nr, policylänken och avregistreringen. Regel 4
+    #: godtar då policylänken i stället för stycket om personuppgifter.
+    minimal_fot: bool = False
 
 
 @dataclass(frozen=True)
@@ -282,13 +286,17 @@ def har_avregistreringslank(text: str, bas_url: str | None = None) -> bool:
     return any(not var or m.group("vard").lower() == var for m in _OPT_OUT_KORT.finditer(text or ""))
 
 #: Länken till avsändarens integritetspolicy. Två sätt att träffa: ett
-#: policyord i själva URL:en (integritetspolicy, privacy, …), eller ordet
-#: "personuppgift" på SAMMA rad som en länk — det senare för kunder vars
+#: policyord i själva URL:en (integritetspolicy, privacy, …), eller ett
+#: policyord på SAMMA rad som en länk — det senare för kunder vars
 #: policysida heter något annat (/om-oss/policy). Utskicksfoten skriver
 #: raden "Hur <kund> behandlar personuppgifter: <url>" och träffar alltid.
+#: Sedan 2026-12-11 samma ord på raden som i adressen: en kund som skriver
+#: sin egen fot och kallar länken "Integritetspolicy" stoppades annars när
+#: adressen inte sa det (leads/egen_fot.py prövar raden mot det här mönstret).
+_POLICYORD = r"integritet|privacy|personuppgift|dataskydd|gdpr"
 _POLICY_MONSTER = re.compile(
-    r"https?://\S*(integritet|privacy|personuppgift|dataskydd|gdpr)\S*"
-    r"|personuppgift[^\n]*https?://\S+",
+    rf"https?://\S*({_POLICYORD})\S*"
+    rf"|({_POLICYORD})[^\n]*https?://\S+",
     re.IGNORECASE,
 )
 
@@ -436,6 +444,13 @@ def _regel_4_personuppgiftsflagga(*, avsandare, utskick, historik, nu) -> GuardB
     är ett extra stycke text, och vid missat utslag ett regelbrott.
     """
     if not utskick.personlig_adress:
+        return None
+    # Kundens val (Anton 2026-12-11, Buddys önskan): den minimala foten låter
+    # integritetspolicyn bära upplysningarna, ett lager till i stället för ett
+    # stycke i mejlet. Kunden är personuppgiftsansvarig och väljer formen;
+    # spärren kräver då att länken till policyn FINNS i mejlet. Utan den
+    # gäller de fyra upplysningarna som förut.
+    if avsandare.minimal_fot and har_policylank(utskick.brodtext):
         return None
 
     text = _normaliserad(utskick.brodtext)

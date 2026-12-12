@@ -226,6 +226,11 @@ Synken (`scripts/railway_synk.py`, tjänsten `synk` var tionde minut) speglar
 varje kund i main, med körningar och ärenden (`SYNK`) och kundens uppsättning
 (`KONFIG`). Hemligheter och kopplingar speglas aldrig (`EJ_SPEGLAS`).
 
+- Arbetsytans nyckel mot backenden speglas (`workspace_tenant_keys`), och synken
+  ger den en rad i developments `ss_api_keys` (`sakra_arbetsytenycklar`), så att
+  en kund som kommit till i main går att öppna i development. Utan raden svarar
+  development "Ogiltig API-nyckel" på kundens alla sidor (Buddy 2026-12-11).
+  Kundernas egna integrationsnycklar speglas aldrig.
 - En ändring i development står kvar i 48 timmar från ändringen, sedan skriver
   main över den. En rad eller kund som bara finns i development raderas efter
   samma tid. Ändrar main raden först vinner main direkt.
