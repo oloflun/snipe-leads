@@ -7,6 +7,21 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-12 — Snajps fot är standard: den korta foten slås inte på för Buddy i produktion (Anton)
+
+**Beslutet:** den korta foten (`fot_form = "minimal"`) slås inte på för Buddy i produktion. Snajps
+fot, med stycket till namngivna personer, är standard för alla kunder. En kund som vill ha en
+kortare fot skriver den själv i fotkortet, och ansvaret för upplysningarna är då kundens.
+
+**Resonemanget (Anton):** "Behåll nej som standard." Frågan till honom var om den korta foten
+skulle slås på för Buddy i produktion, så som Henrik önskade 2026-12-11. Underlaget han fick
+(agentens läsning, inte hans ord): Buddys publika policy säger varken varifrån adressen kommer
+eller att mottagaren kan invända, så stycket behövs i mejlen till namngivna personer.
+
+**I koden:** ingenting ändras. Kundvalet finns kvar men är inte satt för någon kund i main
+(läst 2026-12-12). I development var det påslaget för Buddy som prov sedan 2026-12-11, och
+synken skriver över det med produktionens värde.
+
 ## 2026-12-12 — Fotkortet visar alltid exemplet med stycket till namngivna personer (Anton)
 
 **Beslutet:** Snajps hela fot till en namngiven person, med stycket om personuppgifter, står alltid
