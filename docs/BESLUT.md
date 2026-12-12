@@ -7,6 +7,22 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-12 — Fotkortet visar alltid exemplet med stycket till namngivna personer (Anton)
+
+**Beslutet:** Snajps hela fot till en namngiven person, med stycket om personuppgifter, står alltid
+som exempel i fotkortet, också hos en kund som har den korta foten. Hos den kunden visas först den
+korta foten ("går till alla adresser hos er"), sedan den hela, och förklaringen "Varför behövs det
+här?" står under den hela.
+
+**Resonemanget (Anton):** "Varför syns inte exemplet med en namngiven person, när de övriga delarna
+som varför behövs det här pushats?" Han såg Buddy i development, som har den korta foten påslagen
+där. Med den är foten till en namngiven person och till info@ samma text, och kortet visade därför
+ett enda exempel utan stycket. Förklaringen handlade då om ett stycke som inte gick att se.
+
+**I koden:** signaturvyn lämnar `fot_fullstandig` (`leads_tools.provfot_ur(fullstandig=True)`), och
+`lib/crm/signaturfot.ts: fotexempel` avgör vilka exempel kortet visar. Vad som går ut i mejlen är
+oförändrat. Tester: `tests/leads/test_fotkortets_exempel.py`, `lib/crm/signaturfot.test.ts`.
+
 ## 2026-12-11 — Fotkortet: policylänken i eget fält, och skälen till stycket om personuppgifter (Anton, efter Buddys fråga)
 
 **Beslutet:** länken till kundens integritetspolicy går att se och ändra i fotkortet, i ett eget

@@ -46,3 +46,17 @@ export function likaFot(a: Fotdelar, b: Fotdelar): boolean {
     ].join("\u0000");
   return ren(a) === ren(b);
 }
+
+/**
+ * Vilka exempel på Snajps fot fotkortet visar.
+ * - "tva": foten till en namngiven person bär stycket om personuppgifter, den till info@ gör det inte.
+ * - "kort": kunden har den korta foten, samma till alla adresser. Då visas Snajps hela fot under den,
+ *   så att stycket som förklaringen handlar om går att se.
+ * - "en": en enda fot, och ingen hel att visa bredvid.
+ */
+export type Fotexempel = "tva" | "kort" | "en";
+
+export function fotexempel(person: string, funktion: string, fullstandig: string): Fotexempel {
+  if (funktion && funktion !== person) return "tva";
+  return fullstandig && fullstandig !== person ? "kort" : "en";
+}

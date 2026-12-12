@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fotrader } from "./iris/mejl.ts";
-import { byggEgenFot, fotensRader, likaFot } from "./signaturfot.ts";
+import { byggEgenFot, fotensRader, fotexempel, likaFot } from "./signaturfot.ts";
 
 // Luften runt raden byggs utan dubbla mellanslag i källtexten (scripts/granska_ui_texter.py).
 const LUFT = " ".repeat(2);
@@ -57,4 +57,16 @@ test("det kunden skriver blir aldrig kod eller en egen länk till avregistrering
   assert.deepEqual(rader[0], { text: "Buddy AB <b>fet</b> & co" });
   assert.deepEqual(rader[1], { text: "Läs mer", href: "https://buddy.se/om-oss" });
   assert.equal(rader.filter((r) => r.avregistrering).length, 1);
+});
+
+test("exemplet med stycket till namngivna personer syns också hos en kund med den korta foten", () => {
+  const hel = "--|Buddy AB|Du får mejlet därför att …|Policy|Avregistrera";
+  const utanStycket = "--|Buddy AB|Policy|Avregistrera";
+  // Snajps fot: till en namngiven person med stycket, till info@ utan.
+  assert.equal(fotexempel(hel, utanStycket, hel), "tva");
+  // Den korta foten: samma till alla. Den hela visas under, så att stycket går att se.
+  assert.equal(fotexempel(utanStycket, utanStycket, hel), "kort");
+  // Ett äldre svar utan den hela foten: ett exempel, som förut.
+  assert.equal(fotexempel(utanStycket, utanStycket, ""), "en");
+  assert.equal(fotexempel(hel, "", hel), "en");
 });

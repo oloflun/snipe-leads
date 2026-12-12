@@ -344,6 +344,8 @@ function fotvy() {
     fot_standard: person,
     // Till en funktionsadress: utan stycket om personuppgifter (rad 3).
     fot_standard_funktion: funktion,
+    // Snajps hela fot, också när kundvalet är den minimala.
+    fot_fullstandig: { sv: medLank(PROVFOT.sv), en: medLank(PROVFOT.en) },
     fot_minimal: minimal || Boolean(egenFot),
     fotredigering: {
       egen: egenFot,

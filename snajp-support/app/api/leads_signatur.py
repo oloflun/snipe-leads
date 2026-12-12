@@ -173,10 +173,18 @@ async def _fotvy(storage: Any, tenant_id: str, installningar: dict) -> dict[str,
             # Samma fot till en funktionsadress (info@): utan stycket om personuppgifter. Fotkortet
             # visar båda som exempel, med kundens egna uppgifter (Anton 2026-12-11).
             "fot_standard_funktion": fot(utan_egen=True, personlig=False),
+            # Snajps fot till en namngiven person i sin hela form, med stycket om personuppgifter,
+            # också när kunden har den korta foten: då är de två ovan lika, och utan den här
+            # stod förklaringen "Varför behövs det här?" under ett exempel utan stycket
+            # (Antons fråga 2026-12-12, Buddy i development).
+            "fot_fullstandig": fot(fullstandig=True),
         }
     except Exception:  # noqa: BLE001 — foten får aldrig fälla signaturvyn
         logger.exception("Foten gick inte att bygga för %s", tenant_id)
-        return {"fot": tom, "fot_standard": tom, "fot_standard_funktion": tom, "fot_minimal": False, "fotredigering": None}
+        return {
+            "fot": tom, "fot_standard": tom, "fot_standard_funktion": tom, "fot_fullstandig": tom,
+            "fot_minimal": False, "fotredigering": None,
+        }
     redigering = None
     if bas_url and underlag["foretagsnamn"]:
         redigering = {

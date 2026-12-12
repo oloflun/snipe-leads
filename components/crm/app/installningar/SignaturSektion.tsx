@@ -412,7 +412,7 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
           </div>
         </Panelkort>
         {/* Foten är företagets, vems signatur som än är vald: kortet står under signaturen, som i mejlet. */}
-        <Fotkort data={data} uppdatera={(svar) => uppdatera({ ...data, fot: svar.fot, fot_minimal: svar.fot_minimal, fot_standard: svar.fot_standard, fot_standard_funktion: svar.fot_standard_funktion, fotredigering: svar.fotredigering })} forhandsvisa={setFotUtkast} />
+        <Fotkort data={data} uppdatera={(svar) => uppdatera({ ...data, fot: svar.fot, fot_minimal: svar.fot_minimal, fot_standard: svar.fot_standard, fot_standard_funktion: svar.fot_standard_funktion, fot_fullstandig: svar.fot_fullstandig, fotredigering: svar.fotredigering })} forhandsvisa={setFotUtkast} />
         </div>
 
         {/*

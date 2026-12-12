@@ -17,6 +17,7 @@ import {
   FOT_MAX_RADER,
   byggEgenFot,
   fotensRader,
+  fotexempel,
   likaFot,
   sparaFot,
   type Fotdelar,
@@ -113,7 +114,10 @@ function Varfor() {
  * exempel, anpassat för kunden"). Backenden bygger den med samma kod som
  * utskicket (leads_tools.provfot) och `Mejlfot` visar den som i mejlet: finstilt,
  * med länktext. Två rutor när foten till en namngiven person skiljer sig från
- * den till en funktionsadress; en när de är lika (den minimala foten).
+ * den till en funktionsadress. Har kunden den korta foten är de två lika: då
+ * visas den, och under den Snajps hela fot till en namngiven person, så att
+ * stycket som förklaringen handlar om alltid går att se (Antons fråga
+ * 2026-12-12: hos Buddy stod förklaringen under ett exempel utan stycket).
  * `policyUrl`: länken medan den ändras i fältet ovanför, så att exemplets länk
  * går dit kunden just skrev.
  */
@@ -123,8 +127,9 @@ function Standardexempel({ data, somJamforelse, policyUrl }: Readonly<{ data: Si
   const medLank = (fot: string) => (sparad && policyUrl && policyUrl !== sparad ? fot.split(sparad).join(policyUrl) : fot);
   const person = data.fot_standard ? medLank(text(data.fot_standard)) : "";
   const funktion = data.fot_standard_funktion ? medLank(text(data.fot_standard_funktion)) : "";
+  const hel = data.fot_fullstandig ? medLank(text(data.fot_fullstandig)) : "";
   if (!person) return null;
-  const tva = Boolean(funktion) && funktion !== person;
+  const lage = fotexempel(person, funktion, hel);
   const ruta = (fot: string, etikett: string | null) => (
     <figure className="m-0 flex flex-col gap-1.5">
       {etikett ? <figcaption className="text-[0.75rem] text-ink-muted">{etikett}</figcaption> : null}
@@ -140,9 +145,20 @@ function Standardexempel({ data, somJamforelse, policyUrl }: Readonly<{ data: Si
       <span className="text-[0.875rem] font-semibold text-ink">
         {somJamforelse ? text({ sv: "Snajps fot, som exempel", en: "Snajp's footer, as an example" }) : text({ sv: "Så ser Snajps fot ut i era mejl", en: "How Snajp's footer looks in your emails" })}
       </span>
-      {ruta(person, tva ? text({ sv: "Till en namngiven person", en: "To a named person" }) : null)}
-      <Varfor />
-      {tva ? ruta(funktion, text({ sv: "Till en adress som info@", en: "To an address such as info@" })) : null}
+      {lage === "kort" ? (
+        // Den korta foten går till alla. Snajps hela fot står under den, med stycket som förklaringen handlar om.
+        <>
+          {ruta(person, text({ sv: "Den korta foten, som går till alla adresser hos er", en: "The short footer, which goes to every address for you" }))}
+          {ruta(hel, text({ sv: "Snajps hela fot till en namngiven person, med stycket om personuppgifter", en: "Snajp's full footer to a named person, with the paragraph on personal data" }))}
+          <Varfor />
+        </>
+      ) : (
+        <>
+          {ruta(person, lage === "tva" ? text({ sv: "Till en namngiven person", en: "To a named person" }) : null)}
+          <Varfor />
+          {lage === "tva" ? ruta(funktion, text({ sv: "Till en adress som info@", en: "To an address such as info@" })) : null}
+        </>
+      )}
     </div>
   );
 }

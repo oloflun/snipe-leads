@@ -205,14 +205,28 @@ async def provfot(
     return provfot_ur(bas_url, underlag, sprak=sprak, personlig=personlig, utan_egen=utan_egen)
 
 
-def provfot_ur(bas_url: str, underlag: dict, *, sprak: str = "sv", personlig: bool = True, utan_egen: bool = False) -> str:
+def provfot_ur(
+    bas_url: str,
+    underlag: dict,
+    *,
+    sprak: str = "sv",
+    personlig: bool = True,
+    utan_egen: bool = False,
+    fullstandig: bool = False,
+) -> str:
     """Provfoten ur ett redan läst underlag (`_fotunderlag`). Signaturvyn
-    bygger sex fötter ur ett underlag i stället för att läsa kunden sex gånger."""
+    bygger åtta fötter ur ett underlag i stället för att läsa kunden åtta gånger.
+
+    `fullstandig`: Snajps fot i sin hela form, också när kunden har den korta
+    foten eller en egen. Det är exemplet som bär stycket till namngivna
+    personer, och det ska gå att se också hos en kund som inte får det."""
     from ..leads.utskicksfot import provlank
 
     if not (bas_url and underlag["foretagsnamn"]):
         return ""
-    if utan_egen:
+    if fullstandig:
+        underlag = {**underlag, "egen": None, "minimal": False}
+    elif utan_egen:
         underlag = {**underlag, "egen": None}
     # Språket sätter avregistreringsraden själv på länken (`?l=en`).
     return bygg_fot(**underlag, lank=provlank(bas_url), personlig=personlig, sprak=sprak)

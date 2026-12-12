@@ -11,7 +11,7 @@
 import { irisAnrop } from "@/lib/crm/iris/anrop";
 import type { Fotdelar } from "@/lib/crm/signaturfot";
 
-export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, fotensRader, likaFot, type Fotdelar } from "@/lib/crm/signaturfot";
+export { FOT_MAX_LANKTEXT, FOT_MAX_RADER, byggEgenFot, fotensRader, fotexempel, likaFot, type Fotdelar, type Fotexempel } from "@/lib/crm/signaturfot";
 
 /** Vilka mejl signaturen läggs under. */
 export type Galler = "alla" | "nya" | "uppfoljningar";
@@ -44,6 +44,8 @@ export type Signaturer = {
   fot_standard?: { sv: string; en: string };
   /** Samma fot till en funktionsadress, som info@: utan stycket om personuppgifter. */
   fot_standard_funktion?: { sv: string; en: string };
+  /** Snajps fot till en namngiven person i sin hela form, med stycket om personuppgifter, också när kunden har den korta foten. */
+  fot_fullstandig?: { sv: string; en: string };
   /** Det fotens editor behöver, eller null när kundregistret saknar underlaget till en fot. */
   fotredigering?: Fotredigering | null;
 };
@@ -65,7 +67,7 @@ export type Fotredigering = {
   provlank: string;
 };
 
-export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fotredigering">> & { utkast_uppdaterade: number; policy_url_andrad?: boolean };
+export type Fotsvar = Required<Pick<Signaturer, "fot" | "fot_minimal" | "fot_standard" | "fot_standard_funktion" | "fot_fullstandig" | "fotredigering">> & { utkast_uppdaterade: number; policy_url_andrad?: boolean };
 
 /**
  * Sparar foten: kundens egen (`egen: true` med delarna) eller Snajps (`egen: false`), och länken till
