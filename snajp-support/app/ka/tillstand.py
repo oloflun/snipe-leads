@@ -35,7 +35,11 @@ KUNDTAK = 3
 #: Utan kundens svar så länge rivs förhandsvisningen och ärendet stängs med besked.
 SVARSTID = timedelta(days=7)
 
-AKTIVA: tuple[str, ...] = ("underlag", "kodar", "grind", "granskas", "forhandsvisning", "merge", "hos_kunden")
+#: Ordningen (planen 2026-12-13, uppgift 1.4): ändringen publiceras först efter granskarens ja.
+#: `publiceras` finns från migration 211; övergångarna in och ut byggs i uppgift 1.4.
+AKTIVA: tuple[str, ...] = (
+    "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "hos_kunden",
+)
 SLUTLAGEN: tuple[str, ...] = (
     "lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen",
 )
@@ -156,6 +160,7 @@ KUNDSTATUS: dict[str, str | None] = {
     "kodar": "rattning_pagar",
     "grind": "rattning_pagar",
     "granskas": "rattning_pagar",
+    "publiceras": "rattning_pagar",
     "forhandsvisning": "rattning_pagar",
     "merge": "rattning_pagar",
     "hos_kunden": "redo_att_testa",

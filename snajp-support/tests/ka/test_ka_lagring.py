@@ -50,3 +50,39 @@ async def test_varv_skapas_en_gang_andras_med_villkor_och_listas_i_ordning():
     varven = await s.list_ka_varv(arende_ids=[arende["id"]])
     assert [v["varv"] for v in varven] == [1, 2] and varven[1]["slag"] == "aterstallning" and varven[1]["id"] == andra["id"]
     assert await s.list_ka_varv(arende_ids=[]) == []
+
+
+@pytest.mark.anyio
+async def test_varvets_nya_falt_skrivs_och_lases():
+    s = MemoryStorage()
+    a = await s.skapa_plattformsarende(FALT)
+    v = await s.skapa_ka_varv(a["id"], varv=1)
+    nytt = await s.andra_ka_varv(v["id"], falt={"bas": "a" * 40, "kodkorning": "k-1", "forsok": 1,
+                                                 "andring_sha256": "b" * 64, "lage": "publiceras"})
+    assert (nytt["bas"], nytt["kodkorning"], nytt["forsok"], nytt["lage"]) == ("a" * 40, "k-1", 1, "publiceras")
+
+
+@pytest.mark.anyio
+async def test_ett_nytt_varv_har_de_nya_falten_tomma():
+    s = MemoryStorage()
+    a = await s.skapa_plattformsarende(FALT)
+    v = await s.skapa_ka_varv(a["id"], varv=1)
+    assert (v["bas"], v["kodkorning"], v["granskorning"], v["andring_sha256"], v["main_andringsbegaran"]) == (
+        None, None, None, None, None)
+    assert v["forsok"] == 0
+
+
+def test_migration_211_lagger_till_falten_additivt_och_postgres_laser_dem():
+    """Migrationen är additiv och idempotent, och Postgres läser och skriver samma fält som minnet."""
+    from pathlib import Path
+
+    from app.storage.base import KA_VARV_FALT
+    from app.storage.postgres import PostgresStorage
+
+    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_211_*.sql")).read_text(encoding="utf-8")
+    nya = ("bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran")
+    for namn in nya:
+        assert f"add column if not exists {namn} " in sql, namn
+        assert namn in KA_VARV_FALT, namn
+        assert namn in PostgresStorage._KA_VARV_KOLUMNER, namn
+    assert "drop constraint if exists ka_varv_lage_check" in sql

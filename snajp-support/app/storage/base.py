@@ -3397,7 +3397,8 @@ class Storage(Protocol):
     ) -> dict[str, Any] | None:
         """Skriver fälten (lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore,
-        eskalering) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
+        eskalering, och från migration 211 bas, kodkorning, granskorning, andring_sha256,
+        forsok och main_andringsbegaran) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
         Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
         ...
 
@@ -3686,10 +3687,12 @@ PLATTFORMSARENDE_STATUSAR = (
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
 
-#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183).
+#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183, körningarnas fält
+#: från migration 211).
 KA_VARV_FALT: tuple[str, ...] = (
     "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
     "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
+    "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
 )
 #: jsonb-kolumnerna bland dem.
 KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder")

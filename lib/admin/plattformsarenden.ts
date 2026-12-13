@@ -82,12 +82,13 @@ export type Stoppvy = {
   senast: string | null;
 };
 
-/** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 183. */
+/** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 211. */
 export const KA_LAGEN = [
   "underlag",
   "kodar",
   "grind",
   "granskas",
+  "publiceras",
   "forhandsvisning",
   "merge",
   "hos_kunden",

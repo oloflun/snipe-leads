@@ -119,10 +119,12 @@ def test_kundens_steg_finns_for_varje_lage_och_ar_befintliga_statusar():
 
 
 def test_lagena_ar_desamma_som_migrationens():
+    """Den senaste migrationen som sätter ka_varv_lage_check (183, sedan 211) bär samma lägen."""
     import re
     from pathlib import Path
 
-    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_183_*.sql")).read_text(encoding="utf-8")
+    filer = sorted((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*.sql"))
+    sql = [f.read_text(encoding="utf-8") for f in filer if "add constraint ka_varv_lage_check" in f.read_text(encoding="utf-8")][-1]
     lista = re.search(r"check \(lage in \((.*?)\)\)", sql, re.DOTALL).group(1)
     assert set(re.findall(r"'([a-z_]+)'", lista)) == set(t.LAGEN)
 

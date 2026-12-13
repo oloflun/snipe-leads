@@ -641,6 +641,7 @@ export const ADMIN: Record<string, Localized> = {
   frKaLage_kodar: { sv: "Agenten kodar", en: "The agent is coding" },
   frKaLage_grind: { sv: "Grinden prövar", en: "The gate is checking" },
   frKaLage_granskas: { sv: "Granskas", en: "In review" },
+  frKaLage_publiceras: { sv: "Ändringen publiceras", en: "Publishing the change" },
   frKaLage_forhandsvisning: { sv: "Förhandsvisningen byggs", en: "Building the preview" },
   frKaLage_merge: { sv: "Slås ihop", en: "Merging" },
   frKaLage_hos_kunden: { sv: "Hos kunden", en: "With the customer" },
