@@ -132,7 +132,19 @@ export function Mejlvisning({ amne, brodtext, svans, signatur }: Readonly<{ amne
 /** Provmejlet (LU-037, LU-087) på ett utkast (`queueItemId`) eller ett skickat mejl (`messageId`). */
 export type Provmejlmal = { queueItemId?: string | null; messageId?: string | null };
 
-type Upptagen = "spara" | "godkann" | "avvisa" | "skriv" | "prov" | "riktning" | null;
+type Upptagen = "spara" | "godkann" | "avvisa" | "skriv" | "prov" | "riktning" | "byt" | null;
+
+/**
+ * Det ytans egna verktyg ovanför texten får (`verktyg`): om rutan är ändrad och
+ * hur den byts. `byt` kör anropet som ändrar det sparade utkastet och läser om
+ * det; rutan tar sedan den sparade texten. `angra`: den gamla texten går att få
+ * tillbaka. `sparaForst`: rutans text sparas innan anropet.
+ */
+export type Utkastverktyg = {
+  andrad: boolean;
+  stangt: boolean;
+  byt: (gor: () => Promise<void>, val: { angra: boolean; sparaForst?: boolean }) => void;
+};
 
 /**
  * NYTT MÖNSTER (steg 4.3): utkastredigeraren. En komponent för varje yta där ett
@@ -185,7 +197,8 @@ export function Utkastredigerare({
   visaText = true,
   utanAmne = false,
   textBeskrivning,
-  riktningar
+  riktningar,
+  verktyg
 }: Readonly<{
   /** Utkastets id: ett nytt värde (annat utkast) börjar om från den sparade texten. */
   nyckel: string;
@@ -242,6 +255,8 @@ export function Utkastredigerare({
    * inget skickas. `skribent` är den som skriver, i förloppet ("Agenten").
    */
   riktningar?: { val: { v: string; namn: Localized; beskrivning?: Localized }[]; skribent: Localized; gor: (riktning: string, text: string) => Promise<string> };
+  /** Ytans egna verktyg ovanför texten, som Iris förslag i konversationerna. */
+  verktyg?: (v: Utkastverktyg) => React.ReactNode;
 }>) {
   const { text, locale } = useLocale();
   const skicka = useSkrivratt("skicka");
@@ -256,7 +271,7 @@ export function Utkastredigerare({
   const [omskrivning, setOmskrivning] = useState<{ onskemal: string; struktur: Upplaggsval } | null>(null);
   const [prov, setProv] = useState<{ adresser: string[] | null; vald: string; fel?: string | null } | null>(null);
   // `fore`: fälten före en direkt omskrivning, så att den går att ångra.
-  const [ai, setAi] = useState<{ pagar: Studioval | null; resultat: Studioresultat | null; fore?: { amne: string; text: string } | null }>({ pagar: null, resultat: null });
+  const [ai, setAi] = useState<{ pagar: Studioval | null; resultat: Studioresultat | null; fore?: { amne: string; text: string } | null; bytt?: boolean }>({ pagar: null, resultat: null });
 
   const andrad = falt.amne !== (amne ?? "") || falt.text !== brodtext;
   const andradRef = useRef(andrad);
@@ -496,6 +511,23 @@ export function Utkastredigerare({
       },
       false
     );
+
+  // ---- Ytans verktyg: ett annat förslag, eller en tid i texten --------------------
+  const byt: Utkastverktyg["byt"] = (fn, { angra, sparaForst }) =>
+    void gor(
+      "byt",
+      async () => {
+        const fore = { amne: falt.amne, text: falt.text };
+        await fn();
+        // Utkastet är omläst: rutan tar den sparade texten även om den var ändrad.
+        tvinga.current = { ...fore, fore };
+        setSynk((n) => n + 1);
+        setFel({});
+        setAi({ pagar: null, resultat: null, fore: angra ? fore : null, bytt: true });
+        return null;
+      },
+      sparaForst ?? false
+    );
   const riktningsnamn = (v: string) => text(riktningar?.val.find((r) => r.v === v)?.namn ?? { sv: v, en: v });
 
   const lasning = { isDisabled: !skriv.far || upptagen != null || ai.pagar != null, tooltip: skriv.skal ?? undefined };
@@ -551,6 +583,7 @@ export function Utkastredigerare({
         </div>
       ) : visaFalt ? (
         <>
+          {verktyg?.({ andrad, stangt: lasning.isDisabled, byt })}
           {utanAmne ? null : (
           <TextInput
             label={text({ sv: "Ämnesrad", en: "Subject line" })}
@@ -614,7 +647,11 @@ export function Utkastredigerare({
       {/* Skriv om i en riktning: texten står i rutan, och det går att ångra (SU-025). */}
       {ai.fore && !ai.resultat && visaFalt ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[0.8125rem] text-ink2">{text({ sv: "Texten är omskriven. Inget är skickat eller sparat.", en: "The text is rewritten. Nothing is sent or saved." })}</span>
+          <span className="text-[0.8125rem] text-ink2">
+            {ai.bytt
+              ? text({ sv: "Din text byttes ut. Inget är skickat.", en: "Your text was replaced. Nothing is sent." })
+              : text({ sv: "Texten är omskriven. Inget är skickat eller sparat.", en: "The text is rewritten. Nothing is sent or saved." })}
+          </span>
           <Button size="sm" variant="ghost" icon={<Icon icon={Undo2} size="sm" />} label={text({ sv: "Ångra", en: "Undo" })} onClick={angraResultat} />
         </div>
       ) : null}

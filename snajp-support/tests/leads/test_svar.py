@@ -149,8 +149,7 @@ async def test_invandning_ger_granskningsutkast_aldrig_autosand():
     await storage.set_agent_settings(TENANT, agent_type="leads", settings={"autonomy": "auto_send"})
     resultat, anrop, _ = await _kor(storage, thread_id, "Vi har redan en leverantör.", {
         "sa:call-summary": {"klass": "invandning", "invandning_karna": "Har redan leverantör."},
-        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Förstår — många vi pratar med hade det."},
-        "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Förstår dig — de flesta vi pratar med hade redan en leverantör."},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Förstår dig — de flesta vi pratar med hade redan en leverantör."}]},
     })
 
     assert resultat["klass"] == "invandning"
@@ -210,10 +209,10 @@ async def test_okand_klass_faller_till_fraga_inte_till_krasch():
     thread_id = await _tradd_med_skickat(storage)
     resultat, _, _ = await _kor(storage, thread_id, "??", {
         "sa:call-summary": {"klass": "nagot_pahittat"},
-        "mk:sales-enablement": {"subject": "Re:", "body": "Tack för ditt svar — vad menar du?"},
-        "snajp:humanizer-svenska": {"final_subject": "Re:", "final_body": "Tack för svaret — berätta gärna vad du menar."},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Tack för svaret — berätta gärna vad du menar."}]},
     })
     assert resultat["klass"] == "fraga"
+    assert resultat["mejltyp"] == "oklart" and resultat["handoff"] is True, "Ett svar ingen förstått läses av en människa."
 
 
 @pytest.mark.anyio
@@ -225,8 +224,7 @@ async def test_grundlost_pastaende_i_svarsutkastet_gar_till_manniska():
     # något utkast fanns att grunda (se testerna längst ner).
     resultat, _, mejl = await _kor(storage, thread_id, "Hur snabbt svarar ni kunderna?", {
         "sa:call-summary": {"klass": "fraga", "fraga_karna": "Svarstid."},
-        "mk:sales-enablement": {"subject": "Re:", "body": "Våra kunder sparar 40 % på supporten."},
-        "snajp:humanizer-svenska": {"final_subject": "Re:", "final_body": "Våra kunder sparar 40 % på supporten."},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Våra kunder sparar 40 % på supporten."}]},
     })
 
     assert resultat["queued"] is False
@@ -270,23 +268,144 @@ async def _med_regler(storage, **regler):
 
 
 @pytest.mark.anyio
-async def test_prisfraga_far_inget_utkast_utan_lamnas_over():
-    """Standardregeln: Iris skriver aldrig ett svar om pris. Kön ställs in,
-    kunden aviseras, och ingen utkaststeg körs alls."""
+async def test_prisfraga_far_ett_utkast_som_en_manniska_laser_forst():
+    """Standardregeln (Sebbe 2026-12-13): Iris skriver ett utkast, men
+    lämnar över. Kön ställs in och kunden aviseras."""
     storage = MemoryStorage()
     thread_id = await _tradd_med_skickat(storage)
     resultat, anrop, mejl = await _kor(storage, thread_id, "Låter bra, men vad kostar det per månad?", {
         "sa:call-summary": {"klass": "fraga", "fraga_karna": "Pris."},
-        "mk:sales-enablement": {"subject": "Re:", "body": "Det kostar 990 kr."},
+        "snajp:humanizer-svenska": {"forslag": [
+            {"vinkel": "fraga", "text": "Det beror lite på hur många mejl ni får. Ungefär hur många är det i veckan?"},
+        ]},
     })
 
+    assert resultat["mejltyp"] == "pris"
     assert resultat["eskalerat"] == ["pris"]
-    assert resultat["handoff"] is True
-    assert resultat["queued"] is False
+    assert resultat["handoff"] is True and resultat["behover_manniska"] is True
+    assert resultat["queued"] is True
     assert resultat["cancelled_sends"] == 1
-    assert "mk:sales-enablement" not in anrop, "Ett prisutkast skrevs trots regeln."
     mejl.assert_awaited()
-    assert await storage.list_review_queue(TENANT) == []
+    assert len(await storage.list_review_queue(TENANT)) == 1
+
+
+@pytest.mark.anyio
+async def test_prisforhandling_och_klagomal_far_aldrig_ett_utkast():
+    for body, typ in (
+        ("Kan ni gå ner i pris? Vi vill ha rabatt.", "forhandling"),
+        ("Sluta spamma, annars anmäler jag er till IMY.", "klagomal"),
+    ):
+        storage = MemoryStorage()
+        await _med_regler(storage, prisfragor=False, juridik=False)
+        thread_id = await _tradd_med_skickat(storage)
+        resultat, anrop, mejl = await _kor(storage, thread_id, body, {"sa:call-summary": {"klass": "fraga"}})
+        assert resultat["eskalerat"] == [typ], "Gäller även med kundens överlämningsregler avstängda."
+        assert resultat["queued"] is False and resultat["handoff"] is True
+        assert "snajp:humanizer-svenska" not in anrop
+        mejl.assert_awaited()
+
+
+@pytest.mark.anyio
+async def test_ett_klagomal_som_ocksa_ar_en_avregistrering_sparrar_och_syns():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, anrop, mejl = await _kor(storage, thread_id, "Ta bort oss NU. Nästa gång anmäler jag er.", {
+        "sa:call-summary": {"klass": "avregistrering"},
+    })
+    assert resultat["suppressed"] is True and resultat["eskalerat"] == ["klagomal"]
+    assert resultat["handoff"] is True and resultat["queued"] is False
+    assert anrop == ["sa:call-summary"]
+    mejl.assert_awaited()
+
+
+@pytest.mark.anyio
+async def test_nej_och_inte_nu_far_ett_kort_tack_till_granskning():
+    for klassning, text in (
+        ({"klass": "negativt"}, "Uppfattat, tack för svaret! Lycka till framöver."),
+        ({"klass": "aterkom"}, "Helt ok, tack för att du sa till! Jag hör av mig längre fram."),
+    ):
+        storage = MemoryStorage()
+        thread_id = await _tradd_med_skickat(storage)
+        resultat, _, _ = await _kor(storage, thread_id, "Nej tack, inte just nu.", {
+            "sa:call-summary": klassning, "snajp:humanizer-svenska": {"forslag": [{"text": text}]},
+        })
+        assert resultat["queued"] is True, resultat
+        assert resultat["anmarkningar"] == []
+        assert _statusar(storage) == ["awaiting_review"]
+        assert text in (await storage.get_pending_outreach_message(TENANT, thread_id))["body"]
+
+
+def _statusar(storage) -> list[str]:
+    return [q["status"] for q in storage.send_queue[TENANT] if q["status"] in ("queued", "awaiting_review")]
+
+
+@pytest.mark.anyio
+async def test_flera_forslag_sparas_i_handelsen_och_det_forsta_rena_koas():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, anrop, _ = await _kor(storage, thread_id, "Hur funkar det?", {
+        "sa:call-summary": {"klass": "fraga"},
+        "snajp:humanizer-svenska": {"forslag": [
+            {"vinkel": "svar", "text": "Snajp svarar på mejlen åt er. Hur gör ni i dag?"},
+            {"vinkel": "samtal", "text": "Snajp svarar på mejlen åt er. Vill du att jag visar det live?"},
+        ]},
+    })
+    assert anrop.count("snajp:humanizer-svenska") == 1, "Rena förslag skrivs inte om."
+    assert [f["vinkel"] for f in resultat["forslag"]] == ["svar", "samtal"]
+    handelse = next(h for h in await storage.list_handelser(TENANT, thread_id=thread_id) if h["typ"] == "utkast")
+    assert [f["vinkel"] for f in handelse["detalj"]["forslag"]] == ["svar", "samtal"]
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert utkast["subject"] == "Re: Snabb fråga", "Svaret står kvar i trådens ämne."
+
+
+@pytest.mark.anyio
+async def test_ett_underkant_utkast_skrivs_om_en_gang_och_sedan_tar_en_manniska_over():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, anrop, _ = await _kor(storage, thread_id, "Hur funkar det?", {
+        "sa:call-summary": {"klass": "fraga"},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Hej [namn], passar torsdag kl. 14 (svensk tid)?"}]},
+    })
+    assert anrop.count("snajp:humanizer-svenska") == 2
+    assert resultat["queued"] is False and resultat["handoff"] is True
+    assert "utkast_stoppat" in resultat["eskalerat"]
+
+
+@pytest.mark.anyio
+async def test_ett_trasigt_skrivsteg_faller_inte_svarshanteringen():
+    from app.agent.step_runner import StepResult
+
+    async def steg(step, ledger, trace, **_):
+        if step.skill != "sa:call-summary":
+            raise RuntimeError("modellen svarade inte")
+        ledger.mark_skill_injected(step.skill)
+        trace.steps.append(StepResult(
+            skill=step.skill, output={}, attempts=1, escalated=False, escalation_reason=None,
+            latency_ms=1, tokens_in=1, tokens_out=1,
+        ))
+        return {"klass": "positivt"}
+
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    with patch("app.leads.svar.run_step", new=steg), patch("app.leads.svar.skicka_prioriterat", new=AsyncMock()):
+        resultat = await hantera_prospektsvar(
+            storage, TENANT, thread_id=thread_id, body="Kul, berätta mer!", tenant_name="Snajp", context_pack="Snajp.",
+        )
+    assert resultat["queued"] is False and resultat["handoff"] is True
+    assert resultat["klass"] == "positivt" and resultat["cancelled_sends"] == 1
+
+
+@pytest.mark.anyio
+async def test_ett_engelskt_svar_byter_tradens_sprak_och_far_den_engelska_varianten():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    resultat, anrop, _ = await _kor(storage, thread_id, "Hi, this sounds interesting. How does it work for us?", {
+        "sa:call-summary": {"klass": "fraga"},
+        "snajp:humanizer": {"forslag": [{"text": "It answers the emails for you. How do you handle them today?"}]},
+    })
+    assert "snajp:humanizer" in anrop and "snajp:humanizer-svenska" not in anrop
+    assert resultat["queued"] is True, resultat
+    assert (await storage.get_outreach_thread(TENANT, thread_id))["language_state"] == "en_confirmed"
 
 
 @pytest.mark.anyio
@@ -296,8 +415,7 @@ async def test_modellens_flagga_racker_nar_ordfiltret_missar():
     resultat, anrop, _ = await _kor(storage, thread_id, "Vad landar det på för en firma som vår?", {
         "sa:call-summary": {"klass": "fraga", "tar_upp_pris": True},
     })
-    assert resultat["eskalerat"] == ["pris"]
-    assert "mk:sales-enablement" not in anrop
+    assert resultat["mejltyp"] == "pris" and "pris" in resultat["eskalerat"]
 
 
 @pytest.mark.anyio
@@ -308,7 +426,7 @@ async def test_juridikfraga_lamnas_over():
         "sa:call-summary": {"klass": "fraga"},
     })
     assert resultat["eskalerat"] == ["juridik"]
-    assert "mk:sales-enablement" not in anrop
+    assert "snajp:humanizer-svenska" not in anrop
 
 
 @pytest.mark.anyio
@@ -318,14 +436,11 @@ async def test_avstangd_prisregel_ger_utkast_till_granskning_som_forut():
     thread_id = await _tradd_med_skickat(storage)
     resultat, anrop, _ = await _kor(storage, thread_id, "Vad kostar det?", {
         "sa:call-summary": {"klass": "fraga", "fraga_karna": "Pris."},
-        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Snajp säljer AI-support till e-handlare."},
-        "snajp:humanizer-svenska": {
-            "final_subject": "Re: Snabb fråga",
-            "final_body": "Snajp säljer AI-support till e-handlare.",
-        },
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Snajp säljer AI-support till e-handlare."}]},
     })
     assert resultat["eskalerat"] == []
-    assert "mk:sales-enablement" in anrop
+    assert resultat["handoff"] is False and resultat["queued"] is True
+    assert "snajp:humanizer-svenska" in anrop
 
 
 @pytest.mark.anyio
@@ -384,8 +499,7 @@ async def test_fraga_och_invandning_staller_in_godkand_uppfoljning_och_koar_svar
 
     resultat, _, _ = await _kor(storage, thread_id, "Hur snabbt svarar ni?", {
         "sa:call-summary": {"klass": klass, "fraga_karna": "Svarstid.", "invandning_karna": "Svarstid."},
-        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Bra fråga."},
-        "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Bra fråga. Hur ser det ut hos er i dag?"},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Bra fråga. Hur ser det ut hos er i dag?"}]},
     })
 
     assert uppfoljning["status"] == "cancelled", "Uppföljningen skriven före svaret ska inte gå ut."
@@ -406,8 +520,7 @@ async def test_stoppat_svarsutkast_staller_ocksa_in_godkand_uppfoljning():
 
     resultat, _, _ = await _kor(storage, thread_id, "Hur snabbt svarar ni?", {
         "sa:call-summary": {"klass": "fraga", "fraga_karna": "Svarstid."},
-        "mk:sales-enablement": {"subject": "Re:", "body": "Vi svarar alltid inom 30 sekunder, garanterat."},
-        "snajp:humanizer-svenska": {"final_subject": "Re:", "final_body": "Vi svarar alltid inom 30 sekunder, garanterat."},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Vi svarar alltid inom 30 sekunder, garanterat."}]},
     })
 
     assert resultat["grounding"]["ok"] is False
@@ -510,8 +623,7 @@ async def _kor_fran(storage, thread_id, body, svar_per_skill, *, avsandare, namn
 
 _FRAGA = {
     "sa:call-summary": {"klass": "fraga", "fraga_karna": "Vad kostar det?"},
-    "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Bra fråga, det beror på volymen."},
-    "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Bra fråga, det beror på volymen."},
+    "snajp:humanizer-svenska": {"forslag": [{"text": "Bra fråga, det beror på volymen."}]},
 }
 
 

@@ -401,6 +401,16 @@ def sla_ihop(
     return f"{brodtext}\n\n{svans}"
 
 
+def halsning_i(installningar: dict[str, Any] | None, trad: dict[str, Any] | None) -> str:
+    """Hälsningsfrasen i trådens nästa mejl. I svar och uppföljningar kundens
+    val (svarston, 2026-12-13), annars det första mejlets. Alla vägar som
+    sätter signaturen läser den här, så att frasen inte byts på vägen ut."""
+    from .svarston import halsning_for
+
+    sprak = "en" if (trad or {}).get("language_state") == "en_confirmed" else "sv"
+    return halsning_for(installningar, trad) or HALSNING[sprak]
+
+
 def med_aktuell_signatur(body: str, sig: dict[str, str] | None, *, halsning: str | None = None) -> str:
     """Texten med den AKTUELLA signaturen: en föråldrad byts (samma byte som
     sla_ihop gör — Anton 2026-10-12, "Snajp AB" → "Snajp Sverige"), en saknad
@@ -448,9 +458,8 @@ async def byt_i_utkast(storage: Any, tenant_id: str) -> int:
         )
         if not sig:
             continue
-        sprak = "en" if utkast.get("language_state") == "en_confirmed" else "sv"
         fore = utkast.get("body") or ""
-        ny = med_aktuell_signatur(fore, sig, halsning=HALSNING[sprak])
+        ny = med_aktuell_signatur(fore, sig, halsning=halsning_i(installningar, utkast))
         if ny != fore:
             andrade.append((str(utkast["message_id"]), ny))
     await storage.skriv_utkasttexter(tenant_id, andrade)

@@ -45,7 +45,7 @@ from ..leads.autonomy import kan_aktivera_auto_send
 from ..leads.autonomy import normalize as normalize_autonomy
 from ..leads.befordran import saknade_falt
 from ..leads.rollkoppling import med_rollflagga
-from ..leads import automation, crm_synk, erbjudanden, eskalering, utkaststruktur, webblank
+from ..leads import automation, crm_synk, erbjudanden, eskalering, svarston, utkaststruktur, webblank
 from ..leads.business_context import (
     MissingBusinessContextError,
     ar_ifyllt as business_context_ar_ifyllt,
@@ -75,7 +75,7 @@ from ..leads.icp import (
 )
 from ..leads.icp import is_empty as icp_ar_tomt
 from ..leads.halsning import normalisera_utkast
-from ..leads.signatur import HALSNING, bygg_signaturtext, dela_utkast, med_signatur_fore_fot, sla_ihop
+from ..leads.signatur import bygg_signaturtext, dela_utkast, halsning_i, med_signatur_fore_fot, sla_ihop
 from ..leads.signatur import for_trad_id
 from ..leads.signatur import normalisera as normalisera_signatur
 from ..leads.sni import SNI_NAMN, beskriv_kod
@@ -1793,6 +1793,7 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "behov": str(settings.get("behov") or ""),
         # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
         "moten": moten_for_kunden(moten_installningar(settings)),
+        "svarston": svarston.normalisera(settings.get("svarston")),
         # Valen som finns att välja MELLAN, inte kundens val. UI:t ska kunna
         # rendera en lista utan att ha en egen kopia av geo.py och sni.py —
         # en andra kopia hade drivit isär, och symptomet blivit att ett
@@ -1854,6 +1855,8 @@ async def put_leads_config(
             regler["jev_bortval"] = andrat["jev_bortval"]
         if "struktur" in andrat:
             regler["struktur"] = andrat["struktur"]
+        if "max_uppfoljningar" in andrat:
+            regler["max_uppfoljningar"] = andrat["max_uppfoljningar"]
         if andrat.get("autopilot"):
             regler["autopilot"].update(andrat["autopilot"])
         merged["automation"] = automation.normalisera(regler)
@@ -1898,6 +1901,11 @@ async def put_leads_config(
         # Fältvis, som eskaleringen: ett formulär skickar bara sina fält.
         merged["moten"] = moten_normalisera(
             {**moten_installningar(current), **payload.moten.model_dump(exclude_none=True)}
+        )
+
+    if payload.svarston is not None:
+        merged["svarston"] = svarston.normalisera(
+            {**svarston.normalisera(current.get("svarston")), **payload.svarston.model_dump(exclude_none=True)}
         )
 
     # auto_send-grinden körs EFTER sammanslagningen, mot det ICP som faktiskt
@@ -1964,6 +1972,7 @@ async def put_leads_config(
         "crm_synk": _crm_synk_val(saved),
         "signatur": normalisera_signatur(saved.get("signatur")),
         "moten": moten_for_kunden(moten_installningar(saved)),
+        "svarston": svarston.normalisera(saved.get("svarston")),
     }
 
 
@@ -2555,11 +2564,12 @@ async def list_review_queue(
             continue
         ny_brodtext = normalisera_utkast(
             brodtext, kontakt=item.get("contact_name"), bolag=item.get("company_name"), sprak=sprak,
-            epost=item.get("prospect_email"),
+            epost=item.get("prospect_email"), svar=bool(item.get("last_inbound_at")),
         )
-        ny = sla_ihop(ny_brodtext, svans, sig, halsning=HALSNING[sprak])
+        halsning = halsning_i(settings, item)
+        ny = sla_ihop(ny_brodtext, svans, sig, halsning=halsning)
         if sig:
-            ny = med_signatur_fore_fot(ny, sig, halsning=HALSNING[sprak])
+            ny = med_signatur_fore_fot(ny, sig, halsning=halsning)
         if ny != (item.get("body") or "") and item.get("message_id"):
             await storage.update_outreach_message_text(
                 tenant["tenant_id"], item["message_id"], subject=item.get("subject") or "", body=ny
@@ -2621,14 +2631,14 @@ async def spara_utkasttext(
     if not ar_brodtext:
         text, _ = dela_utkast(text, sig)
     trad = await storage.get_outreach_thread(tenant_id, thread_id) or {}
-    sprak = "en" if trad.get("language_state") == "en_confirmed" else "sv"
-    text = sla_ihop(text, svans, sig, halsning=HALSNING[sprak])
+    halsning = halsning_i(settings, trad)
+    text = sla_ihop(text, svans, sig, halsning=halsning)
     # Signaturen ska alltid med (Sebbe 2026-10-11) — också när det lagrade
     # utkastet saknade den (köat innan signaturen fanns, eller signaturen
     # bytt sedan dess): svansen bar då ingen signatur att sätta tillbaka,
     # och en omskrivning via Förbättra/Personalisera sparades utan block.
     if sig:
-        text = med_signatur_fore_fot(text, sig, halsning=HALSNING[sprak])
+        text = med_signatur_fore_fot(text, sig, halsning=halsning)
     await storage.update_outreach_message_text(tenant_id, meddelande["id"], subject=amne, body=text)
     return {**meddelande, "subject": amne, "body": text}
 

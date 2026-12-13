@@ -151,19 +151,16 @@ async def skicka_provmejl(
         storage, tenant_id, queue_item_id=queue_item_id, message_id=message_id
     )
     body = message.get("body") or ""
-    from .signatur import for_trad_id
+    from .signatur import for_trad_id, halsning_i
 
-    sig = await for_trad_id(
-        storage, tenant_id, (thread or {}).get("id"),
-        await storage.get_agent_settings(tenant_id, agent_type="leads"), trad=thread or {},
-    )
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    sig = await for_trad_id(storage, tenant_id, (thread or {}).get("id"), installningar, trad=thread or {})
     if sig and not message.get("sent_at"):
         # Ett utkast köat före signaturen får den vid godkännandet, och en
         # föråldrad signatur byts mot den aktuella
         # (scheduler._fot_vid_godkannande); provet visar texten så som den då
         # skickas. Ett redan skickat mejl visas som det gick ut.
-        sprak = "en" if (thread or {}).get("language_state") == "en_confirmed" else "sv"
-        body = med_aktuell_signatur(body, sig, halsning=HALSNING[sprak])
+        body = med_aktuell_signatur(body, sig, halsning=halsning_i(installningar, thread))
 
     saknar_fot = not har_fot(body)
     # Provet går till kundens egen adress men bär leadets fot. Länken med

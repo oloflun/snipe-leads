@@ -28,14 +28,14 @@ fälten väljs ett och ett, aldrig prospektets hela rad.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..jobs import bakgrund
-from ..leads import konversation, moten
+from ..leads import konversation, moten, svarston
 from ..leads.signatur import dela_utkast, for_trad, for_trad_id
 from .. import testlage
 from .deps import kraev_uuid, require_tenant
@@ -60,6 +60,19 @@ class SkickaRequest(BaseModel):
 
     #: Människan har kontrollerat att handlingarna utkastet påstår är gjorda.
     bekraftat_handlingar: bool = False
+
+
+class ValjRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    vinkel: str = Field(min_length=1, max_length=60)
+
+
+class TidRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    #: Utan zon: arbetsytans tid, som fältet säger.
+    start: datetime
 
 
 class GenereraRequest(BaseModel):
@@ -292,6 +305,9 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
             "tid": _iso(vantande.get("created_at")),
             "handlingar": konversation.handlingspastaenden(brodtext),
             "ko_status": poster[-1].get("status") if poster else None,
+            # Iris förslag att välja mellan, och om en människa ska läsa
+            # noggrant innan det skickas (svarston, 2026-12-13).
+            **_forslagen(handelser, str(vantande["id"]), brodtext),
         }
 
     rad = {**trad_rad, "status": prospekt.get("status")}
@@ -326,7 +342,9 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
             for s in samtal
         ],
         "handelser": [
-            {"id": str(h["id"]), "typ": h["typ"], "kalla": h.get("kalla"), "detalj": h.get("detalj") or {},
+            {"id": str(h["id"]), "typ": h["typ"], "kalla": h.get("kalla"),
+             # Förslagen står i `utkast`; i loggen hade varje omskrivning burit dem igen.
+             "detalj": {k: v for k, v in (h.get("detalj") or {}).items() if k != "forslag"},
              "tid": _iso(h["created_at"]), "olast": bool(h.get("notis") and not h.get("last_at"))}
             for h in handelser
         ],
@@ -349,6 +367,30 @@ async def trad(request: Request, thread_id: str, tenant: dict = Depends(require_
 
         svar["signatur"] = {**sig, "text": bygg_signaturtext(sig)}
     return svar
+
+
+def _utkasthandelse(handelser: list[dict[str, Any]], message_id: str) -> dict[str, Any]:
+    """Händelsen som skapade utkastet, med förslagen och mejltypen."""
+    return next(
+        (h.get("detalj") or {} for h in reversed(handelser)
+         if h.get("typ") == "utkast" and str((h.get("detalj") or {}).get("message_id") or "") == message_id),
+        {},
+    )
+
+
+def _forslagen(handelser: list[dict[str, Any]], message_id: str, brodtext: str) -> dict[str, Any]:
+    d = _utkasthandelse(handelser, message_id)
+    return {
+        "forslag": [
+            {"vinkel": f.get("vinkel"), "text": f.get("text") or "",
+             "valt": bool(f.get("text")) and brodtext.startswith(f["text"])}
+            for f in d.get("forslag") or []
+        ],
+        "mejltyp": d.get("mejltyp"),
+        "behover_manniska": bool(d.get("behover_manniska")),
+        "skal": d.get("skal"),
+        "anmarkningar": d.get("anmarkningar") or [],
+    }
 
 
 @router.post("/api/leads/konversationer/{thread_id}/last")
@@ -378,6 +420,82 @@ async def spara_utkast(
         kalla="manuell", detalj={"message_id": str(meddelande["id"])},
     )
     return {"message_id": str(meddelande["id"]), "handlingar": konversation.handlingspastaenden(payload.brodtext)}
+
+
+@router.post("/api/leads/konversationer/{thread_id}/utkast/valj")
+async def valj_forslag(
+    request: Request, thread_id: str, payload: ValjRequest, tenant: dict = Depends(require_tenant)
+) -> dict:
+    """Byter det väntande utkastets text mot ett av Iris andra förslag.
+    Mötesdatan följer förslaget: ett förslag med två lediga tider bär dem, ett
+    öppet bär ingen. Texten går att redigera efteråt som vanligt."""
+    from .leads import spara_utkasttext
+
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    _, prospekt = await _kraev_trad(storage, tenant_id, thread_id)
+    vantande = await storage.get_pending_outreach_message(tenant_id, thread_id)
+    if vantande is None:
+        raise HTTPException(status_code=409, detail="Konversationen har inget utkast att ändra.")
+    handelser = await storage.list_handelser(tenant_id, thread_id=thread_id)
+    forslag = next(
+        (f for f in _utkasthandelse(handelser, str(vantande["id"])).get("forslag") or []
+         if f.get("vinkel") == payload.vinkel and f.get("text")),
+        None,
+    )
+    if forslag is None:
+        raise HTTPException(status_code=404, detail="Förslaget finns inte längre.")
+    await spara_utkasttext(
+        storage, tenant_id, thread_id, amne=(vantande.get("subject") or "Re:").strip(), text=forslag["text"]
+    )
+    await storage.satt_mote_data(tenant_id, str(vantande["id"]), data=forslag.get("mote_data") or None)
+    await konversation.logga(
+        storage, tenant_id, prospect_id=str(prospekt["id"]), thread_id=thread_id, typ="utkast_redigerat",
+        kalla="manuell", detalj={"message_id": str(vantande["id"]), "vinkel": payload.vinkel},
+    )
+    return {"message_id": str(vantande["id"]), "handlingar": konversation.handlingspastaenden(forslag["text"])}
+
+
+@router.post("/api/leads/konversationer/{thread_id}/utkast/tid")
+async def lagg_till_tid(
+    request: Request, thread_id: str, payload: TidRequest, tenant: dict = Depends(require_tenant)
+) -> dict:
+    """Lägger in en tid som människan valt i det väntande utkastet. Tiden blir
+    utkastets fråga ("Passar tisdag 15 december kl. 10.00?") och sparas som
+    vårt förslag, så att Iris förstår ett ja på den. Inget skickas."""
+    from .leads import spara_utkasttext
+
+    storage = request.app.state.storage
+    tenant_id = tenant["tenant_id"]
+    trad_rad, prospekt = await _kraev_trad(storage, tenant_id, thread_id)
+    vantande = await storage.get_pending_outreach_message(tenant_id, thread_id)
+    if vantande is None:
+        raise HTTPException(status_code=409, detail="Konversationen har inget utkast att ändra.")
+    start = await moten.i_arbetsytans_zon(storage, tenant_id, payload.start)
+    if start <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Tiden har redan passerat. Välj en senare tid.")
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    motesinst = moten.installningar_ur(installningar)
+    slut = start + timedelta(minutes=motesinst["langd_minuter"])
+    sprak = "en" if trad_rad.get("language_state") == "en_confirmed" else "sv"
+    sig = for_trad(installningar, prospekt=prospekt, trad=trad_rad, tenant_id=tenant_id)
+    brodtext, _ = dela_utkast(vantande.get("body") or "", sig)
+    text = svarston.med_fraga(
+        brodtext, moten.kodstycke_forslag([(start, slut)], sprak=sprak, tidszon=motesinst["tidszon"])
+    )
+    await spara_utkasttext(
+        storage, tenant_id, thread_id, amne=(vantande.get("subject") or "Re:").strip(), text=text
+    )
+    # Dagen som stod i texten är ersatt. Utan ett möte att knyta tiden till
+    # (ett svar på en prisfråga) står den bara i texten.
+    mote = await storage.aktivt_mote(tenant_id, thread_id)
+    data = {"mote_id": str(mote["id"]), "forslag": [{"start": start.isoformat(), "slut": slut.isoformat()}]} if mote else None
+    await storage.satt_mote_data(tenant_id, str(vantande["id"]), data=data)
+    await konversation.logga(
+        storage, tenant_id, prospect_id=str(prospekt["id"]), thread_id=thread_id, typ="utkast_redigerat",
+        kalla="manuell", detalj={"message_id": str(vantande["id"]), "tid": start.isoformat()},
+    )
+    return {"message_id": str(vantande["id"]), "brodtext": text}
 
 
 @router.post("/api/leads/konversationer/{thread_id}/utkast/skicka", dependencies=[Depends(testlage.sparr_utskick)])
@@ -514,7 +632,7 @@ async def generera(
     )
 
     async def arbete(_forlopp: bakgrund.Forlopp) -> dict[str, Any]:
-        from ..leads.svar import generera_svarsutkast
+        from ..leads.svar import generera_svarsutkast, utkastets_detalj
 
         try:
             context_pack, _ = await build_context_pack(storage, tenant_id)
@@ -533,12 +651,12 @@ async def generera(
             ny = await storage.get_pending_outreach_message(tenant_id, thread_id)
             await konversation.logga(
                 storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="utkast",
-                detalj={"message_id": str((ny or {}).get("id") or ""), "omskrivet": True}, last=True,
+                detalj={"message_id": str((ny or {}).get("id") or ""), "omskrivet": True, **utkastets_detalj(skrivet)},
+                last=True,
             )
         else:
             fel = skrivet.get("fel") or (
-                "Iris stoppade utkastet: det innehöll påståenden som inte går att belägga. Skriv svaret själv "
-                "eller försök igen med ett önskemål."
+                "Iris fick inte till ett svar som håller. Skriv svaret själv eller försök igen med ett önskemål."
             )
             await konversation.logga(
                 storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="generering_fel",

@@ -278,9 +278,9 @@ def _stegsvar():
 
     async def _run_step(step, ledger, trace, *, task, case_context, **kwargs):
         output = {
-            "sa:draft-outreach": {"subject": "Kort uppföljning", "body": "Hej igen! Ville bara höra om du hann fundera."},
+            "sa:draft-outreach": {"subject": "Kort uppföljning", "body": "Hej igen! Du godkänner varje svar själv. Vill du se hur det ser ut?"},
             "snajp:humanizer-svenska": {
-                "final_subject": "Kort uppföljning", "final_body": "Hej igen! Ville bara höra om du hunnit fundera.",
+                "final_subject": "Kort uppföljning", "final_body": "Hej igen! Du godkänner varje svar själv. Vill du se hur det ser ut?",
             },
         }.get(step.skill, {})
         ledger.mark_skill_injected(step.skill)

@@ -37,7 +37,7 @@ AMNEN = ["Support 24/7 för dina kunder", "Svar till dina kunder, även klockan 
 BRA = (
     "Hej,\n\nOm ni hann se mitt förra mejl: vår Supportagent svarar på återkommande kundfrågor "
     "dygnet runt. Just nu tar vi in 20 företag i en kostnadsfri pilot, med 50 % rabatt om ni "
-    "stannar efteråt.\n\nTitta gärna på demon på snajp.se/demo när det passar."
+    "stannar efteråt.\n\nVill ni titta på demon på snajp.se/demo?"
 )
 
 
@@ -131,17 +131,18 @@ async def test_uppfoljningen_bar_erbjudandet_amnet_ur_listan_och_villkoren():
 
 
 @pytest.mark.anyio
-async def test_stilgrinden_skriver_om_en_uppfoljning_som_slutar_med_en_fraga():
+async def test_grinden_skriver_om_en_uppfoljning_som_slutar_utan_fraga():
+    """Omvänt mot förut (Sebbe 2026-12-13): uppföljningen slutar med en lätt fråga."""
     storage = MemoryStorage()
     await _snajp(storage)
     await _kontaktad(storage)
-    fraga = BRA.replace("Titta gärna på demon på snajp.se/demo när det passar.", "Vill ni titta på demon på snajp.se/demo?")
+    uppmaning = BRA.replace("Vill ni titta på demon på snajp.se/demo?", "Titta gärna på demon på snajp.se/demo när det passar.")
     fall: list[dict] = []
-    with patch("app.leads.follow_up_generator.run_step", new=_fejk([fraga, BRA], fall)):
+    with patch("app.leads.follow_up_generator.run_step", new=_fejk([uppmaning, BRA], fall)):
         [rad] = await generate_due_follow_ups(storage, TENANT, now=NU, tenant_name="Snajp", context_pack=KONTEXT)
 
     omskrivningar = [f for f in fall if "FÄLLDES AV STILGRINDEN" in f["task"]]
-    assert omskrivningar and "slutar med en fråga" in omskrivningar[0]["task"]
+    assert omskrivningar and "sluta med en lätt fråga" in omskrivningar[0]["task"]
     assert rad["queued"] is True
 
 

@@ -340,6 +340,18 @@ class LeadsConfigRequest(BaseModel):
     #: Mötesinställningarna (planen 2026-12-04, del E): tidszon, längd,
     #: mötestider och förvald form. Normaliseras i app/leads/moten.py.
     moten: "MotesInstallningarRequest | None" = None
+    #: Tonen i Iris svar och uppföljningar (app/leads/svarston.py).
+    svarston: "SvarstonRequest | None" = None
+
+
+class SvarstonRequest(BaseModel):
+    """Fältvis: ett val i taget, resten står kvar."""
+
+    model_config = {"extra": "forbid"}
+
+    ton: Literal["avslappnad", "neutral", "formell"] | None = None
+    tilltal: Literal["spegla", "du", "ni"] | None = None
+    avslutning: Literal["halsningar", "mvh", "vanliga_halsningar"] | None = None
 
 
 class MotesInstallningarRequest(BaseModel):
@@ -496,6 +508,8 @@ class AutomationRequest(BaseModel):
     #: Pröva mot Iris). Kör Iris väljer sin egen. "produkt" = produktens
     #: standardupplägg eller dess test (planen P6).
     struktur: Literal["a", "b", "produkt"] | None = None
+    #: Uppföljningar efter det första mejlet. 0 = inga.
+    max_uppfoljningar: int | None = Field(default=None, ge=0, le=4)
 
 
 class CrmSynkRequest(BaseModel):

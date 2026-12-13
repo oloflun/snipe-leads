@@ -211,7 +211,8 @@ async def test_aterkom_stoppar_kon_aviserar_och_sparar_klassen():
     })
     assert resultat["klass"] == "aterkom"
     assert resultat["cancelled_sends"] == 1 and resultat["handoff"] is True
-    assert anrop == ["sa:call-summary"]  # inget utkast skrivs
+    # Ett kort tack skrivs till granskning (2026-12-13). Modellen svarade tomt här.
+    assert "sa:call-prep" not in anrop and resultat["queued"] is False
     assert mejl.await_count == 1
     thread = await storage.get_outreach_thread(SVAR_TENANT, thread_id)
     assert thread["svarsklass"] == "aterkom"

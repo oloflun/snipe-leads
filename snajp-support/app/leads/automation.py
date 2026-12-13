@@ -43,10 +43,15 @@ STANDARD: dict[str, Any] = {
     # Sedan planen P6: "produkt" = produktens standardupplägg eller dess test,
     # och det är standard för den som aldrig valt. A och B står kvar som val.
     "struktur": "produkt",
+    # Uppföljningar efter det första mejlet, sedan står leadet som Inget svar
+    # (Sebbe 2026-12-13). Förut alltid fyra.
+    "max_uppfoljningar": 2,
 }
 
 MAX_DAGAR = 60
 MAX_LEADS_PER_DAG = 50
+#: Så många vinklar finns det (follow_up_generator._VINKLAR).
+MAX_UPPFOLJNINGAR = 4
 
 
 def normalisera(ratt: Any) -> dict[str, Any]:
@@ -58,6 +63,9 @@ def normalisera(ratt: Any) -> dict[str, Any]:
         regler["jev_bortval"] = ratt["jev_bortval"]
     if ratt.get("struktur") in ("a", "b", "produkt"):
         regler["struktur"] = ratt["struktur"]
+    antal_uppf = ratt.get("max_uppfoljningar")
+    if isinstance(antal_uppf, (int, float)) and not isinstance(antal_uppf, bool):
+        regler["max_uppfoljningar"] = max(0, min(MAX_UPPFOLJNINGAR, int(antal_uppf)))
     ap = ratt.get("autopilot")
     if isinstance(ap, dict):
         if isinstance(ap.get("pa"), bool):

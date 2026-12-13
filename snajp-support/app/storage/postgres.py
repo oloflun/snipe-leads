@@ -3277,6 +3277,15 @@ class PostgresStorage:
                 ((namn or "").strip()[:200] or None) if adress else None,
             )
 
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set language_state = $3 where tenant_id = $1 and id = $2",
+                tenant_id,
+                thread_id,
+                language_state,
+            )
+
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         if not prospect_ids:
             return {"kontaktade": 0, "uppfoljningar": 0, "svar": 0, "moten": 0}
@@ -7318,7 +7327,11 @@ class PostgresStorage:
             records = await conn.fetch(
                 """
                 select q.*, m.subject, m.body, m.id as message_id,
-                       t.language_state,
+                       t.language_state, t.last_inbound_at,
+                       -- Avslutningsfrasen följer tråden (signatur.halsning_i).
+                       (select count(*) from outreach_messages x
+                         where x.thread_id = t.id and x.direction = 'outbound'
+                           and x.sent_at is not null) as outbound_sent_count,
                        p.contact_email as prospect_email, p.company_name,
                        -- Kontexten AI-knapparna (Förbättra, Personalisera …)
                        -- skriver om utifrån: vem mejlet går till och läget hos bolaget.

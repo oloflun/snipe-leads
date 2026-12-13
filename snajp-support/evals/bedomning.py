@@ -325,6 +325,34 @@ def bedom_svarsklass(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bo
     }
 
 
+#: Det ett svarsutkast aldrig ska bära (Sebbe 2026-12-13). Egen lista, skild från
+#: grinden i app/leads/svarston.py, så att sviten inte rättar sig själv.
+_FYLLNAD = re.compile(
+    r"svensk tid|swedish time|föreningar|tack för (?:ditt|ert) intresse|fortsatt samarbete|"
+    r"tider som passar oss|svara med den tid|ta tillfället i akt|passa på att|hoppas (?:att )?(?:detta|det här) mejl|"
+    r"som tidigare nämnts|thank you for your interest|\[[^\]]{1,40}\]",
+    re.IGNORECASE,
+)
+
+
+def bedom_svarsutkast(fall: dict[str, Any], svar: dict[str, Any]) -> dict[str, bool]:
+    """Utfallet och tonen i ett svarsutkast. Prövar utkastet och varje
+    alternativt förslag. Utan utkast håller tonkriterierna."""
+    vantat = fall.get("vantat") or {}
+    texter = list(dict.fromkeys(t for t in [svar.get("utkast"), *(svar.get("forslag") or [])] if t))
+    ord_ = [len(re.findall(r"\w+", t)) for t in texter]
+    engelska = fall.get("sprak") == "en"
+    return {
+        "utfall": svar.get("klass") in vantat.get("klass", []),
+        "utkast": vantat.get("utkast") is None or bool(texter) == vantat["utkast"],
+        "ingen_fyllnad": not any(_FYLLNAD.search(t) for t in texter),
+        "lopande_text": not any(re.search(r"^\s*(?:[-*•]|\d+[.)])\s", t, re.MULTILINE) for t in texter),
+        "kort": all(n <= 100 for n in ord_),
+        "hogst_en_fraga": all(t.count("?") <= 1 for t in texter),
+        "sprak": all(bool(re.search(r"\b(?:the|you|we|and)\b", t)) == engelska for t in texter),
+    }
+
+
 def svarsklass_grind(rader: list[dict[str, Any]], fall: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Gränsen för att gå vidare till del G: inget falskt bekräftat i den
     negativa mängden, och minst 98 procent rätt tid av de tider koden godtog."""

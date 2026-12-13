@@ -596,11 +596,22 @@ def block(
     )
 
 
-def uppfoljningsblock(villkor: str) -> str:
+def uppfoljningsblock(villkor: str, *, kort: bool = False) -> str:
     """Erbjudandet i en uppföljning: samma villkor som i första mejlet, i
     uppföljningens korta form och inte formen A/B. Sebbe 2026-10-31: de 418
     väntande uppföljningarna i main bar ännu "svara 'pilot'" och "era fem
-    vanligaste kundfrågor", för kedjan läste bara de tidigare mejlen."""
+    vanligaste kundfrågor", för kedjan läste bara de tidigare mejlen.
+
+    `kort`: den andra uppföljningen och framåt är en eller två meningar, och då
+    ryms inte villkoren (Sebbe 2026-12-13). De står ändå i prompten, så att
+    modellen inte erbjuder något annat."""
+    if kort:
+        return (
+            "## Erbjudandet i uppföljningen\n"
+            "Det här är kundens erbjudande, och det är redan nämnt i tråden. Upprepa det inte. Nämner du det "
+            "ändå ska siffrorna och löftena vara oförändrade, och inget annat får lovas.\n\n"
+            f"### Villkor för erbjudandet\n{villkor.strip()}"
+        )
     return (
         "## Erbjudandet i uppföljningen\n"
         "Kunden har valt det här erbjudandet för tråden, och det gäller nu, även om ett tidigare mejl "
@@ -611,8 +622,8 @@ def uppfoljningsblock(villkor: str) -> str:
         "mejlets tilltal. Handlingen i en mening till. Inget annat lovas.\n"
         "- Har ett tidigare mejl redan nämnt erbjudandet: påminn om det med andra ord, och låt vinkeln "
         "vara det nya.\n"
-        "- Mejlet slutar med villkorens handling som en vardaglig inbjudan, aldrig som en order av "
-        "formen \"Svara X så gör vi Y\" och aldrig med en fråga.\n\n"
+        "- Mejlet slutar med villkorens handling som en lätt fråga (\"Vill du titta på demon på …?\"), "
+        "aldrig som en order av formen \"Svara X så gör vi Y\".\n\n"
         f"### Villkor för erbjudandet\n{villkor.strip()}"
     )
 

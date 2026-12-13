@@ -1,0 +1,129 @@
+"""Tonen och klassningen i Iris svar (app/leads/svarston.py, Sebbe 2026-12-13).
+
+Filtret prövas med avsiktligt dåliga utkast: det gamla svaret som var skälet
+till ombyggnaden, och ett fel i taget i ett annars bra svar."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from app.leads import svarston
+from app.leads.signatur import halsning_i
+from app.leads.svarston import Krav, avgor, granska, med_fraga, tilltal_for
+
+#: Fredag 11 december 2026. Tisdagen veckan efter är den 15:e.
+IDAG = date(2026, 12, 11)
+TISDAG = date(2026, 12, 15)
+BRA = (
+    "Hej Anna,\n\nKul att höra! Jag tänker att vi bokar in ett möte under nästa vecka, "
+    "hur ser det ut för dig på tisdag?"
+)
+
+
+def _krav(**falt) -> Krav:
+    return Krav(**{"dagar": (TISDAG,), "idag": IDAG, **falt})
+
+
+def _fynd(text: str, **falt) -> str:
+    return svarston.fyndtext(granska(text, _krav(**falt)))
+
+
+def test_sebbes_exempel_gar_igenom_utan_anmarkning():
+    assert granska(BRA, _krav()) == []
+
+
+def test_det_gamla_utkastet_underkanns():
+    gammalt = (
+        "Hej Alm,\n\nDet låter fint att det kan vara intressant. Vi tar gärna ett möte.\n\n"
+        "Här är några tider som passar oss:\n- måndag 14 december kl. 10.00–10.30 (svensk tid)\n"
+        "- tisdag 15 december kl. 14.00–14.30 (svensk tid)\n\nSvara med den tid som passar er.\n\nVänliga hälsningar,"
+    )
+    fynd = granska(gammalt, _krav())
+    assert any(f.hart for f in fynd) and len(fynd) >= 4
+    text = svarston.fyndtext(fynd)
+    for bit in ("listor", "Här är några tider", "Svara med den tid"):
+        assert bit in text
+
+
+@pytest.mark.parametrize("fras", [
+    "Hoppas detta mail finner dig väl.", "Jag vill ta tillfället i akt att höra av mig.",
+    "Tack för ditt intresse för vår tjänst.", "Vi ser fram emot ett fortsatt samarbete.",
+    "Jag vill gärna passa på att säga hej.", "Som tidigare nämnts är det enkelt.",
+    "Jag bara kollar in.", "Det här är bara en snabb påminnelse.", "Jag ville bara följa upp.",
+])
+def test_mallfraserna_fangas(fras):
+    assert "standardfras" in _fynd(f"Hej Anna,\n\n{fras} Hur ser det ut för dig på tisdag nästa vecka?")
+
+
+@pytest.mark.parametrize(("text", "bit"), [
+    ("Hej [namn],\n\nSka vi ses nästa vecka?", "platshållar"),
+    ("Hej Anna,\n\n**Kul!** Ska vi ses nästa vecka?", "löpande text"),
+    ("Hej Anna,\n\nKul! Ska vi ses på torsdag nästa vecka?", "veckodag"),
+    ("Hej Anna,\n\nKul! Passar tisdag nästa vecka kl. 10.00?", "klockslag"),
+    ("Hej Anna,\n\nKul! Ska vi ses i mars?", "månad"),
+    ("Hej Anna,\n\nKul! Passar tisdag? Eller vill du hellre ringas? Vad säger du?", "fråg"),
+])
+def test_ett_fel_i_taget_fangas(text, bit):
+    assert bit in _fynd(text).lower()
+
+
+def test_for_langt_svar_fangas():
+    assert "ord" in _fynd("Hej Anna,\n\n" + "Det här är en mening till som inte behövs. " * 15 + "Ska vi ses?")
+
+
+@pytest.mark.parametrize(("klass", "modell", "body", "typ", "manniska", "utkast"), [
+    ("positivt", {}, "Ja, det låter intressant!", "intresserad", False, True),
+    ("fraga", {}, "Vad kostar det för tolv användare?", "pris", True, True),
+    ("fraga", {"mejltyp": "vilka_ar_ni", "tar_upp_juridik": True}, "Hur fick ni min adress?", "vilka_ar_ni", False, True),
+    ("fraga", {"mejltyp": "fel_person"}, "Jag har slutat med inköp.", "fel_person", False, True),
+    ("aterkom", {}, "Hör av er efter nyår.", "inte_nu", False, True),
+    ("negativt", {}, "Nej tack.", "nej", False, True),
+    ("avregistrering", {}, "Ta bort mig från listan.", "avregistrering", False, False),
+    ("autosvar", {}, "Jag är på semester.", "autosvar", False, False),
+    ("fraga", {}, "Kan vi få rabatt?", "forhandling", True, False),
+    ("negativt", {}, "Sluta spamma, annars anmäler jag er.", "klagomal", True, False),
+    ("fraga", {}, "Skicka ert personuppgiftsbiträdesavtal.", "juridik", True, False),
+    ("okand", {}, "Hmm.", "oklart", True, True),
+])
+def test_varje_mejltyp(klass, modell, body, typ, manniska, utkast):
+    b = avgor(modell, klass, body, {"juridik": True, "prisfragor": True})
+    assert (b.mejltyp, b.behover_manniska, b.skriv_utkast) == (typ, manniska, utkast)
+    assert bool(b.skal) is manniska
+
+
+def test_klagomal_och_forhandling_gar_fore_kundens_regler():
+    av = {"prisfragor": False, "juridik": False, "negativt_svar": False}
+    assert avgor({}, "fraga", "Kan ni gå ner i pris?", av).skriv_utkast is False
+    assert avgor({}, "negativt", "Jag polisanmäler detta.", av).skriv_utkast is False
+
+
+def test_vart_citerade_mejl_avgor_inte_typen():
+    body = "Ja gärna!\n\nDen 12 nov. 2026 skrev Kim <kim@x.test>:\n> Vill du ha rabatt? Läs om personuppgifter."
+    assert avgor({}, "positivt", body, {"juridik": True}).mejltyp == "intresserad"
+
+
+def test_tilltalet_speglar_och_kunden_kan_lasa_det():
+    spegla = svarston.normalisera(None)
+    assert tilltal_for(spegla, "Hej! Låter bra, hör av dig.") == "du"
+    assert tilltal_for(spegla, "God dag. Vi önskar att Ni återkommer med mer information.") == "ni"
+    assert tilltal_for(svarston.normalisera({"tilltal": "du"}), "Vi ber Er återkomma, om Ni kan.") == "du"
+    assert svarston.normalisera({"ton": "pirat"}) == svarston.STANDARD
+
+
+def test_avslutningen_foljer_traden():
+    val = {"svarston": {"avslutning": "mvh"}}
+    svar = {"last_inbound_at": "2026-12-10", "outbound_sent_count": 1}
+    assert halsning_i(val, svar) == "Mvh,"
+    assert halsning_i(val, {"outbound_sent_count": 1}) == "Mvh,"
+    assert halsning_i({}, svar) == "Hälsningar,"
+    assert halsning_i(val, {**svar, "language_state": "en_confirmed"}) == "Best,"
+    # Det första mejlet behåller sin egen (INV-LEADS-UTKAST-002).
+    assert halsning_i(val, {"outbound_sent_count": 0}) != "Mvh,"
+
+
+def test_en_tid_ersatter_fragan_eller_laggs_sist():
+    assert med_fraga("Kul! Passar tisdag?", "Passar onsdag kl. 9.00?") == "Kul! Passar onsdag kl. 9.00?"
+    assert med_fraga("Kul! Passar onsdag kl. 9.00?", "Passar fredag?") == "Kul! Passar fredag?"
+    assert med_fraga("Kul att höra.", "Passar fredag?") == "Kul att höra.\n\nPassar fredag?"

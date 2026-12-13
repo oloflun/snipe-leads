@@ -39,9 +39,20 @@ def _klass(mote: dict | None = None, klass: str = "positivt") -> dict:
     return {
         "sa:call-summary": {"klass": klass, "motivering": "Vill ses.", **({"mote": mote} if mote is not None else {})},
         "sa:call-prep": {"prep_notes": "Ring och boka.", "suggested_questions": [], "risks": []},
-        "mk:sales-enablement": {"subject": "Re: Snabb fråga", "body": "Tack, vad roligt att höra."},
-        "snajp:humanizer-svenska": {"final_subject": "Re: Snabb fråga", "final_body": "Tack, vad roligt att höra."},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Tack, vad roligt att höra."}]},
     }
+
+
+#: Värdens kopplade kalender: bara då vet Iris vilka tider som är lediga och
+#: skriver ut dem. Utan kalender föreslås en dag (2026-12-13).
+VARDENS = ("00000000-0000-4000-8000-0000000000f1", {"id": "k1", "leverantor": "pahittad", "lage": "aktiv"})
+
+
+async def _svar_med_kalender(storage, thread_id, body, steg, **kw):
+    with patch("app.kalender.utskick.vardens_koppling", new=AsyncMock(return_value=VARDENS)), patch(
+        "app.kalender.utskick.vardens_upptagna", new=AsyncMock(return_value=[])
+    ):
+        return await _svar(storage, thread_id, body, steg, **kw)
 
 
 async def _svar(storage, thread_id, body, steg, *, mottaget=MOTTAGET):
@@ -166,7 +177,8 @@ async def test_fonster_ger_svarat_tid_forhandlas_och_utkast_med_tid_i_fonstret()
 
     assert resultat["queued"] is True
     utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
-    assert "tisdag 8 december kl. 09.30–10.00 (svensk tid)" in utkast["body"]
+    assert "tisdag 8 december kl. 09.30." in utkast["body"]
+    assert "svensk tid" not in utkast["body"]
     assert utkast["mote_data"]["bekrafta"]["start"] == datetime(2026, 12, 8, 9, 30, tzinfo=STHLM).isoformat()
     # Utkastet granskas alltid.
     assert any(q["status"] == "awaiting_review" for q in storage.send_queue[TENANT] if q["thread_id"] == thread_id)
@@ -209,15 +221,16 @@ async def test_bekraftelsen_gor_motet_bekraftat_forst_nar_den_gatt_ut_och_bar_ka
 
 
 @pytest.mark.anyio
-async def test_utan_tid_foreslar_iris_tider_som_sparas_forst_vid_utskicket_och_ett_ja_bekraftar():
+async def test_med_kalender_foreslar_iris_tva_lediga_tider_i_lopande_text_och_ett_ja_bekraftar():
     storage = MemoryStorage()
     _seed_tenant(storage)
     thread_id = await _tradd_med_skickat(storage)
-    resultat, _ = await _svar(storage, thread_id, "Ja, det låter intressant.", _klass({"tider": []}))
+    resultat, _ = await _svar_med_kalender(storage, thread_id, "Ja, det låter intressant.", _klass({"tider": []}))
     utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
     forslag = utkast["mote_data"]["forslag"]
-    assert 2 <= len(forslag) <= 3
-    assert "Här är några tider som passar oss:" in utkast["body"]
+    assert len(forslag) == 2
+    assert "\nPassar tisdag 8 december kl. " in utkast["body"] and " eller " in utkast["body"]
+    assert "\n- " not in utkast["body"], "Tiderna står i en mening, aldrig i en lista."
     mote = await storage.aktivt_mote(TENANT, thread_id)
     # Våra förslag sparas när de skickas, inte när de skrivs.
     assert await storage.list_motestider(TENANT, mote["id"]) == []
@@ -257,7 +270,9 @@ async def test_modellens_och_kodens_tolkning_gar_isar_ger_ingen_tid():
     }))
     assert resultat["mote"]["godkand"] is False
     assert resultat["mote"]["skal"] == "tolkningarna_gar_isar"
-    assert "forslag" in (await storage.get_pending_outreach_message(TENANT, thread_id))["mote_data"]
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert "forslag" not in utkast["mote_data"] and "bekrafta" not in utkast["mote_data"]
+    assert resultat["behover_manniska"] is True, "En tid koden inte kan bekräfta ska en människa läsa."
 
 
 @pytest.mark.anyio
@@ -273,10 +288,66 @@ async def test_modellens_egen_tid_i_texten_stoppar_utkastet():
     storage = MemoryStorage()
     thread_id = await _tradd_med_skickat(storage)
     steg = _klass({"tider": []})
-    steg["snajp:humanizer-svenska"] = {"final_subject": "Re", "final_body": "Tack! Vi ses på onsdag kl 14."}
+    steg["snajp:humanizer-svenska"] = {"forslag": [{"text": "Tack! Vi ses på onsdag kl 14."}]}
     resultat, _ = await _svar(storage, thread_id, "Ja gärna.", steg)
     assert resultat["queued"] is False
-    assert resultat["grounding"]["egna_tider"]
+    assert any("klockslag" in f for f in resultat["grounding"]["unsupported"])
+
+
+@pytest.mark.anyio
+async def test_utan_kalender_foreslas_en_dag_och_aldrig_ett_klockslag():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    steg = _klass({"tider": []})
+    steg["snajp:humanizer-svenska"] = {"forslag": [
+        {"vinkel": "dag", "text": "Kul att höra! Hur ser det ut för dig på tisdag nästa vecka?"},
+        {"vinkel": "oppen", "text": "Vad roligt! Vad passar dig bäst, i början eller slutet av nästa vecka?"},
+        {"vinkel": "demo", "text": "Kul! Enklast är att jag visar det live, 30 minuter räcker. Passar tisdag eller onsdag nästa vecka?"},
+    ]}
+    resultat, _ = await _svar(storage, thread_id, "Vi är intresserade. Hör gärna av er.", steg)
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert resultat["anmarkningar"] == [], resultat
+    assert [f["vinkel"] for f in resultat["forslag"]] == ["dag", "oppen", "demo"]
+    assert "Hur ser det ut för dig på tisdag nästa vecka?" in utkast["body"]
+    assert "kl." not in utkast["body"] and "svensk tid" not in utkast["body"]
+    assert utkast["mote_data"]["dagar"] == ["2026-12-15"]
+
+
+@pytest.mark.anyio
+async def test_sager_prospektet_en_dag_fragar_iris_om_tiden_den_dagen():
+    storage = MemoryStorage()
+    thread_id = await _tradd_med_skickat(storage)
+    steg = _klass({"tider": [{"uttryck": "torsdag", "start": "2026-12-10T00:00", "slag": "dag"}]})
+    steg["snajp:humanizer-svenska"] = {"forslag": [{"vinkel": "dag", "text": "Torsdag blir bra! Vilken tid passar er bäst?"}]}
+    resultat, _ = await _svar(storage, thread_id, "Ja, på torsdag går bra.", steg)
+    assert resultat["queued"] is True and resultat["anmarkningar"] == [], resultat
+    assert (await storage.get_pending_outreach_message(TENANT, thread_id))["mote_data"]["dagar"] == ["2026-12-10"]
+
+
+def test_dagarna_hoppar_over_roda_dagar_och_helger():
+    from datetime import date
+
+    # Veckan före jul: juldagen och annandagen är fredag och lördag, och
+    # tisdag och onsdag i den veckan är vanliga dagar.
+    assert moten.foresla_dagar(INST, fran=datetime(2026, 12, 17, 9, 0, tzinfo=STHLM)) == [
+        date(2026, 12, 22), date(2026, 12, 23)
+    ]
+    # Midsommarveckan 2027: fredagen är midsommarafton och väljs aldrig.
+    bara_fredag = {**INST, "dagar": [4]}
+    assert moten.foresla_dagar(bara_fredag, fran=datetime(2027, 6, 16, 9, 0, tzinfo=STHLM)) == [date(2027, 7, 2)]
+
+
+def test_en_dag_som_hunnit_bli_fel_stoppas():
+    meddelande = {"body": "Hej,\n\nHur ser det ut på tisdag nästa vecka?",
+                  "mote_data": {"dagar": ["2026-12-15"], "skrivet": "2026-12-07"}}
+    assert not moten.inaktuell_dag(meddelande, nu=datetime(2026, 12, 11, 9, 0, tzinfo=STHLM))
+    # Måndagen efter pekar "nästa vecka" på fel vecka, och på tisdagen är dagen här.
+    assert moten.inaktuell_dag(meddelande, nu=datetime(2026, 12, 14, 9, 0, tzinfo=STHLM))
+    assert moten.inaktuell_dag(
+        {**meddelande, "body": "Hur ser det ut på tisdag?"}, nu=datetime(2026, 12, 15, 9, 0, tzinfo=STHLM)
+    )
+    # Har en människa tagit bort dagen finns inget att stoppa.
+    assert not moten.inaktuell_dag({**meddelande, "body": "När passar det?"}, nu=datetime(2026, 12, 16, 9, 0, tzinfo=STHLM))
 
 
 @pytest.mark.anyio
@@ -481,11 +552,12 @@ def test_kalenderfilen_viker_langa_rader_och_bar_utc_for_andra_zoner():
     assert all(len(rad.encode("utf-8")) <= 75 for rad in ics.split("\r\n"))
 
 
-def test_tiden_skrivs_ut_med_svensk_tid_pa_bada_spraken():
+def test_tidszonen_skrivs_bara_nar_den_behovs():
     a = datetime(2026, 12, 9, 14, 0, tzinfo=STHLM)
     b = a + timedelta(minutes=30)
-    assert moten.formatera_tid(a, b, sprak="sv", tidszon="Europe/Stockholm") == "onsdag 9 december kl. 14.00–14.30 (svensk tid)"
-    assert moten.formatera_tid(a, b, sprak="en", tidszon="Europe/Stockholm") == "Wednesday 9 December, 14:00–14:30 (Swedish time)"
+    assert moten.formatera_tid(a, b, sprak="sv", tidszon="Europe/Stockholm") == "onsdag 9 december kl. 14.00"
+    assert moten.formatera_tid(a, b, sprak="en", tidszon="Europe/Stockholm") == "Wednesday 9 December at 14:00 (Swedish time)"
+    assert moten.formatera_tid(a, b, sprak="sv", tidszon="Europe/Helsinki") == "onsdag 9 december kl. 15.00 (Europe/Helsinki)"
 
 
 def test_forslagen_foljer_motestiderna():

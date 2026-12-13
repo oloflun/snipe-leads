@@ -83,9 +83,8 @@ function datum(iso: string, locale: string): string {
 }
 
 function nummerText(r: { nummer: number; av: number }, text: (v: Localized) => string): string {
-  return r.nummer >= r.av
-    ? text({ sv: "Sista mejlet", en: "Final email" })
-    : text({ sv: `Uppföljning ${r.nummer} av ${r.av - 1}`, en: `Follow-up ${r.nummer} of ${r.av - 1}` });
+  const av = Math.max(r.av, r.nummer);
+  return text({ sv: `Uppföljning ${r.nummer} av ${av}`, en: `Follow-up ${r.nummer} of ${av}` });
 }
 
 /** Skapa uppföljning för markerade leads. Delas av fliken och listorna. */

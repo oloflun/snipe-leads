@@ -166,6 +166,10 @@ def test_superlative_present_in_the_sources_is_allowed():
         "Det frigör tid så att ni kan fokusera på det ni är bäst på.",
         "Mer tid till det du gör bäst.",
         "Vi ringer när det passar er bäst.",
+        "När passar det dig bäst?",
+        "Är förmiddagen eller eftermiddagen bäst för dig?",
+        "Vem är bäst att prata med?",
+        "När är det bäst att höras?",
     ],
 )
 def test_idiom_med_superlativord_ar_inget_pastaende(mening):
@@ -193,6 +197,7 @@ def test_verkligt_superlativ_fangas_aven_bredvid_ett_idiom():
     [
         "Det här är vår bästa lösning.", "Vi är bäst på svensk kundtjänst.", "Den bästa supporten i Norden.",
         "Det ni får är bäst i klassen.",
+        "Vilken leverantör är bäst? Vi.", "Vår kundtjänst är bäst för er.",
     ],
 )
 def test_bojt_superlativ_om_erbjudandet_fangas_fortfarande(mening):

@@ -74,6 +74,7 @@ const KONFIG = {
     max_prospects_per_run: 25
   },
   eskalering: { osaker_kvalificering: true, kvalificeringstroskel: 60, prisfragor: true, negativt_svar: true, juridik: false },
+  svarston: { ton: "avslappnad", tilltal: "spegla", avslutning: "halsningar" } as Record<string, string>,
   automation: {
     per_typ: {
       iris: { utkast_auto: true, uppfoljning_dagar: 4 },
@@ -83,7 +84,8 @@ const KONFIG = {
     } as Record<string, { utkast_auto: boolean; uppfoljning_dagar: number }>,
     jev_bortval: true,
     autopilot: { pa: false, leads_per_dag: 10 },
-    struktur: "produkt" as "produkt" | "a" | "b"
+    struktur: "produkt" as "produkt" | "a" | "b",
+    max_uppfoljningar: 2
   },
   crm_synk: { leverantor: "hubspot" as "hubspot" | "pipedrive" | null, integration_id: "00000000-0000-4000-9000-000000000001" as string | null },
   signatur: {
@@ -140,6 +142,7 @@ function svarskonfig() {
     autonomy_description: BESKRIVNING[KONFIG.autonomy],
     icp: KONFIG.icp,
     eskalering: KONFIG.eskalering,
+    svarston: KONFIG.svarston,
     automation: automation(),
     crm_synk: KONFIG.crm_synk,
     signatur: signatur(),
@@ -182,11 +185,13 @@ function sparaKonfig(k: Record<string, unknown>): Response {
     KONFIG.icp = { ...KONFIG.icp, ...icp, company_size: { min: lo, max: hi }, size: { ...KONFIG.icp.size, anstallda_min: lo, anstallda_max: hi } };
   }
   if (k.eskalering && typeof k.eskalering === "object") KONFIG.eskalering = { ...KONFIG.eskalering, ...(k.eskalering as object) };
+  if (k.svarston && typeof k.svarston === "object") KONFIG.svarston = { ...KONFIG.svarston, ...(k.svarston as Record<string, string>) };
   if (k.automation && typeof k.automation === "object") {
-    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "produkt" | "a" | "b" };
+    const a = k.automation as { per_typ?: Record<string, object>; jev_bortval?: boolean; autopilot?: object; struktur?: "produkt" | "a" | "b"; max_uppfoljningar?: number };
     for (const [typ, falt] of Object.entries(a.per_typ ?? {})) KONFIG.automation.per_typ[typ] = { ...KONFIG.automation.per_typ[typ], ...falt };
     if (typeof a.jev_bortval === "boolean") KONFIG.automation.jev_bortval = a.jev_bortval;
     if (a.struktur) KONFIG.automation.struktur = a.struktur;
+    if (typeof a.max_uppfoljningar === "number") KONFIG.automation.max_uppfoljningar = a.max_uppfoljningar;
     if (a.autopilot) KONFIG.automation.autopilot = { ...KONFIG.automation.autopilot, ...a.autopilot };
   }
   if (k.crm_synk && typeof k.crm_synk === "object") KONFIG.crm_synk = k.crm_synk as typeof KONFIG.crm_synk;

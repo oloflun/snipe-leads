@@ -2462,6 +2462,11 @@ class MemoryStorage:
         thread["svarsadress"] = adress
         thread["svarsnamn"] = ((namn or "").strip()[:200] or None) if adress else None
 
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is not None:
+            thread["language_state"] = language_state
+
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         valda = {str(p) for p in prospect_ids if self._syns_pid(tenant_id, p)}
         tradar = {
@@ -5466,6 +5471,11 @@ class MemoryStorage:
             svar.append({
                 **item,
                 "language_state": trad.get("language_state"),
+                "last_inbound_at": trad.get("last_inbound_at"),
+                "outbound_sent_count": sum(
+                    1 for x in self.outreach_messages.get(tenant_id, [])
+                    if x.get("thread_id") == item["thread_id"] and x.get("direction") == "outbound" and x.get("sent_at")
+                ),
                 "subject": m.get("subject"),
                 "body": m.get("body"),
                 "message_id": m.get("id"),

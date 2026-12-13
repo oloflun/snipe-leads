@@ -9,6 +9,7 @@ import pytest
 from app.leads.follow_up_generator import (
     FOLLOW_UP_DELAYS,
     MAX_OUTBOUND,
+    forfaller,
     generate_due_follow_ups,
     trad_som_ar_forfallna,
 )
@@ -41,9 +42,19 @@ def _trad(**over):
 # -- Policyn, ren --------------------------------------------------------
 
 
-def test_tyst_trad_efter_fyra_dagar_ar_forfallen():
-    traffar = trad_som_ar_forfallna([_trad()], now=NU)
-    assert [(t["id"], seq) for t, seq in traffar] == [("t-1", 1)]
+def test_tyst_trad_efter_fyra_vardagar_ar_forfallen():
+    """NU är en onsdag: ett mejl från torsdagen innan har fyra vardagar på sig,
+    ett från fredagen bara tre (helgen räknas inte, 2026-12-13)."""
+    torsdag = _trad(last_outbound_sent_at=(NU - timedelta(days=6)).isoformat())
+    assert [(t["id"], seq) for t, seq in trad_som_ar_forfallna([torsdag], now=NU)] == [("t-1", 1)]
+    assert trad_som_ar_forfallna([_trad()], now=NU) == []
+
+
+def test_roda_dagar_raknas_inte_som_vantan():
+    # Onsdag 23 december: julafton, juldagen, helgen och nyårsafton hoppas över.
+    assert forfaller(datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc), 1) == datetime(
+        2027, 1, 4, 10, 0, tzinfo=timezone.utc
+    )
 
 
 def test_for_tidigt_ar_inte_forfallet():
@@ -68,17 +79,21 @@ def test_ingen_uppfoljning_utan_skickat_initialmejl():
     assert trad_som_ar_forfallna([trad], now=NU) == []
 
 
-def test_sekvensen_tar_slut_vid_max():
-    trad = _trad(
-        outbound_sent_count=MAX_OUTBOUND,
-        last_outbound_sent_at=(NU - timedelta(days=30)).isoformat(),
-    )
-    assert trad_som_ar_forfallna([trad], now=NU) == []
+def test_sekvensen_tar_slut_vid_kundens_max():
+    """Standard är två uppföljningar (Sebbe 2026-12-13); kunden kan välja 0–4."""
+    def nummer(skickade, automation=None):
+        trad = _trad(outbound_sent_count=skickade, last_outbound_sent_at=(NU - timedelta(days=60)).isoformat())
+        return [seq for _, seq in trad_som_ar_forfallna([trad], now=NU, automation=automation)]
+
+    assert [nummer(n) for n in (1, 2, 3, 4)] == [[1], [2], [], []]
+    assert nummer(3, {"max_uppfoljningar": 4}) == [3]
+    assert nummer(MAX_OUTBOUND, {"max_uppfoljningar": 4}) == []
+    assert nummer(1, {"max_uppfoljningar": 0}) == []
 
 
 def test_senare_steg_kraver_langre_tystnad():
-    """Steg 2 förfaller efter 6 dagar, inte 4 — stigande avstånd."""
-    for dagar, forvantat in ((5, []), (7, [("t-1", 2)])):
+    """Steg 2 förfaller efter 6 vardagar, inte 4 — stigande avstånd."""
+    for dagar, forvantat in ((7, []), (8, [("t-1", 2)])):
         trad = _trad(
             outbound_sent_count=2,
             last_outbound_sent_at=(NU - timedelta(days=dagar)).isoformat(),
@@ -102,11 +117,11 @@ def _stegsvar(halsning: str = "Hej igen!"):
         output = {
             "sa:draft-outreach": {
                 "subject": "Kort uppföljning",
-                "body": f"{halsning} Ville bara höra om du hann fundera.",
+                "body": f"{halsning} Du godkänner varje svar själv. Vill du se hur det ser ut?",
             },
             "snajp:humanizer-svenska": {
                 "final_subject": "Kort uppföljning",
-                "final_body": f"{halsning} Ville bara höra om du hunnit fundera.",
+                "final_body": f"{halsning} Du godkänner varje svar själv. Vill du se hur det ser ut?",
             },
         }.get(step.skill, {})
         ledger.mark_skill_injected(step.skill)
@@ -305,7 +320,7 @@ async def test_efter_max_stopp_ger_svepet_upp():
 def test_stopp_i_ett_steg_paverkar_inte_nasta_steg():
     trad = _trad(
         outbound_sent_count=2,
-        last_outbound_sent_at=(NU - timedelta(days=7)).isoformat(),
+        last_outbound_sent_at=(NU - timedelta(days=9)).isoformat(),
         uppfoljning_stopp_sekvens=1,
         uppfoljning_stopp_antal=3,
         uppfoljning_stoppad_at=(NU - timedelta(hours=1)).isoformat(),
@@ -375,3 +390,97 @@ def test_vilande_traffar_produktnamnet_inte_amnet():
     assert namner_vilande_produkt("Vår Kvittohanterare hämtar dem.")
     assert namner_vilande_produkt("om Kvittohanteraren")
     assert not namner_vilande_produkt("Vi hjälper er med kvitton och bokföring.")
+
+
+# -- Tonen och längden (Sebbe 2026-12-13) ---------------------------------
+
+
+def _fynd(text, sekvens=1, max_uppfoljningar=2):
+    from app.leads.follow_up_generator import _stilfynd
+
+    return _stilfynd({"subject": "x", "body": text}, villkor=None, produkt=None, bolag="Alfa AB", amne_i_kod=True,
+                     andra=[], sekvens=sekvens, max_uppfoljningar=max_uppfoljningar)
+
+
+def test_malets_ton_passerar_och_paminnelsen_falls():
+    bra = (
+        "Hej Anna,\n\nJag såg att ni rekryterar tre säljare just nu. Där brukar tiden gå åt till att hitta rätt bolag "
+        "att ringa. Vill du att jag tar fram tio förslag att titta på, så ser du hur det funkar?"
+    )
+    assert _fynd(bra) == []
+    daligt = (
+        "Hej Anna,\n\nJag ville bara höra om du hann läsa mitt förra mejl. Som tidigare nämnts kan vi hjälpa er. "
+        "Vi ser fram emot ett fortsatt samarbete."
+    )
+    fynd = " ".join(_fynd(daligt))
+    for del_ in ("påminnelse", "Som tidigare nämnts", "samarbete", "inget nästa steg"):
+        assert del_.lower() in fynd.lower(), (del_, fynd)
+
+
+def test_den_andra_uppfoljningen_ar_kortare_och_avskedet_saknar_fraga():
+    lang = "Hej Anna,\n\n" + "Supportagenten svarar på mejlen åt er. " * 4 + "Vill du se den?"
+    assert any("meningar" in f for f in _fynd(lang, sekvens=2))
+    avsked = "Hej Anna,\n\nJag slutar höra av mig om det här nu. Blir det aktuellt är det bara att svara."
+    assert _fynd(avsked, sekvens=4, max_uppfoljningar=4) == []
+    assert any("nästa steg" in f for f in _fynd(avsked, sekvens=2))
+
+
+@pytest.mark.anyio
+async def test_ett_fallt_utkast_skrivs_om_en_gang_och_granskas_sedan():
+    storage = MemoryStorage()
+    await _skickad_trad(storage)
+    storage.agent_settings[(TENANT, "leads")] = {"autonomy": "auto_send"}
+    anrop = []
+    grund = _stegsvar("Hej igen.")
+
+    async def _utan_fraga(step, ledger, trace, **kwargs):
+        anrop.append(step.skill)
+        ut = await grund(step, ledger, trace, **kwargs)
+        return {k: v.replace(" Vill du se hur det ser ut?", "") for k, v in ut.items()}
+
+    rader = await _svep_vid(storage, NU, _utan_fraga)
+    assert len(anrop) == 4, "Utkast och korrektur, och sedan högst ett varv till."
+    assert rader[0]["queued"] is True and rader[0]["status"] == "awaiting_review"
+
+
+@pytest.mark.anyio
+async def test_en_platshallare_nar_aldrig_kon():
+    storage = MemoryStorage()
+    await _skickad_trad(storage)
+    grund = _stegsvar()
+
+    async def _med_hal(step, ledger, trace, **kwargs):
+        ut = await grund(step, ledger, trace, **kwargs)
+        return {k: v.replace("hur det ser ut", "hur [produkten] ser ut") for k, v in ut.items()}
+
+    rader = await _svep_vid(storage, NU, _med_hal)
+    assert rader[0]["queued"] is False and rader[0]["stoppad"]["ton"]
+
+
+@pytest.mark.anyio
+async def test_uppfoljningen_far_kundens_avslutning_och_aldrig_webbsignalerna():
+    storage = MemoryStorage()
+    thread_id = await _skickad_trad(storage)
+    storage.agent_settings[(TENANT, "leads")] = {
+        "svarston": {"ton": "avslappnad", "avslutning": "ha_det_fint"},
+        "signatur": {"namn": "Sebastian", "foretag": "Snajp"},
+    }
+    sedda = []
+    grund = _stegsvar()
+
+    async def _lyssna(step, ledger, trace, *, task, case_context, **kwargs):
+        sedda.append(case_context)
+        return await grund(step, ledger, trace, task=task, case_context=case_context, **kwargs)
+
+    underlag = {"citat": ["Vi söker tre säljare."], "webbsignaler": ["Sajten saknar mobilanpassning"],
+                "research_evidence": ["Vi söker tre säljare.", "Sajten saknar mobilanpassning"]}
+
+    async def _las(*_a, **_k):
+        return dict(underlag)
+
+    with patch("app.leads.follow_up_generator.sparad_research.las", new=_las):
+        rader = await _svep_vid(storage, NU, _lyssna)
+    assert rader[0]["queued"] is True, rader
+    assert "Vi söker tre säljare." in sedda[0] and "mobilanpassning" not in sedda[0]
+    utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
+    assert "Vänliga hälsningar" not in utkast["body"]

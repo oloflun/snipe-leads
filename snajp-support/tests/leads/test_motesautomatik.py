@@ -278,7 +278,7 @@ async def test_sparr_tid_tidigare_an_nasta_arbetsdag():
 async def test_sparr_mer_an_en_inledande_mening():
     storage, thread_id = await _arbetsyta()
     steg = _klass({"tider": []})
-    steg["snajp:humanizer-svenska"]["final_body"] = "Tack, vad roligt. Vi ser verkligen fram emot det."
+    steg["snajp:humanizer-svenska"]["forslag"] = [{"text": "Tack, vad roligt. Vi ser verkligen fram emot det."}]
     await _granskas(storage, thread_id, await _svara(storage, thread_id, "Ja gärna.", steg), "fler_meningar")
 
 
@@ -287,9 +287,9 @@ async def test_sparr_tid_i_inledningen_faller_utkastet():
     med brytaren: ingenting köas, en människa svarar."""
     storage, thread_id = await _arbetsyta()
     steg = _klass({"tider": []})
-    steg["snajp:humanizer-svenska"]["final_body"] = "Tack, vi ses på onsdag kl 14."
+    steg["snajp:humanizer-svenska"]["forslag"] = [{"text": "Tack, vi ses på onsdag kl 14."}]
     resultat = await _svara(storage, thread_id, "Ja gärna.", steg)
-    assert resultat["queued"] is False and resultat["grounding"]["egna_tider"]
+    assert resultat["queued"] is False and resultat["grounding"]["ok"] is False
     assert resultat["motesautomatik"] == {"skickas": False, "slag": "forslag", "hinder": ["stoppat"]}
     assert await storage.get_pending_outreach_message(TENANT, thread_id) is None
 
@@ -312,7 +312,7 @@ def test_sparr_tidsord_i_inledningen():
 async def test_sparr_pastadd_handling_som_motesposten_inte_bar():
     storage, thread_id = await _arbetsyta()
     steg = _klass({"tider": []})
-    steg["snajp:humanizer-svenska"]["final_body"] = "Tack, jag har bifogat vår offert."
+    steg["snajp:humanizer-svenska"]["forslag"] = [{"text": "Tack, jag har bifogat vår offert."}]
     await _granskas(storage, thread_id, await _svara(storage, thread_id, "Ja gärna.", steg), "handling_utan_stod")
 
 

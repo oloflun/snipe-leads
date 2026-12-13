@@ -42,12 +42,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..leads import automation as automationsregler
-from ..leads.follow_up_generator import _AVSLUTADE, FOLLOW_UP_DELAYS, MAX_OUTBOUND
+from ..leads.follow_up_generator import _AVSLUTADE, MAX_OUTBOUND, forfaller
 from .deps import require_tenant
 
 router = APIRouter()
 
-#: Uppföljningar per tråd (första mejlet räknas inte): 1–4, där 4 är breakup.
+#: Det högsta antalet uppföljningar per tråd (första mejlet räknas inte).
+#: Kundens eget antal är automation.max_uppfoljningar.
 ANTAL_UPPFOLJNINGAR = MAX_OUTBOUND - 1
 
 #: Hur långt bak Skickade visar.
@@ -71,7 +72,7 @@ def _iso(varde: Any) -> Any:
     return varde.isoformat() if hasattr(varde, "isoformat") else varde
 
 
-def _bas(t: dict[str, Any]) -> dict[str, Any]:
+def _bas(t: dict[str, Any], antal: int) -> dict[str, Any]:
     return {
         "prospect_id": str(t["prospect_id"]),
         "thread_id": str(t["id"]),
@@ -79,7 +80,7 @@ def _bas(t: dict[str, Any]) -> dict[str, Any]:
         "contact_email": t.get("contact_email"),
         "skickade": int(t.get("outbound_sent_count") or 0),
         "senast_skickat": _iso(t.get("last_outbound_sent_at")),
-        "av": ANTAL_UPPFOLJNINGAR,
+        "av": antal,
     }
 
 
@@ -95,26 +96,31 @@ def fordela(
     svepet (follow_up_generator.trad_som_ar_forfallna) för när nästa
     uppföljning är förfallen, så att fliken och svepet aldrig är oense."""
     regler = automationsregler.normalisera(automation)
-    fack: dict[str, list[dict[str, Any]]] = {k: [] for k in ("vantar", "skrivs", "forfallna", "kommande", "fel")}
+    fack: dict[str, list[dict[str, Any]]] = {k: [] for k in ("vantar", "skrivs", "forfallna", "kommande", "inget_svar", "fel")}
+    antal = regler["max_uppfoljningar"]
     for t in tradar:
         skickade = int(t.get("outbound_sent_count") or 0)
         if skickade < 1 or t.get("origin") == "example" or not t.get("prospect_id"):
             continue
         pid = str(t["prospect_id"])
-        rad = _bas(t)
+        rad = _bas(t, antal)
         lage = lagen.get(pid) or {}
         jobb = utkastjobb.get(pid) or {}
         if jobb.get("status") in ("queued", "processing"):
-            fack["skrivs"].append({**rad, "nummer": min(skickade, ANTAL_UPPFOLJNINGAR)})
+            fack["skrivs"].append({**rad, "nummer": skickade})
             continue
         avslutad = bool(t.get("last_inbound_at")) or t.get("prospect_status") in _AVSLUTADE or bool(t.get("arkiverad_at"))
         if int(lage.get("antal_osanda") or 0) > 0 and not avslutad:
             fack["vantar"].append({
-                **rad, "nummer": min(skickade, ANTAL_UPPFOLJNINGAR),
+                **rad, "nummer": skickade,
                 "queue_item_id": lage.get("queue_item_id"), "ko_status": lage.get("ko_status"),
             })
             continue
-        if avslutad or skickade >= MAX_OUTBOUND:
+        if avslutad:
+            continue
+        if skickade > antal:
+            # Alla uppföljningar har gått ut utan svar: inget mer skrivs.
+            fack["inget_svar"].append({**rad, "nummer": skickade - 1})
             continue
         if jobb.get("status") == "failed" and jobb.get("error"):
             fack["fel"].append({**rad, "nummer": skickade, "fel": jobb.get("error")})
@@ -122,17 +128,18 @@ def fordela(
         senast = _tid(t.get("last_outbound_sent_at"))
         if not senast:
             continue
-        vanta = timedelta(days=dagar) if skickade == 1 else FOLLOW_UP_DELAYS[skickade]
-        nasta = senast + vanta
+        nasta = forfaller(senast, skickade, dagar=dagar)
         post = {**rad, "nummer": skickade, "nasta": nasta.isoformat(), "avstangd": dagar == 0}
         (fack["forfallna"] if dagar and nasta <= now else fack["kommande"]).append(post)
     fack["forfallna"].sort(key=lambda r: r["nasta"])
     fack["kommande"].sort(key=lambda r: (r["avstangd"], r["nasta"]))
+    fack["inget_svar"].sort(key=lambda r: str(r["senast_skickat"] or ""), reverse=True)
     return fack
 
 
 def skickade_uppfoljningar(
-    skickat: list[dict[str, Any]], tradar: dict[str, dict[str, Any]], *, now: datetime
+    skickat: list[dict[str, Any]], tradar: dict[str, dict[str, Any]], *, now: datetime,
+    antal: int = ANTAL_UPPFOLJNINGAR,
 ) -> list[dict[str, Any]]:
     """Uppföljningar som gått ut, nyast först: varje skickat mejl i en tråd
     utom det första. Numret räknas ur trådens antal skickade, så att ett
@@ -157,7 +164,7 @@ def skickade_uppfoljningar(
                 "message_id": str(m["id"]), "thread_id": tid, "prospect_id": str(m.get("prospect_id") or ""),
                 "company_name": m.get("company_name"), "contact_email": m.get("prospect_email"),
                 "subject": m.get("subject"), "body": m.get("body") or "", "skickat_at": _iso(m.get("sent_at")),
-                "nummer": min(nummer, ANTAL_UPPFOLJNINGAR), "av": ANTAL_UPPFOLJNINGAR,
+                "nummer": nummer, "av": max(nummer, antal),
                 "svarat": bool((tradar.get(tid) or {}).get("last_inbound_at")),
             })
     return sorted(ut, key=lambda r: r["skickat_at"] or "", reverse=True)
@@ -179,6 +186,7 @@ async def uppfoljningar(request: Request, tenant: dict = Depends(require_tenant)
         storage.get_agent_settings(tenant_id, agent_type="leads"),
         storage.list_skickade(tenant_id, limit=500),
     )
+    max_uppf = automationsregler.normalisera(installningar.get("automation"))["max_uppfoljningar"]
     fack = fordela(tradar, lagen=lagen, utkastjobb=utkastjobb, automation=installningar.get("automation"), now=now)
     # Texten bara för de väntande: listan över alla trådar ska inte bära mejlkroppar.
     if fack["vantar"]:
@@ -187,7 +195,7 @@ async def uppfoljningar(request: Request, tenant: dict = Depends(require_tenant)
             t = texter.get(r["prospect_id"]) or {}
             r.update(subject=t.get("subject"), body=t.get("body") or "", message_id=_iso(t.get("message_id")))
     per_trad = {str(t["id"]): t for t in tradar}
-    fack["skickade"] = skickade_uppfoljningar(skickat, per_trad, now=now)[:50]
+    fack["skickade"] = skickade_uppfoljningar(skickat, per_trad, now=now, antal=max_uppf)[:50]
     return {
         **fack,
         "antal": {k: len(v) for k, v in fack.items()},
@@ -212,6 +220,8 @@ async def skapa(request: Request, payload: SkapaRequest, tenant: dict = Depends(
     await _kraev_leads_budget(storage, tenant_id)
     lagen = await storage.utkast_lagen(tenant_id)
     jobb = await storage.utkastjobb_lage(tenant_id)
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    max_uppf = automationsregler.normalisera(installningar.get("automation"))["max_uppfoljningar"]
     hoppade: dict[str, list[str]] = {}
     valda: list[dict] = []
     for pid in dict.fromkeys(payload.prospect_ids):
@@ -225,7 +235,7 @@ async def skapa(request: Request, payload: SkapaRequest, tenant: dict = Depends(
             skal = "inget_skickat"
         elif trad.get("last_inbound_at") or trad.get("prospect_status") in _AVSLUTADE or trad.get("arkiverad_at"):
             skal = "avslutad"
-        elif int(trad.get("outbound_sent_count") or 0) >= MAX_OUTBOUND:
+        elif int(trad.get("outbound_sent_count") or 0) > max_uppf:
             skal = "sekvensen_klar"
         elif (jobb.get(pid) or {}).get("status") in ("queued", "processing"):
             skal = "skrivs_redan"

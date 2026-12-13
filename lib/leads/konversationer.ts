@@ -129,6 +129,12 @@ export type Trad = {
     tid: string | null;
     handlingar: string[];
     ko_status: string | null;
+    /** Iris två till tre förslag på samma svar. Saknas på utkast skrivna före 2026-12-13. */
+    forslag?: { vinkel: string; text: string; valt: boolean }[];
+    /** Vad svaret handlade om (svarston.MEJLTYPER), och om en människa ska läsa noga. */
+    mejltyp?: string | null;
+    behover_manniska?: boolean;
+    anmarkningar?: string[];
   } | null;
   generering: { pagar: boolean; fel: string | null; startad_at: string | null };
   /** Datumet för att höra av sig igen har infallit (Återkom, eller återkontakten efter ett nej). */
@@ -186,7 +192,11 @@ export function handelseText(
     case "utkast_aterstallt":
       return text({ sv: "Ett kasserat utkast återställdes", en: "A discarded draft was restored" });
     case "utkast_redigerat":
-      return text({ sv: "Utkastet redigerades", en: "The draft was edited" });
+      return d.vinkel
+        ? text({ sv: "Ett annat av Iris förslag valdes", en: "Another of Iris's suggestions was chosen" })
+        : d.tid
+          ? text({ sv: "En tid lades till i utkastet", en: "A time was added to the draft" })
+          : text({ sv: "Utkastet redigerades", en: "The draft was edited" });
     case "generering_startad":
       return text({ sv: "Skriv om startades", en: "Rewrite started" });
     case "generering_fel":
@@ -233,12 +243,29 @@ export function handelseText(
             sv: "Svaret var redan besvarat från brevlådan: Iris skrev inget utkast",
             en: "The reply was already answered from the mailbox: Iris wrote no draft"
           })
-        : text({ sv: "Iris lämnade över till en människa", en: "Iris handed over to a person" });
+        : overlamnatText(d.eskalerat, text);
     case "extern":
       return text({ sv: "Ett mejl utanför Snajp lades in", en: "An email sent outside Snajp was added" });
     default:
       return h.typ;
   }
+}
+
+/** Varför Iris lämnade över, kort (svar.py: `eskalerat`). */
+const OVERLAMNAT: Record<string, Localized> = {
+  pris: { sv: "frågan gäller pris", en: "the question is about price" },
+  oklart: { sv: "svaret gick inte att tolka säkert", en: "the reply was unclear" },
+  forhandling: { sv: "de vill förhandla om priset", en: "they want to negotiate the price" },
+  juridik: { sv: "svaret rör avtal, juridik eller personuppgifter", en: "the reply concerns contracts, legal matters or personal data" },
+  klagomal: { sv: "de är missnöjda", en: "they are unhappy" },
+  utkast_stoppat: { sv: "inget utkast höll måttet", en: "no draft was good enough" }
+};
+
+function overlamnatText(koder: unknown, text: (v: Localized) => string): string {
+  const skal = Array.isArray(koder) ? koder.map((k) => OVERLAMNAT[String(k)]).find(Boolean) : undefined;
+  return skal
+    ? text({ sv: `Iris lämnade över till en människa: ${skal.sv}`, en: `Iris handed over to a person: ${skal.en}` })
+    : text({ sv: "Iris lämnade över till en människa", en: "Iris handed over to a person" });
 }
 
 const KLASS: Record<string, Localized> = {

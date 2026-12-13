@@ -7,6 +7,49 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
+
+**Beslutet:** svarsutkasten och uppföljningarna skrivs om från grunden. Ett svar är två till fem
+meningar löpande text med ett enda nästa steg, ställt som en fråga. Iris föreslår en dag men
+lämnar klockslaget öppet, om inte en kalender är kopplad eller en människa valt tiden. Varje svar
+får två till tre förslag att välja mellan. Tonen, tilltalet och avslutningen är kundens val.
+
+**Resonemanget (Sebbe):** utgångspunkten var ett skarpt utkast som svarade på ett intresserat
+bolag med en tidslista och "(svensk tid)". Svaren ska låta som en avslappnad, kunnig människa,
+till exempel: "Kul att höra! Jag tänker att vi bokar in ett möte under nästa vecka, hur ser det ut
+för dig på tisdag?" Iris ska kunna hantera svaren och driva konversationen själv, med hög och jämn
+kvalitet.
+
+**Regler som ändras, och som Anton bör se:**
+
+- **Pris** får ett utkast. Förut fick frågan bara ett mejl till säljaren. Mejlet går fortfarande.
+- **Förhandling, avtal, personuppgifter och klagomål** får aldrig ett utkast automatiskt. Ett hot
+  om anmälan når nu en människa; förut spärrades adressen utan att någon fick veta det.
+- **Nej tack och inte nu** får ett kort tack att godkänna.
+- **Uppföljningar:** två per bolag som standard i stället för fyra, räknat i vardagar i stället
+  för kalenderdagar, och de slutar med en lätt fråga. Kunden väljer 0 till 4. Det gäller också
+  trådar som redan är i gång: har de fått två får de inga fler. Efter den sista ligger bolaget i
+  facket Inget svar.
+- **Engelska svar** besvaras på engelska.
+
+**Agentens avvägningar, inte Sebbes ord:** förlagan bad om en ny modul i `lib/leads/`. Arbetet
+gjordes i stället i den befintliga svarskedjan i Python, eftersom två kedjor hade gett två
+uppsättningar spärrar. Förlagan bad om en bekräftelse till den som avregistrerar sig; adressen
+spärras direkt (INV-SVAR-001) och en spärrad adress får inga mejl, så det byggdes inte. Automatisk sändning av vanliga svar
+är inte påslagen: den grinden (G2) kräver Antons ja.
+
+**Kostnad (uppskattad, inte uppmätt):** svar på intresse och frågor går från fyra eller tre
+modellanrop till tre eller två, plus högst ett omtag när filtret fäller texten. Pris, nej och inte
+nu går från ett till två. Med dagens få svar är skillnaden under en krona i månaden, och under tio
+kronor vid 10 kunder. Uppföljningarna blir billigare: högst två per bolag i stället för fyra.
+Ingen ny tjänst, inget nytt bakgrundsjobb, ingen migration.
+
+**I koden:** `app/leads/svarston.py` (typerna och filtret), `svar.py`, `moten.py`,
+`follow_up_generator.py`, `agent-core/overlays/leads-reply.md` och `leads-followup.md`,
+`components/crm/app/iris/Utkastforslag.tsx`. Före och efter:
+[`svarsutkast-jamforelse.md`](svarsutkast-jamforelse.md). Modellens egen text är inte mätt:
+evalnycklarna är ogiltiga. Det första mejlet (INV-LEADS-UTKAST-002) är orört.
+
 ## 2026-12-13 — Varje ändring vägs mot vad den kostar i drift (Anton)
 
 **Beslutet:** varje ändring prövas mot sin driftkostnad före commit: hur ofta den körs och på hur

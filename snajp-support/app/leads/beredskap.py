@@ -112,6 +112,7 @@ UTAN_KRAV: dict[tuple[str, str | None], str] = {
     ("provperiod_tre_manader", None): "Texten nämner en provperiod som inte gäller: rättas i utkastet.",
     ("motesautomatik", None): "Iris egen möteslogistik lämnas över till en människa.",
     ("mote_bekraftelse", None): "Mötestiden håller inte längre: ett beslut om mötet.",
+    ("inaktuell_dag", None): "Dagen i utkastet har passerat: texten ändras, inget krav saknas.",
     ("takt", None): "Minsta tid mellan två utskick: mejlet går i tur och ordning.",
     ("leverans", None): "Mejltjänsten tog inte emot mejlet: mottagarens adress eller leverantören, inte kundens uppgifter.",
     ("avsandare_okand", None): "Avsändaren gick inte att läsa just nu: ett tillfälligt fel hos Snajp, mejlet prövas igen.",

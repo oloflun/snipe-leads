@@ -229,7 +229,7 @@ async def test_outlooks_inbjudan_blir_prospektets_tid_och_vart_ja_bekraftar_mote
     assert "mote_forslag" in _handelser(storage, thread_id)
 
     utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
-    assert "torsdag 10 december kl. 10.00–10.45 (svensk tid)" in utkast["body"]
+    assert "torsdag 10 december kl. 10.00." in utkast["body"]
     assert "tackat ja till er kalenderinbjudan" in utkast["body"]
     assert utkast["mote_data"]["svar_pa_inbjudan"] is True
     assert "inbjudan" not in utkast["mote_data"], "Ingen ny inbjudan från värdens kalender ovanpå prospektets."
@@ -266,7 +266,7 @@ async def test_gmails_inbjudan_over_sommartidsbytet_och_samma_inbjudan_igen_ger_
     assert len(tider) == 1, "Samma inbjudan två gånger är en tid."
     assert moten._som_tid(tider[0]["start_at"]) == datetime(2027, 3, 29, 10, 0, tzinfo=STHLM)
     utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
-    assert "måndag 29 mars kl. 10.00–10.30 (svensk tid)" in utkast["body"]
+    assert "måndag 29 mars kl. 10.00." in utkast["body"]
 
 
 @pytest.mark.anyio

@@ -100,6 +100,31 @@ Agenten tar emot riktiga kundservicemail, sorterar dem i fack och genererar svar
 Utgående sändning är i detta steg **simulerad och loggad** (samma avgränsning som
 referensrepot) — riktig SMTP/Gmail/Graph-sändning är nästa iteration.
 
+## Svarsutkast och uppföljningar (Iris)
+
+När ett bolag svarar på ett mejl från Iris klassas svaret, och Iris skriver två till tre förslag.
+Ett tyst bolag får uppföljningar. Alla utkast väntar på godkännande; undantaget är de
+mötesbekräftelser kunden själv slagit på (`iris_bokar_sjalv`, kräver kopplad kalender).
+
+| Del | Fil | Gör |
+|---|---|---|
+| Svarskedjan | `app/leads/svar.py` | tar emot svaret, klassar det, skriver förslagen, lämnar över till en människa |
+| Tonen och filtret | `app/leads/svarston.py` | mejltyperna, uppdraget per typ, förbjudna fraser, längd, en fråga, rätt veckodag |
+| Skrivreglerna | `agent-core/overlays/leads-reply.md`, `leads-followup.md` | tonen i ord med bra och dåliga exempel |
+| Uppföljningarna | `app/leads/follow_up_generator.py` | vilka trådar som förfallit, vad nästa mejl ska tillföra, när det är slut |
+| Mötestiderna | `app/leads/moten.py` | föreslår en dag; klockslag bara ur en kopplad kalender eller när en människa valt tid |
+| Vyn | `components/crm/app/iris/Utkastforslag.tsx` | byta förslag, varning vid pris, Lägg till en tid |
+
+| Inställning (`agent_configs.settings`, Iris) | Standard | Gör |
+|---|---|---|
+| `svarston.ton` / `.tilltal` / `.avslutning` | avslappnad, spegla, "Hälsningar," | hur svaren och uppföljningarna låter |
+| `automation.max_uppfoljningar` | 2 | antal uppföljningar per bolag, 0 till 4 |
+| `automation.per_typ` | 4 | vardagar före den första uppföljningen, per slags lead |
+
+Iris skriver aldrig svar på förhandling, avtal, personuppgifter eller klagomål: en människa får ett
+mejl. Pris får ett utkast och ett mejl. Den som ber att slippa mejl spärras direkt. Före och efter
+står i [`docs/svarsutkast-jamforelse.md`](../docs/svarsutkast-jamforelse.md).
+
 ## API (X-API-Key krävs, se `.env`)
 
 | Metod | Endpoint | Beskrivning |

@@ -227,3 +227,72 @@ async def test_mote_bokat_for_hand_med_och_utan_tid_och_talet_med_delsiffran():
             lead = (await klient.get(f"/api/leads/prospects/{pid}", headers=DEMO)).json()
             assert lead["prospect"]["mote"]["lage"] == "bekraftad"
             assert "deltagare_epost" not in lead["prospect"]["mote"]
+
+
+async def test_en_vald_tid_ersatter_fragan_och_inget_skickas():
+    """Genvägen Lägg till en tid: tiden blir utkastets enda fråga, i
+    arbetsytans zon, och en passerad tid tas inte emot."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        pid, tid, mid = await _buddy(storage)
+        await storage.update_outreach_message_text(
+            T, mid, subject="Re: Hej", body="Hej Tomas,\n\nKul att höra! Hur ser det ut för dig på tisdag?"
+        )
+        async with _klient() as klient:
+            vag = f"/api/leads/konversationer/{tid}"
+            passerad = await klient.post(f"{vag}/utkast/tid", headers=DEMO, json={"start": "2020-01-07T10:00"})
+            assert passerad.status_code == 422
+            for start, klocka in (("2035-01-09T10:00", "10.00"), ("2035-01-10T14:30", "14.30")):
+                svar = await klient.post(f"{vag}/utkast/tid", headers=DEMO, json={"start": start})
+                assert svar.status_code == 200, svar.text
+                text = svar.json()["brodtext"]
+                assert text.startswith("Hej Tomas,\n\nKul att höra! Passar ") and klocka in text
+                assert text.count("?") == 1 and "svensk tid" not in text and "på tisdag?" not in text
+            efter = (await klient.get(vag, headers=DEMO)).json()
+            assert efter["utkast"]["brodtext"] == text
+            assert any(h["typ"] == "utkast_redigerat" and h["detalj"].get("tid") for h in efter["handelser"])
+            assert not (await storage.get_pending_outreach_message(T, tid)).get("sent_at")
+            okand = await klient.post(
+                "/api/leads/konversationer/00000000-0000-4000-8000-00000000dead/utkast/tid",
+                headers=DEMO, json={"start": "2035-01-09T10:00"},
+            )
+            assert okand.status_code == 404
+
+
+async def test_valj_byter_text_och_motesdata_och_bara_i_egen_trad():
+    """Iris andra förslag väljs i vyn: texten och mötesdatan byts, inget
+    skickas, och loggen bär inte förslagen en gång till."""
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        pid, tid, mid = await _buddy(storage)
+        oppet = "Hej Tomas,\n\nVad roligt! Vad passar dig bäst nästa vecka?"
+        dag = "Hej Tomas,\n\nKul att höra! Hur ser det ut för dig på tisdag?"
+        await storage.logga_handelse(
+            T, prospect_id=pid, thread_id=tid, typ="utkast", kalla="kod",
+            detalj={"message_id": mid, "mejltyp": "pris", "behover_manniska": True, "skal": "Frågar om pris",
+                    "anmarkningar": [], "forslag": [
+                        {"vinkel": "oppen", "text": oppet, "mote_data": None},
+                        {"vinkel": "dag", "text": dag, "mote_data": {"dagar": ["2026-12-15"], "skrivet": "2026-12-11"}},
+                    ]},
+        )
+        async with _klient() as klient:
+            vag = f"/api/leads/konversationer/{tid}"
+            fore = (await klient.get(vag, headers=DEMO)).json()
+            assert [f["vinkel"] for f in fore["utkast"]["forslag"]] == ["oppen", "dag"]
+            assert fore["utkast"]["behover_manniska"] is True and fore["utkast"]["skal"] == "Frågar om pris"
+            assert all("forslag" not in h["detalj"] for h in fore["handelser"])
+
+            assert (await klient.post(f"{vag}/utkast/valj", headers=DEMO, json={"vinkel": "finns_inte"})).status_code == 404
+            valt = await klient.post(f"{vag}/utkast/valj", headers=DEMO, json={"vinkel": "dag"})
+            assert valt.status_code == 200, valt.text
+            efter = (await klient.get(vag, headers=DEMO)).json()
+            assert efter["utkast"]["brodtext"].startswith(dag)
+            assert [f["valt"] for f in efter["utkast"]["forslag"]] == [False, True]
+            utkast = await storage.get_pending_outreach_message(T, tid)
+            assert utkast["mote_data"]["dagar"] == ["2026-12-15"] and not utkast.get("sent_at")
+
+            okand = await klient.post(
+                "/api/leads/konversationer/00000000-0000-4000-8000-00000000dead/utkast/valj",
+                headers=DEMO, json={"vinkel": "dag"},
+            )
+            assert okand.status_code == 404

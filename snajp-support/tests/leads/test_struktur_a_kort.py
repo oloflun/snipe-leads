@@ -252,9 +252,7 @@ def test_en_kravande_ingang_falls_i_a_men_inte_i_uppfoljningen():
     # B har sin egen kod, och ett konstaterande passerar.
     assert "kravande_ingang" not in {a.kod for a in stil.kontrollera(lisa, struktur="b").anmarkningar}
     assert "kravande_ingang" not in _koder(A_IRIS)
-    from app.leads.follow_up_generator import _EJ_I_UPPFOLJNING
-
-    assert "kravande_ingang" in _EJ_I_UPPFOLJNING
+    assert "kravande_ingang" in stil.EJ_I_UPPFOLJNING
 
 
 @pytest.mark.parametrize(

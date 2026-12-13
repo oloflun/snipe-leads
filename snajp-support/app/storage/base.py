@@ -1053,6 +1053,11 @@ class Storage(Protocol):
         (app/leads/svarsadress.py), aldrig här."""
         ...
 
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        """Trådens språk ('sv' eller 'en_confirmed'). Övergången avgörs av
+        `language_gate.confirm_language_state`, aldrig här (INV-LANG-001)."""
+        ...
+
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         """Körningens översikt (Anton 2026-12-04): för de här leadsen, hur många
         som fått ett första mejl (`kontaktade`), hur många uppföljningar som

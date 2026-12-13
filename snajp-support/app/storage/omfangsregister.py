@@ -143,6 +143,7 @@ OSKOPADE_SKRIVNINGAR: dict[str, str] = {
     "byt_trad_upplagg": "Upplägget byts på kundens trådar när produktens upplägg ändras (företagshandling).",
     "record_inbound_reply": "Svarshanteringen sparar ett inkommet svar; ingen begäran.",
     "satt_svarsadress": "Svarshanteringen sparar trådens svarsadress; ingen begäran.",
+    "satt_tradsprak": "Svarshanteringen sparar trådens språk; ingen begäran.",
     "markera_autosvar": "Svarshanteringen märker ett autosvar; ingen begäran.",
     "nolla_trad_steg": "Svarshanteringen nollställer trådens steg vid ett nytt svar; ingen begäran.",
     "uppdatera_mote": "Mötesmotorn uppdaterar ett möte den hämtat med get_mote (filtrerad).",

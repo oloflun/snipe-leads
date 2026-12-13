@@ -10,6 +10,7 @@ efter en ändring av promptar, modell eller kedja.
 | Iris | `iris_utkast.json` + `iris_rubrik.json` | utkastvägen (`POST /api/leads/outreach/draft`) | levererat, inga påhitt, skrivregler (signalen är en upplysning) |
 | Kvittohanteraren | `kvitto.json` | uppladdningen (`POST /api/kvitton/underlag`) | status, belopp, fält |
 | Svarsklassningen och mötestiden | `svarsklass.json` | svarshanteringen (`POST /api/leads/svar`) hos en Iris-evalkund | klass, tid (den tid koden godtar), inget falskt bekräftat, om- och avbokning; rapporten bär grinden till del G |
+| Svarsutkasten | `svarsutkast.json` | svarshanteringen (`POST /api/leads/svar`) hos en Iris-evalkund | klass, utkast eller inte, tonen (filtret i `app/leads/svarston.py`) |
 
 Supportens fall bygger på Livrustnings kunskapsbas (`kb/livrustning.json`, en
 ögonblicksbild 2026-11-10): det sviten kräver av ett svar står i en artikel
