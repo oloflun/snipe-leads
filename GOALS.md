@@ -1,7 +1,7 @@
 ---
 type: goals
 project_slug: snipe-leads
-updated: 2026-10-17
+updated: 2026-12-14
 updated_by: claude
 ---
 
@@ -115,6 +115,19 @@ tydligt inte nått i dag, och de två sakerna som saknas är konkreta:
   bolagsuppgifter (de i `lib/bolag.ts` är platshållare med flit) och bestäm hur
   länge kunddata ska sparas — gallringsskriptet finns men har ingen period satt,
   och ingen period betyder ingen gallring.
+
+**FÖRSLAG, väntar på Antons ja (2026-12-13).** De två delmålen nedan är agentens
+förslag ur planen för den autonoma supportagenten, inte beslutade. Orden är
+Antons att godkänna eller ändra (Öppna frågor, punkt 12).
+
+- [ ] 16. *(Förslag.)* **Supportagenten löser ett kundärende utan människa.**
+  Mätt som andelen ärenden som löses i kundens vy utan att någon på Snajp rört
+  dem, och tiden från anmälan till löst. Byggs bakom brytare som är av
+  (`docs/BESLUT.md` 2026-12-13).
+- [ ] 17. *(Förslag.)* **Hjälpagenten svarar en inloggad kund rätt om kundens
+  eget läge.** Mätt som andelen ärenden i hjälpagentens facit som får rätt svar
+  eller rätt kontrollfråga. Det är luckan i målbilden som pekades ut 2026-12-12:
+  hjälpagenten har inget eget delmål.
 
 ## Planerade funktioner
 
@@ -265,8 +278,15 @@ rebase. Ändringar behöver samordnas, inte bara pushas.
    kundens uppdrag och med kundens egna konton, men borde det stå i
    PUB-avtalet och i `docs/JURIDIK_ATGARDER.md` innan första kunden aktiverar
    en kanal?
+12. **Delmål 16 och 17, supportagenten och hjälpagenten.** Två delmål är
+   föreslagna under Delmål i ordning: att supportagenten löser ett kundärende
+   utan människa, och att hjälpagenten svarar en inloggad kund rätt om kundens
+   eget läge, med var sitt mått. Säger du ja till orden, eller vill du ha dem
+   annorlunda?
 
 ## Ändringslogg
+
+- 2026-12-14 — claude — besluten 2026-12-13 om den autonoma supportagenten skrivna i `docs/BESLUT.md` och `CLAUDE.md` (Hjälprutan regel 8–10). Föreslaget, ej beslutat: delmål 16 (supportagenten löser ett kundärende utan människa) och 17 (hjälpagenten svarar rätt om kundens eget läge).
 
 - 2026-12-12 — claude — i main (PR 146): kopplad inkorg med inloggning hos Google och Microsoft, Snajps egna utskick från Snajps adress, signaturbyte i osända utkast, kundens egen fot och fotkortet. Lucka i målbilden: hjälpagenten (supportagenten i Hjälprutan) har inget eget delmål, och den är nästa agents uppgift. Föreslaget, ej beslutat: slå på och bygg ut lägesbilden, skriv artiklarna ikapp, ett facit ur veckans kundärenden (`HANDOFF-2026-12-12-SUPPORTAGENTEN.md`).
 - 2026-12-04 — claude — byggt i `development` (PR 135), inte i main: mötet som post, Kalender, bolaget som helsida, notiser till kundens användare, kontomejl till Att hantera, mejlsvar på kundens språk, hjälpagentens lägesbild och funktionsgraf. Byggt men avstängt: kalenderkopplingen mot Microsoft och Google, Iris bokar själv, den kodande agenten. Besluten i `docs/crm/plan-2026-12-04/PLAN-STORA-DELAR.md` avsnitt 5 är inte fattade av Anton.

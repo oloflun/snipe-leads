@@ -7,6 +7,96 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-13 — Den autonoma supportagenten: körsättet, vad som får lämna EU och ingångarna (Anton)
+
+**Beslutet:** den kodande agenten och granskaren blir Claude-agenter mot Anthropics API (Agent
+SDK), i engångsmaskiner utan riktig data och utan nycklar till Snajp. Till Anthropic går bara
+maskat material: felunderlaget efter maskningen, ärendets svarspaket med påhittade värden och
+formbeskrivningar. Kundens bilder och omaskad text lämnar aldrig EU; riktig kunddata behandlas
+bara hos Snajp och i Vertex i en EU-region (INV-DATA-006). Mejl till Snajps adresser och chatten
+på startsidan blir ingångar som skapar ärendet utan kundens klick. Allt byggs bakom brytare som är
+av i varje miljö, och `KA_PA` är av tills Anton slår på den.
+
+**Antons ord 2026-12-13:**
+
+- "Utgå från Anthropics API, eftersom vi har krediter där och allt kommer maskerat."
+- "Allt till kontakt@snajp.se, team@snajp.se, sebastian, anton, samt en kommande support@snajp.se"
+- "Skriv klart planen i faser, där du bygger så långt som möjligt utan mina steg eller annan input."
+
+**Vad orden avgör:**
+
+- **Körsättet.** Det första citatet väljer Anthropics API för kodaren och granskaren, i stället för
+  molnrutinerna i Claude Code som del L byggdes mot (`ClaudeRutiner` i
+  `snajp-support/app/ka/motparter.py`). Skälet är hans: krediterna finns där, och materialet är
+  maskat.
+- **Maskat material till Anthropic.** Samma citat sätter villkoret: allt som når Anthropic är
+  maskat. Anthropic tas därför inte in som underbiträde för kunddata. Leverantörsposten får rollen
+  "kodande agent, maskat felunderlag", och åtgärden "aldrig kunddata" står kvar
+  (`docs/compliance/leverantorer.json`, `docs/registerforteckning.md` A3). Det avgör den öppna
+  frågan i del L0, om Anthropic skulle bli underbiträde eller bara få det tvättade underlaget.
+- **Mejladresserna.** Det andra citatet anger mejlingången: kontakt@, team@, sebastian@ och anton@
+  på snajp.se, och support@ när den finns. Alla är alias till samma gemensamma brevlåda. Ett mejl
+  dit från en styrkt avsändare som är registrerad användare hos en kund blir ett hjälpsamtal och,
+  när något är fel, ett ärende utan klick (`CLAUDE.md`, Hjälprutan regel 10). Brytaren är
+  `MEJLINGANG_PA`, av.
+- **Arbetsordningen.** Det tredje citatet: planen skrivs i faser, och agenten bygger så långt det går
+  utan hans steg. Det som kräver honom (API-nyckeln med utgiftstak, GitHub-appen för publiceringen,
+  tjänsten för granskarens besök och ett ja till varje påslagning) samlas som egna steg.
+
+Sedan tidigare gäller hans ord 2026-12-04 (`CLAUDE.md`, Hjälprutan regel 4–7): flödet går utan
+människa, på egen gren, med en granskare som sett ändringen med egna ögon, synligt bara för kunden
+som anmälde, och med automatisk merge.
+
+**Förval som gäller eftersom Anton inte sagt emot dem** (planen 2026-12-13):
+
+| Fråga | Förval |
+|---|---|
+| Backendrättningar | Allt fram till ändringsbegäran är automatiskt. Anton eller Sebbe slår ihop, tills tio gått igenom orörda |
+| Granskaren i kundens konto | Ja, skrivskyddat och bundet till ärendet. En rad per ärende i åtkomstloggen |
+| Vad som lämnar EU | Maskad text och ärendets svarspaket med påhittade värden. Aldrig kundens bilder |
+| Vilka kunder får kodspåret | Riktiga kunder och provkunder. Testkunder och demokonton får svarsspåret |
+| Första riktiga körningarna | Appens egna kraschrapporter, som inte bär någon kundtext |
+| Superpowers | Tre låsta skills. Resten används aldrig |
+| Supportskillen | Hela arbetssättet i de två agenternas instruktion från start, ur en källa. Säkerhetssvaren och ärendelistans säkerhetsdel stannar utanför maskinen |
+| Lärslingan | Facit släpper en ändrad regel. Regler om svar till kund kräver Antons ja |
+
+**Byggstarten 2026-12-14 (Anton):** "Bygg ut planen med ultracode så långt det går fram till det
+som absolut kräver mig." Bygget går på en egen gren från `development`. Ingen push, och ingenting
+slås på utan hans ja.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. Körplatsen är GitHub Actions i ett eget privat repo: en ny maskin per körning som rivs efteråt,
+   med inbyggd tidsgräns. Det vänder novemberplanens nej till Actions; skälet att arbetsflödena
+   stod stilla gäller inte längre. Reserven är en egen tjänst hos Railway.
+2. Agentens arbete lämnar maskinen som en ändringsfil med kontrollsumma, aldrig som en push. Vanlig
+   kod prövar filen, granskaren ser den, och först därefter publicerar ett betrott steg den som en
+   gren.
+3. Agenten utgår från `main`, det kunden kör.
+4. Modellen är `claude-opus-5-5` för både kodare och granskare.
+5. Tak: 150 kronor per körning, 1 500 kronor per månad, och en säkring som pausar flödet efter tre
+   misslyckade körningar i rad. Alla tre är inställningar (`DEPLOY.md`, Den kodande agenten).
+6. En återställning ("det blev sämre") görs av vanlig kod som vänder ändringsfilen, utan agent.
+7. Mejl och chatt har inget klick: där skapar agenten ärendet själv när den bedömer att något är fel.
+8. Granskningen sker i två maskiner: den första bygger och tar bilderna utan nyckel, den andra läser
+   ändringen, bilderna och provens utfall och skriver utslaget utan att köra något ur ändringen.
+9. Agenten körs som en användare utan administratörsrätt, och API-nyckeln finns bara i agentens
+   eget steg.
+10. Ett försök till ges bara när maskinen dog utan resultat. En kod från agenten går direkt till en
+    människa.
+
+De två delmålen i `GOALS.md` (kedjan och hjälpagenten) är förslag tills Anton sagt ja till orden.
+
+**Kostnad:** den här posten ändrar ingen kod och kostar ingenting i drift. Flödet får tak när det
+byggs: 150 kronor per körning och 1 500 kronor i månaden mot Anthropics API. Minuterna i GitHub
+Actions och granskarens tjänst hos Railway (fas 2) mäts när de byggs, med
+`scripts/railway_kostnad.py` för Railway.
+
+**I koden:** inget i den här commiten. Dokumenten: `CLAUDE.md` (Hjälprutan regel 8–10), `DEPLOY.md`
+(Den kodande agenten: de nya inställningarna), `GOALS.md` (två föreslagna delmål),
+`docs/compliance/leverantorer.json` och `docs/registerforteckning.md`. Planen ligger lokalt
+utanför repot, eftersom den beskriver skydden i detalj.
+
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
 
 **Beslutet:** svarsutkasten och uppföljningarna skrivs om från grunden. Ett svar är två till fem

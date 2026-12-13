@@ -725,6 +725,33 @@ Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig 
 | `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
 | `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
 
+**Tillägg 2026-12-13 (Antons beslut om körsättet, `docs/BESLUT.md`):** kodaren och granskaren
+körs mot Anthropics API i GitHub Actions i ett eget privat körar-repo, inte som molnrutiner.
+Inställningarna nedan byggs i fas 1 av planen och är **inte satta i någon miljö**. Förvalen gör
+att ingenting startas.
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `KA_KORAR_REPO` | tom | Körar-repot, `ägare/namn`, med arbetsflödena `koda.yml`, `granska.yml`, `publicera.yml` och `slaihop.yml` |
+| `KA_KORAR_NYCKEL` | tom | Dirigentens nyckel (hemlig): starta och läsa arbetsflöden i körar-repot, läsa det publika repot (grenens topp, ändringsbegäran, kontrollerna). Ingen skrivrätt i det publika repot |
+| `KA_POLL_SEKUNDER` | `0` | Hur ofta dirigenten går en runda. Jobbet startas bara när `KA_PA` är sann, värdet är över noll och riktiga motparter finns |
+| `KA_TAK_ORE_KORNING` | `15000` | Tak per körning i öre (150 kronor) |
+| `KA_TAK_ORE_MANAD` | `150000` | Månadens tak i öre (1 500 kronor). Över taket tar dirigenten inga nya ärenden och aviserar en gång |
+| `KA_SAKRING_FEL_I_RAD` | `3` | Säkringen: så många varv i rad som slutat i `kodningen_foll` eller `tidsgransen` gör att dirigenten inte tar nya ärenden och aviserar en gång |
+
+En körning som dog utan resultat räknas med körningens hela tak, så att månadstaket och säkringen
+aldrig räknar för lågt. Pausen ("Pausa agenten" i adminens Felrapporter) är ingen variabel: den
+sparas i databasen och läses varje runda, så att den går att slå på utan driftsättning.
+
+API-nyckeln till Anthropic och nyckeln som publicerar i det publika repot ligger **aldrig hos
+Railway**. De ligger i körar-repots miljöer hos GitHub, bundna till dess huvudgren: API-nyckeln
+bara i agentens steg, publiceringsnyckeln bara i `publicera.yml` och `slaihop.yml`. Dirigenten
+publicerar och slår ihop genom att starta de arbetsflödena.
+
+`KA_CLAUDE_KODARE_URL`, `KA_CLAUDE_KODARE_NYCKEL`, `KA_CLAUDE_GRANSKARE_URL`,
+`KA_CLAUDE_GRANSKARE_NYCKEL` och `KA_CLAUDE_BETA` tas bort när köraren mot GitHub Actions ersätter
+molnrutinerna (`ClaudeRutiner`). Till dess står de kvar i koden, osatta.
+
 Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
 vid bygget, så en ändring kräver en ny deploy:
 
