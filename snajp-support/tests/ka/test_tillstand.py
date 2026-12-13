@@ -26,7 +26,9 @@ def varv(lage: str, **kw):
         ("kodar", "kodning_fel", "eskalerad", "kodningen_foll"),
         ("grind", "grind_godkand", "granskas", None),
         ("grind", "grind_falld", "eskalerad", "grinden_fallde"),
-        ("granskas", "granskare_ja", "forhandsvisning", None),
+        ("granskas", "granskare_ja", "publiceras", None),
+        ("publiceras", "publicerad", "forhandsvisning", None),
+        ("publiceras", "publicering_fel", "eskalerad", "publiceringen_foll"),
         ("forhandsvisning", "forhandsvisning_klar", "merge", None),
         ("forhandsvisning", "forhandsvisning_fel", "eskalerad", "forhandsvisningen_foll"),
         ("merge", "ihopslagen", "hos_kunden", None),
@@ -80,7 +82,7 @@ def test_varje_kod_i_kontraktet_har_ett_skal():
 def test_samre_ger_ett_aterstallningsvarv_som_slutar_hos_en_manniska():
     o = t.overgang(varv("hos_kunden", varv=2), "kund_samre")
     assert o.lage == "aterstalls" and o.nytt_varv == (3, "aterstallning")
-    assert t.startlage("aterstallning") == "kodar" and t.startlage("rattning") == "underlag"
+    assert t.startlage("aterstallning") == "publiceras" and t.startlage("rattning") == "underlag"
     slut = t.overgang(varv("merge", slag="aterstallning"), "ihopslagen")
     assert slut.lage == "aterstalld" and slut.eskalera == "aterstalld"
 
@@ -103,6 +105,10 @@ def test_en_handelse_som_inte_hor_till_laget_avvisas():
     with pytest.raises(t.OgiltigOvergang):
         t.overgang(varv("grind"), "ihopslagen")  # ingen merge förbi granskaren
     with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("grind"), "publicerad")  # ingen publicering förbi granskaren
+    with pytest.raises(t.OgiltigOvergang):
+        t.overgang(varv("kodar"), "publicerad")
+    with pytest.raises(t.OgiltigOvergang):
         t.overgang(varv("kodar"), "forhandsvisning_klar")
     with pytest.raises(t.OgiltigOvergang):
         t.overgang(varv("okant"), "stoppa")
@@ -120,6 +126,9 @@ def test_vagen_till_merge_gar_alltid_genom_grinden_och_granskaren():
                 continue
             if o.lage in ("merge", "hos_kunden"):
                 assert lage in ("forhandsvisning", "merge"), (lage, handelse)
+            # Publiceringen nås bara med granskarens ja (planen 2026-12-13, uppgift 1.4).
+            if o.lage == "publiceras":
+                assert (lage, handelse) == ("granskas", "granskare_ja"), (lage, handelse)
 
 
 def test_sju_dagar_utan_svar():

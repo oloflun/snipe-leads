@@ -56,7 +56,7 @@ class Natet:
 
 
 def _github(natet: Natet) -> GitHubHttp:
-    return GitHubHttp(repo="exempel/snajp", nyckel="test-nyckel", transport=natet.transport)
+    return GitHubHttp(repo="exempel/snajp", nyckel="test-nyckel", korar_repo="exempel/korare", transport=natet.transport)
 
 
 # -- Claude: rutinerna startas med ett anrop och bara ärendets tekniska underlag ----------------
@@ -124,6 +124,35 @@ def test_vyerna_ur_filerna_och_en_okand_fil_kan_aldrig_tackas():
     assert vyer_for_filer(["components/crm/app/Ny.tsx"]) == ("okand",)
 
 
+def test_granskarens_skal_for_arbetssattets_regler():
+    """Planen 2026-12-13, uppgift 1.8: granskaren underkänner på arbetssättets regler med
+    `text_ovanpa_felvag` och `fel_lage`, och bara med de fasta koderna."""
+    for kod in ("text_ovanpa_felvag", "fel_lage"):
+        assert kod in motparter.GRANSKARENS_SKAL
+        nej = {"beslut": "nej", "andring_sha256": "c" * 64, "bilder": [], "vyer": [], "skal": [kod]}
+        assert motparter.las_utslag(nej).skal == (kod,)
+
+
+def test_filerna_i_en_andringsfil_och_deras_vyer():
+    """Dirigenten räknar vyerna själv ur ändringsfilens filer; en flytt räknar båda sökvägarna."""
+    diff = (
+        "diff --git a/components/crm/app/KalenderVy.tsx b/components/crm/app/KalenderVy.tsx\n"
+        "--- a/components/crm/app/KalenderVy.tsx\n+++ b/components/crm/app/KalenderVy.tsx\n@@ -1 +1 @@\n-a\n+b\n"
+        "diff --git a/components/crm/app/BolagVy.tsx b/components/crm/app/Ny.tsx\nrename from components/crm/app/BolagVy.tsx\n"
+        "rename to components/crm/app/Ny.tsx\n"
+    )
+    filer = motparter.filer_i_diff(diff)
+    assert filer == ["components/crm/app/KalenderVy.tsx", "components/crm/app/Ny.tsx", "components/crm/app/BolagVy.tsx"]
+    assert vyer_for_filer(filer) == ("kalender", "okand", "bolag")
+    assert motparter.filer_i_diff("") == []
+
+
+def test_kontrollsumman_ar_sha256_over_filens_byte():
+    import hashlib
+
+    assert motparter.kontrollsumma("å\n") == hashlib.sha256("å\n".encode("utf-8")).hexdigest()
+
+
 # -- GitHub ----------------------------------------------------------------------------------
 
 
@@ -145,26 +174,55 @@ async def test_andringens_lage_kontrollerna_och_vyerna():
     assert all(a.headers["authorization"] == "Bearer test-nyckel" for a in natet.anrop)
 
 
-async def test_automatisk_merge_bara_for_den_granskade_versionen_mot_development():
+def _startat(satt: list[dict]):
+    """Svarar som "Create a workflow dispatch event" enligt dokumentationen (läst 2026-12-14)."""
+
+    def svar(request: httpx.Request) -> httpx.Response:
+        satt.append({"vag": request.url.path, **json.loads(request.content)})
+        return httpx.Response(200, json={"workflow_run_id": 1, "run_url": "https://api.github.com/x",
+                                         "html_url": "https://github.com/x"})
+
+    return svar
+
+
+async def test_publiceringen_startar_arbetsflodet_i_korar_repot_och_ror_aldrig_det_publika_repot():
+    """Planen 2026-12-13, uppgift 1.4: nyckeln med skrivrätt i det publika repot ligger aldrig
+    hos Railway. Dirigenten startar bara `publicera.yml` i körar-repot."""
     satt: list[dict] = []
+    natet = Natet({("POST", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches"):
+                   _startat(satt)})
+    await _github(natet).publicera(
+        arendenummer="F-0046", varv=2, bas=SHA, kodkorning="k" * 32, andring_sha256="c" * 64,
+        rubrik="F-0046: villkoret", text="Teknisk sammanfattning.", commitrad="fix(crm): villkoret", omvand=True)
+    assert satt == [{"vag": "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches", "ref": "main",
+                     "inputs": {"arendenummer": "F-0046", "varv": "2", "bas": SHA, "kodkorning": "k" * 32,
+                                "andring_sha256": "c" * 64, "rubrik": "F-0046: villkoret",
+                                "text": "Teknisk sammanfattning.", "commitrad": "fix(crm): villkoret",
+                                "omvand": "true"}}]
+    assert len(satt[0]["inputs"]) <= 25, "dokumentationens tak för indata"
+    assert all(a.method == "POST" and "/repos/exempel/snajp" not in a.url.path for a in natet.anrop)
+    with pytest.raises(ValueError):
+        await GitHubHttp(repo="exempel/snajp", nyckel="n", transport=natet.transport).publicera(
+            arendenummer="F-0046", varv=1, bas=SHA, kodkorning="k", andring_sha256="c" * 64, rubrik="r", text="t",
+            commitrad="c")
 
-    def graphql(request: httpx.Request) -> httpx.Response:
-        satt.append(json.loads(request.content))
-        return httpx.Response(200, json={"data": {"enablePullRequestAutoMerge": {"pullRequest": {"number": 12}}}})
 
+async def test_ihopslagningen_bara_for_den_publicerade_versionen_mot_development():
+    satt: list[dict] = []
     natet = Natet({
         ("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=_pr()),
-        ("POST", "api.github.com", "/graphql"): graphql,
+        ("POST", "api.github.com", "/repos/exempel/korare/actions/workflows/slaihop.yml/dispatches"): _startat(satt),
     })
     gh = _github(natet)
-    assert await gh.automatisk_merge(12, version=ANNAN_SHA) is False, "en ny commit gör granskningen ogiltig"
+    assert await gh.sla_ihop(12, version=ANNAN_SHA) is False, "en ny commit gör granskningen ogiltig"
     assert satt == []
-    assert await gh.automatisk_merge(12, version=SHA) is True
-    assert satt[0]["variables"] == {"id": "PR_n12", "oid": SHA}
-    assert "expectedHeadOid" in satt[0]["query"]
+    assert await gh.sla_ihop(12, version=SHA) is True
+    assert satt == [{"vag": "/repos/exempel/korare/actions/workflows/slaihop.yml/dispatches", "ref": "main",
+                     "inputs": {"nummer": "12", "version": SHA}}]
 
-    mot_main = Natet({("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=_pr(base={"ref": "main"}))})
-    assert await _github(mot_main).automatisk_merge(12, version=SHA) is False, "aldrig mot main"
+    for pr in (_pr(base={"ref": "main"}), _pr(state="closed")):
+        annan = Natet({("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=pr)})
+        assert await _github(annan).sla_ihop(12, version=SHA) is False, "aldrig mot main, aldrig en stängd"
 
 
 async def test_kodningen_ar_klar_nar_grenen_har_en_oppen_andring():
@@ -280,11 +338,13 @@ def test_inga_motparter_utan_brytaren_eller_med_en_installning_som_saknas():
         ka_pa=True, ka_claude_kodare_url="https://x", ka_claude_kodare_nyckel="k", ka_claude_granskare_url="https://y",
         ka_claude_granskare_nyckel="g", ka_claude_beta="", ka_github_repo="exempel/snajp", ka_github_nyckel="n",
         ka_granskare_github_login="snajp-granskare", ka_railway_projekt="p", ka_railway_nyckel="r",
-        ka_appens_ursprung="https://app.snajp.example",
+        ka_appens_ursprung="https://app.snajp.example", ka_korar_repo="exempel/korare",
     )
-    assert riktiga_motparter(SimpleNamespace(**alla)) is not None
+    byggda = riktiga_motparter(SimpleNamespace(**alla))
+    assert byggda is not None and byggda.github.korar_repo == "exempel/korare"
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_pa": False})) is None
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_railway_nyckel": ""})) is None
+    assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_korar_repo": ""})) is None
 
 
 def test_standardinstallningarna_ger_inga_motparter_och_uppstarten_kopplar_inte_in_dem():

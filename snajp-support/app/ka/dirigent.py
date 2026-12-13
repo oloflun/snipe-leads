@@ -4,9 +4,11 @@ Ingen modell fattar ett beslut här. Dirigenten läser motparternas utfall i fas
 (``motparter.py``), prövar ändringen med grinden (``scripts/ka_grind.py``, med
 ärendets råa text som bara dirigenten har), och flyttar varvet ett steg i
 tillståndsmaskinen (``tillstand.py``). Ingen agents ord räcker för att släppa
-något: mergen slås på först när grinden godkänt, kontrollerna är gröna, granskaren
-sagt ja till exakt den version som ligger, bilderna finns och täcker vyerna som
-ändringen rör, och förhandsmiljön svarar.
+något: grinden prövar ändringsfilen hos köraren, och ändringen publiceras först när
+granskaren sagt ja till exakt den kontrollsumma grinden prövade, med bilder som täcker
+vyerna dirigenten själv räknat ur filen (planen 2026-12-13, uppgift 1.4).
+Kontrollsumman prövas igen när publiceringen startas. Ihopslagningen startas först när
+huvudrepots kontroller är gröna och förhandsmiljön svarar.
 
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Inga riktiga motparter är byggda; testerna kör de påhittade
@@ -42,7 +44,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import tillstand, underlag
-from .motparter import KorningSaknas, Motparter
+from .motparter import Andringspaket, KorningSaknas, Motparter, filer_i_diff, kontrollsumma, vyer_for_filer
 
 log = logging.getLogger(__name__)
 
@@ -245,15 +247,10 @@ class Dirigent:
     async def _i_kodar(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         korning = v.get("kodkorning")
         if not korning:
-            # Ett återställningsvarv börjar här utan körning. Till uppgift 1.4 (som publicerar
-            # den omvända filen utan agent) får agenten ingen kundtext, bara förra varvets
-            # körning och ändringsbegäran att återställa.
+            # Ett varv i kodar utan körning (skrivet före uppgift 1.3) får sin körning här. Ett
+            # återställningsvarv hamnar aldrig här: det börjar i publiceras (uppgift 1.4).
             falt: dict[str, Any] = {"kodkorning": ny_korning(), "bas": await self._bas(v),
                                     "gren": v.get("gren") or gren_for(arende["nummer"], v["varv"])}
-            if v.get("slag") == "aterstallning":
-                forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")]
-                falt["underlag"] = {"aterstall": {"kodkorning": forra[-1].get("kodkorning"),
-                                                  "andringsbegaran": forra[-1]["andringsbegaran"]}} if forra else {}
             nytt = await self.s.andra_ka_varv(v["id"], falt=falt, kraver_lage=("kodar",))
             if nytt:
                 await self._skicka_kodning(arende, nytt)
@@ -281,36 +278,45 @@ class Dirigent:
                 self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen föll, försök {nytt['forsok']}")
                 await self._skicka_kodning(arende, nytt)
         elif kodning.lage == "klar" and kodning.andring_sha256:
-            # Till uppgift 1.4 (där grinden läser ändringen som fil) prövas ändringsbegäran på grenen.
-            nummer = await self.m.github.oppen_andring_for_gren(v["gren"])
-            if nummer is None:
-                return
-            await self.overga(arende, v, "andring_klar", falt={
-                "andring_sha256": kodning.andring_sha256, "andringsbegaran": int(nummer), **kostnad,
-            })
+            # Ändringen ligger som fil hos köraren; ingenting är publicerat. Kontrollsumman som
+            # köraren uppger är den som grinden, granskaren och publiceringen prövar mot.
+            await self.overga(arende, v, "andring_klar", falt={"andring_sha256": kodning.andring_sha256, **kostnad})
+
+    # -- Ändringsfilen ------------------------------------------------------------
+
+    @staticmethod
+    def _summan_stammer(paket: Andringspaket, summa: Any) -> bool:
+        """Är paketet exakt den ändring som kontrollsumman gäller? Både körarens uppgift och
+        summan dirigenten själv räknar över filen ska stämma (Review Focus 3)."""
+        return bool(summa) and paket.sha256 == summa and kontrollsumma(paket.diff) == summa
+
+    def _prova(self, arende: dict[str, Any], paket: Andringspaket) -> list[dict[str, str]]:
+        """Grindens brister i ändringsfilen och de tre fria texterna, mot ärendets råa text."""
+        if self.grind is None:
+            return [{"regel": "grinden saknas", "var": "-"}]
+        fynd = self.grind(paket.diff, _arendetext(arende), commits=paket.commitrad,
+                          text=f"{paket.rubrik}\n\n{paket.text}")
+        return [{"regel": b.regel, "var": b.var} for b in fynd]
 
     async def _i_grind(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
-        nummer = int(v["andringsbegaran"])
-        andring = await self.m.github.andring(nummer)
-        if andring.kontroller == "vantar":
-            return
-        if self.grind is None:
-            brister = [{"regel": "grinden saknas", "var": "-"}]
+        # Grinden prövar ändringsfilen hos köraren, inte en ändringsbegäran: ingenting når det
+        # publika repot förrän granskaren sagt ja (planen 2026-12-13, uppgift 1.4).
+        try:
+            paket = await self.m.claude.andringen(korning=v["kodkorning"])
+        except KorningSaknas:
+            return  # filen har inte nått fram; lägets tidsgräns tar över om den aldrig gör det
+        summa = v.get("andring_sha256")
+        # Vyerna räknas här, ur filens egna filer: aldrig ur körarens eller agentens uppgift.
+        vyer = vyer_for_filer(filer_i_diff(paket.diff))
+        if not self._summan_stammer(paket, summa):
+            brister = [{"regel": "kontrollsumman", "var": "-"}]
         else:
-            fynd = self.grind(
-                await self.m.github.diff(nummer), _arendetext(arende),
-                commits=await self.m.github.commitrader(nummer), text=await self.m.github.text(nummer),
-            )
-            brister = [{"regel": b.regel, "var": b.var} for b in fynd]
-        if andring.kontroller == "roda":
-            brister.append({"regel": "kontrollerna", "var": "-"})
-        utslag = {"godkand": not brister, "version": andring.version, "brister": brister[:50]}
+            brister = self._prova(arende, paket)
+        utslag = {"godkand": not brister, "andring_sha256": summa, "vyer": list(vyer), "brister": brister[:50]}
         if brister:
-            await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag, "version": andring.version})
+            await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
             return
-        nytt = await self.overga(arende, v, "grind_godkand", falt={
-            "grind_utslag": utslag, "version": andring.version, "granskorning": ny_korning(),
-        })
+        nytt = await self.overga(arende, v, "grind_godkand", falt={"grind_utslag": utslag, "granskorning": ny_korning()})
         if nytt:
             await self._skicka_granskning(nytt)
 
@@ -328,20 +334,21 @@ class Dirigent:
             return
         if g.beslut == "vantar":
             return
-        andring = await self.m.github.andring(int(v["andringsbegaran"]))
+        grind = v.get("grind_utslag") or {}
         utslag = {"beslut": g.beslut, "andring_sha256": g.andring_sha256, "vyer": list(g.vyer), "skal": list(g.skal)}
         skal: tuple[str, ...] = g.skal
         godkand = g.beslut == "ja"
-        # Godkännandet gäller exakt den ändring kodningen lämnade, och ändringsbegäran ligger
-        # kvar på den version grinden prövade.
-        if g.andring_sha256 != v.get("andring_sha256") or andring.version != v.get("version"):
+        # Godkännandet gäller exakt den ändringsfil grinden prövade.
+        if not v.get("andring_sha256") or g.andring_sha256 != v.get("andring_sha256") \
+                or grind.get("andring_sha256") != v.get("andring_sha256"):
             godkand, skal = False, (*skal, "ny_version")
-        # Granskaren ska ha sett ändringen: bilder som täcker varje vy ändringen rör.
-        if godkand and (not g.bilder or not set(andring.vyer) <= set(g.vyer)):
+        # Granskaren ska ha sett ändringen: bilder som täcker varje vy som grinden räknade ur filen.
+        if godkand and (not g.bilder or not set(grind.get("vyer") or ()) <= set(g.vyer)):
             godkand, skal = False, (*skal, "bilder_saknas")
         if godkand:
-            if await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)}):
-                await self.m.railway.bygg_forhandsmiljo(arende_id=arende["id"], gren=v["gren"], version=andring.version)
+            nytt = await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)})
+            if nytt:
+                await self._publicera(arende, nytt, varven)
             return
         utslag["skal"] = list(skal)
         falt: dict[str, Any] = {"granskare_utslag": utslag}
@@ -352,6 +359,65 @@ class Dirigent:
         if nytt and nytt["lage"] == "kodar":
             await self._skicka_kodning(arende, nytt)
 
+    # -- Publiceringen -------------------------------------------------------------
+
+    async def _publicera(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        """Startar publiceringen av varvets ändringsfil, efter att filen prövats igen mot
+        kontrollsumman (och för en rättning mot grinden). En återställning kör ingen agent: den
+        publicerar förra publicerade varvets fil baklänges, med fasta texter utan kundens ord.
+        Faller prövningen blir det `publicering_fel` och en människa."""
+        nummer = arende["nummer"]
+        if v.get("slag") == "aterstallning":
+            forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")
+                     and x.get("kodkorning") and x.get("andring_sha256")]
+            if not forra:
+                await self.overga(arende, v, "publicering_fel")
+                return
+            kalla = max(forra, key=lambda x: int(x["varv"]))
+        else:
+            kalla = v
+        try:
+            paket = await self.m.claude.andringen(korning=kalla["kodkorning"])
+        except KorningSaknas:
+            paket = None
+        if paket is None or not self._summan_stammer(paket, kalla.get("andring_sha256")):
+            await self.overga(arende, v, "publicering_fel")
+            return
+        omvand = kalla is not v
+        if omvand:
+            forra_varv = int(kalla["varv"])
+            rubrik = f"{nummer}: återställer varv {forra_varv}"
+            text = f"Återställer ändringen från varv {forra_varv} i ärende {nummer}. Ingen ny kod."
+            commitrad = f"revert(ka): {nummer} varv {forra_varv} återställs"
+        else:
+            if self._prova(arende, paket):
+                await self.overga(arende, v, "publicering_fel")
+                return
+            rubrik, text, commitrad = paket.rubrik, paket.text, paket.commitrad
+        await self.m.github.publicera(
+            arendenummer=nummer, varv=int(v["varv"]), bas=kalla["bas"], kodkorning=kalla["kodkorning"],
+            andring_sha256=kalla["andring_sha256"], rubrik=rubrik, text=text, commitrad=commitrad, omvand=omvand,
+        )
+
+    async def _i_publiceras(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        gren = v.get("gren") or gren_for(arende["nummer"], v["varv"])
+        nummer = await self.m.github.oppen_andring_for_gren(gren)
+        if nummer is None:
+            # Ingen ändringsbegäran ännu: publiceringen föll eller pågår. Samma anrop görs om, och
+            # arbetsflödet ger en gren och en ändringsbegäran hur många gånger det än startas.
+            await self._publicera(arende, v, varven)
+            return
+        andring = await self.m.github.andring(int(nummer))
+        if andring.kontroller == "vantar" and andring.oppen:
+            return
+        falt = {"andringsbegaran": int(nummer), "version": andring.version, "gren": gren}
+        if andring.kontroller == "roda" or not andring.oppen:
+            # Huvudrepots CI prövar ändringen ihop med development: en röd kontroll är en människas.
+            await self.overga(arende, v, "publicering_fel", falt=falt)
+            return
+        if await self.overga(arende, v, "publicerad", falt=falt):
+            await self.m.railway.bygg_forhandsmiljo(arende_id=arende["id"], gren=gren, version=andring.version)
+
     async def _i_forhandsvisning(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         adress = await self.m.railway.forhandsmiljons_adress(arende_id=arende["id"])
         if adress is None:
@@ -360,7 +426,7 @@ class Dirigent:
             await self.overga(arende, v, "forhandsvisning_fel")
             return
         nytt = await self.overga(arende, v, "forhandsvisning_klar", falt={"forhandsvisning_url": adress})
-        if nytt and not await self.m.github.automatisk_merge(int(v["andringsbegaran"]), version=v["version"]):
+        if nytt and not await self.m.github.sla_ihop(int(v["andringsbegaran"]), version=v["version"]):
             await self.overga(arende, nytt, "merge_fel")
 
     async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:

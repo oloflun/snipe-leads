@@ -1,22 +1,29 @@
 """Ärendet som tillståndsmaskin (planen 2026-12-04, del L steg L4). Ren kod, ingen I/O.
 
 Ett varv är ett försök: underlag → kodande agent → grinden → granskaren →
-förhandsvisningen → automatisk merge till development → kundens återkoppling.
+publiceringen → förhandsvisningen → ihopslagning med development → kundens återkoppling.
 
     underlag ──underlag_klart──▶ kodar ──andring_klar──▶ grind ──grind_godkand──▶ granskas
        │ underlag_traff            │ kodning_fel (*)       │ grind_falld            │ granskare_nej (högst två)
        ▼                           ▼                       ▼                        ▼
     eskalerad                  eskalerad               eskalerad          kodar / eskalerad
-    granskas ──granskare_ja──▶ forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
+    granskas ──granskare_ja──▶ publiceras ──publicerad──▶ forhandsvisning
+                                   │ publicering_fel
+                                   ▼
+                               eskalerad
+    forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
     hos_kunden ──kund_lost──▶ lost (klart i development)
                ──kund_inte_riktigt──▶ nytt_varv (högst tre varv hos kunden, sedan eskalerad)
-               ──kund_samre──▶ aterstalls (ett återställningsvarv går samma väg)
+               ──kund_samre──▶ aterstalls (ett återställningsvarv börjar i publiceras, utan agent)
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
     varje läge som inte är ett slutläge ──stoppa──▶ stoppad
     varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen)
 
 (*) En kodning som dog utan kod får först `KODNINGSFORSOK` nya körningar i samma läge
 (`skal_for_fallen_kodning`); en kod från agenten eskaleras direkt med `KODENS_SKAL`.
+
+Ändringen publiceras först efter granskarens ja (planen 2026-12-13, uppgift 1.4): grinden
+och granskaren prövar ändringsfilen hos köraren, och ingenting når det publika repot innan.
 
 Varje läge har en tidsgräns (planen 2026-12-13, uppgift 1.2): en körning som dör tyst
 (maskinen avbryts, nätfel) lämnar aldrig ärendet stående längre än `TIDSGRANSER`.
@@ -43,7 +50,6 @@ KUNDTAK = 3
 SVARSTID = timedelta(days=7)
 
 #: Ordningen (planen 2026-12-13, uppgift 1.4): ändringen publiceras först efter granskarens ja.
-#: `publiceras` finns från migration 211; övergångarna in och ut byggs i uppgift 1.4.
 AKTIVA: tuple[str, ...] = (
     "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "hos_kunden",
 )
@@ -67,7 +73,7 @@ TIDSGRANSER: dict[str, timedelta] = {
 
 HANDELSER: tuple[str, ...] = (
     "underlag_klart", "underlag_traff", "andring_klar", "kodning_fel", "grind_godkand", "grind_falld",
-    "granskare_ja", "granskare_nej", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
+    "granskare_ja", "granskare_nej", "publicerad", "publicering_fel", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
     "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "lagets_tidsgrans", "stoppa",
 )
 
@@ -75,7 +81,7 @@ HANDELSER: tuple[str, ...] = (
 ESKALERINGSSKAL: tuple[str, ...] = (
     "underlaget_bar_personuppgifter", "kodningen_foll", "grinden_fallde", "granskartaket", "forhandsvisningen_foll",
     "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden", "tidsgransen",
-    "taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok",
+    "taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok", "publiceringen_foll",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -106,7 +112,7 @@ class Overgang:
     #: Fält att skriva på varvet utöver läget (t.ex. granskarvarv).
     falt: dict[str, Any] = field(default_factory=dict)
     #: Ett nytt varv ska skapas: (varvnummer, slag). Det nya varvet börjar i `underlag`
-    #: för en rättning och i `kodar` för en återställning (ingen kundtext behövs).
+    #: för en rättning och i `publiceras` för en återställning (ingen agent, ingen kundtext).
     nytt_varv: tuple[int, str] | None = None
     #: Eskalera till plattformsadmin med den här koden.
     eskalera: str | None = None
@@ -174,7 +180,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("kodar", "kodning_fel"): Overgang("eskalerad", eskalera="kodningen_foll"),
         ("grind", "grind_godkand"): Overgang("granskas"),
         ("grind", "grind_falld"): Overgang("eskalerad", eskalera="grinden_fallde"),
-        ("granskas", "granskare_ja"): Overgang("forhandsvisning"),
+        ("granskas", "granskare_ja"): Overgang("publiceras"),
+        ("publiceras", "publicerad"): Overgang("forhandsvisning"),
+        ("publiceras", "publicering_fel"): Overgang("eskalerad", eskalera="publiceringen_foll"),
         ("forhandsvisning", "forhandsvisning_klar"): Overgang("merge"),
         ("forhandsvisning", "forhandsvisning_fel"): Overgang("eskalerad", eskalera="forhandsvisningen_foll"),
         ("merge", "merge_fel"): Overgang("eskalerad", eskalera="mergen_foll"),
@@ -208,8 +216,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
 
 
 def startlage(slag: str) -> str:
-    """Läget ett nytt varv börjar i. En återställning behöver inget underlag ur kundens text."""
-    return "kodar" if slag == "aterstallning" else "underlag"
+    """Läget ett nytt varv börjar i. En återställning kör ingen agent och behöver inget underlag
+    ur kundens text: den publicerar förra varvets ändringsfil baklänges (uppgift 1.4)."""
+    return "publiceras" if slag == "aterstallning" else "underlag"
 
 
 #: Kundens läge i hjälprutans befintliga steg (plattformsarenden.status) per varvläge.

@@ -8,8 +8,9 @@ Allt som talar med en tjänst utanför Snajp går genom de här gränssnitten:
     (nätfel, svaret gick förlorat) görs om med samma id och aldrig blir två körningar.
     Den kodande körningen får bara underlaget och ärendenumret, granskaren bara id:n och
     ändringens kontrollsumma: aldrig kundens text eller data.
-  * ``GitHub``: läser en grens topp och en ändringsbegärans läge, diff och text, och slår
-    på den automatiska mergen för en bestämd version (L1 till L3).
+  * ``GitHub``: läser en grens topp och en ändringsbegärans läge, och startar publiceringen
+    och ihopslagningen (planen 2026-12-13, uppgift 1.4). Båda är arbetsflöden i körar-repot,
+    så att nyckeln med skrivrätt i det publika repot aldrig ligger hos Railway.
   * ``Railway``: bygger och river förhandsmiljön för ett ärende (L8).
 
 De påhittade i ``pahittade.py`` används i testerna av dirigenten. De riktiga
@@ -109,19 +110,26 @@ class Claude(Protocol):
 
 
 class GitHub(Protocol):
+    """Det publika repot, läst med dirigentens nyckel, och de två arbetsflödena som skriver i det.
+
+    `publicera` lägger ändringsfilen från körningen `kodkorning` på `bas` (med `omvand` baklänges,
+    på toppen av development), pushar grenen `ka/<ärende>-v<varv>` och öppnar en ändringsbegäran
+    mot development. Arbetsflödet prövar kontrollsumman själv och kör ingen kod ur ändringen.
+    Samma anrop två gånger ger en gren och en ändringsbegäran: dirigenten gör om anropet tills
+    ändringsbegäran syns (`oppen_andring_for_gren`). `sla_ihop` slår ihop ändringsbegäran bara om
+    grenens senaste commit är `version` och varje kontroll är grön, och ger falskt när
+    ändringsbegäran inte längre är den publicerade."""
+
     async def grenens_topp(self, gren: str) -> str: ...
 
     async def oppen_andring_for_gren(self, gren: str) -> int | None: ...
 
     async def andring(self, nummer: int) -> Andring: ...
 
-    async def diff(self, nummer: int) -> str: ...
+    async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
+                        rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None: ...
 
-    async def commitrader(self, nummer: int) -> str: ...
-
-    async def text(self, nummer: int) -> str: ...
-
-    async def automatisk_merge(self, nummer: int, *, version: str) -> bool: ...
+    async def sla_ihop(self, nummer: int, *, version: str) -> bool: ...
 
 
 class Railway(Protocol):
@@ -152,11 +160,14 @@ class Motparter:
 #   KA_CLAUDE_GRANSKARE_URL, KA_CLAUDE_GRANSKARE_NYCKEL  rutinen som granskar
 #   KA_CLAUDE_BETA                                       rutinanropets beta-rubrik
 #   KA_GITHUB_REPO, KA_GITHUB_NYCKEL                     repot (ägare/namn) och dirigentens app-nyckel
+#   KA_KORAR_REPO                                        körar-repot, där publiceringen startas (uppgift
+#                                                        1.4; inställningen läggs i config.py i uppgift 1.5)
 #   KA_GRANSKARE_GITHUB_LOGIN                            granskarens inloggning, den enda vars utslag läses
 #   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en projektnyckel hos Railway
 #   KA_APPENS_URSPRUNG                                   appens ursprung, som förhandsmiljön får ramas in av
 # ===========================================================================================
 
+import hashlib  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 from typing import Any  # noqa: E402
@@ -170,9 +181,12 @@ CLAUDE_BETA = "experimental-cc-routine-2026-04-01"
 #: Markören granskarens utslag börjar med i dess kommentar på ändringsbegäran.
 GRANSKNINGSMARKOR = "<!-- snajp-ka-granskning -->"
 #: Fasta koder granskaren får ange som skäl. Fri text läses aldrig.
+#: `text_ovanpa_felvag` och `fel_lage` underkänner på supportskillens arbetssätt (planen 2026-12-13,
+#: uppgift 1.8): en text som förklarar bort felet i stället för att rätta vägen, och en rättning
+#: ritad i fel läge (kontots sort eller läget underlaget anger).
 GRANSKARENS_SKAL = frozenset({
     "test_rott", "bild_visar_fel", "konsolfel", "spill_i_sidled", "fel_vy", "oklar_andring", "tillganglighet",
-    "text_saknar_oversattning", "utanfor_uppdraget",
+    "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage",
 })
 #: Fast tabell från fil till vy (vyregistrets nycklar). En fil utanför tabellen ger vyn "okand",
 #: som ingen granskning kan täcka: då eskaleras ärendet i stället för att släppas.
@@ -211,6 +225,31 @@ def vyer_for_filer(filer: list[str]) -> tuple[str, ...]:
         if vy not in ut:
             ut.append(vy)
     return tuple(ut)
+
+
+_DIFFHUVUD = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+
+
+def filer_i_diff(diff: str) -> list[str]:
+    """Filerna en enhetlig diff rör, i diffens ordning: den nya sökvägen och, vid en flytt, den
+    gamla. Samma tolkning som grindens (`scripts/ka_grind.py:tolka_diff`), så att dirigenten
+    räknar vyerna själv ur ändringsfilen och aldrig tar dem ur agentens eller körarens uppgift."""
+    ut: list[str] = []
+    for rad in diff.splitlines():
+        m = _DIFFHUVUD.match(rad)
+        sokvagar = (m.group(2), m.group(1)) if m else ()
+        if rad.startswith("rename from "):
+            sokvagar = (rad[len("rename from "):],)
+        for sokvag in sokvagar:
+            if sokvag not in ut:
+                ut.append(sokvag)
+    return ut
+
+
+def kontrollsumma(diff: str) -> str:
+    """Kontrollsumman över ändringsfilen (`andring_sha256` i kontraktet): sha256 över filens
+    byte, som UTF-8."""
+    return hashlib.sha256(diff.encode("utf-8")).hexdigest()
 
 
 def las_utslag(data: Any) -> Granskning:
@@ -312,10 +351,15 @@ class ClaudeRutiner:
 
 @dataclass
 class GitHubHttp:
-    """GitHubs REST- och GraphQL-API med dirigentens nyckel. `repo` är "ägare/namn"."""
+    """GitHubs REST-API med dirigentens nyckel. `repo` är det publika repot ("ägare/namn"), som
+    bara läses. `korar_repo` är det privata körar-repot, där nyckeln får starta arbetsflöden:
+    publiceringen och ihopslagningen görs där, aldrig med en skrivnyckel till det publika repot."""
 
     repo: str
     nyckel: str
+    korar_repo: str = ""
+    #: Körar-repots huvudgren, den enda arbetsflödena startas från.
+    korar_gren: str = "main"
     transport: httpx.AsyncBaseTransport | None = None
     bas: str = "https://api.github.com"
 
@@ -381,20 +425,36 @@ class GitHubHttp:
                                  params={"head": f"{agare}:{gren}", "state": "open", "base": "development"})).json()
         return int(prs[0]["number"]) if prs else None
 
-    async def automatisk_merge(self, nummer: int, *, version: str) -> bool:
-        """Slår på den automatiska mergen för exakt `version`: GitHub slår ihop först när de
-        obligatoriska kontrollerna är gröna, och vägrar om grenen fått en ny commit
-        (`expectedHeadOid`). Falskt när ändringen inte längre är den granskade."""
+    async def _starta_arbetsflode(self, fil: str, indata: dict[str, str]) -> None:
+        """Startar ett arbetsflöde i körar-repot ("Create a workflow dispatch event", dokumentationen
+        läst 2026-12-14: högst 25 indata, svaret bär körningens id och adress). Indata skickas som
+        text. Utan körar-repo startas ingenting."""
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", self.korar_repo or ""):
+            raise ValueError("Körar-repot saknas: publiceringen och ihopslagningen startas bara där.")
+        if len(indata) > 25:
+            raise ValueError("Ett arbetsflöde tar högst 25 indata.")
+        await self._anrop("POST", f"/repos/{self.korar_repo}/actions/workflows/{fil}/dispatches",
+                          json={"ref": self.korar_gren, "inputs": indata})
+
+    async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
+                        rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None:
+        """Startar `publicera.yml`. Bara ärendenumret, id:n, kontrollsumman och de tre texterna som
+        grinden prövat följer med: aldrig kundens text."""
+        await self._starta_arbetsflode("publicera.yml", {
+            "arendenummer": arendenummer, "varv": str(int(varv)), "bas": bas, "kodkorning": kodkorning,
+            "andring_sha256": andring_sha256, "rubrik": rubrik, "text": text, "commitrad": commitrad,
+            "omvand": "true" if omvand else "false",
+        })
+
+    async def sla_ihop(self, nummer: int, *, version: str) -> bool:
+        """Startar `slaihop.yml` för exakt `version`, bara när ändringsbegäran är öppen mot
+        development och grenens senaste commit är `version`. Arbetsflödet prövar samma sak igen
+        och kontrollerna innan det slår ihop. Falskt när ändringen inte längre är den publicerade."""
         pr = await self._pr(nummer)
         if pr.get("state") != "open" or pr["head"]["sha"] != version or pr.get("base", {}).get("ref") != "development":
             return False
-        svar = await self._anrop("POST", "/graphql", json={
-            "query": "mutation($id:ID!,$oid:GitObjectID!){ enablePullRequestAutoMerge(input:"
-                     "{pullRequestId:$id, mergeMethod:SQUASH, expectedHeadOid:$oid}){ pullRequest{ number } } }",
-            "variables": {"id": pr["node_id"], "oid": version},
-        })
-        data = svar.json()
-        return not data.get("errors") and bool(((data.get("data") or {}).get("enablePullRequestAutoMerge") or {}).get("pullRequest"))
+        await self._starta_arbetsflode("slaihop.yml", {"nummer": str(int(nummer)), "version": version})
+        return True
 
 
 #: Variablerna en förhandsmiljö får ha. Inget annat skrivs, och en miljö som bär något annat rivs.
@@ -501,10 +561,11 @@ def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | No
     inte in i uppstarten härifrån: den som slår på flödet gör det, efter stegen L0 till L2."""
     falt = ("ka_claude_kodare_url", "ka_claude_kodare_nyckel", "ka_claude_granskare_url", "ka_claude_granskare_nyckel",
             "ka_github_repo", "ka_github_nyckel", "ka_granskare_github_login", "ka_railway_projekt",
-            "ka_railway_nyckel", "ka_appens_ursprung")
+            "ka_railway_nyckel", "ka_appens_ursprung", "ka_korar_repo")
     if not getattr(settings, "ka_pa", False) or not all(str(getattr(settings, f, "") or "").strip() for f in falt):
         return None
-    github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_github_nyckel, transport=transport)
+    github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_github_nyckel,
+                        korar_repo=settings.ka_korar_repo, transport=transport)
     return Motparter(
         claude=ClaudeRutiner(
             kodare_url=settings.ka_claude_kodare_url, kodare_nyckel=settings.ka_claude_kodare_nyckel,

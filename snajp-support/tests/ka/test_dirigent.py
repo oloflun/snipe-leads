@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.ka import dirigent as d
-from app.ka.motparter import Andring, Granskning, Kodning
+from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning
 from app.ka.pahittade import BAS, pahittade
 from app.storage.memory import MemoryStorage
 
@@ -29,10 +29,25 @@ FALT = {
     "gjorde": "Tryckte på Spara i kampanjen Vårutskick.", "hande": "Knappen blev grå.", "vantade": "Att det sparas.",
 }
 
-REN_DIFF = (
-    "diff --git a/components/crm/app/X.tsx b/components/crm/app/X.tsx\n--- a/components/crm/app/X.tsx\n"
-    "+++ b/components/crm/app/X.tsx\n@@ -1,1 +1,2 @@\n const a = 1;\n+const avstangd = sparar || !andrad;\n"
-)
+VYFIL = "components/crm/app/OversiktVy.tsx"
+#: Vyn som VYFIL rör enligt `motparter.FIL_TILL_VY`: den som granskarens bilder ska täcka.
+VY = "oversikt"
+
+
+def diff_for(sokvag: str, rad: str) -> str:
+    """En enhetlig diff som lägger till en rad i filen."""
+    return (
+        f"diff --git a/{sokvag} b/{sokvag}\n--- a/{sokvag}\n+++ b/{sokvag}\n@@ -1,1 +1,2 @@\n"
+        f" const a = 1;\n+{rad}\n"
+    )
+
+
+def andring_for(version: str) -> str:
+    """Den påhittade ändringsfilen för en version: en ren rättning i en vy."""
+    return diff_for(VYFIL, f"const avstangd = sparar || !andrad; // {version}")
+
+
+REN_DIFF = andring_for("v1")
 
 
 async def modell(_):
@@ -64,42 +79,60 @@ class Prov:
     async def arende(self, arende_id):
         return await self.s.hamta_plattformsarende(arende_id)
 
-    def koda_klart(self, nummer, v, pr=17, version="v1", vyer=("leads/kampanjer",)):
-        """Varvets körning är klar med ändringen `version`, och grenen har ändringsbegäran `pr`."""
-        self.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=sha(version))
-        self.m.github.grenar[v["gren"]] = pr
-        self.m.github.andringar[pr] = Andring(version=version, kontroller="grona", vyer=vyer)
-        self.m.github.diffar[pr] = REN_DIFF
-        self.m.github.commits[pr] = f"fix(crm): knappen Spara ({nummer})"
-        self.m.github.texter[pr] = f"Ärende {nummer}. Rättar villkoret för knappen."
+    def koda_klart(self, nummer, v, version="v1", diff=None, commitrad=None, rubrik=None, text=None):
+        """Varvets körning är klar och har lämnat ändringen `version` som fil hos köraren.
+        Ingen ändringsbegäran finns: den öppnas först av publiceringen."""
+        diff = andring_for(version) if diff is None else diff
+        summa = hashlib.sha256(diff.encode("utf-8")).hexdigest()
+        self.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=summa)
+        self.m.claude.paket[v["kodkorning"]] = Andringspaket(
+            diff=diff, commitrad=commitrad or f"fix(crm): knappen Spara ({nummer})",
+            rubrik=rubrik or f"{nummer}: villkoret för knappen Spara",
+            text=text or f"Ärende {nummer}. Rättar villkoret för knappen.", vyer=("hittat_pa_av_agenten",), sha256=summa)
 
-    def granska(self, v, beslut="ja", version="v1", bilder=("b",), vyer=("leads/kampanjer",)):
+    def granska(self, v, beslut="ja", version="v1", bilder=("b",), vyer=(VY,)):
         """Varvets granskning ger sitt utslag för ändringen `version`."""
         self.m.claude.granskningar[v["granskorning"]] = Granskning(
             beslut, andring_sha256=sha(version), bilder=bilder, vyer=vyer)
 
+    def publicerad(self, gren, pr=17, version="c1", kontroller="grona"):
+        """Publiceringens arbetsflöde har öppnat ändringsbegäran `pr` på grenen."""
+        self.m.github.grenar[gren] = pr
+        self.m.github.andringar[pr] = Andring(version=version, kontroller=kontroller, vyer=(VY,))
+
+    def publiceringar(self):
+        return [k for namn, k in self.m.github.anrop if namn == "publicera"]
+
 
 def sha(version: str) -> str:
-    """Den påhittade ändringens kontrollsumma för en version."""
-    return hashlib.sha256(version.encode()).hexdigest()
+    """Den påhittade ändringsfilens kontrollsumma för en version."""
+    return hashlib.sha256(andring_for(version).encode("utf-8")).hexdigest()
 
 
 def test_grinden_laddas_ur_skriptet():
     assert d.las_grind() is not None
 
 
-async def _ett_varv_till_kunden(p: Prov, a: dict, pr=17, version="v1") -> None:
+async def _till_publiceras(p: Prov, a: dict, version="v1") -> dict:
+    """Från ett nytt ärende till granskarens ja: varvet står i `publiceras`."""
     await p.kor()  # tar ärendet
     await p.kor()  # underlaget, startar kodningen
-    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], pr=pr, version=version)
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], version=version)
     await p.kor()  # ändringen klar -> grind
-    await p.kor()  # grinden godkänner -> granskas
+    await p.kor()  # grinden prövar filen och godkänner -> granskas
     p.granska((await p.varv(a["id"]))[-1], version=version, bilder=("bild/1440.png", "bild/390.png"))
-    await p.kor()  # granskaren ja -> förhandsvisning
+    await p.kor()  # granskaren ja -> publiceras, publiceringen startas
+    return (await p.varv(a["id"]))[-1]
+
+
+async def _ett_varv_till_kunden(p: Prov, a: dict, pr=17, version="v1") -> None:
+    v = await _till_publiceras(p, a, version=version)
+    p.publicerad(v["gren"], pr=pr, version=f"c-{version}")
+    await p.kor()  # ändringsbegäran öppen och grön -> förhandsvisning
     p.m.railway.adresser[a["id"]] = "https://forhand-exempel.invalid"
-    await p.kor()  # förhandsvisningen klar -> merge påslagen
-    p.m.github.andringar[pr] = Andring(version=version, kontroller="grona", oppen=False, ihopslagen=True,
-                                       vyer=("leads/kampanjer",))
+    await p.kor()  # förhandsvisningen klar -> ihopslagningen startas
+    p.m.github.andringar[pr] = Andring(version=f"c-{version}", kontroller="grona", oppen=False, ihopslagen=True,
+                                       vyer=(VY,))
     await p.kor()  # ihopslagen -> hos kunden
 
 
@@ -129,8 +162,21 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
     anrop = json.dumps(p.m.claude.anrop + p.m.github.anrop + p.m.railway.anrop, ensure_ascii=False, default=str)
     for ord in ("Vårutskick", "Kim Berg", "buddy-ab", "Knappen blev grå"):
         assert ord not in anrop
-    # Mergen slogs på för exakt den version som granskats.
-    assert p.m.github.anrop == [("automatisk_merge", {"nummer": 17, "version": "v1"})]
+    # Ändringen publicerades en gång, med exakt den kontrollsumma grinden prövade och
+    # granskaren godkände, och ihopslagningen startades för den publicerade versionen.
+    [publicering] = p.publiceringar()
+    assert publicering == {
+        "arendenummer": a["nummer"], "varv": 1, "bas": BAS, "kodkorning": v["kodkorning"],
+        "andring_sha256": sha("v1"), "rubrik": f"{a['nummer']}: villkoret för knappen Spara",
+        "text": f"Ärende {a['nummer']}. Rättar villkoret för knappen.",
+        "commitrad": f"fix(crm): knappen Spara ({a['nummer']})", "omvand": False,
+    }
+    assert v["grind_utslag"]["andring_sha256"] == v["granskare_utslag"]["andring_sha256"] == sha("v1")
+    assert p.m.github.anrop[-1] == ("sla_ihop", {"nummer": 17, "version": "c-v1"})
+    assert (v["andringsbegaran"], v["version"]) == (17, "c-v1")
+    # Vyerna räknades av dirigenten ur ändringsfilens filer, inte ur paketets uppgift.
+    assert v["grind_utslag"]["vyer"] == [VY]
+    assert ("bygg_forhandsmiljo", {"arende_id": a["id"], "gren": v["gren"], "version": "c-v1"}) in p.m.railway.anrop
     # Körningarnas id skapades av dirigenten och skrevs på varvet; granskaren fick bara id:n,
     # basen och kontrollsumman (planen 2026-12-13, uppgift 1.3).
     [kodning] = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
@@ -179,29 +225,154 @@ async def test_grinden_faller_en_andring_som_bar_kundens_ord_och_eskalerar_utan_
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
     await p.kor()
-    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
-    p.m.github.diffar[17] = REN_DIFF + "+// Kunden: Tryckte på Spara i kampanjen Vårutskick\n"
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1],
+                 diff=REN_DIFF + "+// Kunden: Tryckte på Spara i kampanjen Vårutskick\n")
     await p.kor()
     await p.kor()
     v = (await p.varv(a["id"]))[-1]
     assert v["lage"] == "eskalerad" and v["eskalering"] == "grinden_fallde"
-    assert {"regel": "kundens ord", "var": "components/crm/app/X.tsx:3"} in v["grind_utslag"]["brister"]
+    assert {"regel": "kundens ord", "var": f"{VYFIL}:3"} in v["grind_utslag"]["brister"]
     assert p.aviseringar == [(a["nummer"], "grinden_fallde")]
     assert "Vårutskick" not in json.dumps(v["grind_utslag"], ensure_ascii=False)
+    assert not any(x[0] == "starta_granskning" for x in p.m.claude.anrop)
+    assert p.publiceringar() == []
+
+
+@pytest.mark.anyio
+async def test_grinden_laser_andringsfilen_hos_koraren_och_ingen_andringsbegaran():
+    """Planen 2026-12-13, uppgift 1.4: ingen ändringsbegäran finns förrän granskaren sagt ja.
+    Grinden prövar paketets diff och de tre fria texterna."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], text="Kunden skrev: tryckte på Spara i kampanjen.")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "grind" and p.m.github.grenar == {} and p.m.github.andringar == {}
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["eskalering"] == "grinden_fallde"
+    assert {"regel": "kundens ord", "var": "ändringsbegäran"} in v["grind_utslag"]["brister"]
+    # Grinden läste inget hos GitHub: den publika sidan rördes aldrig.
+    assert p.m.github.anrop == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fil, rad", [
+    ("lib/auth.ts", "export const x = 1;"),                                         # inloggningen
+    (VYFIL, 'fetch("https://samla.example.net/in", { method: "POST", body });'),    # en främmande värd
+    (VYFIL, 'import leftPad from "left-pad";'),                                     # ett nytt beroende
+    (VYFIL, "// Kunden: tryckte på Spara i kampanjen Vårutskick"),                   # ärendets text
+])
+async def test_planens_fyra_elaka_andringar_falls_av_grinden_i_flodet(fil, rad):
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], diff=diff_for(fil, rad))
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "grinden_fallde") and v["grind_utslag"]["brister"]
+    assert not any(x[0] == "starta_granskning" for x in p.m.claude.anrop) and p.publiceringar() == []
+
+
+@pytest.mark.anyio
+async def test_en_andringsfil_som_inte_stammer_med_kontrollsumman_falls_av_grinden():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    p.koda_klart(a["nummer"], v)
+    paket = p.m.claude.paket[v["kodkorning"]]
+    # Filen byttes efter att kontrollsumman räknades; paketet uppger fortfarande den gamla.
+    p.m.claude.paket[v["kodkorning"]] = Andringspaket(
+        diff=andring_for("v1-utbytt"), commitrad=paket.commitrad, rubrik=paket.rubrik, text=paket.text,
+        vyer=paket.vyer, sha256=paket.sha256)
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["eskalering"] == "grinden_fallde"
+    assert {"regel": "kontrollsumman", "var": "-"} in v["grind_utslag"]["brister"]
     assert not any(x[0] == "starta_granskning" for x in p.m.claude.anrop)
 
 
 @pytest.mark.anyio
-async def test_roda_kontroller_faller_grinden():
+async def test_publicera_anropas_forst_efter_granskarens_ja():
     p = Prov()
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
     await p.kor()
     p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
-    p.m.github.andringar[17] = Andring(version="v1", kontroller="roda")
     await p.kor()
     await p.kor()
-    assert (await p.varv(a["id"]))[-1]["eskalering"] == "grinden_fallde"
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas" and p.publiceringar() == []
+    await p.kor()  # granskaren har inte svarat
+    assert p.publiceringar() == []
+    p.granska(v, version="v1")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "publiceras"
+    assert [x["andring_sha256"] for x in p.publiceringar()] == [v["grind_utslag"]["andring_sha256"]]
+    assert (await p.arende(a["id"]))["status"] == "rattning_pagar"
+
+
+@pytest.mark.anyio
+async def test_en_publicering_vars_anrop_foll_gors_om_med_samma_andring():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    p.m.github.fall_nasta_publicering = True
+    v = await _till_publiceras(p, a)
+    assert v["lage"] == "publiceras" and p.publiceringar() == []
+    await p.kor()  # ingen ändringsbegäran på grenen: samma publicering görs om
+    [publicering] = p.publiceringar()
+    assert publicering["andring_sha256"] == v["andring_sha256"] and publicering["kodkorning"] == v["kodkorning"]
+    await p.kor()  # arbetsflödet har ännu inte öppnat ändringsbegäran: samma anrop igen
+    assert p.publiceringar() == [publicering, publicering]
+    p.publicerad(v["gren"])
+    await p.kor()
+    assert (await p.varv(a["id"]))[-1]["lage"] == "forhandsvisning" and len(p.publiceringar()) == 2
+
+
+@pytest.mark.anyio
+async def test_en_andringsfil_som_bytts_efter_granskningen_publiceras_aldrig():
+    """Review Focus 3: kontrollsumman prövas i varje steg, även när publiceringen startas."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    p.koda_klart(a["nummer"], v)
+    await p.kor()
+    await p.kor()
+    paket = p.m.claude.paket[v["kodkorning"]]
+    p.m.claude.paket[v["kodkorning"]] = Andringspaket(
+        diff=andring_for("v1-utbytt"), commitrad=paket.commitrad, rubrik=paket.rubrik, text=paket.text,
+        vyer=paket.vyer, sha256=paket.sha256)
+    p.granska((await p.varv(a["id"]))[-1], version="v1")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "publiceringen_foll")
+    assert p.publiceringar() == [] and p.aviseringar == [(a["nummer"], "publiceringen_foll")]
+
+
+@pytest.mark.anyio
+async def test_en_rod_kontroll_efter_publiceringen_ger_en_manniska():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    p.publicerad(v["gren"], kontroller="vantar")
+    await p.kor()
+    assert (await p.varv(a["id"]))[-1]["lage"] == "publiceras"
+    p.publicerad(v["gren"], kontroller="roda")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"], v["andringsbegaran"]) == ("eskalerad", "publiceringen_foll", 17)
+    assert not any(x[0] == "bygg_forhandsmiljo" for x in p.m.railway.anrop)
+    assert not any(x[0] == "sla_ihop" for x in p.m.github.anrop)
 
 
 @pytest.mark.anyio
@@ -222,16 +393,34 @@ async def test_granskaren_nej_tva_ganger_eskalerar_och_ny_version_eller_saknade_
     assert p.m.claude.anrop[-1][1]["granskarens_skal"] == ("bilder_saknas",)
     # Den nya kodningen är en ny körning, skriven på varvet före starten.
     assert v["kodkorning"] != forsta["kodkorning"] and p.m.claude.anrop[-1][1]["korning"] == v["kodkorning"]
-    # Ny push (v2) efter grinden: tillbaka genom grinden, och ett ja för fel version är ett nej.
+    # Den nya kodningen (v2) går tillbaka genom grinden, och ett ja för en annan ändringsfil
+    # än den grinden prövade är ett nej med skälet ny_version.
     p.koda_klart(a["nummer"], v, version="v2")
     await p.kor()
     await p.kor()
-    p.m.github.andringar[17] = Andring(version="v3", kontroller="grona", vyer=("leads/kampanjer",))
-    p.granska((await p.varv(a["id"]))[-1], version="v2")
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas" and v["grind_utslag"]["andring_sha256"] == sha("v2")
+    p.granska(v, version="v3")
     await p.kor()
     v = (await p.varv(a["id"]))[-1]
     assert v["lage"] == "eskalerad" and v["eskalering"] == "granskartaket" and "ny_version" in v["granskare_utslag"]["skal"]
-    assert p.m.github.anrop == []  # ingen merge
+    assert p.m.github.anrop == []  # ingenting publicerat
+
+
+@pytest.mark.anyio
+async def test_ett_ja_for_en_annan_kontrollsumma_ar_ett_nej_med_ny_version():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
+    await p.kor()
+    await p.kor()
+    p.granska((await p.varv(a["id"]))[-1], version="v1-annan")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["granskarvarv"]) == ("kodar", 1)
+    assert v["granskare_utslag"]["skal"] == ["ny_version"] and p.publiceringar() == []
 
 
 @pytest.mark.anyio
@@ -244,14 +433,17 @@ async def test_inte_riktigt_ger_nytt_varv_och_tredje_eskalerar():
         else:
             await p.kor()  # underlaget för nästa varv
             pr, version = 10 + nummer, f"v{nummer}"
-            p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], pr=pr, version=version)
+            v = (await p.varv(a["id"]))[-1]
+            p.koda_klart(a["nummer"], v, version=version)
             await p.kor()
             await p.kor()
             p.granska((await p.varv(a["id"]))[-1], version=version)
             await p.kor()
+            p.publicerad(v["gren"], pr=pr, version=f"c-{version}")
             await p.kor()
-            p.m.github.andringar[pr] = Andring(version=version, kontroller="grona", oppen=False, ihopslagen=True,
-                                               vyer=("leads/kampanjer",))
+            await p.kor()
+            p.m.github.andringar[pr] = Andring(version=f"c-{version}", kontroller="grona", oppen=False,
+                                               ihopslagen=True, vyer=(VY,))
             await p.kor()
         assert (await p.varv(a["id"]))[-1]["lage"] == "hos_kunden"
         await p.s.andra_plattformsarende(a["id"], status="rattning_pagar", kraver_status=("redo_att_testa",),
@@ -272,15 +464,46 @@ async def test_samre_ger_en_aterstallning_som_gar_samma_vag_och_slutar_hos_en_ma
     await p.s.andra_plattformsarende(a["id"], status="rattning_pagar", kraver_status=("redo_att_testa",),
                                      handelse={"typ": "utslag_samre", "meddelande": None, "synlig_for_kund": True,
                                                "aktor": "kund"})
-    await p.kor()
-    await p.kor()  # återställningsvarvet startar sin kodning utan kundtext
+    kodningar_fore = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
+    await p.kor()  # kundens "det blev sämre": ett återställningsvarv i publiceras
     varven = await p.varv(a["id"])
-    assert varven[0]["lage"] == "aterstalls" and varven[1]["slag"] == "aterstallning"
-    # Fram till uppgift 1.4 (som publicerar den omvända filen utan agent) får agenten bara
-    # förra varvets körning och ändringsbegäran att återställa.
-    start = p.m.claude.anrop[-1][1]
-    assert start["korning"] == varven[1]["kodkorning"] and start["bas"] == BAS
-    assert start["underlag"] == {"aterstall": {"kodkorning": varven[0]["kodkorning"], "andringsbegaran": 17}}
+    assert varven[0]["lage"] == "aterstalls"
+    assert (varven[1]["slag"], varven[1]["lage"]) == ("aterstallning", "publiceras")
+    await p.kor()  # återställningen publicerar förra varvets fil baklänges, utan agent
+    forsta = varven[0]
+    assert p.publiceringar()[-1] == {
+        "arendenummer": a["nummer"], "varv": 2, "bas": BAS, "kodkorning": forsta["kodkorning"],
+        "andring_sha256": forsta["andring_sha256"], "rubrik": f"{a['nummer']}: återställer varv 1",
+        "text": f"Återställer ändringen från varv 1 i ärende {a['nummer']}. Ingen ny kod.",
+        "commitrad": f"revert(ka): {a['nummer']} varv 1 återställs", "omvand": True,
+    }
+    assert [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"] == kodningar_fore
+    # Samma väg som en rättning: förhandsvisning, ihopslagning, och sist en människa.
+    gren = d.gren_for(a["nummer"], 2)
+    p.publicerad(gren, pr=18, version="c-aterstall")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["gren"], v["andringsbegaran"]) == ("forhandsvisning", gren, 18)
+    await p.kor()
+    p.m.github.andringar[18] = Andring(version="c-aterstall", kontroller="grona", oppen=False, ihopslagen=True)
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("aterstalld", "aterstalld")
+    assert p.m.github.anrop[-1] == ("sla_ihop", {"nummer": 18, "version": "c-aterstall"})
+    assert not any(namn == "starta_kodning" for namn, _ in p.m.claude.anrop[len(kodningar_fore):])
+
+
+@pytest.mark.anyio
+async def test_en_aterstallning_utan_publicerad_andring_gar_till_en_manniska():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    await p.s.skapa_ka_varv(a["id"], varv=2, slag="aterstallning", lage="publiceras")
+    await p.s.andra_ka_varv(v["id"], falt={"lage": "aterstalls"})
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "publiceringen_foll") and p.publiceringar() == []
 
 
 @pytest.mark.anyio
@@ -322,7 +545,8 @@ async def test_en_kodning_som_aldrig_svarar_eskaleras_efter_lagets_tidsgrans():
 
 @pytest.mark.anyio
 async def test_tidsgransen_provas_fore_lagets_hanterare():
-    """Ett varv i publiceras har ännu ingen hanterare (uppgift 1.4) men får ändå sin gräns."""
+    """Ett varv i publiceras vars publicering aldrig når fram får sin gräns, och gränsen prövas
+    innan hanteraren gör ett nytt anrop."""
     p = Prov()
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
@@ -334,7 +558,7 @@ async def test_tidsgransen_provas_fore_lagets_hanterare():
     v = (await p.varv(a["id"]))[-1]
     assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
     assert p.aviseringar == [(a["nummer"], "tidsgransen")]
-    assert p.m.claude.anrop == []
+    assert p.m.claude.anrop == [] and p.m.github.anrop == []
 
 
 @pytest.mark.anyio

@@ -69,14 +69,17 @@ class PahittadClaude:
 
 @dataclass
 class PahittadGitHub:
+    """Det publika repot och arbetsflödena som skriver i det. Ingen diff eller text läses här:
+    grinden prövar ändringsfilen hos köraren (uppgift 1.4). Publiceringen öppnar ingen
+    ändringsbegäran av sig själv; testet lägger den i `grenar` och `andringar`."""
+
     anrop: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     toppar: dict[str, str] = field(default_factory=lambda: {"main": BAS})
-    #: Grenens öppna ändringsbegäran (till uppgift 1.4, då ändringen läses som fil).
+    #: Grenens öppna ändringsbegäran, som publiceringens arbetsflöde öppnat.
     grenar: dict[str, int] = field(default_factory=dict)
     andringar: dict[int, Andring] = field(default_factory=dict)
-    diffar: dict[int, str] = field(default_factory=dict)
-    commits: dict[int, str] = field(default_factory=dict)
-    texter: dict[int, str] = field(default_factory=dict)
+    #: Nästa publicering faller med ett nätfel innan arbetsflödet startats.
+    fall_nasta_publicering: bool = False
 
     async def grenens_topp(self, gren: str) -> str:
         return self.toppar[gren]
@@ -87,17 +90,14 @@ class PahittadGitHub:
     async def andring(self, nummer: int) -> Andring:
         return self.andringar[nummer]
 
-    async def diff(self, nummer: int) -> str:
-        return self.diffar.get(nummer, "")
+    async def publicera(self, **kw: Any) -> None:
+        if self.fall_nasta_publicering:
+            self.fall_nasta_publicering = False
+            raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
+        self.anrop.append(("publicera", kw))
 
-    async def commitrader(self, nummer: int) -> str:
-        return self.commits.get(nummer, "")
-
-    async def text(self, nummer: int) -> str:
-        return self.texter.get(nummer, "")
-
-    async def automatisk_merge(self, nummer: int, *, version: str) -> bool:
-        self.anrop.append(("automatisk_merge", {"nummer": nummer, "version": version}))
+    async def sla_ihop(self, nummer: int, *, version: str) -> bool:
+        self.anrop.append(("sla_ihop", {"nummer": nummer, "version": version}))
         andring = self.andringar.get(nummer)
         return bool(andring and andring.version == version and andring.oppen)
 

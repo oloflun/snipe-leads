@@ -673,6 +673,7 @@ export const ADMIN: Record<string, Localized> = {
   frKaEsk_utanfor_uppdraget: { sv: "Ärendet låg utanför agentens uppdrag", en: "The case was outside the agent's assignment" },
   frKaEsk_kunde_inte_aterskapa: { sv: "Felet gick inte att återskapa", en: "The fault could not be reproduced" },
   frKaEsk_styrforsok: { sv: "Underlaget försökte styra agenten", en: "The brief tried to steer the agent" },
+  frKaEsk_publiceringen_foll: { sv: "Ändringen gick inte att publicera", en: "The change could not be published" },
   frAndradDoljs: {
     sv: "Ändrad nyss. Raden står kvar tills du byter filter eller laddar om sidan.",
     en: "Changed just now. The row stays until you change the filter or reload the page."
