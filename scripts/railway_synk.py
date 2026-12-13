@@ -23,6 +23,14 @@ dem) synkas aldrig.
 * Provkörningar och rader hos en kund som bara finns i en av miljöerna rörs
   aldrig.
 
+## Jämförelsen (Anton 2026-12-13)
+
+Varje rads innehåll jämförs med en md5 i båda databaserna. En tung tabell
+(stora fält över TUNG_TOAST_BYTE, i dag agent_runs) jämförs först på
+synk_andrad_at, och innehållet läses bara för raderna vars stämplar skiljer
+sig: samma stämpel betyder samma innehåll (se stampellage). Det sparar ~1 GB
+läsning per databas och synk. `--fullstandig` läser allt som förut.
+
 ## Development före main (Anton 2026-11-16)
 
 En migration körs i development vid pushen och i main först vid releasen
@@ -347,7 +355,7 @@ def rader(
     if utan:
         cur.execute(
             f"""select {nyckeluttryck(kolumner)}, {andrad},
-                       md5(((to_jsonb(x) - 'synk_andrad_at') - %s::text[])::text),
+                       {_HASH},
                        to_jsonb(x)->>'provider_message_id', x.{tk}::text
                   from public.{tabell} x
                  where x.{tk} = any(%s::uuid[]) and not coalesce(({villkor}), false)""",
@@ -363,6 +371,133 @@ def rader(
             (tenants,),
         )
     return {k: {"andrad": a, "hash": h, "pmid": pm, "tenant": tn} for k, a, h, pm, tn in cur.fetchall()}
+
+
+# -- Jämförelsen på stämpeln för tunga tabeller (Anton 2026-12-13) -----------------
+#
+# rader() läser hela radens innehåll (to_jsonb) i båda databaserna vid varje
+# synk. För agent_runs är det ~1 GB stora fält (TOAST) per databas, var tionde
+# minut: Postgres höll då hela tabellen i minnet dygnet runt, och minnet var
+# hälften av Railway-räkningen (december 2026, ~20 USD i månaden).
+#
+# En tung tabell jämförs därför i två steg. Först nyckel och synk_andrad_at
+# för varje rad, vilket bara läser radernas korta del. Sedan läses innehållet
+# (samma md5 som rader()) bara för raderna vars stämplar skiljer sig eller
+# saknas. Det är lika träffsäkert som att läsa allt, därför att samma stämpel
+# betyder samma innehåll:
+#
+# * triggern synk_markera (migration 111/206) sätter stämpeln vid varje insert
+#   och update i båda databaserna, och kontrolleras före varje synk
+#   (stampellage): saknas den eller är den avslagen i någon av databaserna
+#   läses hela tabellen som förut;
+# * det enda som skriver utan trigger är synken själv (replica-läge), och den
+#   kopierar main:s rad med main:s stämpel, så en rad med samma stämpel i båda
+#   är main:s rad och ingen har skrivit i den sedan.
+#
+# Rader som bara finns i den ena miljön behöver inget innehåll alls (planera
+# läser bara stämpeln för dem). `--fullstandig` läser allt som förut.
+
+#: En tabell vars stora fält (TOAST) är större än så här i någon av
+#: databaserna jämförs på stämpeln. Under gränsen läses allt som förut: det
+#: kostar lite och är exakt den gamla jämförelsen.
+TUNG_TOAST_BYTE = 50 * 1024 * 1024
+
+#: Hashvärdet för en rad som har samma stämpel i båda miljöerna.
+STAMPEL_LIKA = "samma synk_andrad_at"
+
+#: Hashuttrycket, samma i rader() och hashar().
+_HASH = "md5(((to_jsonb(x) - 'synk_andrad_at') - %s::text[])::text)"
+
+
+def stampellage(dc, mc, tabell: str) -> tuple[bool, str | None]:
+    """(jämförs på stämpeln, varning). Stämpeln används bara när tabellen är
+    tung och båda databaserna har kolumnen och en påslagen synk_markera."""
+    storst, saknas = 0, []
+    for c, namn in ((dc, DEV), (mc, MAIN)):
+        c.execute(
+            """select coalesce(pg_total_relation_size(nullif(c.reltoastrelid, 0)), 0),
+                      exists (select 1 from pg_attribute a where a.attrelid = c.oid
+                               and a.attname = 'synk_andrad_at' and not a.attisdropped),
+                      exists (select 1 from pg_trigger g where g.tgrelid = c.oid
+                               and g.tgname = 'synk_markera' and g.tgenabled in ('O', 'A'))
+                 from pg_class c where c.oid = ('public.' || %s)::regclass""",
+            (tabell,),
+        )
+        toast, stampel, trigger = c.fetchone()
+        storst = max(storst, toast or 0)
+        if not (stampel and trigger):
+            saknas.append(namn)
+    if storst < TUNG_TOAST_BYTE:
+        return False, None
+    if saknas:
+        return False, (f"{tabell} är tung men saknar synk_andrad_at eller en påslagen synk_markera i "
+                       f"{', '.join(saknas)}: hela tabellen läses")
+    return True, None
+
+
+def stamplar(cur, tabell: str, kolumner: list[str], tenants: list[str]) -> dict[str, dict]:
+    """Som rader(), men utan innehållet: nyckel → {andrad, hash: None, pmid,
+    tenant}. Läser bara kolumnerna frågan nämner, aldrig to_jsonb(x), så att
+    de stora fälten inte hämtas."""
+    tk = TENANTKOLUMN.get(tabell, "tenant_id")
+    villkor = SPEGLAS[tabell]
+    cur.execute(
+        "select exists (select 1 from information_schema.columns where table_schema = 'public' "
+        "and table_name = %s and column_name = 'provider_message_id')", (tabell,),
+    )
+    pmid = "x.provider_message_id::text" if cur.fetchone()[0] else "null::text"
+    cur.execute(
+        f"""select {nyckeluttryck(kolumner)}, x.synk_andrad_at, {pmid}, x.{tk}::text
+              from public.{tabell} x
+             where x.{tk} = any(%s::uuid[]) and not coalesce(({villkor}), false)""",
+        (tenants,),
+    )
+    return {k: {"andrad": a, "hash": None, "pmid": pm, "tenant": tn} for k, a, pm, tn in cur.fetchall()}
+
+
+def att_jamfora(dev: dict[str, dict], main: dict[str, dict]) -> list[str]:
+    """Ren funktion: nycklarna i båda miljöerna vars innehåll måste läsas,
+    alltså de vars stämplar skiljer sig eller saknas på någon sida."""
+    return sorted(
+        k for k in dev.keys() & main.keys()
+        if dev[k]["andrad"] is None or main[k]["andrad"] is None or dev[k]["andrad"] != main[k]["andrad"]
+    )
+
+
+#: Nycklar per fråga i hashar.
+HASHPARTI = 500
+
+
+def hashar(cur, tabell: str, kolumner: list[str], nycklar: list[str], utan: list[str] | None = None) -> dict[str, str]:
+    """Nyckel → innehållets md5 (samma uttryck som rader()) för de nycklar
+    som ges, ett parti om HASHPARTI åt gången."""
+    if not nycklar:
+        return {}
+    _, flera = nyckelvillkor(cur, tabell, kolumner)
+    ut: dict[str, str] = {}
+    for i in range(0, len(nycklar), HASHPARTI):
+        cur.execute(
+            f"select {nyckeluttryck(kolumner)}, {_HASH} from public.{tabell} x where {flera}",
+            (list(utan or []), nycklar[i:i + HASHPARTI]),
+        )
+        ut.update(dict(cur.fetchall()))
+    return ut
+
+
+def satt_hashar(dev: dict[str, dict], main: dict[str, dict], lasta: list[str],
+                hd: dict[str, str], hm: dict[str, str]) -> None:
+    """Ren funktion: fyller i hash för raderna i båda miljöerna, så att
+    planera kan användas oförändrad. En läst rad får sitt innehålls md5 (en
+    rad som försvunnit mellan frågorna får ett värde som skiljer sig, och
+    skrivs om eller hoppas över av skriv), en rad med samma stämpel får
+    STAMPEL_LIKA på båda sidor."""
+    lasta_ = set(lasta)
+    for k in dev.keys() & main.keys():
+        if k in lasta_:
+            dev[k]["hash"] = hd.get(k, "saknas i development")
+            main[k]["hash"] = hm.get(k, "saknas i main")
+        else:
+            dev[k]["hash"] = main[k]["hash"] = STAMPEL_LIKA
 
 
 def raderingar(cur, tabell: str) -> dict[str, datetime]:
@@ -902,6 +1037,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--forsta", action="store_true", help="första synken: development vinner varje konflikt")
+    ap.add_argument("--fullstandig", action="store_true",
+                    help="läs varje rads innehåll även i de tunga tabellerna (annars jämförs de på synk_andrad_at)")
     ap.add_argument("--kopia", action="store_true",
                     help="spara en kopia av de speglade tabellerna i development (schemat spegel_kopia_<tid>) före skrivningen")
     args = ap.parse_args()
@@ -1008,10 +1145,23 @@ def synka(args, dev, mn, dc, mc) -> int:
             print(f"{t}: developments egna kolumner hålls utanför synken ({', '.join(bara_dev)})")
 
     planer: dict[str, tuple[list[str], dict]] = {}
+    # Första synken och --fullstandig läser varje rads innehåll som förut.
+    fullstandig = forsta or args.fullstandig
+    jamforelse: list[str] = []
     print(f"{'tabell':26} {'→ main':>7} {'→ dev':>7} {'rad main':>9} {'rad dev':>8}")
     for t in i_bada:
         kol = pk(dc, t)
-        d, m = rader(dc, t, kol, kunder, utan=egna.get(t)), rader(mc, t, kol, kunder)
+        pa_stampel, varning = (False, None) if fullstandig else stampellage(dc, mc, t)
+        if varning:
+            jamforelse.append("VARNING: " + varning)
+        if pa_stampel:
+            d, m = stamplar(dc, t, kol, kunder), stamplar(mc, t, kol, kunder)
+            lasta = att_jamfora(d, m)
+            satt_hashar(d, m, lasta, hashar(dc, t, kol, lasta, utan=egna.get(t)), hashar(mc, t, kol, lasta))
+            jamforelse.append(f"{t}: jämförd på synk_andrad_at, innehållet lästes för {len(lasta)} "
+                              f"av {len(d.keys() & m.keys())} rader som finns i båda miljöerna")
+        else:
+            d, m = rader(dc, t, kol, kunder, utan=egna.get(t)), rader(mc, t, kol, kunder)
         plan = planera(d, m, raderingar(mc, t), forsta=forsta, kvar=kvar)
         if t == "ss_emails":
             plan["till_dev"] = [k for k in plan["till_dev"] if not (m[k]["pmid"] in mejl_dev and k not in d)]
@@ -1019,6 +1169,8 @@ def synka(args, dev, mn, dc, mc) -> int:
         if any(plan.values()):
             print(f"{t:26} {len(plan['till_main']):>7} {len(plan['till_dev']):>7} "
                   f"{len(plan['radera_main']):>9} {len(plan['radera_dev']):>8}")
+    for rad in jamforelse:
+        print(rad)
 
     utgangna = [] if forsta else utgangna_kunder(dc, sorted(dev_kunder - main_kunder), kvar)
     if not forsta:

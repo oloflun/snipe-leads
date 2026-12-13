@@ -264,3 +264,99 @@ def test_arbetsytans_nyckel_gors_giltig_i_development_utan_att_nyckeltabellen_sp
 
     dc = Markor()
     assert synk.sakra_arbetsytenycklar(dc) == 3 and dc.fraga == synk.ARBETSYTENYCKLAR_SQL
+
+
+# -- Tunga tabeller jämförs på stämpeln (Anton 2026-12-13) ----------------------
+#
+# Hela agent_runs (~1 GB stora fält per databas) lästes var tionde minut, och
+# Postgres höll tabellen i minnet dygnet runt: hälften av Railway-räkningen.
+# Kravet: lika träffsäker, varje ändrad rad ska fortfarande hittas.
+
+
+def _s(andrad, tenant="k1"):
+    return {"andrad": andrad, "hash": None, "pmid": None, "tenant": tenant}
+
+
+def test_bara_rader_med_olika_eller_saknad_stampel_lases():
+    dev = {"lika": _s(T0), "olika": _s(T0), "tom_dev": _s(None), "tom_main": _s(T0), "bara_dev": _s(T0)}
+    main = {"lika": _s(T0), "olika": _s(T0 + timedelta(microseconds=1)), "tom_dev": _s(T0),
+            "tom_main": _s(None), "bara_main": _s(T0)}
+    # En mikrosekunds skillnad räcker; rader i bara en miljö behöver inget innehåll.
+    assert synk.att_jamfora(dev, main) == ["olika", "tom_dev", "tom_main"]
+
+
+def test_stampeljamforelsen_ger_samma_plan_som_att_lasa_allt():
+    """Samma rader läses på två sätt: allt innehåll (som förut) och på
+    stämpeln. Planen ska bli densamma, med och utan 48-timmarsfönstret."""
+    nu = T0 + timedelta(days=10)
+    fall = {
+        # nyckel: (dev (stämpel, innehåll) eller None, main (stämpel, innehåll) eller None)
+        "orord": ((T0, "a"), (T0, "a")),
+        "andrad_i_main": ((T0, "a"), (T0 + timedelta(days=9), "b")),
+        "omskriven_i_main_lika": ((T0, "a"), (T0 + timedelta(days=9), "a")),
+        "andrad_i_dev_farsk": ((nu - timedelta(hours=1), "x"), (T0, "a")),
+        "andrad_i_dev_gammal": ((T0 + timedelta(days=1), "x"), (T0, "a")),
+        "ny_i_main": (None, (T0, "a")),
+        "ny_i_dev_farsk": ((nu - timedelta(hours=2), "a"), None),
+        "ny_i_dev_gammal": ((T0, "a"), None),
+        "raderad_i_main": ((T0, "a"), None),
+        "stampel_saknas": ((None, "a"), (None, "b")),
+    }
+    rad_main = {"raderad_i_main": T0 + timedelta(days=2)}
+
+    def fullt(sida):
+        return {k: {"andrad": v[sida][0], "hash": v[sida][1], "pmid": None, "tenant": "k1"}
+                for k, v in fall.items() if v[sida]}
+
+    for kvar in (None, synk.fonster(nu, {})):
+        facit = synk.planera(fullt(0), fullt(1), rad_main, forsta=False, kvar=kvar)
+        d = {k: _s(r["andrad"]) for k, r in fullt(0).items()}
+        m = {k: _s(r["andrad"]) for k, r in fullt(1).items()}
+        lasta = synk.att_jamfora(d, m)
+        assert "orord" not in lasta
+        hd = {k: fullt(0)[k]["hash"] for k in lasta}
+        hm = {k: fullt(1)[k]["hash"] for k in lasta}
+        synk.satt_hashar(d, m, lasta, hd, hm)
+        plan = synk.planera(d, m, rad_main, forsta=False, kvar=kvar)
+        assert {k: sorted(v) for k, v in plan.items()} == {k: sorted(v) for k, v in facit.items()}, kvar
+
+
+def test_en_rad_som_forsvinner_mellan_fragorna_raknas_som_andrad():
+    d, m = {"a": _s(T0)}, {"a": _s(T0 + timedelta(seconds=1))}
+    synk.satt_hashar(d, m, ["a"], {}, {})
+    assert d["a"]["hash"] != m["a"]["hash"]
+
+
+def test_stamplarna_lases_utan_radens_innehall():
+    cur = _Markor([(True,), [("a", T0, "pm1", "k1")]])
+    assert synk.stamplar(cur, "ss_emails", ["id"], ["k1"]) == {
+        "a": {"andrad": T0, "hash": None, "pmid": "pm1", "tenant": "k1"}}
+    fraga = cur.fragor[-1][0]
+    # to_jsonb(x) hade hämtat de stora fälten; provfiltret gäller som förut.
+    assert "to_jsonb" not in fraga and "x.synk_andrad_at" in fraga and "x.is_test" in fraga
+    assert "x.provider_message_id::text" in fraga
+
+
+def test_innehallet_lases_med_samma_hash_som_forut():
+    cur = _Markor([("uuid",), [("a", "h1")]])
+    assert synk.hashar(cur, "agent_runs", ["id"], ["a"], utan=["ny_kolumn"]) == {"a": "h1"}
+    fraga, params = cur.fragor[-1]
+    assert synk._HASH in fraga and params == (["ny_kolumn"], ["a"])
+    assert "x.id = any(%s::uuid[])" in fraga  # primärnyckelns index
+    assert synk.hashar(_Markor(), "agent_runs", ["id"], []) == {}
+
+
+def test_stampeln_anvands_bara_for_tunga_tabeller_med_paslagen_trigger():
+    tung, latt = synk.TUNG_TOAST_BYTE, 1024
+    assert synk.stampellage(_Markor([(tung, True, True)]), _Markor([(latt, True, True)]), "t") == (True, None)
+    # Lätt i båda: allt läses som förut, utan varning.
+    assert synk.stampellage(_Markor([(latt, True, True)]), _Markor([(latt, True, True)]), "t") == (False, None)
+    # Triggern avslagen eller stämpeln saknas i någon databas: allt läses, med varning.
+    pa, varning = synk.stampellage(_Markor([(tung, True, True)]), _Markor([(tung, True, False)]), "t")
+    assert not pa and "main" in varning
+    pa, varning = synk.stampellage(_Markor([(tung, False, True)]), _Markor([(tung, True, True)]), "t")
+    assert not pa and "development" in varning
+    # Avslagen trigger räknas inte: bara O (vanligt läge) och A (alltid).
+    dc = _Markor([(tung, True, True)])
+    synk.stampellage(dc, _Markor([(tung, True, True)]), "t")
+    assert "g.tgname = 'synk_markera' and g.tgenabled in ('O', 'A')" in dc.fragor[0][0]

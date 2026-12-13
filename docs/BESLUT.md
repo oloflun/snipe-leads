@@ -7,6 +7,33 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-13 — Spegelsynken jämför tunga tabeller på stämpeln, inte på hela innehållet (Anton)
+
+**Beslutet:** synken mellan main och development läser inte längre hela innehållet i
+körningarnas historik (`agent_runs`) vid varje körning. En tung tabell jämförs först på
+`synk_andrad_at`, och innehållet läses bara för de rader vars stämplar skiljer sig eller saknas.
+Övriga tabeller jämförs som förut.
+
+**Resonemanget (Anton):** "Ja, bygg om synken, men säkerställ så att den är lika träffsäker och
+fortfarande fångar upp och synkar all data (som ändrats)." Bakgrunden var Railway-räkningen
+(50 USD i perioden till 14 december). Agentens mätning, inte hans ord: databaserna stod för
+27 av Snajp-projektets 41 dollar, nästan allt i minne. Synken läste var tionde minut ~1 GB stora
+fält ur `agent_runs` i varje databas, och Postgres höll då tabellen i minnet dygnet runt (0,2 GB
+efter en omstart, 1,3–1,8 GB direkt efter första synken).
+
+**Varför det är lika träffsäkert:** triggern `synk_markera` sätter stämpeln vid varje insert och
+update i båda databaserna. Det enda som skriver utan trigger är synken själv, och den kopierar
+main:s rad med main:s stämpel. Samma stämpel på båda sidor betyder alltså main:s rad, orörd sedan
+dess. Triggern kontrolleras före varje synk: saknas den eller är den avslagen i någon databas läses
+hela tabellen som förut. Prov mot de riktiga databaserna 2026-12-13: båda sätten gav samma plan i
+alla 70 tabeller (det nya sättet provat på varje tabell med stämpel, inte bara den tunga);
+`agent_runs` lästes för 26 av 17 966 rader, 0,7 s i stället för 54 s.
+
+**I koden:** `scripts/railway_synk.py` (`stampellage`, `stamplar`, `att_jamfora`, `hashar`,
+`satt_hashar`, gränsen `TUNG_TOAST_BYTE` = 50 MB), `--fullstandig` läser allt som förut. Tester:
+`tests/test_railway_synk.py`. Synktjänsten bygger från `main`, så ändringen verkar först efter
+releasen.
+
 ## 2026-12-12 — Snajps fot är standard: den korta foten slås inte på för Buddy i produktion (Anton)
 
 **Beslutet:** den korta foten (`fot_form = "minimal"`) slås inte på för Buddy i produktion. Snajps
