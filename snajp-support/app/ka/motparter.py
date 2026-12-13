@@ -2,11 +2,14 @@
 
 Allt som talar med en tjänst utanför Snajp går genom de här gränssnitten:
 
-  * ``Claude``: startar en kodande session och en granskande session, och läser deras
-    utfall i fast form (L6, L7). Den kodande sessionen får bara underlaget och
-    ärendenumret, granskaren bara ändringsbegäran: aldrig kundens text eller data.
-  * ``GitHub``: läser en ändringsbegärans läge, diff och text, och slår på den
-    automatiska mergen för en bestämd version (L1 till L3).
+  * ``Claude``: köraren, som startar en kodande och en granskande körning och läser deras
+    utfall i fast form (planen 2026-12-13, uppgift 1.3). Varje körning har ett id som
+    dirigenten skapar och skriver på varvet före startanropet, så att en start som föll
+    (nätfel, svaret gick förlorat) görs om med samma id och aldrig blir två körningar.
+    Den kodande körningen får bara underlaget och ärendenumret, granskaren bara id:n och
+    ändringens kontrollsumma: aldrig kundens text eller data.
+  * ``GitHub``: läser en grens topp och en ändringsbegärans läge, diff och text, och slår
+    på den automatiska mergen för en bestämd version (L1 till L3).
   * ``Railway``: bygger och river förhandsmiljön för ett ärende (L8).
 
 De påhittade i ``pahittade.py`` används i testerna av dirigenten. De riktiga
@@ -22,20 +25,52 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 
+#: Koderna den kodande agenten får ange när den inte lämnar en ändring (kontraktet för
+#: `resultat.json`, planen 2026-12-13). Dirigenten läser bara koden, aldrig agentens text.
+KODNINGENS_KODER: tuple[str, ...] = (
+    "utanfor_uppdraget", "kraver_backenden", "kunde_inte_aterskapa", "tak_steg", "tak_kostnad",
+    "avbojde", "styrforsok",
+)
+
+
+class KorningSaknas(LookupError):
+    """Köraren känner inte körningen: startanropet nådde aldrig fram (eller dess svar gick
+    förlorat och körningen syns inte). Dirigenten gör då om starten med samma id."""
+
+
 @dataclass(frozen=True)
 class Kodning:
-    """Den kodande sessionens läge."""
+    """Den kodande körningens läge."""
 
     lage: Literal["pagar", "klar", "fel"]
-    andringsbegaran: int | None = None
+    #: Kontrollsumman över ändringsfilen, när körningen är klar.
+    andring_sha256: str | None = None
+    kostnad_ore: int = 0
+    #: En av `KODNINGENS_KODER`, när agenten själv avstod. None vid "fel" betyder att
+    #: körningen dog (maskinen avbröts, nätfel): då får varvet ett försök till.
+    kod: str | None = None
+
+
+@dataclass(frozen=True)
+class Andringspaket:
+    """Den kodande körningens ändring som fil, med de tre fria texterna som grinden prövar."""
+
+    #: En enhetlig diff mot varvets bas.
+    diff: str
+    commitrad: str
+    rubrik: str
+    text: str
+    #: Räknas av köraren ur diffens filer med `vyer_for_filer`, aldrig av agenten.
+    vyer: tuple[str, ...]
+    sha256: str
 
 
 @dataclass(frozen=True)
 class Granskning:
-    """Granskarens utslag i fast form. Gäller bara `version` (commitens hash)."""
+    """Granskarens utslag i fast form. Gäller bara ändringen med `andring_sha256`."""
 
     beslut: Literal["vantar", "ja", "nej"]
-    version: str | None = None
+    andring_sha256: str | None = None
     #: Nycklar till bilderna i Snajps lagring, aldrig bilderna själva och aldrig på GitHub.
     bilder: tuple[str, ...] = ()
     #: Vyerna bilderna täcker (vyregistrets nycklar).
@@ -57,19 +92,27 @@ class Andring:
 
 
 class Claude(Protocol):
-    async def starta_kodning(
-        self, *, arendenummer: str, varv: int, gren: str, slag: str, underlag: dict | None,
-        granskarens_skal: tuple[str, ...] = (), aterstall: int | None = None,
-    ) -> None: ...
+    """Köraren. Varje start med ett id köraren redan känner är samma körning (ingen ny), och
+    `kodningens_lage`, `andringen` och `granskningens_utslag` kastar `KorningSaknas` för ett
+    id den inte känner."""
 
-    async def kodningens_lage(self, *, gren: str) -> Kodning: ...
+    async def starta_kodning(self, *, korning: str, arendenummer: str, varv: int, bas: str,
+                             underlag: dict, granskarens_skal: tuple[str, ...] = ()) -> None: ...
 
-    async def starta_granskning(self, *, andringsbegaran: int, version: str) -> None: ...
+    async def kodningens_lage(self, *, korning: str) -> Kodning: ...
 
-    async def granskningens_utslag(self, *, andringsbegaran: int) -> Granskning: ...
+    async def andringen(self, *, korning: str) -> Andringspaket: ...
+
+    async def starta_granskning(self, *, korning: str, bas: str, kodkorning: str, andring_sha256: str) -> None: ...
+
+    async def granskningens_utslag(self, *, korning: str) -> Granskning: ...
 
 
 class GitHub(Protocol):
+    async def grenens_topp(self, gren: str) -> str: ...
+
+    async def oppen_andring_for_gren(self, gren: str) -> int | None: ...
+
     async def andring(self, nummer: int) -> Andring: ...
 
     async def diff(self, nummer: int) -> str: ...
@@ -170,10 +213,29 @@ def vyer_for_filer(filer: list[str]) -> tuple[str, ...]:
     return tuple(ut)
 
 
+def las_utslag(data: Any) -> Granskning:
+    """Granskarens utslag i fast form (`utslag.json`, planen 2026-12-13):
+    `{"beslut", "andring_sha256", "bilder", "vyer", "skal"}`. Varje fält utanför formen, en
+    kontrollsumma som inte är 64 hexadecimala tecken, ett okänt skäl eller vyn "okand" ger
+    "vantar": ingenting släpps på en tvetydighet."""
+    if not isinstance(data, dict) or set(data) - {"beslut", "andring_sha256", "bilder", "vyer", "skal"}:
+        return Granskning("vantar")
+    beslut, summa = data.get("beslut"), data.get("andring_sha256")
+    listor = [data.get(n, []) for n in ("bilder", "vyer", "skal")]
+    if beslut not in ("ja", "nej") or not isinstance(summa, str) or not re.fullmatch(r"[0-9a-f]{64}", summa):
+        return Granskning("vantar")
+    if not all(isinstance(x, list) and all(isinstance(y, str) and len(y) <= 200 for y in x) for x in listor):
+        return Granskning("vantar")
+    bilder, vyer, skal = (tuple(x[:50]) for x in listor)
+    if "okand" in vyer or any(s not in GRANSKARENS_SKAL for s in skal):
+        return Granskning("vantar")
+    return Granskning(beslut, andring_sha256=summa, bilder=bilder, vyer=vyer, skal=skal)
+
+
 def las_granskning(kommentarer: list[dict[str, Any]], *, granskare: str) -> Granskning:
     """Granskarens senaste utslag ur ändringsbegärans kommentarer. Bara kommentarer från
-    `granskare` som börjar med markören och bär ett JSON-objekt i fast form räknas; allt
-    annat, och varje fält utanför formen, ger "vantar" (ingenting släpps på en tvetydighet)."""
+    `granskare` som börjar med markören och bär ett utslag i fast form (`las_utslag`) räknas;
+    allt annat ger "vantar"."""
     for k in reversed(kommentarer):
         if str((k.get("user") or {}).get("login") or "").casefold() != granskare.casefold():
             continue
@@ -184,18 +246,7 @@ def las_granskning(kommentarer: list[dict[str, Any]], *, granskare: str) -> Gran
             data = json.loads(kropp[len(GRANSKNINGSMARKOR):].strip())
         except ValueError:
             return Granskning("vantar")
-        if not isinstance(data, dict) or set(data) - {"beslut", "version", "bilder", "vyer", "skal"}:
-            return Granskning("vantar")
-        beslut, version = data.get("beslut"), data.get("version")
-        listor = [data.get(n, []) for n in ("bilder", "vyer", "skal")]
-        if beslut not in ("ja", "nej") or not isinstance(version, str) or not re.fullmatch(r"[0-9a-f]{40}", version):
-            return Granskning("vantar")
-        if not all(isinstance(x, list) and all(isinstance(y, str) and len(y) <= 200 for y in x) for x in listor):
-            return Granskning("vantar")
-        bilder, vyer, skal = (tuple(x[:50]) for x in listor)
-        if "okand" in vyer or any(s not in GRANSKARENS_SKAL for s in skal):
-            return Granskning("vantar")
-        return Granskning(beslut, version=version, bilder=bilder, vyer=vyer, skal=skal)
+        return las_utslag(data)
     return Granskning("vantar")
 
 
@@ -204,7 +255,11 @@ class ClaudeRutiner:
     """De två rutinerna i Claude Code i molnet. Varje start är ett anrop med en text; rutinens
     fasta uppdrag står i rutinen själv (app/ka/uppdrag/). Sessionens läge läses inte hos Claude:
     den kodande sessionens resultat är en ändringsbegäran på dess gren, och granskarens är en
-    kommentar i fast form, båda hos GitHub."""
+    kommentar i fast form, båda hos GitHub.
+
+    UPPFYLLER INTE `Claude` sedan uppgift 1.3 (planen 2026-12-13): rutinerna känner inga
+    körningar med id. Den ersätts av köraren mot GitHub Actions i uppgift 1.5 och tas bort
+    då, tillsammans med inställningarna `ka_claude_*`. Den är inte inkopplad någonstans."""
 
     kodare_url: str
     kodare_nyckel: str
@@ -242,7 +297,7 @@ class ClaudeRutiner:
 
     async def kodningens_lage(self, *, gren: str) -> Kodning:
         nummer = await self.github.oppen_andring_for_gren(gren)
-        return Kodning("klar", andringsbegaran=nummer) if nummer else Kodning("pagar")
+        return Kodning("klar") if nummer else Kodning("pagar")
 
     async def starta_granskning(self, *, andringsbegaran: int, version: str) -> None:
         # Granskaren får bara ändringsbegärans nummer och versionen.
@@ -277,6 +332,15 @@ class GitHubHttp:
 
     async def _pr(self, nummer: int) -> dict[str, Any]:
         return (await self._anrop("GET", f"/repos/{self.repo}/pulls/{int(nummer)}")).json()
+
+    async def grenens_topp(self, gren: str) -> str:
+        """Commitens hash i grenens topp ("Get a branch"). Kastar ValueError för allt annat än
+        40 hexadecimala tecken: kodningens bas får aldrig vara något annat."""
+        sha = str(((await self._anrop("GET", f"/repos/{self.repo}/branches/{gren}")).json().get("commit") or {})
+                  .get("sha") or "")
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError(f"Grenen {gren} har ingen giltig topp.")
+        return sha
 
     async def andring(self, nummer: int) -> Andring:
         pr = await self._pr(nummer)

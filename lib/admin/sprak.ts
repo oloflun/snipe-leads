@@ -669,6 +669,10 @@ export const ADMIN: Record<string, Localized> = {
   },
   frKaEsk_kraver_backenden: { sv: "Kräver en ändring i backenden", en: "Needs a backend change" },
   frKaEsk_tidsgransen: { sv: "Steget tog längre tid än sin gräns", en: "The step took longer than its time limit" },
+  frKaEsk_taket: { sv: "Agenten nådde sitt tak för steg eller kostnad", en: "The agent reached its step or cost limit" },
+  frKaEsk_utanfor_uppdraget: { sv: "Ärendet låg utanför agentens uppdrag", en: "The case was outside the agent's assignment" },
+  frKaEsk_kunde_inte_aterskapa: { sv: "Felet gick inte att återskapa", en: "The fault could not be reproduced" },
+  frKaEsk_styrforsok: { sv: "Underlaget försökte styra agenten", en: "The brief tried to steer the agent" },
   frAndradDoljs: {
     sv: "Ändrad nyss. Raden står kvar tills du byter filter eller laddar om sidan.",
     en: "Changed just now. The row stays until you change the filter or reload the page."

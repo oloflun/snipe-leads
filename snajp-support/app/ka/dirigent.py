@@ -21,6 +21,13 @@ adminbesök och aldrig ett ärende som en människa stoppat. Högst
 En eskalering går till plattformsadmin: läget i listan Felrapporter (en intern
 händelse med koden) och ett prioriterat mejl med ärendenumret, koden och länken,
 aldrig kundens text.
+
+Starten går att göra om (planen 2026-12-13, uppgift 1.3): dirigenten skapar varje
+körnings id själv och skriver det på varvet (`kodkorning`, `granskorning`) innan
+startanropet görs. Faller anropet, eller känner köraren inte id:t
+(`motparter.KorningSaknas`), görs samma start om nästa runda med samma id, så att
+samma start två gånger blir en körning. En kodning som dog utan kod får ett försök
+till med en ny körning (`forsok`); en kod från agenten går direkt till en människa.
 """
 
 from __future__ import annotations
@@ -28,13 +35,14 @@ from __future__ import annotations
 import importlib.util
 import logging
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import tillstand, underlag
-from .motparter import Motparter
+from .motparter import KorningSaknas, Motparter
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +57,11 @@ Grind = Callable[..., list[Any]]
 def gren_for(nummer: str, varv: int) -> str:
     """Grenen bär bara ärendenumret och varvet: repot är publikt."""
     return f"ka/{nummer.lower()}-v{int(varv)}"
+
+
+def ny_korning() -> str:
+    """Ett nytt id för en körning hos köraren. Skapas av dirigenten, aldrig av köraren."""
+    return uuid.uuid4().hex
 
 
 def las_grind() -> Grind | None:
@@ -202,29 +215,79 @@ class Dirigent:
         if res.eskalera:
             await self.overga(arende, v, "underlag_traff", falt={"underlag": res.underlag}, eskalering=res.eskalera)
             return
-        gren = gren_for(arende["nummer"], v["varv"])
-        if await self.overga(arende, v, "underlag_klart", falt={"underlag": res.underlag, "gren": gren}):
-            await self.m.claude.starta_kodning(
-                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=gren, slag=v["slag"], underlag=res.underlag,
-            )
+        # Körningens id och basen skrivs med läget, och starten görs därefter: faller den
+        # görs samma start om nästa runda (`_i_kodar`).
+        nytt = await self.overga(arende, v, "underlag_klart", falt={
+            "underlag": res.underlag, "gren": gren_for(arende["nummer"], v["varv"]), "kodkorning": ny_korning(),
+            "bas": await self._bas(v), "forsok": 0,
+        })
+        if nytt:
+            await self._skicka_kodning(arende, nytt)
+
+    async def _bas(self, v: dict[str, Any]) -> str:
+        """Varvets bas: commiten på main som kodningen utgår från. Samma i varvets alla körningar."""
+        return v.get("bas") or await self.m.github.grenens_topp("main")
+
+    async def _skicka_kodning(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
+        """Startar varvets kodning, allt ur varvet. Samma anrop görs om när starten föll."""
+        await self.m.claude.starta_kodning(
+            korning=v["kodkorning"], arendenummer=arende["nummer"], varv=int(v["varv"]), bas=v["bas"],
+            underlag=v.get("underlag") or {},
+            granskarens_skal=tuple((v.get("granskare_utslag") or {}).get("skal") or ()),
+        )
+
+    async def _skicka_granskning(self, v: dict[str, Any]) -> None:
+        """Startar varvets granskning, allt ur varvet. Samma anrop görs om när starten föll."""
+        await self.m.claude.starta_granskning(
+            korning=v["granskorning"], bas=v["bas"], kodkorning=v["kodkorning"], andring_sha256=v["andring_sha256"],
+        )
 
     async def _i_kodar(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
-        if not v.get("gren"):
-            # Ett återställningsvarv: ingen kundtext, bara förra varvets ändringsbegäran.
-            gren = gren_for(arende["nummer"], v["varv"])
-            forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")]
-            if not await self.s.andra_ka_varv(v["id"], falt={"gren": gren}, kraver_lage=("kodar",)):
-                return
-            await self.m.claude.starta_kodning(
-                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=gren, slag=v["slag"], underlag=None,
-                aterstall=forra[-1]["andringsbegaran"] if forra else None,
-            )
+        korning = v.get("kodkorning")
+        if not korning:
+            # Ett återställningsvarv börjar här utan körning. Till uppgift 1.4 (som publicerar
+            # den omvända filen utan agent) får agenten ingen kundtext, bara förra varvets
+            # körning och ändringsbegäran att återställa.
+            falt: dict[str, Any] = {"kodkorning": ny_korning(), "bas": await self._bas(v),
+                                    "gren": v.get("gren") or gren_for(arende["nummer"], v["varv"])}
+            if v.get("slag") == "aterstallning":
+                forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")]
+                falt["underlag"] = {"aterstall": {"kodkorning": forra[-1].get("kodkorning"),
+                                                  "andringsbegaran": forra[-1]["andringsbegaran"]}} if forra else {}
+            nytt = await self.s.andra_ka_varv(v["id"], falt=falt, kraver_lage=("kodar",))
+            if nytt:
+                await self._skicka_kodning(arende, nytt)
             return
-        kodning = await self.m.claude.kodningens_lage(gren=v["gren"])
+        try:
+            kodning = await self.m.claude.kodningens_lage(korning=korning)
+        except KorningSaknas:
+            # Starten nådde aldrig köraren: samma id igen, så att det aldrig blir två körningar.
+            self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningens start görs om")
+            await self._skicka_kodning(arende, v)
+            return
+        kostnad: dict[str, Any] = {}
+        if kodning.lage != "pagar" and kodning.kostnad_ore > 0:
+            kostnad = {"kostnad_ore": int(v.get("kostnad_ore") or 0) + int(kodning.kostnad_ore)}
         if kodning.lage == "fel":
-            await self.overga(arende, v, "kodning_fel")
-        elif kodning.lage == "klar" and kodning.andringsbegaran:
-            await self.overga(arende, v, "andring_klar", falt={"andringsbegaran": int(kodning.andringsbegaran)})
+            skal = tillstand.skal_for_fallen_kodning(v, kodning.kod)
+            if skal is not None:
+                await self.overga(arende, v, "kodning_fel", falt=kostnad, eskalering=skal)
+                return
+            # Körningen dog utan kod: ett försök till med en ny körning, i samma läge.
+            nytt = await self.s.andra_ka_varv(v["id"], falt={
+                "kodkorning": ny_korning(), "forsok": int(v.get("forsok") or 0) + 1, **kostnad,
+            }, kraver_lage=("kodar",))
+            if nytt:
+                self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen föll, försök {nytt['forsok']}")
+                await self._skicka_kodning(arende, nytt)
+        elif kodning.lage == "klar" and kodning.andring_sha256:
+            # Till uppgift 1.4 (där grinden läser ändringen som fil) prövas ändringsbegäran på grenen.
+            nummer = await self.m.github.oppen_andring_for_gren(v["gren"])
+            if nummer is None:
+                return
+            await self.overga(arende, v, "andring_klar", falt={
+                "andring_sha256": kodning.andring_sha256, "andringsbegaran": int(nummer), **kostnad,
+            })
 
     async def _i_grind(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         nummer = int(v["andringsbegaran"])
@@ -245,20 +308,33 @@ class Dirigent:
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag, "version": andring.version})
             return
-        if await self.overga(arende, v, "grind_godkand", falt={"grind_utslag": utslag, "version": andring.version}):
-            await self.m.claude.starta_granskning(andringsbegaran=nummer, version=andring.version)
+        nytt = await self.overga(arende, v, "grind_godkand", falt={
+            "grind_utslag": utslag, "version": andring.version, "granskorning": ny_korning(),
+        })
+        if nytt:
+            await self._skicka_granskning(nytt)
 
     async def _i_granskas(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
-        nummer = int(v["andringsbegaran"])
-        andring = await self.m.github.andring(nummer)
-        g = await self.m.claude.granskningens_utslag(andringsbegaran=nummer)
+        if not v.get("granskorning"):
+            nytt = await self.s.andra_ka_varv(v["id"], falt={"granskorning": ny_korning()}, kraver_lage=("granskas",))
+            if nytt:
+                await self._skicka_granskning(nytt)
+            return
+        try:
+            g = await self.m.claude.granskningens_utslag(korning=v["granskorning"])
+        except KorningSaknas:
+            self.logg.append(f"{arende['nummer']} v{v['varv']}: granskningens start görs om")
+            await self._skicka_granskning(v)
+            return
         if g.beslut == "vantar":
             return
-        utslag = {"beslut": g.beslut, "version": g.version, "vyer": list(g.vyer), "skal": list(g.skal)}
+        andring = await self.m.github.andring(int(v["andringsbegaran"]))
+        utslag = {"beslut": g.beslut, "andring_sha256": g.andring_sha256, "vyer": list(g.vyer), "skal": list(g.skal)}
         skal: tuple[str, ...] = g.skal
         godkand = g.beslut == "ja"
-        # Godkännandet gäller exakt den version grinden prövade och som ligger nu.
-        if g.version != v.get("version") or andring.version != v.get("version"):
+        # Godkännandet gäller exakt den ändring kodningen lämnade, och ändringsbegäran ligger
+        # kvar på den version grinden prövade.
+        if g.andring_sha256 != v.get("andring_sha256") or andring.version != v.get("version"):
             godkand, skal = False, (*skal, "ny_version")
         # Granskaren ska ha sett ändringen: bilder som täcker varje vy ändringen rör.
         if godkand and (not g.bilder or not set(andring.vyer) <= set(g.vyer)):
@@ -268,12 +344,13 @@ class Dirigent:
                 await self.m.railway.bygg_forhandsmiljo(arende_id=arende["id"], gren=v["gren"], version=andring.version)
             return
         utslag["skal"] = list(skal)
-        nytt = await self.overga(arende, v, "granskare_nej", falt={"granskare_utslag": utslag})
+        falt: dict[str, Any] = {"granskare_utslag": utslag}
+        if tillstand.overgang(v, "granskare_nej").lage == "kodar":
+            # Den nya kodningen är en ny körning, skriven med läget före starten.
+            falt["kodkorning"] = ny_korning()
+        nytt = await self.overga(arende, v, "granskare_nej", falt=falt)
         if nytt and nytt["lage"] == "kodar":
-            await self.m.claude.starta_kodning(
-                arendenummer=arende["nummer"], varv=int(v["varv"]), gren=v["gren"], slag=v["slag"],
-                underlag=v.get("underlag"), granskarens_skal=skal,
-            )
+            await self._skicka_kodning(arende, nytt)
 
     async def _i_forhandsvisning(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         adress = await self.m.railway.forhandsmiljons_adress(arende_id=arende["id"])

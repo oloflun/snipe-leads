@@ -4,7 +4,7 @@ Ett varv är ett försök: underlag → kodande agent → grinden → granskaren
 förhandsvisningen → automatisk merge till development → kundens återkoppling.
 
     underlag ──underlag_klart──▶ kodar ──andring_klar──▶ grind ──grind_godkand──▶ granskas
-       │ underlag_traff            │ kodning_fel           │ grind_falld            │ granskare_nej (högst två)
+       │ underlag_traff            │ kodning_fel (*)       │ grind_falld            │ granskare_nej (högst två)
        ▼                           ▼                       ▼                        ▼
     eskalerad                  eskalerad               eskalerad          kodar / eskalerad
     granskas ──granskare_ja──▶ forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
@@ -14,6 +14,9 @@ förhandsvisningen → automatisk merge till development → kundens återkoppli
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
     varje läge som inte är ett slutläge ──stoppa──▶ stoppad
     varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen)
+
+(*) En kodning som dog utan kod får först `KODNINGSFORSOK` nya körningar i samma läge
+(`skal_for_fallen_kodning`); en kod från agenten eskaleras direkt med `KODENS_SKAL`.
 
 Varje läge har en tidsgräns (planen 2026-12-13, uppgift 1.2): en körning som dör tyst
 (maskinen avbryts, nätfel) lämnar aldrig ärendet stående längre än `TIDSGRANSER`.
@@ -72,7 +75,24 @@ HANDELSER: tuple[str, ...] = (
 ESKALERINGSSKAL: tuple[str, ...] = (
     "underlaget_bar_personuppgifter", "kodningen_foll", "grinden_fallde", "granskartaket", "forhandsvisningen_foll",
     "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden", "tidsgransen",
+    "taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok",
 )
+
+#: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
+#: innan en människa tar över (planen 2026-12-13, uppgift 1.3).
+KODNINGSFORSOK = 1
+
+#: Eskaleringens skäl per kod från den kodande agenten (`motparter.KODNINGENS_KODER`). En
+#: kod betyder att agenten själv avstod: den går direkt till en människa, utan nytt försök.
+KODENS_SKAL: dict[str, str] = {
+    "tak_steg": "taket",
+    "tak_kostnad": "taket",
+    "utanfor_uppdraget": "utanfor_uppdraget",
+    "kraver_backenden": "kraver_backenden",
+    "kunde_inte_aterskapa": "kunde_inte_aterskapa",
+    "avbojde": "kodningen_foll",
+    "styrforsok": "styrforsok",
+}
 
 
 class OgiltigOvergang(ValueError):
@@ -116,6 +136,17 @@ def har_passerat_tidsgrans(varv: dict[str, Any], nu: datetime) -> bool:
     grans = TIDSGRANSER.get(str(varv.get("lage")))
     sedan = _tid(varv.get("updated_at"))
     return grans is not None and sedan is not None and nu - sedan >= grans
+
+
+def skal_for_fallen_kodning(varv: dict[str, Any], kod: str | None) -> str | None:
+    """Vad en fallen kodning leder till. None: ett försök till med en ny körning (bara utan
+    kod och inom `KODNINGSFORSOK`). Annars skälet att eskalera med `kodning_fel`. En kod
+    utanför kontraktet är aldrig ett skäl att försöka igen."""
+    if kod is not None:
+        return KODENS_SKAL.get(kod, "kodningen_foll")
+    if int(varv.get("forsok") or 0) < KODNINGSFORSOK:
+        return None
+    return "kodningen_foll"
 
 
 def overgang(varv: dict[str, Any], handelse: str) -> Overgang:

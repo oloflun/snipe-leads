@@ -11,37 +11,78 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .motparter import Andring, Granskning, Kodning, Motparter
+from .motparter import Andring, Andringspaket, Granskning, Kodning, KorningSaknas, Motparter
+
+#: Den påhittade toppen på `main`, som varje kodning utgår från.
+BAS = "0123456789abcdef" * 2 + "01234567"
 
 
 @dataclass
 class PahittadClaude:
+    """Köraren. Håller reda på startade körningar per id: en start med ett id som redan
+    startats är samma körning, och ett id som aldrig startats ger `KorningSaknas`."""
+
     anrop: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    startade: dict[str, dict[str, Any]] = field(default_factory=dict)
     kodningar: dict[str, Kodning] = field(default_factory=dict)
-    granskningar: dict[int, Granskning] = field(default_factory=dict)
+    paket: dict[str, Andringspaket] = field(default_factory=dict)
+    granskningar: dict[str, Granskning] = field(default_factory=dict)
+    #: Nästa start (kodning eller granskning) faller med ett nätfel innan den når köraren.
+    fall_nasta_start: bool = False
+
+    def _starta(self, namn: str, kw: dict[str, Any]) -> bool:
+        if self.fall_nasta_start:
+            self.fall_nasta_start = False
+            raise ConnectionError("påhittat nätfel: starten nådde aldrig köraren")
+        self.anrop.append((namn, kw))
+        if kw["korning"] in self.startade:
+            return False  # samma id: samma körning, ingen ny
+        self.startade[kw["korning"]] = kw
+        return True
+
+    def _kand(self, korning: str) -> None:
+        if korning not in self.startade:
+            raise KorningSaknas(korning)
 
     async def starta_kodning(self, **kw: Any) -> None:
-        self.anrop.append(("starta_kodning", kw))
-        self.kodningar[kw["gren"]] = Kodning("pagar")
+        if self._starta("starta_kodning", kw):
+            self.kodningar.setdefault(kw["korning"], Kodning("pagar"))
 
-    async def kodningens_lage(self, *, gren: str) -> Kodning:
-        return self.kodningar.get(gren, Kodning("pagar"))
+    async def kodningens_lage(self, *, korning: str) -> Kodning:
+        self._kand(korning)
+        return self.kodningar.get(korning, Kodning("pagar"))
+
+    async def andringen(self, *, korning: str) -> Andringspaket:
+        self._kand(korning)
+        if korning not in self.paket:
+            raise KorningSaknas(korning)
+        return self.paket[korning]
 
     async def starta_granskning(self, **kw: Any) -> None:
-        self.anrop.append(("starta_granskning", kw))
-        self.granskningar[kw["andringsbegaran"]] = Granskning("vantar")
+        if self._starta("starta_granskning", kw):
+            self.granskningar.setdefault(kw["korning"], Granskning("vantar"))
 
-    async def granskningens_utslag(self, *, andringsbegaran: int) -> Granskning:
-        return self.granskningar.get(andringsbegaran, Granskning("vantar"))
+    async def granskningens_utslag(self, *, korning: str) -> Granskning:
+        self._kand(korning)
+        return self.granskningar.get(korning, Granskning("vantar"))
 
 
 @dataclass
 class PahittadGitHub:
     anrop: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    toppar: dict[str, str] = field(default_factory=lambda: {"main": BAS})
+    #: Grenens öppna ändringsbegäran (till uppgift 1.4, då ändringen läses som fil).
+    grenar: dict[str, int] = field(default_factory=dict)
     andringar: dict[int, Andring] = field(default_factory=dict)
     diffar: dict[int, str] = field(default_factory=dict)
     commits: dict[int, str] = field(default_factory=dict)
     texter: dict[int, str] = field(default_factory=dict)
+
+    async def grenens_topp(self, gren: str) -> str:
+        return self.toppar[gren]
+
+    async def oppen_andring_for_gren(self, gren: str) -> int | None:
+        return self.grenar.get(gren)
 
     async def andring(self, nummer: int) -> Andring:
         return self.andringar[nummer]

@@ -58,6 +58,25 @@ def test_kunden_far_tre_varv_och_eskalerar_efter_det():
     assert t.KUNDTAK == 3
 
 
+def test_en_fallen_kodning_utan_kod_far_ett_forsok_till_och_en_kod_gar_till_manniska():
+    """Planen 2026-12-13, uppgift 1.3: None betyder ett försök till med en ny körning."""
+    assert t.KODNINGSFORSOK == 1
+    assert t.skal_for_fallen_kodning(varv("kodar", forsok=0), None) is None
+    assert t.skal_for_fallen_kodning(varv("kodar", forsok=1), None) == "kodningen_foll"
+    assert t.skal_for_fallen_kodning(varv("kodar", forsok=0), "tak_kostnad") == "taket"
+    assert t.skal_for_fallen_kodning(varv("kodar", forsok=0), "avbojde") == "kodningen_foll"
+    # En kod utanför kontraktet är aldrig ett skäl att försöka igen.
+    assert t.skal_for_fallen_kodning(varv("kodar", forsok=0), "hittepa") == "kodningen_foll"
+
+
+def test_varje_kod_i_kontraktet_har_ett_skal():
+    from app.ka.motparter import KODNINGENS_KODER
+
+    assert set(t.KODENS_SKAL) == set(KODNINGENS_KODER)
+    assert set(t.KODENS_SKAL.values()) <= set(t.ESKALERINGSSKAL)
+    assert {"taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok"} <= set(t.ESKALERINGSSKAL)
+
+
 def test_samre_ger_ett_aterstallningsvarv_som_slutar_hos_en_manniska():
     o = t.overgang(varv("hos_kunden", varv=2), "kund_samre")
     assert o.lage == "aterstalls" and o.nytt_varv == (3, "aterstallning")

@@ -6,6 +6,7 @@ skrivs av en påhittad modell. Varje väg genom flödet körs en runda i taget.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ import pytest
 
 from app.ka import dirigent as d
 from app.ka.motparter import Andring, Granskning, Kodning
-from app.ka.pahittade import pahittade
+from app.ka.pahittade import BAS, pahittade
 from app.storage.memory import MemoryStorage
 
 PA = SimpleNamespace(ka_pa=True)
@@ -63,12 +64,24 @@ class Prov:
     async def arende(self, arende_id):
         return await self.s.hamta_plattformsarende(arende_id)
 
-    def koda_klart(self, nummer, gren, pr=17, version="v1", vyer=("leads/kampanjer",)):
-        self.m.claude.kodningar[gren] = Kodning("klar", andringsbegaran=pr)
+    def koda_klart(self, nummer, v, pr=17, version="v1", vyer=("leads/kampanjer",)):
+        """Varvets körning är klar med ändringen `version`, och grenen har ändringsbegäran `pr`."""
+        self.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=sha(version))
+        self.m.github.grenar[v["gren"]] = pr
         self.m.github.andringar[pr] = Andring(version=version, kontroller="grona", vyer=vyer)
         self.m.github.diffar[pr] = REN_DIFF
         self.m.github.commits[pr] = f"fix(crm): knappen Spara ({nummer})"
         self.m.github.texter[pr] = f"Ärende {nummer}. Rättar villkoret för knappen."
+
+    def granska(self, v, beslut="ja", version="v1", bilder=("b",), vyer=("leads/kampanjer",)):
+        """Varvets granskning ger sitt utslag för ändringen `version`."""
+        self.m.claude.granskningar[v["granskorning"]] = Granskning(
+            beslut, andring_sha256=sha(version), bilder=bilder, vyer=vyer)
+
+
+def sha(version: str) -> str:
+    """Den påhittade ändringens kontrollsumma för en version."""
+    return hashlib.sha256(version.encode()).hexdigest()
 
 
 def test_grinden_laddas_ur_skriptet():
@@ -78,12 +91,10 @@ def test_grinden_laddas_ur_skriptet():
 async def _ett_varv_till_kunden(p: Prov, a: dict, pr=17, version="v1") -> None:
     await p.kor()  # tar ärendet
     await p.kor()  # underlaget, startar kodningen
-    gren = (await p.varv(a["id"]))[-1]["gren"]
-    p.koda_klart(a["nummer"], gren, pr=pr, version=version)
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], pr=pr, version=version)
     await p.kor()  # ändringen klar -> grind
     await p.kor()  # grinden godkänner -> granskas
-    p.m.claude.granskningar[pr] = Granskning("ja", version=version, bilder=("bild/1440.png", "bild/390.png"),
-                                             vyer=("leads/kampanjer",))
+    p.granska((await p.varv(a["id"]))[-1], version=version, bilder=("bild/1440.png", "bild/390.png"))
     await p.kor()  # granskaren ja -> förhandsvisning
     p.m.railway.adresser[a["id"]] = "https://forhand-exempel.invalid"
     await p.kor()  # förhandsvisningen klar -> merge påslagen
@@ -120,6 +131,15 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
         assert ord not in anrop
     # Mergen slogs på för exakt den version som granskats.
     assert p.m.github.anrop == [("automatisk_merge", {"nummer": 17, "version": "v1"})]
+    # Körningarnas id skapades av dirigenten och skrevs på varvet; granskaren fick bara id:n,
+    # basen och kontrollsumman (planen 2026-12-13, uppgift 1.3).
+    [kodning] = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
+    assert (kodning["korning"], kodning["bas"], v["bas"]) == (v["kodkorning"], BAS, BAS)
+    assert set(kodning) == {"korning", "arendenummer", "varv", "bas", "underlag", "granskarens_skal"}
+    [granskning] = [k for namn, k in p.m.claude.anrop if namn == "starta_granskning"]
+    assert granskning == {"korning": v["granskorning"], "bas": BAS, "kodkorning": v["kodkorning"],
+                          "andring_sha256": sha("v1")}
+    assert v["granskorning"] != v["kodkorning"] and v["andring_sha256"] == sha("v1")
 
     # Kundens ja (samma väg som hjälprutan): klart i development, förhandsmiljön rivs.
     await p.s.andra_plattformsarende(a["id"], status="kund_godkand", kraver_status=("redo_att_testa",),
@@ -159,8 +179,7 @@ async def test_grinden_faller_en_andring_som_bar_kundens_ord_och_eskalerar_utan_
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
     await p.kor()
-    gren = (await p.varv(a["id"]))[-1]["gren"]
-    p.koda_klart(a["nummer"], gren)
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
     p.m.github.diffar[17] = REN_DIFF + "+// Kunden: Tryckte på Spara i kampanjen Vårutskick\n"
     await p.kor()
     await p.kor()
@@ -178,8 +197,7 @@ async def test_roda_kontroller_faller_grinden():
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
     await p.kor()
-    gren = (await p.varv(a["id"]))[-1]["gren"]
-    p.koda_klart(a["nummer"], gren)
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
     p.m.github.andringar[17] = Andring(version="v1", kontroller="roda")
     await p.kor()
     await p.kor()
@@ -192,22 +210,24 @@ async def test_granskaren_nej_tva_ganger_eskalerar_och_ny_version_eller_saknade_
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()
     await p.kor()
-    gren = (await p.varv(a["id"]))[-1]["gren"]
-    p.koda_klart(a["nummer"], gren)
+    forsta = (await p.varv(a["id"]))[-1]
+    p.koda_klart(a["nummer"], forsta)
     await p.kor()
     await p.kor()
     # Ett ja utan bilder räknas som nej.
-    p.m.claude.granskningar[17] = Granskning("ja", version="v1", bilder=(), vyer=())
+    p.granska((await p.varv(a["id"]))[-1], bilder=(), vyer=())
     await p.kor()
     v = (await p.varv(a["id"]))[-1]
     assert v["lage"] == "kodar" and v["granskarvarv"] == 1 and "bilder_saknas" in v["granskare_utslag"]["skal"]
     assert p.m.claude.anrop[-1][1]["granskarens_skal"] == ("bilder_saknas",)
+    # Den nya kodningen är en ny körning, skriven på varvet före starten.
+    assert v["kodkorning"] != forsta["kodkorning"] and p.m.claude.anrop[-1][1]["korning"] == v["kodkorning"]
     # Ny push (v2) efter grinden: tillbaka genom grinden, och ett ja för fel version är ett nej.
-    p.koda_klart(a["nummer"], gren, version="v2")
+    p.koda_klart(a["nummer"], v, version="v2")
     await p.kor()
     await p.kor()
     p.m.github.andringar[17] = Andring(version="v3", kontroller="grona", vyer=("leads/kampanjer",))
-    p.m.claude.granskningar[17] = Granskning("ja", version="v2", bilder=("b",), vyer=("leads/kampanjer",))
+    p.granska((await p.varv(a["id"]))[-1], version="v2")
     await p.kor()
     v = (await p.varv(a["id"]))[-1]
     assert v["lage"] == "eskalerad" and v["eskalering"] == "granskartaket" and "ny_version" in v["granskare_utslag"]["skal"]
@@ -223,12 +243,11 @@ async def test_inte_riktigt_ger_nytt_varv_och_tredje_eskalerar():
             await _ett_varv_till_kunden(p, a, pr=10 + nummer, version=f"v{nummer}")
         else:
             await p.kor()  # underlaget för nästa varv
-            gren = (await p.varv(a["id"]))[-1]["gren"]
             pr, version = 10 + nummer, f"v{nummer}"
-            p.koda_klart(a["nummer"], gren, pr=pr, version=version)
+            p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], pr=pr, version=version)
             await p.kor()
             await p.kor()
-            p.m.claude.granskningar[pr] = Granskning("ja", version=version, bilder=("b",), vyer=("leads/kampanjer",))
+            p.granska((await p.varv(a["id"]))[-1], version=version)
             await p.kor()
             await p.kor()
             p.m.github.andringar[pr] = Andring(version=version, kontroller="grona", oppen=False, ihopslagen=True,
@@ -257,8 +276,11 @@ async def test_samre_ger_en_aterstallning_som_gar_samma_vag_och_slutar_hos_en_ma
     await p.kor()  # återställningsvarvet startar sin kodning utan kundtext
     varven = await p.varv(a["id"])
     assert varven[0]["lage"] == "aterstalls" and varven[1]["slag"] == "aterstallning"
+    # Fram till uppgift 1.4 (som publicerar den omvända filen utan agent) får agenten bara
+    # förra varvets körning och ändringsbegäran att återställa.
     start = p.m.claude.anrop[-1][1]
-    assert start["underlag"] is None and start["aterstall"] == 17
+    assert start["korning"] == varven[1]["kodkorning"] and start["bas"] == BAS
+    assert start["underlag"] == {"aterstall": {"kodkorning": varven[0]["kodkorning"], "andringsbegaran": 17}}
 
 
 @pytest.mark.anyio
@@ -313,6 +335,68 @@ async def test_tidsgransen_provas_fore_lagets_hanterare():
     assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
     assert p.aviseringar == [(a["nummer"], "tidsgransen")]
     assert p.m.claude.anrop == []
+
+
+@pytest.mark.anyio
+async def test_en_start_som_faller_gors_om_nasta_runda_med_samma_korning():
+    """Planen 2026-12-13, uppgift 1.3: samma start två gånger är en körning, och en start
+    som föll lämnar körningens id på varvet så att nästa runda gör om exakt den."""
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    p.m.claude.fall_nasta_start = True
+    await p.kor(); await p.kor()                       # tagen, underlaget klart, starten faller
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar" and v["kodkorning"] and v["forsok"] == 0
+    await p.kor()                                      # nästa runda startar om
+    startade = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
+    assert len(startade) == 1 and startade[0]["korning"] == v["kodkorning"]
+
+
+@pytest.mark.anyio
+async def test_en_fallen_kodning_far_ett_forsok_till_sedan_manniska():
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor(); await p.kor()
+    forsta = (await p.varv(a["id"]))[-1]["kodkorning"]
+    p.m.claude.kodningar[forsta] = Kodning("fel")            # maskinen dog, ingen kod
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar" and v["forsok"] == 1 and v["kodkorning"] != forsta
+    p.m.claude.kodningar[v["kodkorning"]] = Kodning("fel")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "kodningen_foll")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kod, skal", [
+    ("tak_steg", "taket"), ("tak_kostnad", "taket"), ("utanfor_uppdraget", "utanfor_uppdraget"),
+    ("kraver_backenden", "kraver_backenden"), ("kunde_inte_aterskapa", "kunde_inte_aterskapa"),
+    ("avbojde", "kodningen_foll"), ("styrforsok", "styrforsok"),
+])
+async def test_en_kod_fran_agenten_gar_direkt_till_manniska_utan_nytt_forsok(kod, skal):
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor(); await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    p.m.claude.kodningar[v["kodkorning"]] = Kodning("fel", kod=kod)
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"], v["forsok"]) == ("eskalerad", skal, 0)
+
+
+@pytest.mark.anyio
+async def test_en_granskning_vars_start_foll_gors_om_med_samma_korning():
+    """Granskningens id skrivs också på varvet före starten och görs om på samma sätt."""
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor(); await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
+    await p.kor()                                      # ändringen klar -> grind
+    p.m.claude.fall_nasta_start = True
+    await p.kor()                                      # grinden godkänner, granskningens start faller
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas" and v["granskorning"]
+    await p.kor()
+    startade = [k for namn, k in p.m.claude.anrop if namn == "starta_granskning"]
+    assert len(startade) == 1 and startade[0]["korning"] == v["granskorning"]
+    assert (await p.varv(a["id"]))[-1]["lage"] == "granskas"
 
 
 @pytest.mark.anyio

@@ -95,9 +95,11 @@ def _kommentar(login: str, data: dict | str) -> dict:
 
 
 def test_granskarens_utslag_las_bara_i_fast_form_och_fran_granskaren():
-    ja = {"beslut": "ja", "version": SHA, "bilder": ["b1", "b2"], "vyer": ["kalender"], "skal": []}
+    # Utslagets form (planen 2026-12-13, kontrakten): kontrollsumman i stället för commitens hash.
+    ja = {"beslut": "ja", "andring_sha256": "c" * 64, "bilder": ["b1", "b2"], "vyer": ["kalender"], "skal": []}
     g = las_granskning([_kommentar("snajp-granskare", ja)], granskare="snajp-granskare")
-    assert g.beslut == "ja" and g.version == SHA and g.vyer == ("kalender",)
+    assert g.beslut == "ja" and g.andring_sha256 == "c" * 64 and g.vyer == ("kalender",)
+    assert motparter.las_utslag(ja) == g and motparter.las_utslag(["ja"]).beslut == "vantar"
     # En annan inloggning, fri text, okända fält, okända skäl och vyn "okand" ger "vantar".
     for kommentarer in (
         [_kommentar("nagon-annan", ja)],
@@ -105,7 +107,9 @@ def test_granskarens_utslag_las_bara_i_fast_form_och_fran_granskaren():
         [_kommentar("snajp-granskare", {**ja, "extra": "x"})],
         [_kommentar("snajp-granskare", {**ja, "beslut": "nej", "skal": ["jag tycker inte om den"]})],
         [_kommentar("snajp-granskare", {**ja, "vyer": ["okand"]})],
-        [_kommentar("snajp-granskare", {**ja, "version": "kort"})],
+        [_kommentar("snajp-granskare", {**ja, "andring_sha256": "kort"})],
+        [_kommentar("snajp-granskare", {**ja, "andring_sha256": SHA})],
+        [_kommentar("snajp-granskare", {**ja, "version": SHA})],
     ):
         assert las_granskning(kommentarer, granskare="snajp-granskare").beslut == "vantar"
     # Den senaste giltiga kommentaren gäller.
@@ -168,8 +172,22 @@ async def test_kodningen_ar_klar_nar_grenen_har_en_oppen_andring():
         200, json=[{"number": 7}] if r.url.params["head"] == "exempel:ka/f-0046-v1" else [])})
     claude = ClaudeRutiner(kodare_url="https://x.example", kodare_nyckel="k", granskare_url="https://x.example",
                            granskare_nyckel="g", github=_github(natet), granskare_login="g")
-    assert (await claude.kodningens_lage(gren="ka/f-0046-v1")).andringsbegaran == 7
+    assert (await claude.kodningens_lage(gren="ka/f-0046-v1")).lage == "klar"
     assert (await claude.kodningens_lage(gren="ka/f-0046-v2")).lage == "pagar"
+    assert await _github(natet).oppen_andring_for_gren("ka/f-0046-v1") == 7
+
+
+async def test_grenens_topp_ar_commitens_hash_och_inget_annat():
+    """Basen som kodningen utgår från (planen 2026-12-13, uppgift 1.3)."""
+    natet = Natet({
+        ("GET", "api.github.com", "/repos/exempel/snajp/branches/main"): httpx.Response(
+            200, json={"name": "main", "commit": {"sha": SHA}}),
+        ("GET", "api.github.com", "/repos/exempel/snajp/branches/development"): httpx.Response(
+            200, json={"name": "development", "commit": {"sha": "inte-en-hash"}}),
+    })
+    assert await _github(natet).grenens_topp("main") == SHA
+    with pytest.raises(ValueError):
+        await _github(natet).grenens_topp("development")
 
 
 # -- Railway ---------------------------------------------------------------------------------
