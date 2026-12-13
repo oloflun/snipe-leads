@@ -13,6 +13,10 @@ förhandsvisningen → automatisk merge till development → kundens återkoppli
                ──kund_samre──▶ aterstalls (ett återställningsvarv går samma väg)
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
     varje läge som inte är ett slutläge ──stoppa──▶ stoppad
+    varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen)
+
+Varje läge har en tidsgräns (planen 2026-12-13, uppgift 1.2): en körning som dör tyst
+(maskinen avbryts, nätfel) lämnar aldrig ärendet stående längre än `TIDSGRANSER`.
 
 Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
 kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
@@ -45,16 +49,29 @@ SLUTLAGEN: tuple[str, ...] = (
 )
 LAGEN: tuple[str, ...] = AKTIVA + SLUTLAGEN
 
+#: Längsta tid ett varv får stå i läget innan det eskaleras med `tidsgransen`, räknat
+#: från varvets `updated_at` (planen 2026-12-13, uppgift 1.2). `hos_kunden` väntar på en
+#: människa och behåller sina sju dagar (`SVARSTID`), som stänger ärendet i stället.
+TIDSGRANSER: dict[str, timedelta] = {
+    "underlag": timedelta(minutes=15),
+    "kodar": timedelta(minutes=90),
+    "grind": timedelta(minutes=15),
+    "granskas": timedelta(minutes=60),
+    "publiceras": timedelta(minutes=45),
+    "forhandsvisning": timedelta(minutes=45),
+    "merge": timedelta(minutes=60),
+}
+
 HANDELSER: tuple[str, ...] = (
     "underlag_klart", "underlag_traff", "andring_klar", "kodning_fel", "grind_godkand", "grind_falld",
     "granskare_ja", "granskare_nej", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
-    "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "stoppa",
+    "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "lagets_tidsgrans", "stoppa",
 )
 
 #: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
 ESKALERINGSSKAL: tuple[str, ...] = (
     "underlaget_bar_personuppgifter", "kodningen_foll", "grinden_fallde", "granskartaket", "forhandsvisningen_foll",
-    "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden",
+    "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden", "tidsgransen",
 )
 
 
@@ -93,6 +110,14 @@ def har_gatt_ut(varv: dict[str, Any], nu: datetime) -> bool:
     return varv.get("lage") == "hos_kunden" and sedan is not None and nu - sedan >= SVARSTID
 
 
+def har_passerat_tidsgrans(varv: dict[str, Any], nu: datetime) -> bool:
+    """Har varvet stått i sitt läge längre än lägets tidsgräns? Falskt för `hos_kunden`,
+    slutlägena och ett varv utan tid: där finns ingen gräns att pröva."""
+    grans = TIDSGRANSER.get(str(varv.get("lage")))
+    sedan = _tid(varv.get("updated_at"))
+    return grans is not None and sedan is not None and nu - sedan >= grans
+
+
 def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
     """Nästa läge för varvet efter händelsen. Kastar OgiltigOvergang när den inte hör hit."""
     lage = varv.get("lage")
@@ -107,6 +132,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
 
     if handelse == "stoppa":
         return Overgang("stoppad")
+
+    if handelse == "lagets_tidsgrans" and lage in TIDSGRANSER:
+        return Overgang("eskalerad", eskalera="tidsgransen")
 
     tabell: dict[tuple[str, str], Overgang] = {
         ("underlag", "underlag_klart"): Overgang("kodar"),

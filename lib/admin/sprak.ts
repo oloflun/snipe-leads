@@ -668,6 +668,7 @@ export const ADMIN: Record<string, Localized> = {
     en: "Security, payment, data, another customer or unclear"
   },
   frKaEsk_kraver_backenden: { sv: "Kräver en ändring i backenden", en: "Needs a backend change" },
+  frKaEsk_tidsgransen: { sv: "Steget tog längre tid än sin gräns", en: "The step took longer than its time limit" },
   frAndradDoljs: {
     sv: "Ändrad nyss. Raden står kvar tills du byter filter eller laddar om sidan.",
     en: "Changed just now. The row stays until you change the filter or reload the page."

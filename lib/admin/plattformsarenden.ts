@@ -114,7 +114,8 @@ export const KA_ESKALERINGAR = [
   "kundtaket",
   "aterstalld",
   "alltid_eskaleras",
-  "kraver_backenden"
+  "kraver_backenden",
+  "tidsgransen"
 ] as const;
 
 export type KaVarv = {

@@ -169,6 +169,11 @@ class Dirigent:
             return
         if v["lage"] in tillstand.SLUTLAGEN:
             return
+        # Tidsgränsen prövas före lägets hanterare: en körning som aldrig svarar (eller ett
+        # läge vars hanterare fäller rundan) lämnar aldrig ärendet stående.
+        if tillstand.har_passerat_tidsgrans(v, self.nu):
+            await self.overga(arende, v, "lagets_tidsgrans")
+            return
         hanterare = getattr(self, f"_i_{v['lage']}")
         await hanterare(arende, v, varven)
 

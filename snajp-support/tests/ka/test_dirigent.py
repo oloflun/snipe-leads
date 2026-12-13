@@ -277,6 +277,45 @@ async def test_sju_dagar_utan_svar_river_och_stanger():
 
 
 @pytest.mark.anyio
+async def test_en_kodning_som_aldrig_svarar_eskaleras_efter_lagets_tidsgrans():
+    """Planen 2026-12-13, uppgift 1.2: en körning som dör tyst lämnar aldrig ärendet stående."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()  # tar ärendet
+    await p.kor()  # underlaget, startar kodningen som aldrig svarar
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar"
+    sedan = datetime.fromisoformat(v["updated_at"])
+    await p.kor(nu=sedan + timedelta(minutes=89))
+    assert (await p.varv(a["id"]))[-1]["lage"] == "kodar" and p.aviseringar == []
+    await p.kor(nu=sedan + timedelta(minutes=91))
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
+    assert (await p.arende(a["id"]))["status"] == "undersoks"
+    # Fler rundor efteråt rör inte ärendet: plattformsadmin aviseras en gång.
+    await p.kor(nu=sedan + timedelta(minutes=120))
+    await p.kor(nu=sedan + timedelta(days=2))
+    assert p.aviseringar == [(a["nummer"], "tidsgransen")]
+
+
+@pytest.mark.anyio
+async def test_tidsgransen_provas_fore_lagets_hanterare():
+    """Ett varv i publiceras har ännu ingen hanterare (uppgift 1.4) men får ändå sin gräns."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    await p.s.andra_ka_varv(v["id"], falt={"lage": "publiceras"})
+    v = (await p.varv(a["id"]))[-1]
+    sedan = datetime.fromisoformat(v["updated_at"])
+    await p.kor(nu=sedan + timedelta(minutes=46))
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
+    assert p.aviseringar == [(a["nummer"], "tidsgransen")]
+    assert p.m.claude.anrop == []
+
+
+@pytest.mark.anyio
 async def test_underlaget_med_personuppgifter_eskaleras_innan_nagon_agent_startar():
     p = Prov()
 

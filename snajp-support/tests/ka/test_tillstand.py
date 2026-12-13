@@ -110,6 +110,45 @@ def test_sju_dagar_utan_svar():
     assert not t.har_gatt_ut(varv("merge", updated_at=(nu - timedelta(days=30)).isoformat()), nu)
 
 
+NU = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("lage", ["underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge"])
+def test_varje_aktivt_lage_har_en_tidsgrans(lage):
+    v = {"lage": lage, "varv": 1, "updated_at": NU - t.TIDSGRANSER[lage] - timedelta(seconds=1)}
+    assert t.har_passerat_tidsgrans(v, NU)
+    o = t.overgang(v, "lagets_tidsgrans")
+    assert (o.lage, o.eskalera) == ("eskalerad", "tidsgransen")
+
+
+def test_fore_gransen_hander_ingenting():
+    v = {"lage": "kodar", "varv": 1, "updated_at": NU - timedelta(minutes=5)}
+    assert not t.har_passerat_tidsgrans(v, NU)
+
+
+def test_tidsgransernas_varden_och_att_inget_aktivt_lage_saknar_en():
+    """Planen 2026-12-13, uppgift 1.2. Ett nytt aktivt läge utan gräns fäller provet."""
+    minuter = {lage: int(g.total_seconds() // 60) for lage, g in t.TIDSGRANSER.items()}
+    assert minuter == {"underlag": 15, "kodar": 90, "grind": 15, "granskas": 60, "publiceras": 45,
+                       "forhandsvisning": 45, "merge": 60}
+    # hos_kunden behåller sina sju dagar (har_gatt_ut, händelsen tidsgrans).
+    assert set(t.TIDSGRANSER) | {"hos_kunden"} == set(t.AKTIVA)
+    assert "tidsgransen" in t.ESKALERINGSSKAL and "lagets_tidsgrans" in t.HANDELSER
+
+
+def test_tidsgransen_pa_gransen_och_utan_tid():
+    kodar = t.TIDSGRANSER["kodar"]
+    assert t.har_passerat_tidsgrans({"lage": "kodar", "updated_at": (NU - kodar).isoformat()}, NU)
+    assert not t.har_passerat_tidsgrans({"lage": "kodar", "updated_at": NU - kodar + timedelta(seconds=1)}, NU)
+    # Utan tid går det inte att avgöra: ingenting händer.
+    assert not t.har_passerat_tidsgrans({"lage": "kodar"}, NU)
+    # Kundens sju dagar och slutlägena går aldrig den här vägen.
+    for lage in ("hos_kunden", *t.SLUTLAGEN):
+        assert not t.har_passerat_tidsgrans({"lage": lage, "updated_at": NU - timedelta(days=30)}, NU)
+        with pytest.raises(t.OgiltigOvergang):
+            t.overgang(varv(lage), "lagets_tidsgrans")
+
+
 def test_kundens_steg_finns_for_varje_lage_och_ar_befintliga_statusar():
     from app.storage.base import PLATTFORMSARENDE_STATUSAR
 
