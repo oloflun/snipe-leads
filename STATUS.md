@@ -1,5 +1,16 @@
 # Snipra Status
 
+## 2026-12-13 — Claude — synken byggd om för Railway-kostnaden, och kostnadsregeln är skriven
+
+- **Railway stängde Snajp 2026-12-12 21:38–22:21** när Hobby-planens tak på 50 USD nåddes. Anton höjde taket och gick över till Pro.
+- **Orsaken till kostnaden:** spegelsynken läste var tionde minut hela körningshistoriken, och Postgres höll den i minnet dygnet runt (cirka 1,5 GB per miljö). Det fördubblade räkningen jämfört med oktober–november (20,80 USD).
+- **Synken jämför nu tunga tabeller på stämpeln** (`d372da27`). Mot riktig data gav den samma plan i alla 70 tabeller. **Den börjar gälla först när releasen når `main`**, eftersom tjänsten `synk` bygger därifrån. Efter releasen mäts minnet med `python scripts/railway_kostnad.py minne`, och databasen startas om om det behövs. Omstart i main kräver Antons ja.
+- **Antons regel 2026-12-13:** varje ändring vägs mot sin driftkostnad (`CLAUDE.md`, `AGENTS.md`, `docs/BESLUT.md`). Mätverktyget är `scripts/railway_kostnad.py` (`275831a1`).
+- **Kalkylen:** Railway ligger på cirka 22–38 USD i månaden upp till 10 kunder. Språkmodellen kostar cirka 450 kr per kund och månad. **Vertex-taket på 8 000 kr bör höjas till cirka 15 000 kr** innan kundantalet närmar sig 10.
+- **Nästa agents uppgift är oförändrad: supportagenten.** Underlaget ligger lokalt: `C:\Users\Anton L\snipe-leads\docs\supportagent-lokalt\UNDERLAG-KUNDPROBLEM-2026-12-12.md`. Läs det tillsammans med `HANDOFF-2026-12-12-SUPPORTAGENTEN.md`.
+- **Inte gjort:** P10-provet med den skyddade kundlistan. Det bröts av driftstoppet och körs om när testkunderna har en profil.
+- Handoffen: `HANDOFF-2026-12-13-KOSTNAD.md`. Logg: `session-logs/2026-12-13-session-log.md`.
+
 ## 2026-12-12 — Claude — veckans kundfel är i main, och underlaget för supportagenten är skrivet
 
 - **Release-PR 146 är mergad till `main` av Anton** (`16a2988e`, 2026-12-12 08:27 UTC). Verify är grön på main, alla tjänster i produktion kör den, och inga PR:er är öppna. `development` bär samma kod.

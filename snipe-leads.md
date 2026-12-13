@@ -15,7 +15,7 @@ milestone_blockers:
   - "Vantar pa kundens bekraftelse av garantiperioden"
   - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Snipra / Snajp
@@ -427,6 +427,10 @@ inte uppdaterats till Railway-topologin.** Det gör de fem maskinella stegen
 mot den döda kedjan; en riktig onboarding just nu kräver manuella steg mot
 Railway tills skriptet är omskrivet. Se `TENANTS.md` för den nuvarande
 processen och flagga skriptet innan du litar på det.
+
+## Current status (2026-12-13)
+
+Railway-kostnaden fördubblades av spegelsynken: Postgres höll körningshistoriken i minnet. Synken jämför nu på stämpeln (`d372da27`, i `development` och väntar på release till `main`). Antons regel om driftkostnad står i `CLAUDE.md`/`AGENTS.md`, och `scripts/railway_kostnad.py` mäter kostnaden. Nästa agent tar upp supportagenten: `HANDOFF-2026-12-12-SUPPORTAGENTEN.md` och det lokala `docs/supportagent-lokalt/UNDERLAG-KUNDPROBLEM-2026-12-12.md`. Handoff: `HANDOFF-2026-12-13-KOSTNAD.md`.
 
 ## Current status (2026-12-12)
 
