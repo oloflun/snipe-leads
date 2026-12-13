@@ -86,3 +86,12 @@ def test_migration_211_lagger_till_falten_additivt_och_postgres_laser_dem():
         assert namn in KA_VARV_FALT, namn
         assert namn in PostgresStorage._KA_VARV_KOLUMNER, namn
     assert "drop constraint if exists ka_varv_lage_check" in sql
+    # Idempotent: varje villkor som läggs till tas först bort, så att en andra körning inte faller.
+    import re
+
+    tillagda = re.findall(r"add constraint (\w+)", sql)
+    assert tillagda, "migrationen lägger inte till något villkor"
+    for namn in tillagda:
+        assert sql.find(f"drop constraint if exists {namn};") != -1, namn
+        assert sql.find(f"drop constraint if exists {namn};") < sql.find(f"add constraint {namn}"), namn
+    assert "create table" not in sql.lower() and "drop column" not in sql.lower()
