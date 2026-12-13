@@ -60,6 +60,31 @@ webbläsaren, ingen databas) och lägg till en om den saknas. Går det inte att
 se ytan alls: committa inte, och säg varför. Under ~4 GB ledigt virtuellt minne
 startas en enda lokal server, och den stängs direkt efter bilderna.
 
+**Varje ändring vägs mot vad den kostar i drift (Antons regel 2026-12-13).**
+Antons ord: "ALLTID ha kostnadspåverkan i åtanke vid varje ändring så att den
+inte spårar iväg oväntat på det här sättet." Fallet: spegelsynken läste
+körningshistorikens stora fält var tionde minut, Postgres minne växte från 0,3
+till 1,5 GB i båda miljöerna och Railway-räkningen gick från 21 till ~49 USD i
+månaden utan att något larmade (`docs/BESLUT.md` 2026-12-13). Fråga före varje
+commit:
+
+1. **Körs det oftare, eller på mer data, än förut?** Cron, svep, omförsök och
+   loopar: hur mycket läser, skriver och skickar varje varv, och hur växer det
+   med tabellerna och med antalet kunder? Det som går på schema läser aldrig
+   stora kolumner (jsonb, långa texter) för att jämföra; jämför på stämpel eller id.
+2. **Anropar det en betaltjänst?** Språkmodellen, sökningen, bildbedömningen,
+   ScrapeGraph: räkna kostnaden per enhet och per månad med priserna i
+   [`docs/KOSTNADER-SPRAKMODELL.md`](docs/KOSTNADER-SPRAKMODELL.md), och se till
+   att anropet ligger under en befintlig spärr (budget eller tak).
+3. **Ändrar det minne, CPU, repliker eller tjänster hos Railway?** Mät med
+   `python scripts/railway_kostnad.py forbrukning` (kostnad per miljö och
+   tjänst) och `minne` (minnet över tid) före och efter, över lika många dygn.
+
+Är kostnadspåverkan inte noll: skriv den i commitmeddelandet eller
+BESLUT-posten, i kronor per månad i dag och vid 10 kunder. Kan kostnaden växa
+utan tak, eller öka med mer än ~100 kr i månaden: säg det till Anton före
+push, inte efteråt.
+
 **Varje nytt beslut skrivs i [`docs/BESLUT.md`](docs/BESLUT.md) med
 beslutsfattarens resonemang** (Antons regel 2026-10-10), så att skälet går att
 följa efteråt. Nyaste överst; ett ersatt beslut stryks inte.

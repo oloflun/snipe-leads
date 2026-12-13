@@ -42,6 +42,21 @@ utfall där användaren startade det, i den befintliga miljön och utan ny flik 
 det inte är absolut nödvändigt, och utfallet ska finnas kvar efter en
 omladdning. Är det tveksamt om det ska synas för kunden: fråga Anton.
 
+**Varje ändring vägs mot vad den kostar i drift (Antons regel 2026-12-13).**
+Antons ord: "ALLTID ha kostnadspåverkan i åtanke vid varje ändring så att den
+inte spårar iväg oväntat på det här sättet." Fallet: spegelsynken läste
+körningshistorikens stora fält var tionde minut och Railway-räkningen gick från
+21 till ~49 USD i månaden utan att något larmade (`docs/BESLUT.md` 2026-12-13).
+Fråga före varje commit: (1) körs det oftare eller på mer data än förut, och
+hur växer det med tabellerna och antalet kunder? Det som går på schema läser
+aldrig stora kolumner för att jämföra. (2) Anropar det en betaltjänst? Räkna
+per enhet och månad med `docs/KOSTNADER-SPRAKMODELL.md` och se att det ligger
+under en spärr. (3) Ändrar det minne, CPU eller tjänster hos Railway? Mät med
+`python scripts/railway_kostnad.py forbrukning` och `minne` före och efter.
+Är påverkan inte noll: skriv den i commitmeddelandet eller BESLUT-posten, i
+kronor per månad i dag och vid 10 kunder. Kan den växa utan tak eller öka mer
+än ~100 kr i månaden: säg det till Anton före push.
+
 **Varje nytt beslut skrivs i `docs/BESLUT.md` med beslutsfattarens
 resonemang** (Antons regel 2026-10-10).
 

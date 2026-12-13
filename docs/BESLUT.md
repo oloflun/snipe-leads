@@ -7,6 +7,22 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-13 — Varje ändring vägs mot vad den kostar i drift (Anton)
+
+**Beslutet:** varje ändring prövas mot sin driftkostnad före commit: hur ofta den körs och på hur
+mycket data, om den anropar en betaltjänst, och om den ändrar minne, CPU eller tjänster hos
+Railway. Påverkan som inte är noll skrivs i kronor per månad i dag och vid 10 kunder, och det som
+kan växa utan tak eller öka mer än ~100 kr i månaden tas upp med Anton före push.
+
+**Resonemanget (Anton):** "Perfekt, lägg till i projektinstruktionerna att ALLTID ha
+kostnadspåverkan i åtanke vid varje ändring så att den inte spårar iväg oväntat på det här
+sättet." Det sades efter att synkens minneskostnad hittats (posten nedan): räkningen hade
+fördubblats på några veckor utan att någon ändring medvetet ökat användningen.
+
+**I koden:** regeln står i `CLAUDE.md` och `AGENTS.md` (Projektregler). Mätningen är ett kommando,
+`scripts/railway_kostnad.py`: `forbrukning` ger kostnaden per miljö och tjänst för en period,
+`minne` ger minnet över tid. Bara läsning mot Railways API.
+
 ## 2026-12-13 — Spegelsynken jämför tunga tabeller på stämpeln, inte på hela innehållet (Anton)
 
 **Beslutet:** synken mellan main och development läser inte längre hela innehållet i
