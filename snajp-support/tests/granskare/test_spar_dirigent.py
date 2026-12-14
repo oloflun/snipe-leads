@@ -161,12 +161,16 @@ async def test_en_rattning_i_granssnittet_tas_som_forut():
 
 
 @pytest.mark.anyio
-async def test_utan_granskning_tas_arendet_inte_an():
+async def test_utan_fangst_blir_granskningen_en_overlamning_och_dirigenten_vantar_inte():
+    """K3: förut väntade dirigenten för evigt på en granskning som ingen skapade. Utan fångst
+    (GRANSKARE_URL saknas) sparar dirigenten själv en överlämning, och en människa tar ärendet."""
     p = Prov()
     a = await p.arende()
-    logg = await p.kor()
-    assert await p.varv(a["id"]) == []
-    assert any("väntar på granskningen" in rad for rad in logg)
+    await p.kor()
+    [g] = await p.s.list_granskningar(a["id"])
+    assert g["utfall"] == "overlamning" and g["skal"] == "fangsten_foll"
+    [v] = await p.varv(a["id"])
+    assert v["lage"] == "eskalerad" and v["eskalering"] == "spar_oklart" and p.kodningar() == []
 
 
 @pytest.mark.anyio

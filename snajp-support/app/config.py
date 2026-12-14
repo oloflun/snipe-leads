@@ -662,6 +662,13 @@ class Settings(BaseSettings):
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
     # `web` (samma namn, lib/snajp/granskare.ts). Env: GRANSKARE_PA.
     granskare_pa: bool = False
+    # Fångsttjänsten som dirigenten anropar för ett ärendes sida (K3, app/ka/motparter.py:
+    # riktig_fangst, tjänsten i granskare/). Adressen (http eller https, t.ex. Railways interna
+    # adress) och den delade nyckeln, samma värde som tjänstens GRANSKARE_NYCKEL. Tomma i varje
+    # miljö: utan dem, eller med GRANSKARE_PA av, anropas ingen fångst. Env: GRANSKARE_URL,
+    # GRANSKARE_NYCKEL.
+    granskare_url: str = ""
+    granskare_nyckel: str = ""
     # De proaktiva kontrollerna (den autonoma supportagenten, uppgift 2.8, app/jobs/proaktiva.py):
     # det som stod i systemet innan någon sa till blir systemärenden genom sorteringen. Egen
     # brytare, AV som standard i varje miljö, och jobbet startas bara när också GRANSKARE_PA är

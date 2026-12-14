@@ -49,16 +49,19 @@ sorteringen.
 
 `jamfor_vy` jämför antalet rader databasen har för kunden med antalet vyn visade. En tom
 vy där raderna finns är en behörighet (`behorighet: "skiljer"`), och sorteringen lämnar då
-ärendet till en människa. Vyns antal kommer från anroparen.
+ärendet till en människa. Vyns antal läses ur de svar fångsten såg att sidan fick
+(`vyns_antal`, K3), sparas som ett tal i rapporten och lämnas hit av dirigenten.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Mapping
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +164,57 @@ def inloggning_i_miljon(settings: Any) -> dict[str, str]:
 def nycklar_i_miljon(settings: Any) -> dict[str, str]:
     return {namn: "satt" if str(getattr(settings, falt, "") or "").strip() else "saknas"
             for namn, falt in NYCKLAR.items()}
+
+
+#: Listorna vars rader databasen och appen jämförs för (`las`): ordet i ärendets sida, vägen
+#: sidans webbläsare läser listan på och nyckeln listan står under i svaret
+#: (lib/crm/support.ts: `GET /inbox/mailboxes`, components/crm/app/mejl/kalla.tsx: `GET /mejl`).
+VYNS_LISTOR: tuple[tuple[str, str, str], ...] = (
+    ("inkorg", "/api/snajp-support/inbox/mailboxes", "mailboxes"),
+    ("avsandare", "/api/snajp-support/mejl", "avsandare"),
+)
+#: Ett nekat svar på listans väg betyder att vyn visade en tom lista.
+_NEKAT = (401, 403)
+
+
+def _rader_i_svaret(post: Mapping[str, Any], nyckel: str) -> int | None:
+    """Raderna sidan fick i ett svar: antalet i listan, noll när läsningen nekades, None annars."""
+    status = post.get("status")
+    if status in _NEKAT:
+        return 0
+    if status != 200 or not isinstance(post.get("kropp"), str):
+        return None
+    try:
+        data = json.loads(post["kropp"])
+    except ValueError:
+        return None
+    lista = data.get(nyckel) if isinstance(data, dict) else None
+    return len(lista) if isinstance(lista, list) else None
+
+
+def vyns_antal(sida: Any, svar: Any) -> int | None:
+    """Hur många rader vyn visade, läst ur de svar fångsten såg att sidan fick (K3). Bara
+    läsningar på listans egen väg räknas, och båda vyerna (bred och telefon) ska säga samma sak.
+    None när sidan inte är en av listorna, när inget svar finns eller när svaren inte går att
+    läsa eller säger olika: det är inget fynd. Bara talet lämnar funktionen, aldrig en rad."""
+    lag = str(sida or "").lower()
+    lista = next(((vag, nyckel) for ord, vag, nyckel in VYNS_LISTOR if ord in lag), None)
+    if lista is None or not isinstance(svar, list):
+        return None
+    vag, nyckel = lista
+    antal: set[int | None] = set()
+    for post in svar:
+        if not isinstance(post, Mapping) or str(post.get("metod") or "").upper() != "GET":
+            continue
+        try:
+            if urlsplit(str(post.get("url") or "")).path != vag:
+                continue
+        except ValueError:
+            continue
+        antal.add(_rader_i_svaret(post, nyckel))
+    if len(antal) != 1:
+        return None
+    return next(iter(antal))
 
 
 def jamfor_vy(databasens_antal: int | None, vyns_antal: int | None) -> str | None:

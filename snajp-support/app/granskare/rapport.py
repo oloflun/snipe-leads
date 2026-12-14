@@ -12,7 +12,9 @@ rapporten. En människa som tar över ser rapporten och bilderna.
 
 Kodens fält (`KODENS_FALT`) räknas fram ur ärendet och fångsten: ärendets nummer och
 sida, sökvägen utan frågedel, vilka bilder som finns, antalet konsolfel och sidfel,
-anropen som föll, och om fångsten bär ett styrförsök. Modellen sätter dem aldrig.
+anropen som föll, om fångsten bär ett styrförsök, och hur många rader vyn visade när
+sidan är en lista som databasen kan räkna (`vyns_antal`, K3: jämförelsen databasen mot
+appen i `miljolage.py`). Modellen sätter dem aldrig.
 
 Modellens fält (`MODELLENS_FALT`) är fasta: kategori, slag och visshet ur fasta listor,
 vad kunden säger skilt från vad granskaren själv såg, om bilden stämmer med kundens ord,
@@ -54,6 +56,7 @@ from urllib.parse import urlsplit
 
 from ..config import get_settings
 from ..ka.underlag import KATEGORIER
+from .miljolage import vyns_antal
 from .session import GranskareAv, granskare_pa
 from .vyn import instruktionsrad
 
@@ -78,7 +81,7 @@ MODELLENS_FALT: tuple[str, ...] = (
 )
 KODENS_FALT: tuple[str, ...] = (
     "arende", "sida", "adress", "status", "bilder", "konsolfel", "sidfel", "svarsfel", "nekade",
-    "styrforsok_i_fangsten",
+    "styrforsok_i_fangsten", "vyns_antal",
 )
 
 #: Skälen till en överlämning.
@@ -230,7 +233,7 @@ def _kodens_falt(arende: dict[str, Any], fangst: Fangst | None) -> dict[str, Any
         return {
             "arende": arende.get("nummer"), "sida": arende.get("sida"), "adress": "", "status": {},
             "bilder": [], "konsolfel": 0, "sidfel": 0, "svarsfel": [], "nekade": 0,
-            "styrforsok_i_fangsten": False,
+            "styrforsok_i_fangsten": False, "vyns_antal": None,
         }
     fangstens_text = "\n".join([fangst.text, *(f["text"] for f in fangst.konsolfel), *_kroppar(fangst)])
     return {
@@ -247,6 +250,8 @@ def _kodens_falt(arende: dict[str, Any], fangst: Fangst | None) -> dict[str, Any
         ][:_TAK_SVARSFEL],
         "nekade": fangst.nekade,
         "styrforsok_i_fangsten": styrforsok(fangstens_text),
+        # Bara talet: raderna själva är kundens data och sparas aldrig.
+        "vyns_antal": vyns_antal(arende.get("sida"), fangst.svar),
     }
 
 
@@ -404,6 +409,26 @@ async def skriv_rapport(
         modell=None if skal else str(getattr(settings, "vision_model", "") or "")[:128] or None,
         bild_bred=bilder.get("bred"),
         bild_telefon=bilder.get("telefon"),
+        bilder_gallras_at=nu + BILDERNAS_LIVSTID,
+    )
+
+
+async def spara_overlamning(
+    storage: Any,
+    arende: dict[str, Any],
+    skal: str,
+    *,
+    varv: int | None = None,
+    nu: datetime | None = None,
+) -> dict[str, Any]:
+    """En överlämning utan fångst och utan modell: bara kodens fält och skälet. För när
+    `skriv_rapport` själv inte gick att köra, så att ärendet ändå får sin granskning."""
+    if skal not in SKAL:
+        raise ValueError("Okänt skäl till överlämningen.")
+    nu = nu or datetime.now(timezone.utc)
+    return await storage.spara_granskning(
+        arende_id=str(arende["id"]), varv=varv, utfall="overlamning", skal=skal,
+        rapport=_kodens_falt(arende, None), modell=None, bild_bred=None, bild_telefon=None,
         bilder_gallras_at=nu + BILDERNAS_LIVSTID,
     )
 

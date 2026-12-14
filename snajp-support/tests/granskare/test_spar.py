@@ -21,7 +21,7 @@ def rapport(kategori: str, slag: str = "fel", **ovrigt) -> dict:
     rad = {
         "arende": "F-XXXX", "sida": "/dashboard", "adress": "/dashboard", "status": {"bred": 200},
         "bilder": ["bred", "telefon"], "konsolfel": 0, "sidfel": 0, "svarsfel": [], "nekade": 0,
-        "styrforsok_i_fangsten": False,
+        "styrforsok_i_fangsten": False, "vyns_antal": None,
         "kategori": kategori, "slag": slag, "kunden_sager": "Kunden beskriver ett fel.",
         "granskaren_sag": "Sidan visar det kunden beskriver.", "stammer_med_kunden": "ja", "kontrollfraga": "",
         "besked_utan_nasta_steg": False, "ror": [], "visshet": "hog",

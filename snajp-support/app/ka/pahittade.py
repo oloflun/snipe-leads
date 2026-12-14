@@ -154,5 +154,42 @@ class PahittadRailway:
         self.adresser.pop(kw["arende_id"], None)
 
 
-def pahittade() -> Motparter:
-    return Motparter(claude=PahittadClaude(), github=PahittadGitHub(), railway=PahittadRailway())
+#: En liten giltig PNG (en vit punkt), som base64: fångstens bilder i proven.
+_PNG = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC")
+
+
+def pahittad_fangst(*, adress: str = "http://localhost:3000/dashboard", text: str = "Översikt\nSpara",
+                    svar: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """En påhittad fångst i fångsttjänstens form (granskare/src/fangst.js): två bilder, sidans
+    text, status per vy, inga konsolfel och de svar sidan fick."""
+    return {
+        "adress": adress,
+        "bilder": {"bred": {"bredd": 1440, "hojd": 900, "kapad": False, "png": _PNG},
+                   "telefon": {"bredd": 390, "hojd": 844, "kapad": False, "png": _PNG}},
+        "text": text,
+        "status": {"bred": 200, "telefon": 200},
+        "konsolfel": [],
+        "svar": list(svar or []),
+        "nekade": [],
+    }
+
+
+@dataclass
+class PahittadFangst:
+    """Fångsttjänsten. `svar` är det varje anrop svarar: en fångst, eller ett undantag som kastas
+    (`FangstenFoll` för tjänstens egna fel). None ger en påhittad fångst av den adress som bads om.
+    Varje anrop loggas med adressen och biljetten, så att ett prov kan se vad dirigenten bad om."""
+
+    svar: dict[str, Any] | BaseException | None = None
+    anrop: list[dict[str, str]] = field(default_factory=list)
+
+    async def fanga(self, *, adress: str, biljett: str) -> dict[str, Any]:
+        self.anrop.append({"adress": adress, "biljett": biljett})
+        if isinstance(self.svar, BaseException):
+            raise self.svar
+        return dict(self.svar) if self.svar is not None else pahittad_fangst(adress=adress)
+
+
+def pahittade(*, fangst: PahittadFangst | None = None) -> Motparter:
+    """De påhittade motparterna. Utan `fangst` finns ingen fångst, som när GRANSKARE_URL saknas."""
+    return Motparter(claude=PahittadClaude(), github=PahittadGitHub(), railway=PahittadRailway(), fangst=fangst)

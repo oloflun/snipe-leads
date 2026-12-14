@@ -34,6 +34,15 @@ eskaleras direkt med sorteringens skäl och räknas inte mot kundens tak. Går k
 det granskaren såg isär sätts läget `behover_mer` med kontrollfrågan, en gång per ärende.
 Med brytaren av tas ärendet som förut.
 
+Granskningens start (K3, `granskare/granskning.py`). Med `GRANSKARE_PA` på startar
+dirigenten själv granskningen av ett ärende i `mottagen` som saknar en: biljetten, fångsten
+(`Motparter.fangst`) för ärendets sida och rapporten, i samma runda som sorteringen. Faller
+något sparas en överlämning med sitt skäl, och sorteringen lämnar ärendet till en människa:
+dirigenten väntar aldrig på en granskning som inte kommer. En granskning per ärende. Pausen
+och spärren gäller som för allt annat dirigenten startar: med någon av dem startas ingen.
+Hur många rader vyn visade (rapportens `vyns_antal`) når jämförelsen databasen mot appen
+(`miljolage.las`), så att en tom lista i vyn där raderna finns blir en behörighet.
+
 Miljöns läge och klassen (uppgift 2.5, `granskare/miljolage.py` och `klass.py`). Med
 `GRANSKARE_PA` på läses kundens läge i den här miljön innan sorteringen, och hur många kunder
 som delar det (`delas_av`). Delar två kunder samma läge blir det ett systemärende, och
@@ -80,7 +89,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from ..granskare import klass, miljolage, spar
+from ..granskare import granskning, klass, miljolage, spar
 from . import ordlista, overlamning, tillstand, underlag
 from .motparter import (
     Andringspaket,
@@ -304,6 +313,7 @@ class Dirigent:
         tak_ore_korning: int = TAK_ORE_KORNING,
         granskare: bool = False,
         settings: Any = None,
+        granskningsmodell: Any = None,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -325,6 +335,8 @@ class Dirigent:
         self.granskare = granskare
         #: Tjänstens inställningar: miljöns läge (uppgift 2.5) läser låsen ur dem.
         self.settings = settings
+        #: Rapportens modell (uppgift 2.3). None: repots klient för bilder, Vertex i EU.
+        self.granskningsmodell = granskningsmodell
         #: Rundans öppna kundärenden, för klassen (uppgift 2.5). Sätts av `kor`.
         self.oppna: list[dict[str, Any]] | None = None
         #: Miljöns läge per ärende i rundan: klassen läser andra kunders läge en gång.
@@ -453,6 +465,13 @@ class Dirigent:
         åtgärd går till en människa tills den interna agenten finns (fas 7)."""
         granskningar = await self.s.list_granskningar(arende["id"])
         if not granskningar:
+            # Ingen granskning än: dirigenten startar den själv (K3). `_ta` har redan prövat
+            # pausen och spärren, och ärendet står i `mottagen`.
+            await granskning.granska(self.s, arende, self.m.fangst, settings=self.settings, nu=self.nu,
+                                     modell=self.granskningsmodell)
+            self.logg.append(f"{arende['nummer']}: granskad")
+            granskningar = await self.s.list_granskningar(arende["id"])
+        if not granskningar:
             self.logg.append(f"{arende['nummer']}: väntar på granskningen")
             return False
         senaste = granskningar[0]
@@ -498,9 +517,22 @@ class Dirigent:
         """Ärendets lägesbild med miljöns läge ovanpå (uppgift 2.5), en gång per ärende och runda."""
         nyckel = str(arende.get("id"))
         if nyckel not in self._lagen:
-            miljons = await miljolage.las(self.s, arende, settings=self.settings, nu=self.nu)
+            miljons = await miljolage.las(self.s, arende, settings=self.settings, nu=self.nu,
+                                          vyns_antal=await self._vyns_antal(arende))
             self._lagen[nyckel] = miljolage.sammanfoga(arende.get("lage"), miljons)
         return dict(self._lagen[nyckel])
+
+    async def _vyns_antal(self, arende: dict[str, Any]) -> int | None:
+        """Hur många rader vyn visade, ur ärendets senaste granskning (rapportens `vyns_antal`,
+        K3). None när ingen granskning finns, talet saknas eller granskningarna inte går att läsa:
+        då jämförs ingenting, och ingen behörighet påstås."""
+        try:
+            granskningar = await self.s.list_granskningar(arende["id"])
+        except Exception:  # noqa: BLE001 - en läsning som föll är inget fynd
+            return None
+        rad = (granskningar[0].get("rapport") if granskningar else None) or {}
+        antal = rad.get("vyns_antal") if isinstance(rad, dict) else None
+        return antal if isinstance(antal, int) and not isinstance(antal, bool) and antal >= 0 else None
 
     async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if self.pausad:
@@ -835,6 +867,7 @@ async def kor(
     grind: Grind | None = None,
     modell: underlag.Modell | None = None,
     avisera_sparr: AviseraSparr | None = None,
+    granskningsmodell: Any = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
@@ -884,6 +917,7 @@ async def kor(
         tak_ore_korning=int(getattr(settings, "ka_tak_ore_korning", TAK_ORE_KORNING)),
         granskare=granskare_pa(settings),
         settings=settings,
+        granskningsmodell=granskningsmodell,
     )
     dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):

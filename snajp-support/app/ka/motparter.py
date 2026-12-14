@@ -179,11 +179,33 @@ class Railway(Protocol):
     async def riv_forhandsmiljo(self, *, arende_id: str) -> None: ...
 
 
+class FangstenFoll(RuntimeError):
+    """Fångsten lämnade ingen fångst. `kod` är fångstens egen felkod (granskare/README.md) eller
+    en av `natfel`, `okant` och `fel_form`, aldrig något ur sidan, biljetten eller nyckeln."""
+
+    def __init__(self, kod: str) -> None:
+        super().__init__(kod)
+        self.kod = kod
+
+
+class Fangsten(Protocol):
+    """Fångsttjänsten (planen 2026-12-13, uppgift 2.2, `granskare/`): öppnar adressen med biljetten
+    och svarar med två bilder, sidans text, konsolfelen och de svar sidan fick. Svaret är kundens
+    data: dirigenten lämnar det bara till rapporten (`granskare/rapport.py`), som är den enda väg
+    det når en modell, och sparar inget av det utöver rapportens fält och bilderna. Kastar
+    `FangstenFoll` när ingen fångst kom."""
+
+    async def fanga(self, *, adress: str, biljett: str) -> dict[str, Any]: ...
+
+
 @dataclass(frozen=True)
 class Motparter:
     claude: Claude
     github: GitHub
     railway: Railway
+    #: Granskarens ögon (K3). None när fångsten inte är inställd: med `GRANSKARE_PA` på blir varje
+    #: granskning då en överlämning, så att dirigenten aldrig väntar på en granskning som inte kommer.
+    fangst: Fangsten | None = None
 
 
 # ===========================================================================================
@@ -202,6 +224,8 @@ class Motparter:
 #   KA_GITHUB_REPO                                       det publika repot (ägare/namn), som bara läses
 #   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en projektnyckel hos Railway
 #   KA_APPENS_URSPRUNG                                   appens ursprung, som förhandsmiljön får ramas in av
+#   GRANSKARE_URL, GRANSKARE_NYCKEL                      fångsttjänsten och dess delade nyckel (K3, valfria:
+#                                                        utan dem blir varje granskning en överlämning)
 # ===========================================================================================
 
 import hashlib  # noqa: E402
@@ -209,6 +233,7 @@ import math  # noqa: E402
 import re  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 from typing import Any, Awaitable, Callable  # noqa: E402
+from urllib.parse import urlsplit  # noqa: E402
 
 import httpx  # noqa: E402
 
@@ -599,6 +624,77 @@ class RailwayHttp:
             await self._gql("mutation($id:String!){ environmentDelete(id:$id) }", {"id": miljo})
 
 
+#: Fångsttjänsten ger själv upp efter 90 sekunder (granskare/src/fangst.js, TIDSGRANS_TOTAL). Anropet
+#: väntar lite längre än så, så att tjänstens eget fel hinner fram, men aldrig för evigt.
+FANGSTENS_TIDSGRANS = httpx.Timeout(120.0, connect=10.0)
+#: Fångstens felkoder ser ut så här (granskare/README.md). En annan text i `fel` blir `okant`.
+_FANGSTENS_KOD = re.compile(r"^[a-z_]{1,40}$")
+#: Rubriken som bär biljetten till fångsten (granskare/src/grans.js, BILJETTRUBRIK).
+BILJETTRUBRIK = "x-granskare-biljett"
+
+
+def _fangstens_adress(url: Any) -> str | None:
+    """GRANSKARE_URL som bas: http eller https, med värd och utan inloggning i adressen."""
+    text = str(url or "").strip()
+    try:
+        delar = urlsplit(text)
+    except ValueError:
+        return None
+    if delar.scheme not in ("http", "https") or not delar.hostname or delar.username or delar.password:
+        return None
+    return text
+
+
+@dataclass
+class FangstHttp:
+    """Fångsttjänsten över HTTP (`POST /fanga`, granskare/README.md): nyckeln som Bearer och
+    biljetten i sin egen rubrik, aldrig i adressen eller kroppen. Varken nyckeln, biljetten eller
+    något ur svaret står i ett fel eller en logg härifrån."""
+
+    url: str
+    nyckel: str
+    transport: httpx.AsyncBaseTransport | None = None
+    tidsgrans: httpx.Timeout = field(default_factory=lambda: FANGSTENS_TIDSGRANS)
+
+    async def fanga(self, *, adress: str, biljett: str) -> dict[str, Any]:
+        bas = _fangstens_adress(self.url)
+        if bas is None:
+            raise FangstenFoll("vard_saknas")
+        try:
+            async with httpx.AsyncClient(timeout=self.tidsgrans, transport=self.transport,
+                                         follow_redirects=False) as klient:
+                svar = await klient.post(
+                    f"{bas.rstrip('/')}/fanga",
+                    headers={"Authorization": f"Bearer {self.nyckel}", BILJETTRUBRIK: biljett},
+                    json={"adress": adress},
+                )
+        except httpx.HTTPError:
+            raise FangstenFoll("natfel") from None
+        try:
+            data = svar.json()
+        except ValueError:
+            data = None
+        fel = data.get("fel") if isinstance(data, dict) else None
+        if svar.status_code != 200 or fel is not None:
+            kod = fel if isinstance(fel, str) and _FANGSTENS_KOD.match(fel) else "okant"
+            raise FangstenFoll(kod)
+        if not isinstance(data, dict):
+            raise FangstenFoll("fel_form")
+        return data
+
+
+def riktig_fangst(settings: Any, *, transport: httpx.AsyncBaseTransport | None = None) -> FangstHttp | None:
+    """Fångsten, eller None när `GRANSKARE_PA` är av eller `GRANSKARE_URL` eller
+    `GRANSKARE_NYCKEL` saknas eller är felformad."""
+    if getattr(settings, "granskare_pa", False) is not True:
+        return None
+    url = _fangstens_adress(getattr(settings, "granskare_url", ""))
+    nyckel = str(getattr(settings, "granskare_nyckel", "") or "")
+    if url is None or not nyckel.strip():
+        return None
+    return FangstHttp(url=url, nyckel=nyckel, transport=transport)
+
+
 def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | None = None) -> Motparter | None:
     """De riktiga motparterna, eller None när en inställning saknas eller KA_PA är av. Kopplas
     inte in i uppstarten härifrån: den som slår på flödet gör det, efter stegen L0 till L2."""
@@ -624,4 +720,6 @@ def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | No
         railway=RailwayHttp(projekt=settings.ka_railway_projekt, nyckel=settings.ka_railway_nyckel,
                             repo=settings.ka_github_repo, appens_ursprung=settings.ka_appens_ursprung,
                             transport=transport),
+        # Granskarens fångst är valfri här: utan den blir granskningen en överlämning (K3).
+        fangst=riktig_fangst(settings, transport=transport),
     )

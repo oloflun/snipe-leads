@@ -851,6 +851,25 @@ uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript
 `scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
 (ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
 
+### Granskaren: `GRANSKARE_PA`, `GRANSKARE_URL` och `GRANSKARE_NYCKEL` (av) ▸ Anton
+
+Granskarens ögon (planen 2026-12-13, fas 2, och K3). Med `GRANSKARE_PA` på startar dirigenten själv
+granskningen av ett nytt ärende: en biljett för ärendet, fångsttjänsten (`granskare/`) för ärendets
+sida och rapporten. Faller något sparas en överlämning, och ärendet går till en människa. Inget är
+satt i någon miljö, och förvalen gör att ingenting startas.
+
+Tjänsten `api`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren. Slås på samtidigt i `api`, `web` och fångsttjänsten |
+| `GRANSKARE_URL` | tom | Fångsttjänstens adress, http eller https, t.ex. Railways interna adress. Tom: ingen fångst anropas, och varje granskning blir en överlämning |
+| `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Läggs in med skillen `api-key-setup` |
+
+Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GRANSKARE_VARD` ska därför ha
+samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen
+blir en överlämning.
+
 ## Säljfakta ur kundens webbplats: `KB_SALJ_DIREKT_TILLAGG` (på) och `KB_SKANNING_JS` (på) ▸ Anton
 
 Byggt 2026-12-05 (P7, `docs/plan-buddy/p7.md`). Båda sätts på tjänsten `api` och läses vid varje
