@@ -355,6 +355,39 @@ async def test_kunskapsfilen_provas_inte_och_publiceras_aldrig_i_skugglaget():
 
 
 @pytest.mark.anyio
+async def test_kunskapsfilen_drivs_aldrig_pa_ett_skuggat_varv():
+    """Försvar på djupet: bär ett skuggat varv ändå en väntande kunskapsfil drivs den inte vidare."""
+    from app.ka.motparter import Andring
+
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await p.s.skapa_ka_varv(a["id"], varv=1, lage="skuggad", skugga=True)
+    v = await p.s.andra_ka_kunskap(v["id"], kunskap={"lage": "vantar_manniska", "andringsbegaran": 31})
+    p.m.github.andringar[31] = Andring(version="k1", kontroller="grona", oppen=False, ihopslagen=True)
+    dirigent = d.Dirigent(p.s, p.m, nu=NU, avisera=p.avisera, grind=d.las_grind(), modell=None,
+                          settings=SKUGGA_KUNSKAP)
+    await dirigent._kunskapen(await p.arende(a["id"]), v, far_starta=True)
+    assert (await p.varv(a["id"]))[-1]["kunskap"]["lage"] == "vantar_manniska"
+    # Samma varv utan skuggläget drivs vidare: provet prövar spärren, inte en annan väg.
+    await dirigent._kunskapen(await p.arende(a["id"]), {**v, "skugga": False}, far_starta=True)
+    assert (await p.varv(a["id"]))[-1]["kunskap"]["lage"] == "ihopslagen"
+
+
+@pytest.mark.anyio
+async def test_overlamningskortet_ur_lagret_visar_inget_for_ett_skuggat_varv():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await p.s.skapa_ka_varv(a["id"], varv=1, skugga=True)
+    await p.s.andra_ka_varv(v["id"], falt={"lage": "eskalerad", "eskalering": "grinden_fallde"})
+    pa = SimpleNamespace(granskare_pa=True)
+    arende = await p.arende(a["id"])
+    assert await overlamning.kort_for(p.s, arende, await p.varv(a["id"]), settings=pa) is None
+    # Samma varv utan skuggläget ger ett kort.
+    vanligt = [{**x, "skugga": False} for x in await p.varv(a["id"])]
+    assert await overlamning.kort_for(p.s, arende, vanligt, settings=pa) is not None
+
+
+@pytest.mark.anyio
 async def test_sorteringen_i_skugglaget_ror_inte_kundens_status():
     """Med granskaren på: ett ärende till en människa och en kontrollfråga ändrar inget kunden
     ser. Inget systemärende skapas, och kontrollfrågan ställs aldrig."""
