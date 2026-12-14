@@ -679,7 +679,7 @@ class Settings(BaseSettings):
     # tillbaka på en annan avsändare. Env: SNAJP_SUPPORTADRESS.
     snajp_supportadress: str = ""
 
-    @field_validator("granskare_pa", "proaktiva_pa", mode="before")
+    @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

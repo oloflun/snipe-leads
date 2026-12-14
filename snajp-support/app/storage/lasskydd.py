@@ -133,7 +133,9 @@ class SkyddadPool:
         return self._inre
 
     def acquire(self, *, timeout: float | None = None) -> _SkyddadAnskaffning:
-        return _SkyddadAnskaffning(self, self._inre.acquire(timeout=timeout))
+        # Tidsgränsen skickas bara vidare när anroparen satt en: poolen får annars sitt eget förval.
+        inre = self._inre.acquire() if timeout is None else self._inre.acquire(timeout=timeout)
+        return _SkyddadAnskaffning(self, inre)
 
     async def release(self, conn: Any, *, timeout: float | None = None) -> None:
         try:
@@ -141,7 +143,10 @@ class SkyddadPool:
                 self._skyddade.discard(id(conn))
                 await _las_upp(conn)
         finally:
-            await self._inre.release(conn, timeout=timeout)
+            if timeout is None:
+                await self._inre.release(conn)
+            else:
+                await self._inre.release(conn, timeout=timeout)
 
     async def execute(self, query: str, *args: Any, timeout: float | None = None) -> str:
         async with self.acquire() as conn:

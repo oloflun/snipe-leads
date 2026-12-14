@@ -76,7 +76,7 @@ test("en kropp som vägen inte kan läsa som ett JSON-objekt går inte vidare", 
     const { svar, vidare } = await posta(text);
     assert.equal(vidare, undefined, `${namn}: inget får gå vidare`);
     assert.equal(svar.status, 400, namn);
-    assert.equal((await svar.json()).kod, "kunde_inte_starta", namn);
+    assert.equal((JSON.parse(await svar.text())).kod, "kunde_inte_starta", namn);
   }
 });
 

@@ -588,12 +588,15 @@ function FelKort({
   kort,
   arLasare,
   onAndra,
-  onVisaArenden
+  onVisaArenden,
+  ingang
 }: Readonly<{
   kort: FelKortLage;
   arLasare: boolean;
   onAndra: (nytt: FelKortLage) => void;
   onVisaArenden: () => void;
+  /** Ärendets ingång (uppgift 4.6): "chatt" när rutan står i chatten på startsidan. */
+  ingang?: "chatt";
 }>) {
   const { text, locale } = useLocale();
   const id = useId();
@@ -646,7 +649,8 @@ function FelKort({
           gjorde: kort.gjorde,
           hande: kort.hande,
           vantade: kort.vantade,
-          bild: kort.bild
+          bild: kort.bild,
+          ...(ingang ? { ingang } : {})
         })
       });
       const kropp = await readJsonBody<{ nummer?: string; kod?: string }>(svar).catch(() => null);
@@ -977,10 +981,27 @@ export type HjalpRutaStart = {
  * components/crm/app/HjalpOppnare.tsx). Skild från `start`, som gör rutans kort lokala
  * (förhandsvisningen).
  */
-export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => void; start?: HjalpRutaStart; utkast?: string }>) {
+export function HjalpRuta({
+  onStang,
+  start,
+  utkast,
+  plats = "meny",
+  lasare
+}: Readonly<{
+  onStang: () => void;
+  start?: HjalpRutaStart;
+  utkast?: string;
+  /**
+   * Var arket står på desktop. "meny": intill sidomenyn, som i appen. "horn": nere till höger,
+   * där chattknappen står på marknadssidorna, som saknar sidomeny (uppgift 4.5).
+   */
+  plats?: "meny" | "horn";
+  /** Läsrollen ur serverns session, där ingen DashboardProvider finns (marknadssidorna). */
+  lasare?: boolean;
+}>) {
   const { text } = useLocale();
   const dashboard = useDashboard();
-  const arLasare = start?.lasare ?? dashboard.arLasare;
+  const arLasare = start?.lasare ?? lasare ?? dashboard.arLasare;
   const rubrikId = useId();
   const rubrikRef = useRef<HTMLHeadingElement>(null);
   const [flikVal, setFlikVal] = useState<Flik>(start?.flik ?? "samtal");
@@ -1039,10 +1060,11 @@ export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => 
           arLasare={arLasare}
           onAndra={(nytt) => andraKort(kortId, nytt)}
           onVisaArenden={() => setFlikVal("arenden")}
+          ingang={plats === "horn" ? "chatt" : undefined}
         />
       );
     },
-    [kort, arLasare, andraKort]
+    [kort, arLasare, andraKort, plats]
   );
 
   const vantande = (arenden ?? []).filter(vantarPaKund);
@@ -1055,7 +1077,10 @@ export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => 
       role="dialog"
       aria-modal="false"
       aria-labelledby={rubrikId}
-      className="safe-top fixed inset-0 z-50 flex flex-col bg-paper text-ink lg:inset-auto lg:bottom-3 lg:left-[268px] lg:h-[min(46rem,calc(100dvh-1.5rem))] lg:w-[26rem] lg:overflow-hidden lg:rounded-card lg:border lg:border-ink/15 lg:shadow-lift"
+      className={cn(
+        "safe-top fixed inset-0 z-50 flex flex-col bg-paper text-ink lg:inset-auto lg:bottom-3 lg:h-[min(46rem,calc(100dvh-1.5rem))] lg:w-[26rem] lg:overflow-hidden lg:rounded-card lg:border lg:border-ink/15 lg:shadow-lift",
+        plats === "horn" ? "lg:right-6" : "lg:left-[268px]"
+      )}
     >
       <div className="flex items-start justify-between gap-3 px-4 pt-3">
         <div className="min-w-0">
