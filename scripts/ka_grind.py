@@ -180,11 +180,13 @@ _MODULREGLER: tuple[tuple[str, tuple[str, ...]], ...] = (
            "websockets", "websocket", "smtplib", "aiosmtplib", "imaplib", "aioimaplib", "poplib", "ftplib",
            "telnetlib", "xmlrpc", "http.client", "http.server", "http.cookiejar", "grpc", "paramiko", "dns",
            "asyncssh", "boto3", "botocore", "pycurl", "openai", "anthropic", "google", "mcp", "scrapegraph_py",
-           "agents", "webbrowser")),
+           "agents", "webbrowser", "logging.handlers")),
     (MILJO, ("dotenv",)),
     (DYNAMISKT, ("importlib", "imp", "runpy", "pkgutil", "zipimport", "builtins", "ctypes", "cffi", "pickle",
-                 "_pickle", "marshal", "shelve", "dill", "code", "codeop", "inspect", "gc")),
-    (PROCESS, ("subprocess", "multiprocessing", "pty", "shutil", "signal", "resource")),
+                 "_pickle", "marshal", "shelve", "dill", "code", "codeop", "inspect", "gc", "operator.attrgetter",
+                 "operator.methodcaller")),
+    (PROCESS, ("subprocess", "multiprocessing", "pty", "shutil", "signal", "resource", "tempfile", "dbm", "mmap",
+               "io.open", "io.FileIO", "codecs.open", "logging.FileHandler")),
     (LAGRING, ("asyncpg", "psycopg", "psycopg2", "sqlalchemy", "sqlite3", "redis", "app.storage.postgres",
                "app.storage.lasskydd", "app.storage.oskopat", "app.storage.omfangsregister")),
 )
@@ -217,7 +219,16 @@ _NAT_ATTR = frozenset({"open_connection", "open_unix_connection", "start_server"
                        "sock_connect", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec",
                        "subprocess_shell"})
 _FIL_ATTR = frozenset({"write_text", "write_bytes", "unlink", "rmdir", "chmod", "lchmod", "symlink_to",
-                       "hardlink_to", "touch", "rmtree"})
+                       "hardlink_to", "touch", "rmtree", "mkdir", "rename", "truncate"})
+#: Namn på förbjudna eller begränsade moduler: läst som attribut på vad som helst är det en
+#: modul som nås genom en annan (`pathlib.os`, en appmodul som importerat httpx).
+_MODULATTR = frozenset({"os", "sys", "subprocess", "socket", "ssl", "builtins", "importlib", "shutil", "ctypes",
+                        "httpx", "httpcore", "urllib", "urllib3", "aiohttp", "smtplib", "pickle",
+                        "marshal", "runpy", "multiprocessing", "tempfile", "pty"})
+#: Ett fält i en formatsträng ("{0.os.environ}"): namnen efter punkten läses som attribut.
+_FORMATFALT = re.compile(r"\{([^{}]*)\}")
+#: Ett läge för open som skriver.
+_SKRIVLAGE = re.compile(r"^[rwxabtU+]*[wax+][rwxabtU+]*$")
 _HOPPA_ATTR = frozenset({"skip", "skipif", "xfail", "importorskip"})
 #: Prov får tala med appen genom de här adresserna, som inte är någon värd.
 _PROVENS_ADRESS = re.compile(r"^https?://(test|testserver)(/|$)")
@@ -542,7 +553,7 @@ class _Pygranskning:
     @staticmethod
     def _sakert_attribut(namn: str) -> bool:
         return not (namn.startswith("__") or namn in _INRE_ATTR or namn in _MILJO_ATTR or namn in _NAT_ATTR
-                    or namn in _FIL_ATTR)
+                    or namn in _FIL_ATTR or namn in _MODULATTR)
 
     # -- prövningen -----------------------------------------------------------------------
 
@@ -632,11 +643,25 @@ class _Pygranskning:
         if (not self.prov and attr.startswith("_") and not (attr.startswith("__") and attr.endswith("__"))
                 and not (isinstance(nod.value, ast.Name) and nod.value.id in ("self", "cls"))):
             self._brist(nod, PRIVAT)
+        if attr in _MODULATTR and not self._byts_ut_i_provet(nod):
+            self._brist(nod, DYNAMISKT)
         bas = self._kval(nod.value)
         if bas in _BEGRANSADE and attr not in _BEGRANSADE[bas][1]:
             self._brist(nod, _BEGRANSADE[bas][0])
         if self.prov and bas == "httpx" and attr not in _HTTPX_I_PROVEN:
             self._brist(nod, NAT)
+        # Hela kedjan: `import urllib` och sedan `urllib.request.urlopen`, eller `operator.attrgetter`.
+        if bas:
+            skal = self._modulens_skal(f"{bas}.{attr}")
+            if skal:
+                self._brist(nod, skal)
+
+    def _byts_ut_i_provet(self, nod: ast.Attribute) -> bool:
+        """Ett prov som byter ut en moduls nätklient (`monkeypatch.setattr(modul.httpx, ...)`,
+        `patch.object(modul.smtplib, ...)`): modulen är bara första argumentet, inget anropas på den."""
+        foralder = self.foralder.get(id(nod))
+        return (self.prov and isinstance(foralder, ast.Call) and bool(foralder.args) and foralder.args[0] is nod
+                and isinstance(foralder.func, ast.Attribute) and foralder.func.attr in ("setattr", "object"))
 
     def _anrop(self, nod: ast.Call) -> None:
         """Anrop vars namn prövas här och godkänns, så att namnet inte fälls ensamt."""
@@ -651,6 +676,15 @@ class _Pygranskning:
                     and self._sakert_attribut(nod.args[1].value)
                     and self._kval(nod.args[0]) not in _BEGRANSADE):
                 self.godkanda.add(id(func))
+        elif isinstance(func, ast.Attribute) and func.attr == "open" and self._rord(nod):
+            # Path(...).open("w") och liknande: ett läge som skriver, eller ett läge som inte går att läsa.
+            nyckellagen = [k.value for k in nod.keywords if k.arg == "mode"]
+            if any(k.arg is None for k in nod.keywords) or any(
+                    not (isinstance(lage, ast.Constant) and isinstance(lage.value, str)) for lage in nyckellagen):
+                self._brist(nod, PROCESS)
+            for lage in [*nod.args[:2], *nyckellagen]:
+                if isinstance(lage, ast.Constant) and isinstance(lage.value, str) and _SKRIVLAGE.fullmatch(lage.value):
+                    self._brist(nod, PROCESS)
         kval = self._kval(func)
         if self.prov and kval in ("httpx.AsyncClient", "httpx.Client") and self._rord(nod) \
                 and not any(k.arg == "transport" for k in nod.keywords):
@@ -688,11 +722,18 @@ class _Pygranskning:
             self._brist(nod, ADRESS)
         if _SQL_SOM_SKRIVER.search(text):
             self._brist(nod, SQL)
+        # En formatsträng läser attribut ur sina fält: "{0.os.environ}".format(modul).
+        for falt in _FORMATFALT.findall(text):
+            namn = re.split(r"[!:]", falt, maxsplit=1)[0]
+            if any(not self._sakert_attribut(a) for a in re.findall(r"\.\s*([A-Za-z_]\w*)", namn)):
+                self._brist(nod, DYNAMISKT)
+                break
 
     def _provets_toppniva(self) -> None:
         """Ett befintligt prov får bara läggas till: en ny toppnod ska vara tillagd hel, och den
         får inte ta namnet från ett befintligt prov (det senare skriver över det förra)."""
         orörda: set[str] = set()
+        orörda_importer: dict[str, str] = {}
         nya: list[tuple[ast.stmt, set[str]]] = []
         for nod in self.trad.body:
             forsta = min([nod.lineno, *[d.lineno for d in getattr(nod, "decorator_list", [])]])
@@ -702,30 +743,53 @@ class _Pygranskning:
                 self._brist(nod, PROVRAM)
             if not rader & self.tillagda:
                 orörda |= namn
+                orörda_importer.update(self._importens_namn(nod))
             elif rader <= self.tillagda:
                 nya.append((nod, namn))
             else:
                 self._brist(nod, "ett befintligt prov ändras: ett prov får bara läggas till", regel="ändrat prov")
         for nod, namn in nya:
-            if namn & orörda:
-                self._brist(nod, "ett nytt prov tar namnet från ett befintligt", regel="ändrat prov")
+            # Samma import en gång till binder namnet till samma sak och ändrar inget.
+            samma = {n for n, kalla in self._importens_namn(nod).items() if orörda_importer.get(n) == kalla}
+            if (namn - samma) & orörda:
+                self._brist(nod, "ett nytt prov tar ett namn från det befintliga", regel="ändrat prov")
+
+    def _importens_namn(self, nod: ast.stmt) -> dict[str, str]:
+        """Namnen en import på toppnivå binder, och vad de pekar på."""
+        if isinstance(nod, ast.Import):
+            return {(a.asname or a.name.split(".")[0]): (a.name if a.asname else a.name.split(".")[0])
+                    for a in nod.names}
+        if isinstance(nod, ast.ImportFrom):
+            modul = self._modul(nod) or ""
+            return {(a.asname or a.name): f"{modul}.{a.name}" for a in nod.names if a.name != "*"}
+        return {}
 
 
 def _toppnamn(nod: ast.stmt) -> set[str]:
-    if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return {nod.name}
-    mal: list[ast.AST] = []
-    if isinstance(nod, ast.Assign):
-        mal = list(nod.targets)
-    elif isinstance(nod, (ast.AnnAssign, ast.AugAssign)):
-        mal = [nod.target]
+    """Varje namn en toppnod binder i modulen: definitioner, tilldelningar, importer och mål för
+    for, with, except och :=, också inne i if och try, och namn som tas bort med del. Inte namnen
+    inne i en funktions eller klass kropp (de är lokala), men väl namn som en funktion gör
+    globala."""
     namn: set[str] = set()
-    while mal:
-        m = mal.pop()
-        if isinstance(m, ast.Name):
-            namn.add(m.id)
-        elif isinstance(m, (ast.Tuple, ast.List)):
-            mal.extend(m.elts)
+    att_ga: list[ast.AST] = [nod]
+    while att_ga:
+        n = att_ga.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            namn.add(n.name)
+            att_ga.extend(getattr(n, "decorator_list", []))
+            namn |= {g for d in ast.walk(n) if isinstance(d, ast.Global) for g in d.names}
+            continue
+        if isinstance(n, ast.Lambda):
+            continue
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            namn |= {(a.asname or a.name).split(".")[0] for a in n.names if a.name != "*"}
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            namn.add(n.id)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            namn.add(n.name)
+        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
+            namn.add(n.name)
+        att_ga.extend(ast.iter_child_nodes(n))
     return namn
 
 

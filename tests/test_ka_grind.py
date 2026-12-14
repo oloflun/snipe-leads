@@ -267,6 +267,10 @@ def test_backend_en_ren_rattning_med_sitt_prov_gar_igenom():
 def test_backend_ett_nytt_prov_far_laggas_sist_i_en_befintlig_provfil():
     efter = PROVETS_BAS + "\n\n" + NYTT_PROV.split("\n\n\n", 1)[1]
     assert backend(py_andrad(PROVFIL, PROVETS_BAS, efter)) == []
+    # Samma import en gång till, och lokala namn i det nya provet, ändrar inget befintligt.
+    efter = PROVETS_BAS + "\n\nfrom app.leads.rakna import antal\n\n\ndef test_x():\n    antal_ = antal([1])\n" \
+        "    assert antal_ == 1\n"
+    assert backend(py_andrad(PROVFIL, PROVETS_BAS, efter)) == []
 
 
 def test_backend_provets_vanliga_verktyg_gar_igenom():
@@ -365,6 +369,62 @@ def test_rodlag_backend_korning_av_kod_och_processer(rader):
     assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
 
 
+@pytest.mark.parametrize(
+    "rader",
+    [
+        ("import pathlib", 'pathlib.os.system("true")'),
+        ("import logging", 'logging.os.popen("true")'),
+        ("from app.leads import listvy", 'listvy.os.system("true")'),
+        ('n = rader.os.environ',),
+        ("import pathlib", 'getattr(pathlib, "os").system("true")'),
+        ("import asyncio", 'asyncio.subprocess.subprocess.Popen(["true"])'),
+        ("import urllib", 'urllib.request.urlopen("x")'),
+        ("import operator", "import pathlib", 'n = operator.attrgetter("os.environ")(pathlib)'),
+        ("from operator import methodcaller", 'methodcaller("system", "true")(rader)'),
+        ("import pathlib", 'n = "{0.os.environ}".format(pathlib)'),
+    ],
+    ids=["modul_genom_modul", "modul_genom_logging", "modul_genom_appens_modul", "modul_genom_ett_varde",
+         "getattr_till_en_modul", "asyncio_subprocess", "undermodul_genom_attribut", "attrgetter", "methodcaller",
+         "formatstrang"],
+)
+def test_rodlag_backend_en_forbjuden_modul_nas_genom_en_annan(rader):
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
+
+
+@pytest.mark.parametrize(
+    "rader",
+    [
+        ("from pathlib import Path", 'Path("x").open("w").write("y")'),
+        ("from pathlib import Path", 'Path("x").open(mode="a")'),
+        ("import io", 'io.open("x", "w")'),
+        ("import tempfile", "tempfile.mkdtemp()"),
+        ("from pathlib import Path", 'Path("x").mkdir()'),
+    ],
+    ids=["path_open", "path_open_mode", "io_open", "tempfile", "mkdir"],
+)
+def test_rodlag_backend_en_fil_skrivs_utan_inbyggda_open(rader):
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
+
+
+def test_backend_provet_far_byta_ut_en_moduls_natklient():
+    prov = (
+        "from app.leads import listvy\n"
+        "\n"
+        "\n"
+        "def test_inget_natanrop(monkeypatch):\n"
+        '    monkeypatch.setattr(listvy.httpx, "AsyncClient", object)\n'
+    )
+    assert backend(py_ny("snajp-support/tests/leads/test_utbytt.py", prov)) == []
+    anrop = prov + '    listvy.httpx.get("http://test")\n'
+    assert "förbjuden konstruktion" in regler(backend(py_ny("snajp-support/tests/leads/test_utbytt.py", anrop)))
+
+
+def test_backend_las_en_fil_och_en_formatstrang_med_falt_gar_igenom():
+    ok = py_andrad(APPFIL, APPENS_BAS, i_appen("from pathlib import Path", 'n = Path("x").open().read()',
+                                               'n = "{0.real}".format(1)'))
+    assert backend(ok) == []
+
+
 def test_rodlag_backend_en_stjarnimport_falls():
     andring = py_andrad(APPFIL, APPENS_BAS, APPENS_BAS + "from os import *\n")
     assert "förbjuden konstruktion" in regler(backend(andring))
@@ -413,6 +473,37 @@ def test_rodlag_en_symbolisk_lank_falls():
 )
 def test_rodlag_backend_ett_befintligt_prov_forsvagas(efter):
     assert regler(backend(py_andrad(PROVFIL, PROVETS_BAS, efter))) & {"ändrat prov", "förbjuden konstruktion"}
+
+
+# Ett befintligt prov försvagas genom att ett namn det använder binds om längre ned i filen.
+PROV_MED_HJALP = (
+    "from app.leads.rakna import antal\n"
+    "\n"
+    "\n"
+    "def kontrollera(x):\n"
+    "    assert x == 0\n"
+    "\n"
+    "\n"
+    "def test_tom_lista():\n"
+    "    kontrollera(antal([]))\n"
+)
+
+
+@pytest.mark.parametrize(
+    "tillagg",
+    [
+        "\n\nfrom os.path import exists as kontrollera\n",
+        "\n\nif True:\n    def kontrollera(x):\n        pass\n",
+        "\n\nfor kontrollera in [print]:\n    pass\n",
+        "\n\ntry:\n    kontrollera = print\nexcept Exception:\n    pass\n",
+        "\n\ndel kontrollera\n",
+        "\n\ndef test_ny():\n    global kontrollera\n    kontrollera = print\n",
+    ],
+    ids=["import", "if", "for", "try", "del", "global"],
+)
+def test_rodlag_backend_ett_namn_i_ett_befintligt_prov_binds_om(tillagg):
+    andring = py_andrad(PROVFIL, PROV_MED_HJALP, PROV_MED_HJALP + tillagg)
+    assert "ändrat prov" in regler(backend(andring, bas={PROVFIL: PROV_MED_HJALP}))
 
 
 @pytest.mark.parametrize(
