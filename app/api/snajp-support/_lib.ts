@@ -93,7 +93,9 @@ export function apiKeyForTenant(tenantSlug?: string | null): string {
 
   const tenant = getTenant(tenantSlug);
   if (!tenant) {
-    console.warn(`snajp-support: okänd tenant "${tenantSlug}", använder demonyckeln.`);
+    // Sluggen kan komma ur besökarens kropp: högst 64 tecken, på en rad.
+    const iLoggen = JSON.stringify(Array.from(String(tenantSlug)).slice(0, 64).join(""));
+    console.warn(`snajp-support: okänd tenant ${iLoggen}, använder demonyckeln.`);
     return SNAJP_INTERNAL_API_KEY;
   }
 
