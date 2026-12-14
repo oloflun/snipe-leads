@@ -23,7 +23,8 @@ körningens hela tak.
 
 Efter varje runda prövas planens "Klart när": inget varv står i ett aktivt läge längre än
 lägets tidsgräns (`tillstand.TIDSGRANSER`). Ett varv vars start pausen hoppade över räknas
-inte medan pausen gäller, och räknar efter återupptagandet från det, som dirigenten gör.
+inte medan pausen gäller, och räknar efter pausen från dess slut. Pausens perioder förs av provet
+självt, så att kontrollen inte upprepar dirigentens egen räkning.
 """
 
 from __future__ import annotations
@@ -241,6 +242,10 @@ class Varld:
         self.logg: list[str] = []
         self.rundor = 0
         self.provade = 0
+        #: Pausens verkliga perioder, [början, slut], som provet själv för. Kontrollen "Klart
+        #: när" räknar mot dem och inte mot dirigentens fält, så att den prövar dirigenten och
+        #: inte upprepar den.
+        self.pauser: list[list[datetime | None]] = []
 
     async def avisera(self, arende: dict[str, Any], kod: str) -> None:
         self.aviseringar.append((arende["nummer"], kod))
@@ -281,12 +286,15 @@ class Varld:
     async def pausa(self) -> None:
         """Som "Pausa agenten" i Felrapporter (`admin_plattformsarenden.pausa_kodande_agenten`)."""
         self.k.fram(seconds=1)
+        self.pauser.append([self.k.tid, None])
         await self.s.andra_ka_installningar(falt={"pausad": True, "pausad_av": "plattformsadmin",
                                                   "pausad_at": self.k.tid})
 
     async def ateruppta(self) -> None:
         """Som att återuppta agenten i Felrapporter: säkringens spärr tas bort direkt."""
         self.k.fram(seconds=1)
+        if self.pauser and self.pauser[-1][1] is None:
+            self.pauser[-1][1] = self.k.tid
         falt: dict[str, Any] = {"pausad": False, "aterupptagen_at": self.k.tid}
         if (await self.s.hamta_ka_installningar()).get("sparr") == "sakringen":
             falt.update({"sparr": None, "sparr_at": None})
@@ -305,11 +313,11 @@ class Varld:
 
     async def inget_varv_over_sin_grans(self) -> None:
         """Planens "Klart när" för uppgift 1.10: inget varv står i ett aktivt läge längre än
-        lägets tidsgräns. Pausen håller bara ett varv vars start den hoppade över, och det
-        varvet räknar sin gräns från återupptagandet."""
+        lägets tidsgräns. Pausen håller bara ett varv vars start den hoppade över (i `kodar`
+        och `granskas`: varvet stämplades medan pausen gällde; i `underlag`: pausen gällde
+        någon gång medan varvet stod där), och det varvet räknar sin gräns från pausens slut.
+        Pausens perioder är provets egna (`self.pauser`), inte dirigentens fält."""
         self.provade += 1
-        inst = await self.s.hamta_ka_installningar()
-        pausad_at, ater = tillstand._tid(inst.get("pausad_at")), tillstand._tid(inst.get("aterupptagen_at"))
         ider = [m.arende["id"] for m in self.manus.values() if m.arende]
         namn = {m.arende["id"]: m.namn for m in self.manus.values() if m.arende}
         for v in await self.s.list_ka_varv(arende_ids=ider):
@@ -317,12 +325,14 @@ class Varld:
             if grans is None:
                 continue
             sedan = tillstand._tid(v["updated_at"])
-            hallen = v["lage"] in d.PAUSHALLNA and (
-                v["lage"] == "underlag" or (pausad_at is not None and sedan >= pausad_at))
-            if hallen and inst.get("pausad"):
-                continue
-            if hallen and ater is not None and sedan < ater:
-                sedan = ater
+            if v["lage"] in d.PAUSHALLNA:
+                if v["lage"] == "underlag":
+                    hallande = [(p, r) for p, r in self.pauser if r is None or r > sedan]
+                else:
+                    hallande = [(p, r) for p, r in self.pauser if p <= sedan and (r is None or sedan < r)]
+                if any(r is None for _, r in hallande):
+                    continue
+                sedan = max([sedan, *(r for _, r in hallande)])
             stod = self.k.tid - sedan
             assert stod < grans, (
                 f"{namn[v['arende_id']]} v{v['varv']} har stått i {v['lage']} i {stod}, gränsen är {grans}")
@@ -489,3 +499,27 @@ async def test_tio_arenden_fran_anmalan_till_granskad_andring(monkeypatch):
 
 async def _alla(w: Varld, lagen: dict[int, str]) -> bool:
     return all([await w.lage(i) == lage for i, lage in lagen.items()])
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "Dirigenten minns bara den senaste pausens början och det senaste återupptagandet. Ett "
+    "återupptagande efter säkringen, utan paus, ger därför en kodning som startade efter en "
+    "tidigare paus ny tid (Dirigent._tidsgransens_varv). Rättas i dirigenten; då går provet och "
+    "markeringen tas bort."))
+@pytest.mark.anyio
+async def test_aterupptagandet_efter_sakringen_ger_ingen_pagaende_kodning_ny_tid(monkeypatch):
+    klocka = Klocka(START)
+    monkeypatch.setattr("app.storage.memory._now", klocka.stampel)
+    w = Varld(klocka, manusen())
+    await w.pausa()
+    await w.runda()
+    await w.ateruppta()
+    await w.anmal(10)
+    await w.runda()
+    await w.runda()
+    assert await w.lage(10) == "kodar"
+    klocka.fram(seconds=1)
+    await w.s.andra_ka_installningar(falt={"sparr": "sakringen", "sparr_at": klocka.tid})
+    await w.runda(minuter=80)
+    await w.ateruppta()
+    await w.runda(minuter=20)  # kontrollen "Klart när" fäller: kodar i 1:40, gränsen är 1:30
