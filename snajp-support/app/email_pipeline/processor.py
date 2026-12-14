@@ -23,6 +23,7 @@ from ..leads.untrusted_content import wrap_untrusted_content
 from ..simulation.sim_agent import article_in_category
 from ..simulation.sim_triage import classify
 from ..storage.base import Storage
+from . import kundmejl
 from .flaggor import ar_offertforfragan, ar_utbildningsintresse
 from .klassning import jev_lage, klassa
 
@@ -775,6 +776,15 @@ async def process_email(
                         "till Att hantera, ingen AI."},
             )
             return {"action": "att_hantera"}
+
+    # Bron (den autonoma supportagenten, uppgift 4.3, kundmejl.py): i Snajps egen
+    # inkorg blir ett styrkt mejl från en registrerad användare hos en kund ett
+    # hjälpsamtal under hjälpens egen kund, och ett ärende när något är fel. Efter
+    # notiserna och begränsningen, före klassningen. Brytaren MEJLINGANG_PA av, eller
+    # något villkor som inte håller: None, och mejlet går den vanliga vägen.
+    bryggat = await kundmejl.bro(storage, tenant_id, email)
+    if bryggat is not None:
+        return bryggat
 
     # Klassningen (migration 084, plan del D): support, lead eller ej
     # relaterat, FÖRE avtalsgrinden och triagen. Kodregler och Jev kostar
