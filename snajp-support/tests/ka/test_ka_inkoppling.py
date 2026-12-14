@@ -201,6 +201,21 @@ async def test_under_taket_tas_arendet():
 
 
 @pytest.mark.anyio
+async def test_kan_varven_for_taken_inte_lasas_tas_inga_nya_arenden():
+    p = Sparrprov()
+    nytt = await p.s.skapa_plattformsarende(FALT)
+
+    async def fel(**_):
+        raise ConnectionError("databasen svarar inte")
+
+    p.s.list_ka_varv_sedan = fel
+    await p.kor()
+    # Taken kan inte prövas: inget nytt ärende tas, ingen spärr skrivs och ingen avisering går.
+    assert await p.varv(nytt["id"]) == []
+    assert p.sparrar == [] and (await p.s.hamta_ka_installningar())["sparr"] is None
+
+
+@pytest.mark.anyio
 async def test_sparren_slapper_nar_den_inte_galler_langre():
     p = Sparrprov()
     await _slutat_varv(p, lage="lost", eskalering=None, kostnad=200000, tid=NU - timedelta(days=1))
@@ -414,6 +429,36 @@ async def test_pausen_kraver_master_nyckeln():
         async with _klient() as c:
             assert (await c.get("/api/admin/ka/lage")).status_code in (401, 403)
             assert (await c.post("/api/admin/ka/paus", json={"pausad": True})).status_code in (401, 403)
+
+
+def test_agentens_adminvagar_ar_bara_lage_och_paus_och_kraver_master_nyckeln():
+    """Vägarna ligger utanför /api/admin/plattformsarenden, som INV-HJALP-002 räknar upp. En ny
+    väg under /api/admin/ka ska därför läggas till här med flit, så att den inte tillkommer
+    obemärkt."""
+    from fastapi.routing import APIRoute
+
+    from app.api.deps import require_master_key
+    from app.main import app
+
+    def beroenden(dependant) -> list:
+        ut = []
+        for dep in dependant.dependencies:
+            ut.append(dep.call)
+            ut.extend(beroenden(dep))
+        return ut
+
+    alla = []
+    for r in app.routes:
+        if isinstance(r, APIRoute):
+            alla.append(r)
+        elif hasattr(r, "effective_route_contexts"):
+            alla.extend(c for c in r.effective_route_contexts() if hasattr(c, "dependant"))
+    vagar = [r for r in alla if r.path.startswith("/api/admin/ka")]
+    assert sorted((r.path, tuple(sorted(r.methods))) for r in vagar) == [
+        ("/api/admin/ka/lage", ("GET",)),
+        ("/api/admin/ka/paus", ("POST",)),
+    ]
+    assert all(require_master_key in beroenden(r.dependant) for r in vagar)
 
 
 def test_adminens_spar_bar_varje_korings_kostnad_och_forsok():
