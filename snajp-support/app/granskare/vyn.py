@@ -8,7 +8,9 @@ flit. Listan är fast och står här på ett ställe: rapportens instruktion
 en saknad hjälpruta eller ett nekat sparande som kundens fel.
 
 Webbens motsvarighet är `granskarTillstand` (inte inloggad, aldrig plattformsadmin) och
-proxyns och backendens skrivskydd. Ändras vad granskaren ritar ändras listan här.
+proxyns och backendens skrivskydd. Serveråtgärderna ser aldrig granskaren (`lib/vy.ts`), så
+det som läses genom dem saknas, och vägarna per användare läser biljettens id
+(`api/deps.py: _satt_granskarens_anvandare`). Ändras vad granskaren ritar ändras listan här.
 """
 
 from __future__ import annotations
@@ -22,6 +24,12 @@ SAKNAS_I_GRANSKARENS_VY: tuple[tuple[str, str], ...] = (
     ("autopilotforslaget", "frågan om autopiloten i Leads"),
     ("adminytan", "adminsidorna, Plattform, Byt kund och vyväxeln, också när rapportören är plattformsadmin"),
     ("vilande_produkter", "produkter som vilar och bara plattformsadmin ser"),
+    ("serveratgardernas_lasningar",
+     "det som läses genom en serveråtgärd och därför kräver en inloggning: Team, Företaget och säljlistan, "
+     "som för granskaren visar en felruta eller en tom yta"),
+    ("vyerna_per_anvandare",
+     "vyerna per användare, som kalenderkopplingen och den egna inkorgskopplingen: de visar granskarens egen "
+     "användare utan kopplingar, inte rapportörens"),
     ("skrivningar", "varje skrivning: en knapp som sparar, skickar eller ändrar nekas, och anropet svarar 403 med koden granskare_las"),
 )
 

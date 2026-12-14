@@ -161,13 +161,18 @@ export async function granskarNyckel(): Promise<string | null> {
 /**
  * Sant när granskarens läge inte får finnas, vad kakan än säger: en inloggad användare
  * (plattformsadmin inräknad) kan aldrig få läget, och en serveråtgärd ser aldrig
- * granskaren (K2). Sessionen laddas här och inte överst, av samma skäl som backendBas.
+ * granskaren (K2). Ett fel från inloggningens uppslag är ingen utloggning: det ger aldrig
+ * granskarens läge. Sessionen laddas här och inte överst, av samma skäl som backendBas.
  */
 async function inteGranskaren(): Promise<boolean> {
   if (arServeratgard(await headers())) return true;
-  const { auth } = await import("@/lib/auth");
-  const session = await auth().catch(() => null);
-  return Boolean(session?.user?.id);
+  try {
+    const { auth } = await import("@/lib/auth");
+    const session = await auth();
+    return Boolean(session?.user?.id);
+  } catch {
+    return true;
+  }
 }
 
 /** Sessionen med rapportörens omfång, eller null när någon del saknas: utan omfång ingen session. */

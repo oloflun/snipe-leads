@@ -115,6 +115,10 @@ log = logging.getLogger(__name__)
 
 #: Nya ärenden som tas per kund (arbetsyta) och svensk kalenderdag.
 TAK_PER_KUND_DYGN = 3
+#: Granskningar en runda högst startar (K3), förvalet för `GRANSKARE_PER_RUNDA`. Fångstens
+#: anrop går i följd och får ta upp till 120 s vardera: tre håller rundan under sju minuter.
+#: Resten tas nästa runda, äldst först.
+GRANSKNINGAR_PER_RUNDA = 3
 #: Ingångarna dirigenten tar ärenden från (uppgift 4.6, migration 221): kundens tre.
 KUNDINGANGAR = frozenset({"hjalpruta", "mejl", "chatt"})
 _SVERIGE = ZoneInfo("Europe/Stockholm")
@@ -365,6 +369,10 @@ class Dirigent:
         self.settings = settings
         #: Rapportens modell (uppgift 2.3). None: repots klient för bilder, Vertex i EU.
         self.granskningsmodell = granskningsmodell
+        #: Granskningar rundan får starta än (K3, `GRANSKARE_PER_RUNDA`). Aldrig under en, så
+        #: att ett ärende aldrig väntar för evigt.
+        tak = getattr(settings, "granskare_per_runda", GRANSKNINGAR_PER_RUNDA)
+        self.granskningar_kvar = max(1, int(tak)) if isinstance(tak, int) else GRANSKNINGAR_PER_RUNDA
         #: Rundans öppna kundärenden, för klassen (uppgift 2.5). Sätts av `kor`.
         self.oppna: list[dict[str, Any]] | None = None
         #: Miljöns läge per ärende i rundan: klassen läser andra kunders läge en gång.
@@ -506,7 +514,12 @@ class Dirigent:
         granskningar = await self.s.list_granskningar(arende["id"])
         if not granskningar:
             # Ingen granskning än: dirigenten startar den själv (K3). `_ta` har redan prövat
-            # pausen och spärren, och ärendet står i `mottagen`.
+            # pausen och spärren, och ärendet står i `mottagen`. Högst rundans tak: `kor` tar
+            # ärendena äldst först, och resten väntar till nästa runda utan biljett och varv.
+            if self.granskningar_kvar <= 0:
+                self.logg.append(f"{arende['nummer']}: väntar på granskningen (rundans tak)")
+                return False
+            self.granskningar_kvar -= 1
             await granskning.granska(self.s, arende, self.m.fangst, settings=self.settings, nu=self.nu,
                                      modell=self.granskningsmodell)
             # Klassen kan redan ha läst ärendets läge i rundan, innan granskningen fanns (ett

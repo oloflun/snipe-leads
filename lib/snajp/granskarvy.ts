@@ -13,7 +13,9 @@
  *  2. Proxyns beslut (`granskarProxybeslut`): bara med brytaren GRANSKARE_PA på, bara utan
  *     inloggning och bara med en kaka i sessionens form. Varje skrivning nekas, också en
  *     serveråtgärd, som är en POST till sidans adress. Kakan är klientdata: proxyn prövar
- *     bara formen, och layouten prövar sessionen mot backenden.
+ *     formen, och en läsning den annars släppt prövas mot backenden (`granskarSessionsminne`,
+ *     ett anrop med kort minne); en kaka backenden inte känner ger samma svar som ingen kaka.
+ *     Layouten prövar sessionen igen vid varje sida.
  *  3. Arbetsytan (`granskarensArbetsytaUr`, `granskarensRapportorUr`, `granskarTillstand`):
  *     kundens namn, produkter och tillägg och rapportörens roll och insyn ur backendens
  *     svar på `GET /api/granskare/session`, som layouten frågar vid varje sida (`lib/vy.ts:
@@ -29,7 +31,7 @@ import { isAddonKey, type AddonKey } from "../addons.ts";
 import { arVilande, isProductKey, type ProductKey, type Scope } from "../routes.ts";
 import type { DashboardState } from "../data/dashboard.ts";
 import { ROLLER, type Roll } from "../auth/roller.ts";
-import { arSessionsnyckel, granskarNekar, type GranskarNej, type Granskarlage } from "./granskare.ts";
+import { arSessionsnyckel, granskarNekar, granskarlageUr, type GranskarNej, type Granskarlage } from "./granskare.ts";
 import { INGEN_INSYN, type Insyn, type Omfang } from "./omfangsrubriker.ts";
 
 // ---------------------------------------------------------------------------
@@ -49,31 +51,35 @@ function arAdminsektion(sektion: Sektionsdata): boolean {
   return Boolean(sektion.adminOnly) || sektion.grupp === "plattformen" || Boolean(sektion.utanTvafaktorkrav);
 }
 
-/** Posten med den längsta nyckel som vägen står under, eller null. */
-function langsta<T>(nyckel: string, poster: readonly T[], nyckelFor: (post: T) => string): T | null {
-  let basta: T | null = null;
-  let langd = -1;
-  for (const post of poster) {
-    const n = nyckelFor(post);
-    if ((nyckel === n || nyckel.startsWith(`${n}/`)) && n.length > langd) {
-      basta = post;
-      langd = n.length;
-    }
-  }
-  return basta;
+/**
+ * Vyerna som har en detaljsida, `<vy>/<id>` (`app/(app)/dashboard/<vy>/[id]/page.tsx`).
+ * Bara de får ett led till; `lib/snajp/granskarvy.test.ts` prövar listan mot disken.
+ */
+export const DETALJSIDOR: readonly string[] = ["bolag", "leads/korningar", "leads/listor", "leads/produkter"];
+
+function kundvy(nyckel: string): boolean {
+  const post = NAVDATA.find((p) => p.nyckel === nyckel);
+  return post !== undefined && post.byggd && !arAdminvy(post);
 }
 
+/**
+ * Vägen slås upp exakt mot vyerna (K2): en vy ur registret, eller en detaljsida med ett id.
+ * Aldrig som prefix, så att `bolag/admin/kunder` inte räknas som Bolag.
+ */
 function vyTillaten(nyckel: string): boolean {
-  const post = langsta(nyckel, NAVDATA, (p) => p.nyckel);
-  return post !== null && post.byggd && !arAdminvy(post);
+  if (kundvy(nyckel)) return true;
+  const snitt = nyckel.lastIndexOf("/");
+  if (snitt < 0) return false;
+  const vy = nyckel.slice(0, snitt);
+  return DETALJSIDOR.includes(vy) && kundvy(vy);
 }
 
+/** Inställningarnas sektion slås upp exakt, med aliasen, aldrig som prefix. */
 function sektionTillaten(rest: string): boolean {
   if (rest === "") return true;
-  const alias = langsta(rest, Object.keys(SEKTIONSALIAS), (n) => n);
-  const nyckel = alias ? SEKTIONSALIAS[alias].nyckel : rest;
-  const sektion = langsta(nyckel, SEKTIONSDATA, (s) => s.nyckel);
-  return sektion !== null && sektion.byggd && !arAdminsektion(sektion);
+  const nyckel = Object.prototype.hasOwnProperty.call(SEKTIONSALIAS, rest) ? SEKTIONSALIAS[rest].nyckel : rest;
+  const sektion = SEKTIONSDATA.find((s) => s.nyckel === nyckel);
+  return sektion !== undefined && sektion.byggd && !arAdminsektion(sektion);
 }
 
 /** `/dashboard` och dess undersidor, med segment av bokstäver, siffror, `_` och `-`. */
@@ -81,7 +87,7 @@ const APPVAG = /^\/dashboard((?:\/[A-Za-z0-9_-]+)*)\/?$/;
 
 /**
  * Får granskarens session rita sidan på `pathname`? Bara kundens vyer och sektioner ur
- * registret, med undersidor (`/dashboard/bolag/<id>`). Allt annat är nej: adminytan,
+ * registret, exakt, och detaljsidorna (`/dashboard/bolag/<id>`). Allt annat är nej: adminytan,
  * Plattform, vyerna för plattformsadmin, `/settings`, `/onboarding`, dagens app bakom
  * nödbromsen, en okänd vy och varje väg i fel form.
  */
@@ -122,7 +128,8 @@ export type GranskarProxyfall = {
  *
  * - `null`: som förut (inloggningens omdirigering). Alltid med brytaren av, med en
  *   inloggning, utan en kaka i sessionens form och med nödbromsen.
- * - `"slapp"`: en läsning av en av kundens sidor; layouten prövar sessionen.
+ * - `"slapp"`: en läsning av en av kundens sidor. Proxyn prövar då kakan mot backenden
+ *   (`granskarSessionsminne`) innan den släpper igenom, och layouten prövar sessionen igen.
  * - ett svar: varje skrivning, serveråtgärder med, nekas med 403 `granskare_las`
  *   (en adminväg 404), som i webbens API-proxy och i backenden. En läsning av en sida
  *   granskaren inte får öppna svarar 404 `finns_inte`.
@@ -140,6 +147,71 @@ export function granskarProxybeslut(fall: GranskarProxyfall): "slapp" | Granskar
   // En sida granskaren inte får öppna (adminytan, Plattform, allt utanför kundens vyer)
   // svarar 404 i stället för inloggningens omdirigering: ingen inloggningssida i bilderna.
   return granskarenFarOppna(fall.pathname) ? "slapp" : granskarensSidaFinnsInte();
+}
+
+/**
+ * Backendens besked om en sessionsnyckel (`GET /api/granskare/session`): gäller till en tid,
+ * eller gäller inte. `saker` säger att backenden svarade nej (401, 403 eller 404); ett nätfel
+ * eller ett annat svar är inget säkert nej och minns inte.
+ */
+export type Sessionsprov = { galler: true; giltigTill: number } | { galler: false; saker: boolean };
+
+/** Beskedet ur backendens status och kropp. Kroppen läses som lib/vy.ts läser den, strikt. */
+export function sessionsprovUr(status: number, kropp: unknown, nu: number = Date.now()): Sessionsprov {
+  if (status === 200) {
+    const lage = granskarlageUr(kropp, nu);
+    return lage ? { galler: true, giltigTill: Date.parse(lage.giltigTill) } : { galler: false, saker: true };
+  }
+  return { galler: false, saker: status === 401 || status === 403 || status === 404 };
+}
+
+/** Hur länge proxyn minns ett besked: en sidladdning ger då ett anrop till backenden. */
+export const SESSIONSMINNE_MS = 10_000;
+
+/**
+ * Proxyns prövning av kakan mot backenden (K2): en kaka i sessionens form som backenden inte
+ * känner är ingen session. Ett anrop per nyckel och `ttlMs`: samtidiga frågor delar samma
+ * anrop, och beskedet minns kort, aldrig efter sessionens slut. Nycklat på nyckelns sha256,
+ * så att nyckeln själv aldrig ligger i minnet som nyckel. Ett fel i prövningen är ett nej.
+ */
+export function granskarSessionsminne(
+  prova: (nyckel: string) => Promise<Sessionsprov>,
+  { ttlMs = SESSIONSMINNE_MS, nu = Date.now, tak = 1000 }: { ttlMs?: number; nu?: () => number; tak?: number } = {}
+): (nyckel: string | null | undefined) => Promise<boolean> {
+  const minne = new Map<string, { galler: boolean; till: number }>();
+  const pagar = new Map<string, Promise<boolean>>();
+  return async (nyckel) => {
+    if (!arSessionsnyckel(nyckel)) return false;
+    const id = await summa(nyckel);
+    const traff = minne.get(id);
+    if (traff && traff.till > nu()) return traff.galler;
+    const igang = pagar.get(id);
+    if (igang) return igang;
+    const fraga = (async () => {
+      let prov: Sessionsprov;
+      try {
+        prov = await prova(nyckel);
+      } catch {
+        prov = { galler: false, saker: false };
+      }
+      const efter = nu();
+      if (minne.size >= tak) minne.clear();
+      if (prov.galler && prov.giltigTill > efter) {
+        minne.set(id, { galler: true, till: Math.min(efter + ttlMs, prov.giltigTill) });
+        return true;
+      }
+      if (!prov.galler && prov.saker) minne.set(id, { galler: false, till: efter + ttlMs });
+      else minne.delete(id);
+      return false;
+    })().finally(() => pagar.delete(id));
+    pagar.set(id, fraga);
+    return fraga;
+  };
+}
+
+async function summa(nyckel: string): Promise<string> {
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(nyckel)));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Svaret på en sida granskaren inte får öppna: 404, som adminproxyn för den som inte är admin. */

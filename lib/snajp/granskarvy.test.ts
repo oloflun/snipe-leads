@@ -23,8 +23,12 @@ import { ADMINROT, APPENS_BAS, adress } from "../crm/adress.ts";
 import { NAVDATA, SEKTIONSALIAS, SEKTIONSDATA } from "../crm/vyregister.ts";
 import { INGEN_INSYN, STANDARDINSYN } from "./omfangsrubriker.ts";
 import {
+  DETALJSIDOR,
+  SESSIONSMINNE_MS,
   arServeratgard,
   granskarProxybeslut,
+  granskarSessionsminne,
+  sessionsprovUr,
   granskarTillstand,
   granskarenFarOppna,
   granskarensArbetsytaUr,
@@ -83,14 +87,15 @@ test("ingen av adminytans sidor på disken går att öppna", () => {
   }
 });
 
-test("kundens vyer och sektioner går att öppna, med undersidor", () => {
+test("kundens vyer och sektioner går att öppna, och ett id bara under en vy med detaljsida", () => {
   const kund = NAVDATA.filter((p) => !arAdminpost(p) && p.byggd);
   assert.ok(kund.length >= 20, `registret har kundens vyer (${kund.length})`);
   for (const post of kund) {
     const vag = adress(APPENS_BAS, post.nyckel);
     assert.equal(granskarenFarOppna(vag), true, vag);
-    assert.equal(granskarenFarOppna(`${vag}/${ID}`), true, `${vag}/<id>`);
+    assert.equal(granskarenFarOppna(`${vag}/${ID}`), DETALJSIDOR.includes(post.nyckel), `${vag}/<id>`);
   }
+  for (const vy of DETALJSIDOR) assert.equal(granskarenFarOppna(`${APPENS_BAS}/${vy}/${ID}`), true, vy);
   for (const s of SEKTIONSDATA.filter((x) => !arAdminsektion(x) && x.byggd)) {
     assert.equal(granskarenFarOppna(`${APPENS_BAS}/installningar/${s.nyckel}`), true, s.nyckel);
   }
@@ -126,11 +131,51 @@ test("en väg i fel form nekas, också när den ser ut att leda till en kundvy",
     "/dashboard/installningar/plattformen/tvasteg",
     "/dashboard/kvitton/underlag",
     "",
-    "dashboard/bolag"
+    "dashboard/bolag",
+    // Exakt, aldrig som prefix (K2): en vy med ett led till som inte är en detaljsida.
+    "/dashboard/installningar/foretaget/plattformen/tvasteg",
+    "/dashboard/installningar/team/x",
+    "/dashboard/installningar/mejl/x",
+    "/dashboard/installningar/inkorgar/x",
+    "/dashboard/installningar/__proto__",
+    "/dashboard/installningar/constructor",
+    "/dashboard/bolag/admin/kunder",
+    `/dashboard/bolag/${ID}/x`,
+    `/dashboard/leads/korningar/${ID}/utkast`,
+    "/dashboard/oversikt/x",
+    "/dashboard/leads/alla/x",
+    "/dashboard/leads/x",
+    "/dashboard/personer/x",
+    "/dashboard/support/arenden/x"
   ]) {
     assert.equal(granskarenFarOppna(vag), false, vag);
   }
   assert.equal(granskarenFarOppna(undefined as unknown as string), false);
+});
+
+test("detaljsidorna är de vyer som har en sida med id på disken, och varje vy granskaren öppnar finns där", () => {
+  const katalog = join(ROT, "app", "(app)", "dashboard");
+  const pa_disken: string[] = [];
+  const sidor: string[] = [];
+  const ga = (dir: string) => {
+    for (const namn of readdirSync(dir)) {
+      const vag = join(dir, namn);
+      if (!statSync(vag).isDirectory()) continue;
+      const rel = relative(katalog, vag).split(sep).join("/");
+      if (rel.startsWith("kvitton") || rel.startsWith("[...") || rel.startsWith("installningar")) continue;
+      if (namn === "[id]") pa_disken.push(relative(katalog, dir).split(sep).join("/"));
+      else if (statSync(join(vag, "page.tsx"), { throwIfNoEntry: false })) sidor.push(rel);
+      ga(vag);
+    }
+  };
+  ga(katalog);
+  assert.deepEqual([...DETALJSIDOR].sort(), pa_disken.sort());
+  // Varje sida på disken öppnas med sin exakta väg, och varje vy i registret granskaren
+  // öppnar har en sida (eller är inställningarna, som har en egen sida för alla sektioner).
+  for (const rel of sidor) assert.equal(granskarenFarOppna(`${APPENS_BAS}/${rel}`), true, rel);
+  for (const post of NAVDATA.filter((p) => !arAdminpost(p) && p.byggd)) {
+    assert.ok(sidor.includes(post.nyckel), `${post.nyckel} har en sida på disken`);
+  }
 });
 
 // -- 2. Proxyns beslut -------------------------------------------------------------------
@@ -190,6 +235,95 @@ test("varje skrivning nekas, serveråtgärder med: 403 granskare_las, eller 404 
   // Också med nödbromsen: en skrivning med granskarens kaka når aldrig en sida.
   const broms = granskarProxybeslut({ ...GRUND, metod: "POST", broms: true });
   assert.ok(broms && broms !== "slapp" && broms.status === 403);
+});
+
+// -- 2b. Kakan prövas mot backenden ---------------------------------------------------------
+
+const SVAR = (giltigTill: string) => ({
+  biljett_id: "11111111-1111-4111-8111-111111111111",
+  arende_id: "22222222-2222-4222-8222-222222222222",
+  kund_workspace_id: "33333333-3333-4333-8333-333333333333",
+  kund_tenant_slug: "exempel-ab",
+  giltig_till: giltigTill
+});
+
+test("backendens besked om kakan: bara ett giltigt svar gäller, och bara ett nej från backenden är säkert", () => {
+  const nu = Date.parse("2026-12-14T12:00:00.000Z");
+  assert.deepEqual(sessionsprovUr(200, SVAR("2026-12-14T12:05:00.000Z"), nu), { galler: true, giltigTill: nu + 300_000 });
+  for (const kropp of [null, {}, SVAR("2026-12-14T11:59:00.000Z"), { ...SVAR("2026-12-14T12:05:00.000Z"), arende_id: "x" }]) {
+    assert.deepEqual(sessionsprovUr(200, kropp, nu), { galler: false, saker: true }, JSON.stringify(kropp));
+  }
+  for (const status of [401, 403, 404]) assert.deepEqual(sessionsprovUr(status, null, nu), { galler: false, saker: true });
+  for (const status of [0, 500, 502, 503]) assert.deepEqual(sessionsprovUr(status, SVAR("2026-12-14T12:05:00.000Z"), nu), { galler: false, saker: false });
+});
+
+/** En prövning som räknar sina anrop, med en klocka provet styr. */
+function prov(svar: () => Promise<{ galler: true; giltigTill: number } | { galler: false; saker: boolean }>) {
+  const klocka = { nu: 1_000_000 };
+  const anrop: string[] = [];
+  const galler = granskarSessionsminne(
+    async (nyckel) => {
+      anrop.push(nyckel);
+      return svar();
+    },
+    { nu: () => klocka.nu }
+  );
+  return { klocka, anrop, galler };
+}
+
+test("en kaka i fel form prövas aldrig mot backenden och gäller aldrig", async () => {
+  const p = prov(async () => ({ galler: true, giltigTill: Number.MAX_SAFE_INTEGER }));
+  for (const kaka of [undefined, null, "", BILJETT, `${SESSION}x`, "snajp_live_abc"]) {
+    assert.equal(await p.galler(kaka), false, String(kaka));
+  }
+  assert.deepEqual(p.anrop, []);
+});
+
+test("en sidladdning ger ett anrop: samtidiga frågor delar det, och beskedet minns kort", async () => {
+  let slapp: () => void = () => {};
+  const vantan = new Promise<void>((r) => (slapp = r));
+  const p = prov(async () => {
+    await vantan;
+    return { galler: true, giltigTill: 1_000_000 + 600_000 };
+  });
+  const samtidiga = Array.from({ length: 8 }, () => p.galler(SESSION));
+  // Backenden svarar först när alla åtta frågorna hunnit fram.
+  await new Promise((r) => setTimeout(r, 50));
+  slapp();
+  assert.deepEqual(await Promise.all(samtidiga), Array(8).fill(true));
+  assert.equal(p.anrop.length, 1);
+  p.klocka.nu += SESSIONSMINNE_MS - 1;
+  assert.equal(await p.galler(SESSION), true);
+  assert.equal(p.anrop.length, 1, "inom minnets tid: inget nytt anrop");
+  p.klocka.nu += 2;
+  assert.equal(await p.galler(SESSION), true);
+  assert.equal(p.anrop.length, 2, "efter minnets tid: backenden frågas igen");
+});
+
+test("en kaka backenden inte känner gäller inte, och minns som ett nej", async () => {
+  const p = prov(async () => ({ galler: false, saker: true }));
+  assert.equal(await p.galler(SESSION), false);
+  assert.equal(await p.galler(SESSION), false);
+  assert.equal(p.anrop.length, 1, "en förfalskad kaka ger inte ett anrop per begäran");
+});
+
+test("ett nätfel eller ett fel i prövningen är ett nej som inte minns", async () => {
+  const p = prov(async () => ({ galler: false, saker: false }));
+  assert.equal(await p.galler(SESSION), false);
+  assert.equal(await p.galler(SESSION), false);
+  assert.equal(p.anrop.length, 2);
+  const kastar = prov(async () => {
+    throw new Error("nätfel");
+  });
+  assert.equal(await kastar.galler(SESSION), false);
+});
+
+test("beskedet minns aldrig efter sessionens slut, och en session som redan gått ut gäller inte", async () => {
+  const p = prov(async () => ({ galler: true, giltigTill: 1_000_000 + 3000 }));
+  assert.equal(await p.galler(SESSION), true);
+  p.klocka.nu += 3001;
+  assert.equal(await p.galler(SESSION), false, "minnet håller inte efter slutet, och en passerad tid gäller inte");
+  assert.equal(p.anrop.length, 2, "backenden frågades igen efter slutet");
 });
 
 test("en serveråtgärd känns igen på sitt huvud och på en formulärkropp", () => {
@@ -322,10 +456,25 @@ test("proxyn frågar granskarens beslut bara utan inloggning på en skyddad väg
   assert.ok(gren > 0 && beslut > gren && login > beslut, "beslutet står först i grenen utan inloggning");
   assert.equal(k.split("granskarProxybeslut(").length - 1, 1, "frågas på ett enda ställe");
   assert.match(k.slice(beslut, login), /pa: granskarePa\(\)/, "brytaren avgör");
-  assert.match(k.slice(beslut, login), /kaka: request\.cookies\.get\(GRANSKARE_COOKIE\)\?\.value/);
+  assert.match(k.slice(gren, beslut), /const kaka = request\.cookies\.get\(GRANSKARE_COOKIE\)\?\.value;/);
+  assert.match(k.slice(beslut, login), /\bkaka,/);
   assert.match(k.slice(beslut, login), /broms\b/);
-  assert.match(k.slice(beslut, login), /if \(granskaren === "slapp"\) return vidare\(\);/);
-  assert.match(k.slice(beslut, login), /if \(granskaren\) return NextResponse\.json\(granskaren\.kropp, \{ status: granskaren\.status \}\);/);
+  // En läsning släpps bara när backenden känner kakan; annars inloggningens omdirigering, som utan kaka.
+  assert.match(
+    k.slice(beslut, login),
+    /if \(granskaren === "slapp"\) \{\s*if \(await granskarSessionenGaller\(kaka\)\) return vidare\(\);\s*\} else if \(granskaren\) return NextResponse\.json\(granskaren\.kropp, \{ status: granskaren\.status \}\);/
+  );
+  assert.equal(k.split("return vidare()").length - 1, 4, "ingen annan väg släpper granskaren");
+  assert.equal(k.split("granskarSessionenGaller(").length - 1, 1);
+  assert.match(k, /import \{ granskarSessionenGaller \} from "@\/lib\/snajp\/granskarproxy";/);
+  // Prövningen: backendens sessionsväg, nyckeln i ett huvud och aldrig i adressen, och ett fel är ett nej.
+  const p = kod("lib/snajp/granskarproxy.ts");
+  assert.match(p, /export const granskarSessionenGaller = granskarSessionsminne\(provaMotBackenden\);/);
+  assert.match(p, /fetch\(`\$\{backendBas\(\)\}\/api\/granskare\/session`, \{/);
+  assert.match(p, /headers: \{ "X-API-Key": nyckel \}/);
+  assert.match(p, /return sessionsprovUr\(svar\.status,/);
+  assert.match(p, /catch \{\s*return \{ galler: false, saker: false \};/);
+  assert.doesNotMatch(p, /console\.|\?nyckel|nyckel=/, "nyckeln loggas aldrig och står aldrig i adressen");
   // Grenen utan AUTH_SECRET släpper aldrig granskaren: allt där går till inloggningen som förut.
   const utanHemlighet = k.slice(k.indexOf("if (!process.env.AUTH_SECRET) {"), k.indexOf("const token = await getToken("));
   assert.doesNotMatch(utanHemlighet, /granskar/i);
@@ -370,9 +519,12 @@ test("arbetsytan prövas mot backenden varje gång, aldrig bara ur kakan, och al
   for (const [namn, kropp] of [["granskarensArbetsyta", f], ["granskarLage", lage]] as const) {
     assert.match(kropp, /await inteGranskaren\(\)/, `${namn} prövar inloggningen och serveråtgärden`);
   }
-  const vakt = k.slice(k.indexOf("async function inteGranskaren"), k.indexOf("async function hamtaGranskarsessionen"));
+  const vakt = k.slice(k.indexOf("async function inteGranskaren"), k.indexOf("async function slaUppGranskarsession"));
   assert.match(vakt, /arServeratgard\(await headers\(\)\)/);
   assert.match(vakt, /session\?\.user\?\.id/);
+  // Ett fel från auth() är ingen utloggning: det ger aldrig granskarens läge (K2).
+  assert.doesNotMatch(vakt, /\.catch\(\(\) => null\)/);
+  assert.match(vakt, /try \{[\s\S]*await auth\(\);[\s\S]*\} catch \{\s*return true;\s*\}/);
 });
 
 test("rapportörens omfång kommer ur backendens svar, aldrig ur kakan eller en rubrik", () => {

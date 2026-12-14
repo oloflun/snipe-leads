@@ -95,7 +95,9 @@ const REGISTER: Record<string, string> = {
   "lib/snajp/testtenant.ts":
     "Skapar testkundens nyckel med master-nyckeln. Inget anrop åt en användare.",
   "lib/vy.ts":
-    "Granskarens sessionsuppslag (uppgift 2.1): nyckeln är granskarens egen kortlivade sessionsnyckel, inte kundens, och backenden ger den bara läsningar."
+    "Granskarens sessionsuppslag (uppgift 2.1): nyckeln är granskarens egen kortlivade sessionsnyckel, inte kundens, och backenden ger den bara läsningar.",
+  "lib/snajp/granskarproxy.ts":
+    "Proxyns prövning av granskarens kaka (K2): samma sessionsuppslag som lib/vy.ts, med granskarens egen sessionsnyckel. Inget anrop åt en användare."
 };
 
 const ANROPAR_MED_NYCKEL = /"X-API-Key"\s*:|\bproxyWithApiKey\(|\bvidarebefordraMedNyckel\(/;

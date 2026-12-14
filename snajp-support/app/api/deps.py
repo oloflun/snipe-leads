@@ -104,6 +104,7 @@ async def _granskartenant(request: Request, nyckel: str) -> dict:
     request.state.granskare = True
     # Samma märke för koden som läser utan `request` (`granskarsession.endast_lasning`).
     granskarsession.satt_endast_lasning(True)
+    _satt_granskarens_anvandare(request, str(rad["biljett_id"]))
     return {
         "tenant_id": rad["tenant_id"],
         "tenant_name": rad["kund_tenant_slug"],
@@ -122,6 +123,21 @@ async def _granskartenant(request: Request, nyckel: str) -> dict:
         # Omfånget `_satt_anvandaromfang` sätter i stället för rubrikernas.
         "granskarens_omfang": rapportor.omfang,
     }
+
+
+def _satt_granskarens_anvandare(request: Request, biljett_id: str) -> None:
+    """Användaren i anropet är biljettens id, vilket `X-Snajp-User` anropet än bär (K2b).
+
+    Vägar som läser huvudet direkt (kalenderkopplingen, inkorgens inloggning, lägesbilden,
+    triagen, CRM-API:ts aktör) ser då granskarens egen användare och aldrig en annan, också
+    när huvudet förs med, upprepas eller fattas. Webben skickar samma id
+    (`lib/snajp/tenant.ts`). Huvudet byts i anropets scope, och requestens sparade huvuden
+    släpps, så att varje läsning efter nyckelns prövning ser det nya värdet."""
+    namn = omfang_modul.RUBRIK_ANVANDARE.encode("latin-1")
+    huvuden = [(n, v) for n, v in request.scope.get("headers") or [] if n.lower() != namn]
+    huvuden.append((namn, biljett_id.encode("latin-1")))
+    request.scope["headers"] = huvuden
+    request.__dict__.pop("_headers", None)
 
 
 async def require_tenant(

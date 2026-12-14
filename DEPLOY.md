@@ -865,6 +865,7 @@ Tjänsten `api`:
 | `GRANSKARE_PA` | av | Brytaren. Slås på samtidigt i `api`, `web` och fångsttjänsten |
 | `GRANSKARE_URL` | tom | Fångsttjänstens adress, http eller https, t.ex. Railways interna adress. Tom: ingen fångst anropas, och varje granskning blir en överlämning |
 | `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Läggs in med skillen `api-key-setup` |
+| `GRANSKARE_PER_RUNDA` | 3 | Granskningar en runda av dirigenten högst startar. Fångstens anrop går i följd och får ta upp till 120 s vardera. Resten tas nästa runda, äldst först. Under 1 räknas som 1 |
 
 Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GRANSKARE_VARD` ska därför ha
 samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen

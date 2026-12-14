@@ -675,6 +675,10 @@ class Settings(BaseSettings):
     # GRANSKARE_NYCKEL.
     granskare_url: str = ""
     granskare_nyckel: str = ""
+    # Granskningar en runda av dirigenten högst startar (K3, app/ka/dirigent.py:
+    # GRANSKNINGAR_PER_RUNDA). Resten tas nästa runda, äldst först. Under ett räknas som ett.
+    # Env: GRANSKARE_PER_RUNDA.
+    granskare_per_runda: int = 3
     # De proaktiva kontrollerna (den autonoma supportagenten, uppgift 2.8, app/jobs/proaktiva.py):
     # det som stod i systemet innan någon sa till blir systemärenden genom sorteringen. Egen
     # brytare, AV som standard i varje miljö, och jobbet startas bara när också GRANSKARE_PA är

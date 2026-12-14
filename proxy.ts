@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { forhandsvisningsvag, gamlaGranssnittet, gammalOmskrivning, gammalReserv, proxyOmdirigering } from "@/lib/crm/omdirigering";
 import { isAuthRoute, isProtectedRoute } from "@/lib/routes";
 import { GRANSKARE_COOKIE, granskarePa } from "@/lib/snajp/granskare";
+import { granskarSessionenGaller } from "@/lib/snajp/granskarproxy";
 import { granskarProxybeslut } from "@/lib/snajp/granskarvy";
 import { frameAncestors, getTenantByPublicKey } from "@/lib/tenants";
 import { tolkaExtraOrigins } from "@/lib/tenants/widget";
@@ -111,18 +112,22 @@ export async function proxy(request: NextRequest) {
   if (isProtectedRoute(pathname) && !token) {
     // Granskarens session (den autonoma supportagenten, K2, lib/snajp/granskarvy.ts):
     // med GRANSKARE_PA på och kakan i sessionens form läses kundens sidor utan
-    // inloggning, och varje skrivning nekas, serveråtgärder med. Kakan prövas mot
-    // backenden i layouten. Brytaren av, en inloggning eller en adminväg: som förut.
+    // inloggning, och varje skrivning nekas, serveråtgärder med. En läsning släpps först
+    // när backenden känner sessionen (lib/snajp/granskarproxy.ts, ett anrop med kort
+    // minne); en kaka den inte känner ger inloggningens omdirigering, som ingen kaka.
+    // Brytaren av, en inloggning eller en adminväg: som förut.
+    const kaka = request.cookies.get(GRANSKARE_COOKIE)?.value;
     const granskaren = granskarProxybeslut({
       metod: request.method,
       pathname,
       inloggad: false,
       pa: granskarePa(),
-      kaka: request.cookies.get(GRANSKARE_COOKIE)?.value,
+      kaka,
       broms
     });
-    if (granskaren === "slapp") return vidare();
-    if (granskaren) return NextResponse.json(granskaren.kropp, { status: granskaren.status });
+    if (granskaren === "slapp") {
+      if (await granskarSessionenGaller(kaka)) return vidare();
+    } else if (granskaren) return NextResponse.json(granskaren.kropp, { status: granskaren.status });
 
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";

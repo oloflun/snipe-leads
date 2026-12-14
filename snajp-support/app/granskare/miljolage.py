@@ -173,14 +173,20 @@ VYNS_LISTOR: tuple[tuple[str, str, str], ...] = (
     ("inkorg", "/api/snajp-support/inbox/mailboxes", "mailboxes"),
     ("avsandare", "/api/snajp-support/mejl", "avsandare"),
 )
-#: Ett nekat svar på listans väg betyder att vyn visade en tom lista.
-_NEKAT = (401, 403)
+#: En nekad behörighet på listans väg (403) betyder att vyn visade en tom lista, och med rader
+#: i databasen skiljer behörigheten. En saknad inloggning (401) säger ingenting om behörigheten
+#: (sessionen gällde inte, eller vägen kräver en inloggning): då jämförs ingenting.
+_NEKAT = 403
+_INTE_INLOGGAD = 401
 
 
 def _rader_i_svaret(post: Mapping[str, Any], nyckel: str) -> int | None:
-    """Raderna sidan fick i ett svar: antalet i listan, noll när läsningen nekades, None annars."""
+    """Raderna sidan fick i ett svar: antalet i listan, noll när behörigheten nekades (403),
+    None när inloggningen saknades (401) och annars."""
     status = post.get("status")
-    if status in _NEKAT:
+    if status == _INTE_INLOGGAD:
+        return None
+    if status == _NEKAT:
         return 0
     if status != 200 or not isinstance(post.get("kropp"), str):
         return None

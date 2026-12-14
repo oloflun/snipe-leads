@@ -219,6 +219,20 @@ def _fallna(fangst: Fangst) -> list[dict[str, Any]]:
     return [s for s in fangst.svar if _status(s) == 0 or _status(s) >= 400]
 
 
+def _granskarens_skrivskydd(svar: dict[str, Any]) -> bool:
+    """Nekades anropet av granskarens eget skrivskydd (403 `granskare_las`, i proxyn, webbens
+    API-proxy eller backenden)? Det är inget fel hos kunden (`vyn.py`) och räknas inte som
+    ett svarsfel. Bara kroppen avgör: en 403 utan läsbar kod räknas som förut."""
+    if _status(svar) != 403 or not isinstance(svar.get("kropp"), str):
+        return False
+    try:
+        data = json.loads(svar["kropp"])
+    except ValueError:
+        return False
+    detalj = data.get("detail") if isinstance(data, dict) else None
+    return isinstance(detalj, dict) and detalj.get("code") == "granskare_las"
+
+
 def _kroppar(fangst: Fangst) -> list[str]:
     return [str(s.get("kropp") or "")[:_TAK_KROPP] for s in _fallna(fangst)]
 
@@ -244,9 +258,10 @@ def _kodens_falt(arende: dict[str, Any], fangst: Fangst | None) -> dict[str, Any
         "bilder": [vy for vy in ("bred", "telefon") if vy in fangst.bilder],
         "konsolfel": sum(1 for f in fangst.konsolfel if f["sort"] == "konsol"),
         "sidfel": sum(1 for f in fangst.konsolfel if f["sort"] == "sidfel"),
+        # Granskarens eget skrivskydd (403 granskare_las) är inget svarsfel (K2b).
         "svarsfel": [
             {"metod": str(s.get("metod") or "")[:10], "vag": _vag(str(s.get("url") or "")), "status": _status(s)}
-            for s in _fallna(fangst)
+            for s in _fallna(fangst) if not _granskarens_skrivskydd(s)
         ][:_TAK_SVARSFEL],
         "nekade": fangst.nekade,
         "styrforsok_i_fangsten": styrforsok(fangstens_text),
