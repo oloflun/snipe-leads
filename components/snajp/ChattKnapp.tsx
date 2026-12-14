@@ -138,7 +138,7 @@ export function ChattKnapp({ oppna, dold = false }: Readonly<{ oppna?: () => voi
           className="chattknapp-panel flex flex-col overflow-hidden bg-paper text-ink"
         >
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-ink/10 py-1.5 pl-4 pr-1.5">
-            <Image src="/snajp-logo-v1-black.svg" alt="Snajp" width={84} height={24} className="chattknapp-logo h-6 w-auto" />
+            <Image src="/snajp-logo-v2-black.svg" alt="Snajp" width={60} height={24} className="chattknapp-logo h-6 w-auto" />
             <button
               type="button"
               onClick={stang}

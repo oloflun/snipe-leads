@@ -8,12 +8,14 @@ import { cn } from "@/lib/utils";
  * ## En fil, inte tre mått
  *
  * `compact` ger symbolen ensam (`snajp-symbol-*.svg`). Allt annat ger den
- * färdiga lockupen (`snajp-logo-v1-*.svg`), där symbol, mellanrum och ordmärke
- * redan står i rätt förhållande:
+ * färdiga logotypen (`snajp-logo-v2-*.svg`, sedan 2026-12-14), där S:et är
+ * ordets första bokstav och "najp" står i rätt förhållande till det. S:et är
+ * samma vektor som symbolen, så `compact` och den fulla logotypen är samma
+ * märke. Hur v2 togs fram och varför: `docs/BESLUT.md` 2026-12-14.
  *
- *     ordmärkets höjd  = 0,775 × symbolens
- *     mellanrummet     = 0,165 × symbolens
- *     lockupens höjd   = 0,991 × symbolens
+ * (v1, `snajp-logo-v1-*.svg`, var symbolen bredvid ett serifordmärke:
+ * ordmärkets höjd 0,775 × symbolens, mellanrummet 0,165 × symbolens. Filerna
+ * ligger kvar för OG-bilderna och den gamla e-postloggan.)
  *
  * Komponenten satte tidigare de tre måtten var för sig, med en handskriven
  * faktor ärvd från när ordet var livrenderad text. Den gissningen behövs inte
@@ -49,10 +51,15 @@ import { cn } from "@/lib/utils";
  *
  * Måttkedjan för `hjalte`, för den som undrar var talen kommer ifrån:
  * originalet 28/5,2vw/88 → halverat → +30 % → +20 % = 21,8/4,06vw/68,6.
+ *
+ * v2 (2026-12-14): alla tre +30 % (29 → 38, 55 → 72, hjälten 28,4/5,28vw/89,2).
+ * "najp" står inom S:ets höjd i stället för bredvid, så samma höjd gav ett
+ * 28 % smalare märke som läste som ett mindre i CRM-menyn och sidfoten. +30 %
+ * ger ungefär v1:ans bredd utan att märket blir högre än raden det står i.
  */
 function hojd(hjalte: boolean, stor: boolean): string {
-  if (hjalte) return "h-[clamp(21.84px,4.06vw,68.64px)]";
-  return stor ? "h-[55px]" : "h-[29px]";
+  if (hjalte) return "h-[clamp(28.4px,5.28vw,89.2px)]";
+  return stor ? "h-[72px]" : "h-[38px]";
 }
 
 export function Logo({
@@ -81,10 +88,10 @@ export function Logo({
     />
   ) : (
     <Image
-      src={`/snajp-logo-v1-${kulor}.svg`}
+      src={`/snajp-logo-v2-${kulor}.svg`}
       alt="Snajp"
-      width={552}
-      height={159}
+      width={1527}
+      height={614}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
     />

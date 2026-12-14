@@ -219,8 +219,10 @@
   padding-inline: 8px;
   border-radius: 10px;
 }
+/* 29 px sedan v2-logotypen (2026-12-14): "najp" står inom S:ets höjd, så 22 px gav ett
+   märke en fjärdedel smalare än v1:ans. +30 % som i components/Logo.tsx. */
 .crm-logga img {
-  height: 22px;
+  height: 29px;
 }
 /* Hopfällt: märket ensamt, centrerat i den smala kolumnen. */
 .crm-logga.crm-logga-mark {

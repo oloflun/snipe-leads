@@ -7,6 +7,41 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
+
+**Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna
+förlaga, i svart och vitt utan bakgrund. Den ersätter v1 (symbolen bredvid ett serifordmärke) på
+startsidan och i CRM-ytan i development, och i förhandsvisningen av signaturen under
+Inställningar › Mejl › Signatur. Utkasten och de sparade signaturerna behåller den gamla loggan
+tills vidare ("ej alla utkast än").
+
+**Resonemanget:** Anton ville ha den gröna loggan som ren vektor utan pixlar och ojämnheter, med
+texten exakt som i den gröna, p:ets bucklor utjämnade men topparnas trubbiga snitt kvar på p, j och
+a, S:ets kantiga botten och uppsvängda topp rättade, och S:et kontrollerat mot den nuvarande
+logotypen.
+
+**Hur den togs fram:** "najp" ritades ur de två högupplösta svarta förlagorna, bokstav för
+bokstav där de stämde med den gröna (n, j och i-pricken ur den ena, a och p ur den andra, i snitt
+under en halv pixel från den gröna), och placerades exakt som i den gröna. Konturerna anpassades
+till kubiska Bézierkurvor med låsta hörn, och de platta snitten lades på gemensam topp- och
+baslinje. Kontrollen av S:et visade att den gröna avviker från dagens symbol (smalare nedre båge,
+grundare hak), så S:et är dagens symbol (`snajp-symbol-*.svg`) i oförändrad form. Det rättar
+samtidigt botten och toppen. Dagens S är bredare nedtill och skulle ha skurit in i n:et, så
+"najp" står 10 px (i den gröna förlagans skala) längre åt höger, med samma luft mot S:et som i den
+gröna. Det är agentens tolkning av "stämmer överens" och väntar på Antons ja. Den rena gröna
+S-formen finns som alternativ.
+
+**Storleken:** "najp" står inom S:ets höjd i stället för bredvid, så samma höjd gav ett 28 %
+smalare märke. Höjderna är därför 30 % större (`Logo.tsx`, `.crm-logga img`), vilket ger ungefär
+v1:ans bredd.
+
+**I koden:** `public/snajp-logo-v2-black.svg`, `public/snajp-logo-v2-white.svg`,
+`public/epost/snajp-logga-v2.png` (e-postens PNG, 600 px bred), `components/Logo.tsx`,
+`components/snajp/ChattKnapp.tsx`, `components/crm/app/crm.css`,
+`lib/crm/signaturlogga.ts` (byter bara den gamla loggans adress i förhandsvisningen). Inloggningen
+och introduktionen använder också `Logo` och får v2. OG-bilderna (`scripts/generera_og.py`), den
+gamla e-postloggan och kundchattens Snajp-tenant (`lib/tenants/snajp.ts`) har kvar v1.
+
 ## 2026-12-14 — Demon är 15–20 minuter överallt på webbplatsen (Sebbe)
 
 **Beslutet:** varje sida som anger demons längd säger 15–20 minuter, på svenska och engelska.
