@@ -1,5 +1,12 @@
 # Snipra Status
 
+## 2026-12-14 — Claude — startsidans Iris-exempel visar vad kunden säljer, bolaget och mejlet
+
+- **Nytt exempel på startsidan och sökordssidorna** (`502a8696`, Sebbes beställning): "Ni säljer kontorsstädning. Iris hittade Fjällvind Energi, som öppnar nytt kontor i Östersund." Mejlet är kortare, och alla fyra bolagen i leadslistan är tänkbara kunder till samma städbolag. Skälen står i `docs/BESLUT.md` 2026-12-14.
+- **Ligger i `development` och i release-PR 147**, som väntar på Antons granskning och merge.
+- **Inte sett:** sökordssidorna med det nya exemplet (`irisUtkast` och `irisLista` i `lib/landningssidor.ts`).
+- Logg: `session-logs/2026-12-14-session-log-2.md`.
+
 ## 2026-12-14 — Claude — scrollen rättad på hela Snajp, och "Om oss" på startsidan
 
 - **I `development` och i release-PR 147, väntar på Antons granskning.** Inte i `main` än, så snajp.se hackar tills den är mergad.
