@@ -418,6 +418,8 @@ class Krav:
     mote: bool = False
     #: Texten ska säga "nästa vecka": "slutet av veckan" kan vara den här.
     nasta_vecka: bool = False
+    #: Kundens möteslängd. Texten får inte lova en annan. None = prövas inte.
+    minuter: int | None = None
 
 
 @dataclass(frozen=True)
@@ -441,6 +443,7 @@ class Fynd:
 
 
 _NASTA_VECKA = re.compile(r"\bnästa\s+vecka\b|\bnext\s+week\b", re.IGNORECASE)
+_MINUTER = re.compile(r"\b(\d+)[\s-]*min(?:uter|utes?|uters)?\b", re.IGNORECASE)
 _MOTE = re.compile(
     r"\b(?:\w*möte\w*|mötas|ses|träffas|\w*samtal\w*|\w*visning\w*|visa[rs]?|demo\w*|"
     r"meet(?:ing)?|call|chat|show|walk\s+you\s+through)\b",
@@ -493,6 +496,11 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
         ut.append(Fynd("det framgår inte vad tiden gäller: säg att det är ett möte, en visning eller ett samtal"))
     if krav.nasta_vecka and not _NASTA_VECKA.search(kropp):
         ut.append(Fynd("det framgår inte vilken vecka: skriv \"nästa vecka\""))
+
+    if krav.minuter is not None:
+        langder = {int(m) for m in _MINUTER.findall(kropp)} - {int(m) for m in _MINUTER.findall(krav.deras_text)}
+        if langder - {krav.minuter}:
+            ut.append(Fynd(f"fel möteslängd: mötet är {krav.minuter} minuter", True))
 
     if krav.dagar is not None:
         deras_siffror = set(re.findall(r"\d+", krav.deras_text))

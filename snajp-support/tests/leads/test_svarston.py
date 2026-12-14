@@ -139,6 +139,14 @@ def test_forslaget_sager_vad_tiden_galler_och_vilken_vecka(text, falt, bit):
     assert bit in _fynd(text, **falt)
 
 
+def test_motets_langd_ar_kundens_installning():
+    """Provet 2026-12-14: "20 minuter räcker" kom ur ett exempel, mötet var 30."""
+    text = "Hej Danne,\n\nJag visar det gärna live, {} minuter räcker. Passar tisdag nästa vecka?"
+    assert "fel möteslängd" in _fynd(text.format(20), minuter=30)
+    assert granska(text.format(30), _krav(minuter=30)) == []
+    assert granska(text.format(20), _krav(minuter=30, deras_text="Har 20 minuter på tisdag.")) == []
+
+
 def test_mote_och_vecka_ar_rent():
     assert granska(BRA, _krav(mote=True, nasta_vecka=True)) == []
     visning = "Hej Danne,\n\nTack! Ska vi ta en kort visning nästa vecka?"

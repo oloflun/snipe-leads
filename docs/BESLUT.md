@@ -21,7 +21,10 @@ till att skärpa det. Hans eget exempel från 2026-12-13 har med båda.
 **Kostnad (uppskattad):** noll i normalfallet. Ett förslag som missar regeln skrivs om en gång,
 inom omtaget som redan fanns.
 
-**I koden:** `Krav.mote` och `Krav.nasta_vecka` i `app/leads/svarston.py`, `_motesplaner` i
+**Samma prov:** ett förslag lovade "20 minuter" fast kundens möten är 30; siffran kom ur ett exempel
+i skrivreglerna. Filtret fäller nu en annan möteslängd än den kunden ställt in.
+
+**I koden:** `Krav.mote`, `Krav.nasta_vecka` och `Krav.minuter` i `app/leads/svarston.py`, `_motesplaner` i
 `svar.py`, `agent-core/overlays/leads-reply.md`.
 
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
