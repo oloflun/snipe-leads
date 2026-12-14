@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { sqlAsUser } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { getTenant } from "@/lib/tenants";
-import { DEMO_TENANT_SLUG, aktivVy } from "@/lib/vy";
+import { DEMO_TENANT_SLUG, aktivVy, granskarLage, granskarNyckel } from "@/lib/vy";
 import { rollUr } from "@/lib/auth/roller";
-import { AGARENS_OMFANG, insynUr, type Omfang } from "@/lib/snajp/omfangsrubriker";
+import { AGARENS_OMFANG, STANDARDINSYN, insynUr, type Omfang } from "@/lib/snajp/omfangsrubriker";
 import { SUPPORTATKOMST_SAKNAS } from "@/lib/snajp/supportatkomst";
 import { kundbesokFarOppnas } from "@/lib/snajp/supportatkomstDb";
 
@@ -28,6 +28,10 @@ export async function snajpIdentitet(): Promise<string> {
     const lage = await aktivVy();
     const slug = lage.vy === "admin" ? (context.workspace.slug ?? context.workspace.id) : lage.slug;
     delar = [context.user.id, lage.vy, slug];
+  } else {
+    // Granskarens session (uppgift 2.1): en egen identitet per biljett, aldrig "utloggad".
+    const granskare = await granskarLage();
+    if (granskare) delar = ["granskare", granskare.biljettId, granskare.slug];
   }
   return createHash("sha256").update(delar.join("\n")).digest("base64url").slice(0, 32);
 }
@@ -186,6 +190,12 @@ export type SnajpTenant = {
    * Kundbesöket och demovyn får ägarens omfång.
    */
   omfang: Omfang;
+  /**
+   * Granskarens session (uppgift 2.1): ärendet den är bunden till och när den slutar
+   * gälla. Finns bara då, och då är `apiKey` granskarens sessionsnyckel, aldrig kundens.
+   * Proxyn nekar varje skrivning (app/api/snajp-support/_auth.ts).
+   */
+  granskare?: { arendeId: string; giltigTill: string };
 };
 
 /**
@@ -243,6 +253,33 @@ export function glomInsyn(): void {
 export async function requireSnajpTenant(): Promise<SnajpTenant> {
   const context = await getWorkspaceContext();
   if (!context) {
+    /**
+     * Granskarens session (den autonoma supportagenten, uppgift 2.1). Bara utan
+     * inloggning, med flit: en inloggad användare, plattformsadmin inräknad, kan aldrig
+     * få granskarens läge, och granskaren kan aldrig bli en inloggning eller nå
+     * adminsidornas grind (INV-GRANSK-003).
+     *
+     * Nyckeln är granskarens egen sessionsnyckel, aldrig kundens: backenden avgör
+     * kunden ur den och nekar varje skrivning (INV-GRANSK-001). Rollen är läsarens, så
+     * att läsrollens spärrar i webben och backenden också gäller, och insynen är alla
+     * produkter, så att granskaren ser det kunden ser. Inget kundbesök: raden i kundens
+     * åtkomstlogg skrivs per ärende (uppgift 2.6), inte per anrop.
+     */
+    const granskare = await granskarLage();
+    const nyckel = granskare ? await granskarNyckel() : null;
+    if (granskare && nyckel) {
+      return {
+        workspaceId: granskare.workspaceId,
+        slug: granskare.slug,
+        apiKey: nyckel,
+        userId: granskare.biljettId,
+        isDemo: false,
+        impersonerar: false,
+        roll: "viewer",
+        omfang: { roll: "lasare", insyn: STANDARDINSYN },
+        granskare: { arendeId: granskare.arendeId, giltigTill: granskare.giltigTill }
+      };
+    }
     throw new SnajpTenantError(401, "Du måste vara inloggad.", "ej_inloggad");
   }
 

@@ -3425,6 +3425,37 @@ class Storage(Protocol):
         updated_at. Okända fält och en okänd spärr ger ValueError. Svarar med hela raden."""
         ...
 
+    # -- Granskarens biljetter (migration 213, uppgift 2.1, app/granskare/session.py) ---
+    #
+    # Samma radskydd som varven: oskopat, bara backendens roll. Bara summorna av biljetten
+    # och sessionsnyckeln sparas, och ingen metod lämnar ut dem.
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        """En ny biljett, inte inlöst. Svarar med raden utan summorna."""
+        ...
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        """Löser in biljetten: sätter sessionens summa och inlost_at, i samma skrivning som
+        villkoren (inte inlöst, giltig_till efter `nu`). Svarar med raden utan summorna,
+        eller None när biljetten är okänd, använd eller gammal."""
+        ...
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        """Den inlösta biljetten vars session har summan, om giltig_till är efter `nu`.
+        Raden utan summorna, eller None."""
+        ...
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

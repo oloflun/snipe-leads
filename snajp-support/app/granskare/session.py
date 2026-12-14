@@ -1,0 +1,183 @@
+"""Granskarsessionen: en biljett till kundens sida, bara för läsning (uppgift 2.1).
+
+## Vad biljetten är
+
+Backenden utfärdar en biljett för ETT ärende och den arbetsyta ärendet gäller. Biljetten
+gäller i tio minuter och kan lösas in en gång. Webben löser in den åt granskarens
+webbläsare (`app/api/granskare/session/route.ts`) och får en sessionsnyckel, som slutar
+gälla samtidigt som biljetten. Sessionsnyckeln är den nyckel webben sedan skickar till
+backenden i stället för kundens egen (`X-API-Key`), så att granskaren aldrig bär kundens
+nyckel. Backenden släpper bara igenom läsningar med den (`app/api/deps.py`), och bara hos
+ärendets kund: kunden kommer ur raden, aldrig ur anropet.
+
+## Varför två nycklar och inte en
+
+Biljetten lämnas från backenden till fångsttjänsten och därifrån till webben, och kan
+därför ha setts av fler led än webbläsaren som använder sessionen. Att den bara kan lösas
+in en gång gör att en kopia av den är värdelös efter inlösningen. Sessionen lever bara i
+granskarens webbläsare som en httpOnly-kaka.
+
+## Hemligheterna
+
+Biljetten och sessionsnyckeln skrivs aldrig i en adress, en logg eller ett felmeddelande,
+och bara deras sha256 sparas (migration 213). Funktionerna här loggar ingenting, och
+felen säger aldrig vilket villkor som föll: en gammal, använd, okänd och felformad
+biljett ger samma svar (INV-GRANSK-003).
+
+## Brytaren
+
+`GRANSKARE_PA` är av som standard. Av: ingen biljett utfärdas, ingen löses in och ingen
+sessionsnyckel godtas, också en som utfärdats medan brytaren var på.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from ..config import get_settings
+
+#: Hur länge en biljett och sessionen den ger gäller, räknat från utfärdandet.
+GILTIGHET = timedelta(minutes=10)
+
+#: Prefixen gör nycklarna igenkännbara: en sessionsnyckel kan aldrig tas för en kundnyckel
+#: (`snajp_live_`), och en biljett godtas aldrig som en sessionsnyckel.
+BILJETT_PREFIX = "snajp_gbilj_"
+SESSION_PREFIX = "snajp_gsess_"
+
+#: 32 slumpbyten i base64url utan utfyllnad ger 43 tecken.
+_BILJETT_FORM = re.compile(r"^snajp_gbilj_[A-Za-z0-9_-]{43}$")
+_SESSION_FORM = re.compile(r"^snajp_gsess_[A-Za-z0-9_-]{43}$")
+
+#: Metoder som bara läser. Allt annat nekas med en granskarsession.
+LASMETODER = frozenset({"GET", "HEAD", "OPTIONS"})
+
+#: Felkoden när en granskarsession försöker skriva.
+NEKAD_SKRIVNING = {
+    "code": "granskare_las",
+    "message": "The reviewer session can only read.",
+    "meddelande": "Granskarens session får bara läsa.",
+}
+
+#: Samma svar för varje biljett eller session som inte gäller, oavsett varför.
+GALLER_INTE = {
+    "code": "biljetten_galler_inte",
+    "message": "The ticket or session is not valid.",
+    "meddelande": "Biljetten eller sessionen gäller inte.",
+}
+
+
+class GranskareAv(RuntimeError):
+    """Brytaren GRANSKARE_PA är av."""
+
+
+class BiljettNekad(ValueError):
+    """Ingen biljett utfärdades. `skal` är en kod, aldrig något ur ärendet."""
+
+    def __init__(self, skal: str) -> None:
+        super().__init__(skal)
+        self.skal = skal
+
+
+def granskare_pa(settings: Any = None) -> bool:
+    return bool(getattr(settings or get_settings(), "granskare_pa", False))
+
+
+def _summa(varde: str) -> str:
+    return hashlib.sha256(varde.encode()).hexdigest()
+
+
+def ar_biljett(varde: object) -> bool:
+    return isinstance(varde, str) and bool(_BILJETT_FORM.match(varde))
+
+
+def ar_sessionsnyckel(varde: object) -> bool:
+    return isinstance(varde, str) and bool(_SESSION_FORM.match(varde))
+
+
+def far_anvandas(metod: str) -> bool:
+    """Får en granskarsession göra ett anrop med metoden? Bara läsningar."""
+    return str(metod or "").upper() in LASMETODER
+
+
+def _nu(nu: datetime | None) -> datetime:
+    return nu if nu is not None else datetime.now(timezone.utc)
+
+
+async def utfarda_biljett(
+    storage: Any, *, arende_id: str, arbetsyta: str, settings: Any = None, nu: datetime | None = None
+) -> str:
+    """En ny biljett för ärendet och arbetsytan. Svarar med biljetten i klartext, som
+    anroparen lämnar vidare till fångsttjänsten och aldrig loggar.
+
+    Biljetten utfärdas bara när arbetsytan är ärendets (`kund_workspace_id`), ärendet inte
+    är stängt och ärendets kund finns och är aktiv. Annars `BiljettNekad`."""
+    if not granskare_pa(settings):
+        raise GranskareAv("GRANSKARE_PA är av.")
+    arende = await storage.hamta_plattformsarende(str(arende_id))
+    if not arende:
+        raise BiljettNekad("arendet_saknas")
+    if str(arende.get("kund_workspace_id") or "").lower() != str(arbetsyta or "").strip().lower():
+        raise BiljettNekad("annan_arbetsyta")
+    if arende.get("status") == "stangd":
+        raise BiljettNekad("arendet_stangt")
+    slug = str(arende.get("kund_tenant_slug") or "")
+    if slug == str(getattr(settings or get_settings(), "hjalp_tenant_slug", "") or ""):
+        # Hjälpens gemensamma kund delas av alla kunder och är aldrig ett ärendes kund.
+        raise BiljettNekad("hjalpens_kund")
+    kund = next((t for t in await storage.list_tenants() if t.get("slug") == slug and slug), None)
+    if kund is None:
+        raise BiljettNekad("kunden_saknas")
+    biljett = BILJETT_PREFIX + secrets.token_urlsafe(32)
+    await storage.skapa_granskarbiljett(
+        arende_id=str(arende["id"]),
+        tenant_id=str(kund["id"]),
+        kund_workspace_id=str(arende["kund_workspace_id"]),
+        kund_tenant_slug=slug,
+        biljett_hash=_summa(biljett),
+        giltig_till=_nu(nu) + GILTIGHET,
+    )
+    return biljett
+
+
+def _ut(rad: dict[str, Any]) -> dict[str, Any]:
+    """Det som får lämna lagret: aldrig summorna."""
+    return {
+        "biljett_id": str(rad["id"]),
+        "arende_id": str(rad["arende_id"]),
+        "tenant_id": str(rad["tenant_id"]),
+        "kund_workspace_id": str(rad["kund_workspace_id"]),
+        "kund_tenant_slug": str(rad["kund_tenant_slug"]),
+        "giltig_till": rad["giltig_till"],
+    }
+
+
+async def losa_in(
+    storage: Any, biljett: object, *, settings: Any = None, nu: datetime | None = None
+) -> dict[str, Any] | None:
+    """Löser in biljetten en gång och svarar med en ny sessionsnyckel (`session`) och vad
+    den är bunden till. None för varje biljett som inte gäller: felformad, okänd, använd
+    eller gammal. Inlösningen och villkoren prövas i samma skrivning, så att två samtidiga
+    inlösningar av samma biljett ger en session."""
+    if not granskare_pa(settings) or not ar_biljett(biljett):
+        return None
+    session = SESSION_PREFIX + secrets.token_urlsafe(32)
+    rad = await storage.losa_in_granskarbiljett(
+        biljett_hash=_summa(str(biljett)), session_hash=_summa(session), nu=_nu(nu)
+    )
+    if rad is None:
+        return None
+    return {**_ut(rad), "session": session}
+
+
+async def las_session(
+    storage: Any, nyckel: object, *, settings: Any = None, nu: datetime | None = None
+) -> dict[str, Any] | None:
+    """Sessionen som nyckeln hör till, om den gäller. None annars, av vilket skäl som helst."""
+    if not granskare_pa(settings) or not ar_sessionsnyckel(nyckel):
+        return None
+    rad = await storage.hamta_granskarsession(session_hash=_summa(str(nyckel)), nu=_nu(nu))
+    return _ut(rad) if rad else None

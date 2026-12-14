@@ -1582,6 +1582,55 @@ skriva om hela kundens affärskontext, paket och namn.
 Test: lib/auth/serveratgarder.test.ts
 Införd: 2026-12-06 · Upphävs endast genom waiver
 
+### INV-GRANSK-001 — Granskarsessionen skriver aldrig, i webben eller i backenden
+Granskarens sessionsnyckel (`snajp_gsess_`, `snajp-support/app/granskare/session.py`)
+prövas i `deps.require_api_key`, den enda vägen en nyckel prövas på, före demonyckeln,
+kundnycklarna och master-nyckeln. Varje metod utom GET, HEAD och OPTIONS nekas där med
+403 `granskare_las` innan vägen körs, kunden kommer ur sessionens rad och `master` är
+falsk. Testet skickar en giltig session till varje skrivande väg i den riktiga appen som
+har nyckelprövningen i sitt beroendeträd, också vägar som läggs till senare. I webben
+frågar proxyn (`app/api/snajp-support/_auth.ts`) `granskarNekar` (`lib/snajp/granskare.ts`)
+före läsrollens spärr, kundbesökets märkning och loggen, och granskarens tenant har
+läsarens roll och sessionsnyckeln i stället för kundens nyckel. Brytaren `GRANSKARE_PA`
+är av: då godtas ingen session alls.
+Varför: granskaren ska se felet i kundens vy utan att kunna ändra något hos kunden, och
+skyddet får inte hänga på att en ny väg kommer ihåg det. Två lås som håller var för sig:
+webben nekar, och backenden nekar samma skrivning med nyckeln hur den än kommer dit.
+Test: tests/invariants/test_inv_gransk_001.py
+Införd: 2026-12-14 · Upphävs endast genom waiver
+
+### INV-GRANSK-002 — Granskarens biljett gäller ett ärende och dess arbetsyta, i tio minuter, en gång
+`session.utfarda_biljett` utfärdar en biljett bara för arbetsytan ärendet gäller
+(`kund_workspace_id`), för ett ärende som inte är stängt och vars kund finns. Den gäller
+tio minuter (`GILTIGHET`) och löses in en gång: villkoren (inte inlöst, inte gammal)
+prövas i samma skrivning som sätter sessionen, i Postgres i en enda `update ... where`
+och i minnet utan `await` emellan, så att två samtidiga inlösningar ger en session.
+Sessionen slutar gälla samtidigt som biljetten, och webbens kaka lever aldrig längre än
+tio minuter (`LANGSTA_SESSION_S`). Migration 213 bär biljettens unikhet och villkoret att
+en session bara finns på en inlöst biljett.
+Varför: biljetten passerar fler led än webbläsaren som använder den (backenden,
+fångsttjänsten, webben). En kopia ska vara värdelös efter inlösningen och efter tio
+minuter, och en biljett ska aldrig öppna en annan kunds arbetsyta än ärendets.
+Test: tests/invariants/test_inv_gransk_002.py
+Införd: 2026-12-14 · Upphävs endast genom waiver
+
+### INV-GRANSK-003 — Biljetten och sessionen står aldrig i en adress, en logg eller ett fel, och sessionen blir aldrig en inloggning
+Inlösningen läser biljetten ur ett huvud, i webben `Authorization: Bearer`
+(`app/api/granskare/session/route.ts`) och i backenden `X-Snajp-Biljett`
+(`app/api/granskare.py`), aldrig ur frågesträngen, och sessionen slås upp med nyckeln i
+`X-API-Key` (`lib/vy.ts:granskarLage`). Sessionsnyckeln når webbläsaren bara som en
+httpOnly-kaka med `SameSite=Strict`, och svarets kropp bär bara tiden. Modulerna loggar
+aldrig nycklarna, felen har fasta texter och säger inte vilket villkor som föll, och
+lagret sparar och lämnar bara ut summor. Granskarens läge tas i `requireSnajpTenant`
+bara när ingen inloggning finns, så det kan aldrig kombineras med en användare eller
+plattformsadmin; adminsidornas grind (`app/(app)/admin/layout.tsx`) frågar sessionen och
+`getPlatformAdmin()` först, och backendens adminvägar svarar 403 på sessionsnyckeln.
+Varför: en adress hamnar i åtkomstloggar, historik och Referer, och en logg läses av
+fler än den som borde ha nyckeln. Granskaren är aldrig en adminsession, och dagens
+grind stoppar den eftersom den saknar inloggning.
+Test: tests/invariants/test_inv_gransk_003.py
+Införd: 2026-12-14 · Upphävs endast genom waiver
+
 ## Roadmap
 
 Ids this plan will introduce, in the order `Genomförandeordning` builds them. Not yet enforced by CI.

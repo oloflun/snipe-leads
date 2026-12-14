@@ -93,7 +93,9 @@ const REGISTER: Record<string, string> = {
   "lib/demo/forfragan.ts":
     "Demoförfrågan från den publika sidan går med master-nyckeln, som beroende. Ingen användare finns.",
   "lib/snajp/testtenant.ts":
-    "Skapar testkundens nyckel med master-nyckeln. Inget anrop åt en användare."
+    "Skapar testkundens nyckel med master-nyckeln. Inget anrop åt en användare.",
+  "lib/vy.ts":
+    "Granskarens sessionsuppslag (uppgift 2.1): nyckeln är granskarens egen kortlivade sessionsnyckel, inte kundens, och backenden ger den bara läsningar."
 };
 
 const ANROPAR_MED_NYCKEL = /"X-API-Key"\s*:|\bproxyWithApiKey\(|\bvidarebefordraMedNyckel\(/;

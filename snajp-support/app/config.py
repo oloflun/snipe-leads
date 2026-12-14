@@ -638,6 +638,20 @@ class Settings(BaseSettings):
     ka_tak_ore_korning: int = 15000
     ka_tak_ore_manad: int = 150000
     ka_sakring_fel_i_rad: int = 3
+    # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
+    # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
+    # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
+    # `web` (samma namn, lib/snajp/granskare.ts). Env: GRANSKARE_PA.
+    granskare_pa: bool = False
+
+    @field_validator("granskare_pa", mode="before")
+    @classmethod
+    def _granskare_som_webben(cls, varde: object) -> bool:
+        """Bara `1` och `true` (oavsett versaler) är på, som i webben
+        (lib/snajp/granskare.ts:granskarePa) och som SUPPORTATKOMST_KRAVS."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip().lower() in ("1", "true")
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)

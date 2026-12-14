@@ -43,6 +43,7 @@ from .api import (
     drift,
     efterkontroll,
     felrapporter,
+    granskare,
     hjalp,
     inbox,
     integrationer,
@@ -618,6 +619,9 @@ app.include_router(felrapporter.router)
 # till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
 app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
+# Granskarsessionen (den autonoma supportagenten, uppgift 2.1): inlösningen under
+# master-nyckeln och sessionens uppslag. Båda svarar 404 med GRANSKARE_PA av.
+app.include_router(granskare.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
 # Journalens tenant-scopade förbrukning (Livrustning-piloten) — samma fråga

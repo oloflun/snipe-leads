@@ -6399,6 +6399,63 @@ class MemoryStorage:
         rad["updated_at"] = _now()
         return copy.deepcopy(rad)
 
+    # -- Granskarens biljetter (migration 213) -----------------------------------
+
+    def _granskarbiljetter(self) -> dict[str, dict[str, Any]]:
+        return self.__dict__.setdefault("granskarbiljetter_lager", {})
+
+    @staticmethod
+    def _granskarbiljett_ut(rad: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in rad.items() if k not in ("biljett_hash", "session_hash")}
+
+    @staticmethod
+    def _granskarbiljett_galler(rad: dict[str, Any], nu: datetime) -> bool:
+        return datetime.fromisoformat(str(rad["giltig_till"])) > nu
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        if len(biljett_hash) != 64 or any(r["biljett_hash"] == biljett_hash for r in self._granskarbiljetter().values()):
+            raise ValueError("Biljettens summa är felformad eller finns redan.")
+        if str(arende_id) not in self._plattformsarenden():
+            raise ValueError("Ärendet finns inte.")
+        rad = {
+            "id": str(uuid.uuid4()), "arende_id": str(arende_id), "tenant_id": str(tenant_id),
+            "kund_workspace_id": str(kund_workspace_id), "kund_tenant_slug": str(kund_tenant_slug),
+            "biljett_hash": biljett_hash, "session_hash": None, "giltig_till": giltig_till.isoformat(),
+            "inlost_at": None, "created_at": _now(),
+        }
+        self._granskarbiljetter()[rad["id"]] = rad
+        return self._granskarbiljett_ut(copy.deepcopy(rad))
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        # Ingen await mellan villkoren och skrivningen: två samtidiga inlösningar i samma
+        # händelseslinga kan inte båda se biljetten som oinlöst.
+        for rad in self._granskarbiljetter().values():
+            if rad["biljett_hash"] != biljett_hash:
+                continue
+            if rad["inlost_at"] is not None or not self._granskarbiljett_galler(rad, nu):
+                return None
+            rad["session_hash"] = session_hash
+            rad["inlost_at"] = _now()
+            return self._granskarbiljett_ut(copy.deepcopy(rad))
+        return None
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        for rad in self._granskarbiljetter().values():
+            if rad["session_hash"] == session_hash and rad["inlost_at"] is not None:
+                return self._granskarbiljett_ut(copy.deepcopy(rad)) if self._granskarbiljett_galler(rad, nu) else None
+        return None
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

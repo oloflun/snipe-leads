@@ -8922,6 +8922,72 @@ class PostgresStorage:
             )
         return _row(rad)
 
+    # -- Granskarens biljetter (migration 213) -----------------------------------
+    #
+    # Samma radskydd som varven: bara backendens roll utan tenant-kontext. Summorna
+    # lämnar aldrig lagret: de står inte bland kolumnerna som returneras.
+
+    _GRANSKARBILJETT_KOLUMNER = (
+        "id, arende_id, tenant_id, kund_workspace_id, kund_tenant_slug, giltig_till, inlost_at, created_at"
+    )
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into granskare_biljetter
+                  (arende_id, tenant_id, kund_workspace_id, kund_tenant_slug, biljett_hash, giltig_till)
+                values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
+                returning {self._GRANSKARBILJETT_KOLUMNER}
+                """,
+                str(arende_id),
+                str(tenant_id),
+                str(kund_workspace_id),
+                kund_tenant_slug,
+                biljett_hash,
+                giltig_till,
+            )
+        return _row(rad)
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        # Villkoren och skrivningen i samma sats: två samtidiga inlösningar ger en session.
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                update granskare_biljetter
+                   set session_hash = $2, inlost_at = now()
+                 where biljett_hash = $1 and inlost_at is null and giltig_till > $3
+                returning {self._GRANSKARBILJETT_KOLUMNER}
+                """,
+                biljett_hash,
+                session_hash,
+                nu,
+            )
+        return _row(rad)
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                select {self._GRANSKARBILJETT_KOLUMNER} from granskare_biljetter
+                 where session_hash = $1 and inlost_at is not null and giltig_till > $2
+                """,
+                session_hash,
+                nu,
+            )
+        return _row(rad)
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

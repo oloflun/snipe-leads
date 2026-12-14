@@ -140,7 +140,10 @@ async def lista_produkter(
     en läsning som kunden inte gör själv skriver inget (granskningen av P6)."""
     storage = request.app.state.storage
     demo = request.headers.get("x-api-key") == get_settings().snajp_demo_api_key
-    besok = request.query_params.get("is_test", "").lower() in ("true", "1")
+    # Granskarens session (uppgift 2.1) skriver aldrig, också utan märket i adressen.
+    besok = request.query_params.get("is_test", "").lower() in ("true", "1") or getattr(
+        request.state, "granskare", False
+    )
     rader = await produkter.lista(
         storage, tenant["tenant_id"], flytta=not demo and not besok, med_arkiverade=arkiverade
     )

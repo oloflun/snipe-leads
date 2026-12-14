@@ -1,7 +1,16 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
+import { backendBas } from "@/app/api/snajp-support/_lib";
 import { getPlatformAdmin } from "@/lib/auth/admin";
+import {
+  GRANSKARE_COOKIE,
+  arSessionsnyckel,
+  granskarePa,
+  granskarlageUr,
+  type Granskarlage
+} from "@/lib/snajp/granskare";
 
 /**
  * Vilken av plattformsadminens två ytor som är aktiv.
@@ -93,4 +102,78 @@ export async function aktivVy(): Promise<Lage> {
   }
 
   return { vy: "kund", slug };
+}
+
+/**
+ * Granskarens läge (den autonoma supportagenten, uppgift 2.1): sessionen i kakan
+ * `snajp.granskare`, och vad backenden säger att den gäller.
+ *
+ * Inte ett fjärde värde i `Vy`, med flit: vyerna ovan är plattformsadminens, och de
+ * kräver en inloggning och `platform_admins`. Granskaren har ingen inloggning och blir
+ * aldrig admin. `requireSnajpTenant` frågar det här bara när ingen inloggning finns.
+ *
+ * Kakan är klientdata. Därför avgör backenden allt: sessionsnyckeln slås upp där
+ * (`GET /api/granskare/session`, nyckeln som `X-API-Key`), och kunden, ärendet och
+ * tiden kommer ur svaret. Brytaren av, en nyckel med fel form, ett nekat svar eller ett
+ * nätfel ger null, aldrig ett gissat läge. Nyckeln skrivs aldrig i en logg och aldrig i
+ * en adress.
+ */
+export async function granskarLage(): Promise<Granskarlage | null> {
+  if (!granskarePa()) return null;
+  const nyckel = (await cookies()).get(GRANSKARE_COOKIE)?.value ?? "";
+  if (!arSessionsnyckel(nyckel)) return null;
+  return medGranskarcache(nyckel, () => slaUppGranskarsession(nyckel));
+}
+
+/** Sessionsnyckeln ur kakan, för proxyn. Samma prövning som `granskarLage`. */
+export async function granskarNyckel(): Promise<string | null> {
+  if (!granskarePa()) return null;
+  const nyckel = (await cookies()).get(GRANSKARE_COOKIE)?.value ?? "";
+  return arSessionsnyckel(nyckel) ? nyckel : null;
+}
+
+async function slaUppGranskarsession(nyckel: string): Promise<Granskarlage | null> {
+  const avbryt = new AbortController();
+  const timer = setTimeout(() => avbryt.abort(), 5000);
+  try {
+    const svar = await fetch(`${backendBas()}/api/granskare/session`, {
+      method: "GET",
+      headers: { "X-API-Key": nyckel },
+      cache: "no-store",
+      signal: avbryt.signal
+    });
+    if (!svar.ok) return null;
+    return granskarlageUr(await svar.json().catch(() => null));
+  } catch {
+    // Nätfel eller tidsgräns: ingen session. Felet säger ingenting om nyckeln.
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Uppslaget i processens minne i högst 15 sekunder och aldrig efter sessionens slut:
+ * en sida ger många anrop till proxyn. Nycklat på nyckelns sha256, så att nyckeln själv
+ * aldrig ligger i minnet som nyckel. Bara giltiga lägen sparas.
+ */
+const GRANSKARE_TTL_MS = 15_000;
+const granskarcache = new Map<string, { lage: Granskarlage; giltigTill: number }>();
+
+async function medGranskarcache(
+  nyckel: string,
+  hamta: () => Promise<Granskarlage | null>
+): Promise<Granskarlage | null> {
+  const id = createHash("sha256").update(nyckel).digest("hex");
+  const nu = Date.now();
+  const traff = granskarcache.get(id);
+  if (traff && traff.giltigTill > nu) return traff.lage;
+  const lage = await hamta();
+  if (lage) {
+    if (granskarcache.size > 1000) granskarcache.clear();
+    granskarcache.set(id, { lage, giltigTill: Math.min(nu + GRANSKARE_TTL_MS, Date.parse(lage.giltigTill)) });
+  } else {
+    granskarcache.delete(id);
+  }
+  return lage;
 }

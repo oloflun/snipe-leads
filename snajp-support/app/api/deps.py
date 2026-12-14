@@ -5,6 +5,8 @@ Varje nyckel mappar till exakt en tenant:
 - snajp_live_-nycklar → sha256-uppslag i lagringen → nyckelns tenant.
 - Master-nyckeln är administrativ (skapa tenants/nycklar) och har INGEN tenant —
   den kan därför inte användas mot kunddata-endpoints.
+- Granskarens sessionsnycklar (`snajp_gsess_`, uppgift 2.1) → sessionens kund, bara
+  läsningar (`_granskartenant`).
 """
 
 import hmac
@@ -14,6 +16,7 @@ from fastapi import Header, HTTPException, Request
 
 from .. import omfang as omfang_modul
 from .. import roller
+from ..granskare import session as granskarsession
 from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
@@ -47,6 +50,8 @@ async def require_api_key(
 ) -> dict:
     if not x_api_key:
         raise HTTPException(status_code=401, detail="X-API-Key saknas.")
+    if x_api_key.startswith(granskarsession.SESSION_PREFIX):
+        return await _granskartenant(request, x_api_key)
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
         return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False,
@@ -69,6 +74,43 @@ async def require_api_key(
             "tenant_slug": record.get("tenant_slug"),
         }
     raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
+
+
+async def _granskartenant(request: Request, nyckel: str) -> dict:
+    """Granskarens sessionsnyckel (uppgift 2.1, app/granskare/session.py), i stället för
+    kundens nyckel. Grinden sitter HÄR, där varje nyckel prövas, så att ingen väg kan
+    glömma den (INV-GRANSK-001):
+
+    - Kunden kommer ur sessionens rad, aldrig ur anropet: bara ärendets kund nås.
+    - Bara läsningar. Varje annan metod nekas med 403 `granskare_las`, före vägen.
+    - Ingen master-rätt och ingen hjälprätt: `master` är falsk och kunden är ärendets,
+      så adminvägarna (`require_master_key`) svarar 403 och hjälpens vägar 404.
+    - Med brytaren av, eller en session som inte gäller: samma 401 som en okänd nyckel.
+
+    Nyckeln skrivs aldrig i ett fel eller en logg (INV-GRANSK-003)."""
+    rad = await granskarsession.las_session(request.app.state.storage, nyckel)
+    if rad is None:
+        raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
+    if not granskarsession.far_anvandas(request.method):
+        raise HTTPException(status_code=403, detail=dict(granskarsession.NEKAD_SKRIVNING))
+    # Märket för läsningar som annars skriver: `ar_kundbesok` (och därmed
+    # `neka_kundbesok`) och GET /api/leads/produkter, som då inte flyttar kundens lista.
+    request.state.granskare = True
+    return {
+        "tenant_id": rad["tenant_id"],
+        "tenant_name": rad["kund_tenant_slug"],
+        "master": False,
+        "omfang": ["*"],
+        "nyckel_id": "",
+        "tenant_slug": rad["kund_tenant_slug"],
+        "granskare": {
+            "biljett_id": rad["biljett_id"],
+            "arende_id": rad["arende_id"],
+            "kund_workspace_id": rad["kund_workspace_id"],
+            "kund_tenant_slug": rad["kund_tenant_slug"],
+            "giltig_till": rad["giltig_till"],
+        },
+    }
 
 
 async def require_tenant(
@@ -270,7 +312,12 @@ def ar_kundbesok(request: Request) -> bool:
 
     En definition: spår D och spår A hade var sin, och den senare skuggade den
     förra (granskningen av samlat, småsak 1). Den som gällde, A:s strängare,
-    står kvar."""
+    står kvar.
+
+    Granskarens session (uppgift 2.1) räknas alltid som ett kundbesök: den skriver aldrig,
+    och en läsning som annars flyttar kundens data ska inte göra det åt den."""
+    if getattr(request.state, "granskare", False):
+        return True
     return any(str(v).strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
 
 
