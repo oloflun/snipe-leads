@@ -28,6 +28,7 @@ from ..config import (
     PUBLIC_DEMO_TENANT_SLUG,
 )
 from ..kb_articles import DEMO_KB_ARTICLES, KB_ARTICLES
+from .lasskydd import skyddat_minne
 from .base import (
     _ar_uuid,
     _avsandaradress,
@@ -220,6 +221,8 @@ def _omfangsfilter(slag: str):
     return dekor
 
 
+# Granskarens lås (K1, app/storage/lasskydd.py): med granskarens märke ändrar ingen metod lagret.
+@skyddat_minne
 class MemoryStorage:
     name = "memory"
 
@@ -6460,9 +6463,14 @@ class MemoryStorage:
     def _granskarbiljett_ut(rad: dict[str, Any]) -> dict[str, Any]:
         return {k: v for k, v in rad.items() if k not in ("biljett_hash", "session_hash")}
 
-    @staticmethod
-    def _granskarbiljett_galler(rad: dict[str, Any], nu: datetime) -> bool:
-        return datetime.fromisoformat(str(rad["giltig_till"])) > nu
+    def _granskarbiljett_galler(self, rad: dict[str, Any], nu: datetime) -> bool:
+        """Tiden, och (K1) att ärendet är öppet och kunden aktiv: en session dör direkt när
+        ärendet stängs eller kunden stängs av, som i Postgres."""
+        if datetime.fromisoformat(str(rad["giltig_till"])) <= nu:
+            return False
+        arende = self._plattformsarenden().get(str(rad["arende_id"]))
+        kund = self.tenants.get(str(rad["tenant_id"]))
+        return bool(arende and arende.get("status") != "stangd" and kund and kund.get("active", True))
 
     async def skapa_granskarbiljett(
         self,

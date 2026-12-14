@@ -26,6 +26,7 @@ import asyncpg
 from .. import kunskapsluckor, omfang
 from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
+from .lasskydd import skyddad_pool
 
 from .base import (
     _ar_uuid,
@@ -442,7 +443,9 @@ class PostgresStorage:
     name = "postgres"
 
     def __init__(self, pool: asyncpg.Pool) -> None:
-        self.pool = pool
+        # Granskarens lås (K1, app/storage/lasskydd.py): varje anslutning lagringen lämnar
+        # ut, också de utan kundens omfång, öppnas skrivskyddad under granskarens session.
+        self.pool = skyddad_pool(pool)
         self._nycklar: dict[str, tuple[dict[str, Any], float]] = {}
 
     @classmethod
@@ -8961,6 +8964,14 @@ class PostgresStorage:
         "id, arende_id, tenant_id, kund_workspace_id, kund_tenant_slug, giltig_till, inlost_at, created_at"
     )
 
+    #: K1: biljetten och sessionen gäller bara medan ärendet är öppet och kunden aktiv, så att
+    #: en session dör direkt när ärendet stängs eller kunden stängs av eller pausas.
+    _GRANSKARBILJETT_GALLER = (
+        "exists (select 1 from plattformsarenden a"
+        " where a.id = granskare_biljetter.arende_id and a.status <> 'stangd')"
+        " and exists (select 1 from ss_tenants t where t.id = granskare_biljetter.tenant_id and t.active)"
+    )
+
     async def skapa_granskarbiljett(
         self,
         *,
@@ -8998,6 +9009,7 @@ class PostgresStorage:
                 update granskare_biljetter
                    set session_hash = $2, inlost_at = now()
                  where biljett_hash = $1 and inlost_at is null and giltig_till > $3
+                   and {self._GRANSKARBILJETT_GALLER}
                 returning {self._GRANSKARBILJETT_KOLUMNER}
                 """,
                 biljett_hash,
@@ -9012,6 +9024,7 @@ class PostgresStorage:
                 f"""
                 select {self._GRANSKARBILJETT_KOLUMNER} from granskare_biljetter
                  where session_hash = $1 and inlost_at is not null and giltig_till > $2
+                   and {self._GRANSKARBILJETT_GALLER}
                 """,
                 session_hash,
                 nu,

@@ -373,3 +373,59 @@ async def test_biljetten_star_aldrig_i_adressen_loggen_eller_felet(pa, caplog):
             continue
         text = post.getMessage()
         assert biljett not in text and session not in text, text
+
+
+# -- Sessionens liv (K1) --------------------------------------------------------------
+
+_STANG = {"typ": "status", "meddelande": None, "synlig_for_kund": False, "aktor": "plattformsadmin"}
+
+
+async def test_sessionen_slutar_galla_direkt_nar_arendet_stangs(pa):
+    async with app.router.lifespan_context(app), _klient() as c:
+        _, _, arende, session = await _uppsattning(c)
+        nyckel = {"X-API-Key": session}
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 200
+        # En biljett utfärdad före stängningen löses inte heller in efteråt.
+        biljett = await gs.utfarda_biljett(app.state.storage, arende_id=arende["id"], arbetsyta=ARBETSYTA_A)
+        await app.state.storage.andra_plattformsarende(arende["id"], status="stangd", handelse=_STANG)
+        svar = await c.get("/api/kb", headers=nyckel)
+        assert svar.status_code == 401, svar.text
+        assert (await c.get("/api/granskare/session", headers=nyckel)).status_code == 401
+        assert (await _losa_in(c, biljett)).status_code == 401
+        # Ett återöppnat ärende väcker inte den gamla sessionen förrän den gäller igen: den
+        # gäller så länge biljetten gäller och ärendet är öppet.
+        await app.state.storage.andra_plattformsarende(arende["id"], status="undersoks", handelse=_STANG)
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 200
+
+
+async def test_sessionen_slutar_galla_direkt_nar_kunden_stangs_av_eller_pausas(pa):
+    async with app.router.lifespan_context(app), _klient() as c:
+        _, _, _, session = await _uppsattning(c)
+        nyckel = {"X-API-Key": session}
+        tid = next(t["id"] for t in await app.state.storage.list_tenants() if t.get("slug") == "granskprov-a")
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 200
+        await app.state.storage.set_tenant_active(tid, active=False)
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 401
+        await app.state.storage.set_tenant_active(tid, active=True)
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 200
+        await app.state.storage.set_tenant_status(tid, status="pausad")
+        assert (await c.get("/api/kb", headers=nyckel)).status_code == 401
+
+
+async def test_biljetten_utfardas_bara_for_en_aktiv_kund_och_ett_oppet_arende(pa):
+    async with app.router.lifespan_context(app), _klient() as c:
+        await _kund(c, "granskprov-a")
+        arende = await _arende("granskprov-a", ARBETSYTA_A)
+        biljett = await gs.utfarda_biljett(app.state.storage, arende_id=arende["id"], arbetsyta=ARBETSYTA_A)
+        tid = next(t["id"] for t in await app.state.storage.list_tenants() if t.get("slug") == "granskprov-a")
+        await app.state.storage.set_tenant_active(tid, active=False)
+        with pytest.raises(gs.BiljettNekad) as fel:
+            await gs.utfarda_biljett(app.state.storage, arende_id=arende["id"], arbetsyta=ARBETSYTA_A)
+        assert fel.value.skal == "kunden_saknas"
+        # En biljett som utfärdades medan kunden var aktiv löses inte in när den stängts av.
+        assert (await _losa_in(c, biljett)).status_code == 401
+        await app.state.storage.set_tenant_active(tid, active=True)
+        await app.state.storage.andra_plattformsarende(arende["id"], status="stangd", handelse=_STANG)
+        with pytest.raises(gs.BiljettNekad) as fel:
+            await gs.utfarda_biljett(app.state.storage, arende_id=arende["id"], arbetsyta=ARBETSYTA_A)
+        assert fel.value.skal == "arendet_stangt"

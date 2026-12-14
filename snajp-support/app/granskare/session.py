@@ -132,7 +132,8 @@ def nolla_endast_lasning(token: contextvars.Token[bool]) -> None:
 
 
 def endast_lasning() -> bool:
-    """Går begäran med granskarens session? Då skriver ingen läsning i lagret."""
+    """Går begäran med granskarens session? Då vägrar lagret självt varje skrivning
+    (K1, `app/storage/lasskydd.py`), och läsningarna som annars skriver hoppar över det."""
     return _ENDAST_LASNING.get()
 
 

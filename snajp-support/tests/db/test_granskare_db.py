@@ -152,8 +152,11 @@ async def test_biljetten_loses_in_en_gang_och_lagren_svarar_lika():
 
         minne = MemoryStorage()
         m_arende = (await minne.skapa_plattformsarende(_falt("kund-test")))["id"]
+        # Kunden finns och är aktiv i båda lagren: sessionen gäller bara då (K1).
+        m_kund = str(uuid.uuid4())
+        minne.tenants[m_kund] = {"id": m_kund, "slug": "kund-test", "name": "Granskartest", "active": True}
         i_minnet = await _biljettfoljd(
-            minne, arende=m_arende, kund=str(uuid.uuid4()), arbetsyta=str(uuid.uuid4()), nu=nu
+            minne, arende=m_arende, kund=m_kund, arbetsyta=str(uuid.uuid4()), nu=nu
         )
         # Etiketterna för kund och arbetsyta är samma i båda: id:n byts mot sina namn.
         assert pg == i_minnet
