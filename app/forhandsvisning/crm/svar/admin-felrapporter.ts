@@ -9,7 +9,8 @@
  * - `POST /api/admin/plattformsarenden/{id}/ka/stoppa` → hela ärendet med varven, det
  *   aktuella stoppat (den kodande agenten, planen 2026-12-04 del L4).
  * - `GET /api/admin/ka/lage` och `POST /api/admin/ka/paus` → agentens paus, spärr och
- *   månadskostnad (planen 2026-12-13, uppgift 1.9), med `?agent=` för lägena (se `agent`).
+ *   månadskostnad (planen 2026-12-13, uppgift 1.9), med `?agent=` för lägena och
+ *   `?backend=pa` för räknaren (uppgift 5.4; se `agent`).
  *   Samma regler som backenden: 422 utan meddelande för Stäng och Fråga kunden (utom för en
  *   demoförfrågan, som får en intern händelse), och testversionen töms vid Ute och Stängd.
  *
@@ -25,6 +26,13 @@
  * `?overlamning=<skäl>` (vilket skäl som helst i `tillstand.ESKALERINGSSKAL`) lämnar F-058 till
  * en människa med överlämningskortet (uppgift 2.9), och `&granskning=ingen` eller
  * `&granskning=olast` visar kortet utan granskarens rapport.
+ * `?vantar=lank` låter F-058 vänta på dig (uppgift 5.3): en ändring i backenden med en öppen
+ * ändringsbegäran som en människa ska slå ihop, och länken dit. `?vantar=utan_lank` visar samma
+ * rad när KA_GITHUB_REPO inte är inställt (numret utan länk). Ihopslagen går varvet till kunden
+ * som förut; stängd lämnas ärendet över: `?overlamning=andringsbegaran_stangd` eller
+ * `?overlamning=vantade_for_lange` visar det kortet.
+ * `?sparr=kodgranskaren` låter kodgranskaren säga nej till F-058 med `sparr_utan_ifyllnad`, och
+ * `?sparr=grinden` låter grinden fälla F-058 för en ny spärr utan ifyllnad bakåt (uppgift 5.6).
  *
  * Granskarens rapport och bilder (uppgift 2.6, `granskning` på ärendet, ytan.py): F-057 har en
  * rapport och två bilder, F-056 ingen granskning, F-055 en granskning som lämnade över och F-053
@@ -342,10 +350,52 @@ function medVarv(arenden: Arende[]): Arende[] {
   if (sorterat) spar[uuid(58)] = [varv(1, "eskalerad", 1, { gren: null, har_underlag: false, eskalering: sortering })];
   // Överlämningskortet (uppgift 2.9): `?overlamning=<skäl>` lämnar F-058 till en människa med det skälet.
   const ov = sok.get("overlamning");
-  const overlamnat = ov && ov in NASTA_STEG ? overlamning(ov, sok.get("granskning")) : null;
+  const overlamnat = ov && ov in NASTA_STEG ? overlamning(ov, sok.get("granskning"), sok.get("skal")) : null;
   if (overlamnat) spar[uuid(58)] = overlamnat.varv;
+  // Backendspåret (uppgift 5.3): `?vantar=lank` eller `?vantar=utan_lank`.
+  const vantar = sok.get("vantar");
+  const vantas = vantar === "lank" || vantar === "utan_lank";
+  if (vantas) {
+    spar[uuid(58)] = [
+      varv(1, "vantar_manniska", 3, {
+        andringsbegaran: 446,
+        andringsbegaran_url: vantar === "lank" ? "https://github.com/exempel-org/exempel-repo/pull/446" : null,
+        version: "b4c5d6e",
+        grind: { ...GRIND_OK, profil: "backend", utan_bilder: true },
+        granskare: { beslut: "ja", skal: [], prov_forst: "faller_forst" },
+        forhandsvisning_url: "https://forhand-58-1.exempel.test",
+        kostnad_ore: 3300
+      })
+    ];
+  }
+  // En ny spärr fylls i bakåt (uppgift 5.6): `?sparr=kodgranskaren` låter kodgranskaren säga nej
+  // till F-058:s ändring med koden `sparr_utan_ifyllnad`, och agenten kodar om; `?sparr=grinden`
+  // låter grindens egen kontroll fälla ändringen, så att varvet lämnas över.
+  const sparr = sok.get("sparr");
+  if (sparr === "kodgranskaren") {
+    spar[uuid(58)] = [
+      varv(1, "nytt_varv", 4, {
+        grind: { ...GRIND_OK, profil: "backend", utan_bilder: true },
+        granskare: { beslut: "nej", skal: ["sparr_utan_ifyllnad"], prov_forst: "faller_forst" },
+        granskarvarv: 1,
+        kostnad_ore: 3100
+      }),
+      varv(2, "kodar", 1, { kostnad_ore: 900 })
+    ];
+  } else if (sparr === "grinden") {
+    spar[uuid(58)] = [
+      varv(1, "eskalerad", 2, {
+        eskalering: "grinden_fallde",
+        kostnad_ore: 2700,
+        grind: { godkand: false, profil: "backend", brister: [{ regel: "spärr utan ifyllnad", var: "snajp-support/app/leads/beredskap.py:84" }] }
+      })
+    ];
+  }
   return arenden.map((x) => {
     const med = spar[x.id] ? { ...x, ka_varv: spar[x.id] } : x;
+    if (vantas && x.id === uuid(58)) {
+      return { ...med, status: "rattning_pagar", handelser: [...med.handelser, { tid: iso(3), typ: "status", status: "rattning_pagar", meddelande: null, synlig_for_kund: true, aktor: "system" }] };
+    }
     if (overlamnat && x.id === uuid(58)) {
       return { ...med, status: "undersoks", overlamning: overlamnat.kort, handelser: [...med.handelser, ...overlamnat.handelser] };
     }
@@ -357,7 +407,9 @@ function medVarv(arenden: Arende[]): Arende[] {
  * Överlämningskortet (planen 2026-12-13, uppgift 2.9) i backendens form
  * (snajp-support/app/ka/overlamning.py: kort). Lägen i adressen: `?overlamning=<skäl>` med
  * vilket skäl som helst i `NASTA_STEG`, och `&granskning=ingen` (sidan inte granskad) eller
- * `&granskning=olast` (granskningen gick inte att läsa). Exempel.
+ * `&granskning=olast` (granskningen gick inte att läsa). Med `?overlamning=granskartaket` väljer
+ * `&skal=<kod>` kodgranskarens skäl för nejet (förval `fel_lage`), till exempel
+ * `prov_faller_inte_forst` (uppgift 5.2). Exempel.
  */
 const NASTA_STEG: Record<string, string> = {
   underlaget_bar_personuppgifter: "ta_rattningen",
@@ -382,7 +434,9 @@ const NASTA_STEG: Record<string, string> = {
   spar_beslut: "beslut",
   spar_oklart: "valj_spar",
   spar_svar: "svara_kunden",
-  samma_lage: "systemarendet"
+  samma_lage: "systemarendet",
+  andringsbegaran_stangd: "ta_rattningen",
+  vantade_for_lange: "ta_rattningen"
 };
 const KRAVER_JA: Record<string, string> = { spar_miljo: "fraga_miljo", spar_data: "fraga_data", spar_beslut: "fraga_beslut" };
 const REGLER: Record<string, string> = {
@@ -409,7 +463,8 @@ const SORTERADE: Record<string, { spar: string[]; kategori: string; lage?: Recor
 /** Skäl där agenten aldrig hann koda: underlaget stoppade det först. */
 const FORE_KODNINGEN = ["underlaget_bar_personuppgifter", "styrforsok"];
 
-function overlamning(skal: string, granskning: string | null): { varv: Record<string, unknown>[]; kort: Record<string, unknown>; handelser: Handelse[] } {
+function overlamning(skal: string, granskning: string | null, nejSkal: string | null = null): { varv: Record<string, unknown>[]; kort: Record<string, unknown>; handelser: Handelse[] } {
+  const kodNej = nejSkal && /^[a-z_]{1,40}$/.test(nejSkal) ? nejSkal : "fel_lage";
   const sorterad = SORTERADE[skal];
   const bedomning = sorterad
     ? {
@@ -448,9 +503,9 @@ function overlamning(skal: string, granskning: string | null): { varv: Record<st
     const grind = skal === "grinden_fallde" ? { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }] } : skal === "kodningen_foll" || skal === "tidsgransen" || skal === "taket" ? null : GRIND_OK;
     varven = [
       varv(1, "eskalerad", 1, {
-        andringsbegaran: skal === "mergen_foll" ? 440 : null,
+        andringsbegaran: skal === "mergen_foll" ? 440 : skal === "andringsbegaran_stangd" || skal === "vantade_for_lange" ? 446 : null,
         grind,
-        granskare: nej ? { beslut: "nej", skal: ["fel_lage"] } : grind?.godkand && skal !== "utanfor_uppdraget" && skal !== "kunde_inte_aterskapa" ? { beslut: "ja", skal: [] } : null,
+        granskare: nej ? { beslut: "nej", skal: [kodNej] } : grind?.godkand && skal !== "utanfor_uppdraget" && skal !== "kunde_inte_aterskapa" ? { beslut: "ja", skal: [] } : null,
         granskarvarv: nej ? 2 : 0,
         bilder: nej ? 3 : grind?.godkand ? 2 : 0,
         forsok: skal === "kodningen_foll" ? 1 : 0,
@@ -474,7 +529,8 @@ function overlamning(skal: string, granskning: string | null): { varv: Record<st
   // "Fortfarande": en tidigare rättning nådde main, och kunden ser felet igen.
   if (skal === "kunde_inte_aterskapa") handelser.push({ tid: iso(2.5), typ: "status", status: "i_main", meddelande: "Rättningen är ute i Snajp.", synlig_for_kund: true, aktor: "plattformsadmin" });
   handelser.push({ tid: iso(1), typ: "status", status: "undersoks", meddelande: `${sorterad ? "Sorteringen lämnade över" : "Den kodande agenten eskalerade"} (${skal}).`, synlig_for_kund: false, aktor: "system" });
-  const sorteradKategori = sorterad?.kategori ?? (skal === "kraver_backenden" ? "backend" : "granssnitt");
+  const sorteradKategori =
+    sorterad?.kategori ?? (["kraver_backenden", "andringsbegaran_stangd", "vantade_for_lange"].includes(skal) ? "backend" : "granssnitt");
   const rapport =
     granskning === "ingen" || granskning === "olast"
       ? null
@@ -601,7 +657,9 @@ const lista = () => (ARENDEN ??= medGranskning(medVarv(startlista())));
  * 2026-12-13 uppgift 1.9) i backendens form. Läget i adressen: `?agent=pausad`,
  * `?agent=sakringen`, `?agent=manadstaket`, `?agent=av` eller `?agent=fel` (läget går inte
  * att läsa); utan värde tar agenten nya ärenden. `?agent=pausfel` låter pausen svara 503.
- * Månadens kostnad är summan av exemplens varv, 372 kr av 1 500 kr.
+ * Månadens kostnad är summan av exemplens varv, 372 kr av 1 500 kr. `?backend=pa` slår på
+ * backendspåret, så att räknaren (uppgift 5.4) står i raden: 2 av 3 ihopslagna utan en
+ * människas ändring; `?backend=noll` visar den utan ihopslagningar. Utan värde: av, ingen rad.
  */
 type Agent = {
   pa: boolean;
@@ -613,9 +671,10 @@ type Agent = {
   manadens_kostnad_ore: number;
   tak_ore_manad: number;
   tak_ore_korning: number;
+  backend: { ihopslagna: number; utan_andring: number } | null;
 };
 let AGENT: Agent | null = null;
-function agent(lage: string | null): Agent {
+function agent(lage: string | null, backend: string | null = null): Agent {
   if (AGENT) return AGENT;
   const grund: Agent = {
     pa: lage !== "av",
@@ -626,7 +685,8 @@ function agent(lage: string | null): Agent {
     sparr_at: lage === "sakringen" || lage === "manadstaket" ? iso(1) : null,
     manadens_kostnad_ore: lage === "manadstaket" ? 152400 : 37200,
     tak_ore_manad: 150000,
-    tak_ore_korning: 15000
+    tak_ore_korning: 15000,
+    backend: backend === "pa" ? { ihopslagna: 3, utan_andring: 2 } : backend === "noll" ? { ihopslagna: 0, utan_andring: 0 } : null
   };
   return (AGENT = grund);
 }
@@ -652,7 +712,7 @@ export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Re
     const agentlage = sok.get("agent");
     if (vag === "/api/admin/ka/lage" && metod === "GET") {
       if (agentlage === "fel") return vanta(() => json(NYCKEL_SAKNAS, 503));
-      return vanta(() => json(agent(agentlage)));
+      return vanta(() => json(agent(agentlage, sok.get("backend"))));
     }
     if (vag === "/api/admin/ka/paus" && metod === "POST") {
       return vanta(() => {
@@ -665,7 +725,7 @@ export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Re
         }
         if (typeof kropp.pausad !== "boolean") return json({ detail: "pausad ska vara sant eller falskt." }, 422);
         const nu = new Date().toISOString();
-        const fore = agent(agentlage);
+        const fore = agent(agentlage, sok.get("backend"));
         // Samma regler som backenden: återupptagandet nollställer säkringen, månadstaket står kvar.
         AGENT = kropp.pausad
           ? { ...fore, pausad: true, pausad_at: nu }

@@ -25,7 +25,8 @@ import { cn } from "@/lib/utils";
  *   fel       felkortet med de tre fälten och det som skickas med
  *   kvitto    ett kvitterat ärende
  *   arenden   Mina ärenden med ett ärende i varje kundläge (F-0043 bär händelsen
- *             `till_snajp`: ett besked utan nästa steg, anmält som ärende F-0090)
+ *             `till_snajp`: ett fel hos Snajp, ett besked utan nästa steg eller samma
+ *             läge hos flera kunder, anmält som ärende F-0090)
  *   agent     Mina ärenden med den kodande agentens förlopp i varje steg (planen
  *             2026-12-04 del L4): taget, kodar, i förhandsvisningen, löst, återställs
  *             och eskalerat

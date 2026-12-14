@@ -43,6 +43,7 @@ import {
   atgard,
   atgarderFor,
   kaKanStoppas,
+  kaVantarPaDig,
   statuskropp,
   validera,
   KA_SLUTLAGEN,
@@ -54,7 +55,7 @@ import {
 import { lageston } from "@/lib/crm/adminfelrapporter";
 import { bytAgentpaus, bytLage, hamtaBild, hamtaGranskningsbild, lasAgentlaget, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
 import { arGranskning, bildvyer, granskningslage, type Granskning, type Granskningsbildvy } from "@/lib/crm/granskning";
-import { agentstatus, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
+import { agentstatus, backendensRad, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
 import { OV_LAGEN, arOverlamning, klickvag, type Overlamning } from "@/lib/crm/overlamning";
 import { CrmFel } from "@/lib/crm/api";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
@@ -520,8 +521,21 @@ function kaText(prefix: "frKaLage_" | "frKaEsk_" | `frOv${string}_`, varde: stri
   return nyckel in ADMIN ? a(nyckel, locale) : varde;
 }
 
+const GRANSKARENS_BESLUT: Record<string, Localized> = { ja: { sv: "ja", en: "yes" }, nej: { sv: "nej", en: "no" } };
+
+/**
+ * Kodgranskarens utslag på varvets rad: beslutet, och vid nej skälen i adminytans ord, så att det
+ * syns varför utan att ärendet lämnats över (till exempel `sparr_utan_ifyllnad`, uppgift 5.6).
+ */
+function granskarensUtslag(g: NonNullable<KaVarv["granskare"]>, locale: Locale): string {
+  const beslut = GRANSKARENS_BESLUT[g.beslut]?.[locale] ?? g.beslut;
+  const skal = g.beslut === "nej" && g.skal?.length ? ` (${g.skal.map((s) => kaText("frOvKodNej_", s, locale)).join(", ")})` : "";
+  return `${a("frKaGranskare", locale)}: ${beslut}${skal}`;
+}
+
 function kaTon(lage: KaVarv["lage"]): Parameters<typeof Prick>[0]["ton"] {
-  if (lage === "eskalerad" || lage === "stoppad" || lage === "aterstalld") return "ockra";
+  // Väntar på dig (uppgift 5.3) står i samma ton som det som lämnats över: en människa har nästa drag.
+  if (lage === "eskalerad" || lage === "stoppad" || lage === "aterstalld" || lage === "vantar_manniska") return "ockra";
   if (lage === "lost") return "mossa";
   if (lage === "hos_kunden") return "bla";
   return KA_SLUTLAGEN.includes(lage) ? "mineral" : "bla";
@@ -546,6 +560,8 @@ function KodandeAgenten({
   const [agentfel, setAgentfel] = useState<"las" | "paus" | null>(null);
   const [pausar, setPausar] = useState(false);
   const varv = [...(arende.ka_varv ?? [])].sort((x, y) => x.varv - y.varv);
+  /** Raden "väntar på dig" (uppgift 5.3): på det varv vars ändringsbegäran en människa ska slå ihop. */
+  const vantar = kaVantarPaDig(arende.ka_varv);
   const kund = arende.kalla === "kund";
   useEffect(() => {
     if (!kund) return;
@@ -608,7 +624,7 @@ function KodandeAgenten({
                 {[
                   v.andringsbegaran ? `${a("frKaAndring", locale)} #${v.andringsbegaran}` : null,
                   v.grind ? a(v.grind.godkand ? "frKaGrindOk" : "frKaGrindNej", locale) : null,
-                  v.granskare ? `${a("frKaGranskare", locale)}: ${v.granskare.beslut}` : null,
+                  v.granskare ? granskarensUtslag(v.granskare, locale) : null,
                   v.granskarvarv ? `${a("frKaGranskarvarv", locale)} ${v.granskarvarv}` : null,
                   v.bilder ? `${a("frKaBilder", locale)}: ${v.bilder}` : null,
                   v.forsok ? `${a("frKaForsok", locale)}: ${v.forsok}` : null,
@@ -628,6 +644,21 @@ function KodandeAgenten({
               {v.eskalering && v.varv !== overlamningensVarv ? (
                 <span className="text-[0.8125rem] text-ink">
                   {a("frKaEskalering", locale)}: {kaText("frKaEsk_", v.eskalering, locale)}
+                </span>
+              ) : null}
+              {vantar && vantar.varv === v.varv ? (
+                <span className="flex min-w-0 flex-col items-start gap-1.5">
+                  <span className="break-words text-[0.8125rem] text-ink">{a("frKaVantar", locale)}</span>
+                  {vantar.url ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={`${a("frKaVantarLank", locale)}${vantar.andringsbegaran ? ` #${vantar.andringsbegaran}` : ""}`}
+                      endContent={<Icon icon={ExternalLink} size="sm" />}
+                      href={vantar.url}
+                      target="_blank"
+                    />
+                  ) : null}
                 </span>
               ) : null}
               {v.forhandsvisning_url ? (
@@ -681,6 +712,13 @@ function KodandeAgenten({
             <span>
               {a("frKaManad", locale)}: {manadensKostnad(agent, locale)}
             </span>
+            {/* Räknaren (uppgift 5.4): bara när backendspåret är på, i samma månad som kostnaden. */}
+            {agent.backend ? (
+              <span>
+                {a("frKaBackend", locale)}:{" "}
+                {agent.backend.ihopslagna === 0 ? a("frKaBackendInga", locale) : backendensRad(agent.backend, a("frKaBackendVarde", locale))}
+              </span>
+            ) : null}
           </p>
         </div>
       ) : null}

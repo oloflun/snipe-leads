@@ -463,6 +463,8 @@ away
 back
 backend
 backenden
+backendändringar
+backfill
 backfilled
 background
 bad
@@ -2197,6 +2199,7 @@ hittats
 hittills
 hjälp
 hjälpa
+hjälpartikeln
 hjälpen
 hjälpens
 hjälper
@@ -2272,7 +2275,6 @@ härifrån
 härleda
 härledda
 härlett
-härnäst
 häv
 hävd
 hävs
@@ -2311,11 +2313,13 @@ if
 ifrån
 ifylld
 ifyllda
+ifyllnad
 ifyllt
 igen
 igenom
 igång
 ihop
+ihopslagna
 ikon
 ikonen
 ikryssad
@@ -3404,7 +3408,9 @@ menu
 meny
 menyn
 mer
+merge
 merged
+merges
 merging
 message
 messages
@@ -3530,6 +3536,7 @@ my
 mycket
 mynewsdesk
 människa
+människas
 mänsklig
 märker
 märket
@@ -5042,6 +5049,7 @@ slags
 sleep
 slippa
 slipper
+slog
 slow
 slug
 sluggen
@@ -5306,6 +5314,8 @@ stämmer
 stäng
 stänga
 stängd
+stängde
+stängdes
 stänger
 stängs
 stängt

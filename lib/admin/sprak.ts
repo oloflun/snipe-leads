@@ -661,6 +661,9 @@ export const ADMIN: Record<string, Localized> = {
   frKaPausFel: { sv: "Pausen ändrades inte. Försök igen.", en: "The pause was not changed. Try again." },
   frKaLageFel: { sv: "Agentens läge gick inte att läsa.", en: "The agent's status could not be read." },
   frKaManad: { sv: "Månadens kostnad", en: "This month's cost" },
+  frKaBackend: { sv: "Backendändringar i månaden", en: "Backend changes this month" },
+  frKaBackendVarde: { sv: "{k} av {n} ihopslagna utan en människas ändring", en: "{k} of {n} merged without human edits" },
+  frKaBackendInga: { sv: "inga ihopslagna än", en: "none merged yet" },
   frKaPausForklaring: {
     sv: "Knappen gäller alla ärenden, inte bara det här.",
     en: "The button applies to every report, not only this one."
@@ -689,6 +692,7 @@ export const ADMIN: Record<string, Localized> = {
   frKaLage_publiceras: { sv: "Ändringen publiceras", en: "Publishing the change" },
   frKaLage_forhandsvisning: { sv: "Förhandsvisningen byggs", en: "Building the preview" },
   frKaLage_merge: { sv: "Slås ihop", en: "Merging" },
+  frKaLage_vantar_manniska: { sv: "Väntar på dig", en: "Waiting for you" },
   frKaLage_hos_kunden: { sv: "Hos kunden", en: "With the customer" },
   frKaLage_lost: { sv: "Löst", en: "Solved" },
   frKaLage_nytt_varv: { sv: "Nytt varv", en: "New round" },
@@ -729,6 +733,20 @@ export const ADMIN: Record<string, Localized> = {
     sv: "Samma läge hos flera kunder: ett systemärende",
     en: "The same state for several customers: one system report"
   },
+  frKaEsk_andringsbegaran_stangd: {
+    sv: "Ändringsbegäran stängdes utan att slås ihop",
+    en: "The pull request was closed without being merged"
+  },
+  frKaEsk_vantade_for_lange: {
+    sv: "Ingen slog ihop eller stängde ändringsbegäran på sju dagar",
+    en: "Nobody merged or closed the pull request in seven days"
+  },
+  /* Backendspåret (planen 2026-12-13, uppgift 5.3): raden "väntar på dig" i panelen. */
+  frKaVantar: {
+    sv: "Ändringen rör backenden, och agenten slår aldrig ihop den själv. Läs ändringsbegäran. Slår du ihop den går rättningen vidare till kunden som vanligt. Stänger du den lämnas ärendet över till dig. Kunden ser Rättning på gång så länge.",
+    en: "The change touches the backend, and the agent never merges it itself. Read the pull request. If you merge it, the fix goes on to the customer as usual. If you close it, the report is handed over to you. Meanwhile the customer sees Fix in progress."
+  },
+  frKaVantarLank: { sv: "Öppna ändringsbegäran", en: "Open the pull request" },
   /* Överlämningskortet (planen 2026-12-13, uppgift 2.9, lib/crm/overlamning.ts). */
   frOv: { sv: "Överlämningen", en: "The handover" },
   frOvFragaRubrik: { sv: "Ditt ja behövs", en: "Your yes is needed" },
@@ -809,6 +827,18 @@ export const ADMIN: Record<string, Localized> = {
   frOvKodNej_utanfor_uppdraget: { sv: "ändringen rör något utanför gränssnittet", en: "the change touches something outside the interface" },
   frOvKodNej_text_ovanpa_felvag: { sv: "en hjälptext lagd ovanpå ett flöde som leder fel", en: "a help text laid over a flow that leads wrong" },
   frOvKodNej_fel_lage: { sv: "kundens läge saknas bland bilderna", en: "the customer's state is missing from the screenshots" },
+  frOvKodNej_prov_faller_inte_forst: {
+    sv: "inget nytt prov föll före rättningen och gick efter den",
+    en: "no new test failed before the fix and passed after it"
+  },
+  frOvKodNej_kunskap_saknas: {
+    sv: "hjälpartikeln saknas eller stämmer inte med ändringen",
+    en: "the help article is missing or does not match the change"
+  },
+  frOvKodNej_sparr_utan_ifyllnad: {
+    sv: "en ny spärr saknar ifyllnad för de kunder som redan finns",
+    en: "a new block lacks a backfill for the customers who already exist"
+  },
   frOvIngenBedomning: {
     sv: "Agenten lämnade över medan den arbetade, inte i sorteringen.",
     en: "The agent handed over while working, not in the triage."

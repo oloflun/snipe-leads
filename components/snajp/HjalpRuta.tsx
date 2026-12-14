@@ -406,16 +406,18 @@ const T = {
 const ARENDENUMMER = /^[A-Z]{1,3}-[0-9A-Z]{1,12}$/;
 
 /**
- * Händelsen `till_snajp` (byggloggens K5): ett besked på sidan sa inte vad kunden skulle
- * göra härnäst, och det är anmält som ett fel i produkten. Backenden lämnar bara numret,
- * meningen runt det står här på kundens språk. Allt annat i fältet visas aldrig.
+ * Händelsen `till_snajp` (byggloggens K5): det kunden stötte på är anmält som ett fel i
+ * produkten, antingen ett besked på sidan som inte sa vad kunden skulle göra härnäst eller
+ * samma läge hos flera kunder. Händelsen bär bara numret och inte vilket av dem, så meningen
+ * gäller båda och säger inte vems felet är (i det andra fallet kan hindret vara kundens eget val). Backenden lämnar bara numret, meningen runt det står här på kundens språk.
+ * Allt annat i fältet visas aldrig.
  */
 function tillSnajp(meddelande: string | null): Localized | null {
   const nummer = meddelande?.trim() ?? "";
   if (!ARENDENUMMER.test(nummer)) return null;
   return {
-    sv: `Ett besked på sidan sa inte vad du skulle göra härnäst. Det är ett fel hos oss, och vi har anmält det som ärende ${nummer}.`,
-    en: `A message on the page did not say what to do next. That is an issue on our side, and we have reported it as case ${nummer}.`
+    sv: `Vi har anmält det här hos oss som ärende ${nummer}, så att det rättas i Snajp.`,
+    en: `We have reported this on our side as case ${nummer}, so that it gets fixed in Snajp.`
   };
 }
 

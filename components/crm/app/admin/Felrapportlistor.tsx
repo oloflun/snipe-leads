@@ -129,8 +129,10 @@ function Postrad({
 }
 
 /**
- * Den kodande agentens spår på raden: varvet och läget ("Agent v2 · Granskas"). Hela spåret
- * och knappen som stoppar agenten står i panelen (FelrapportPanel.tsx: KodandeAgenten).
+ * Den kodande agentens spår på raden: varvet och läget ("Agent v2 · Granskas", eller "Agent v1 ·
+ * Väntar på dig" när en ändring i backenden väntar på en människas merge). Hela spåret, länken
+ * till ändringsbegäran och knappen som stoppar agenten står i panelen (FelrapportPanel.tsx:
+ * KodandeAgenten): raden är en knapp, och en länk i en knapp går inte att trycka på för sig.
  */
 function kaRadText(x: AdminArende, locale: Parameters<typeof a>[1]): string | null {
   const rad = kaRad(x.ka_varv);
@@ -323,7 +325,10 @@ export function Felrapportlistor({
                     <>
                       <Lagesetikett status={x.status} />
                       {x.besok_av_admin ? <Badge variant="red" label={a("frBesokAvAdmin", locale)} /> : null}
-                      {kaRadText(x, locale) ? <Badge variant="neutral" label={kaRadText(x, locale)} /> : null}
+                      {kaRadText(x, locale) ? (
+                        // Väntar på dig (uppgift 5.3): samma etikett, i den ton som säger att du har nästa drag.
+                        <Badge variant={kaRad(x.ka_varv)?.lage === "vantar_manniska" ? "yellow" : "neutral"} label={kaRadText(x, locale)} />
+                      ) : null}
                     </>
                   }
                   oppna={() => sattPanel(x.id)}
