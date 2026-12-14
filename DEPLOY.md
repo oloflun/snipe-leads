@@ -135,9 +135,14 @@ sedan 2026-11-23 också av tjänsterna `migrera` och `migrera-main` ovan:
   flera, så schemat ligger före koden. Det är en ordning och ingen grind:
   Railway väntar inte på GitHub Actions. Kontrollera att jobbet `migrera`
   blev grönt.
-- En PR mot `main` får kontrollen `releasens migrationer`, som visar vad
-  releasen bär och fäller PR:en om development har okörda migrationer.
-- För hand under Actions › migrera › Run workflow (torrkörning eller körning).
+- Release-PR:en mot `main` visar kontrollen `releasens migrationer`, som visar
+  vad releasen bär och fäller om development har okörda migrationer. Sedan
+  2026-12-14 körs den på varje push till `development` (efter kedjan) och
+  syns på PR:en genom developments senaste commit; se "CI:s hemligheter i
+  miljöer" nedan.
+- För hand under Actions › migrera › Run workflow (torrkörning eller körning),
+  startad från grenen med miljöns namn:
+  `gh workflow run migrera.yml --ref main -f miljo=main -f apply=true`.
 
 Skälet: 2026-11-10 kördes migration 115 i development men inte i main, och
 synken mellan miljöerna (`synk.yml`) stod röd i sex dagar, eftersom den vägrar
@@ -159,6 +164,50 @@ fällt liggaren två gånger. Se `MIGRATIONS-PENDING.md`.
 
 Verifiera alltid som `snajp_web` med `app.user_id` satt — aldrig som `postgres`.
 Tabellägaren kringgår RLS utan att något syns i en diff.
+
+### CI:s hemligheter i miljöer, och skyddet på `development` (steg S3) ▸ Anton
+
+Arbetsflödena läser sedan ändringen 2026-12-14 sina hemligheter ur två miljöer
+hos GitHub i stället för ur repot: `drift-development` (bara grenen
+`development` når den) och `drift-main` (bara `main`). Inget jobb som kör en
+ändringsbegärans kod har en hemlighet eller skrivrätt: Verify har läsrätt,
+dödmanskontrollerna och säkerhetsbevakningens reserv körs i jobbet `bevakning`
+på push, och `releasens migrationer` körs på push till `development`. Synken
+för hand startas från main (`gh workflow run synk.yml --ref main`), migrera för
+hand från grenen med miljöns namn. Vilken hemlighet som går till vilken miljö
+avgör `scripts/ci_hemligheter_till_miljoer.py` ur repots hemligheter i dag.
+
+Ordningen, och den är inte valfri: ändringen i `.github/workflows/` anger
+miljöerna, och en miljö som inte finns skapas av GitHub utan grenregel när ett
+jobb nämner den.
+
+1. **Miljöerna skapas**, med sin enda gren:
+   `python scripts/ci_hemligheter_till_miljoer.py` visar planen,
+   `python scripts/ci_hemligheter_till_miljoer.py --apply` skapar dem.
+2. **Hemligheterna sätts.** Skriptet skriver ett kommando per hemlighet och miljö,
+   till exempel `gh secret set RAILWAY_MAIN_PG_PASSWORD --repo oloflun/snipe-leads --env drift-main`.
+   `gh` frågar efter värdet med dold inmatning, eller läser det som pipas in.
+   Värdena står i `.env.deploy`. Lägg dem aldrig som argument. Skriptet varnar om
+   `SCHEMA_LASNYCKEL` saknas: då behöver releasens kontroll mains anslutning
+   också i `drift-development`, och det är bättre att sätta nyckeln först
+   (`docs/compliance/synkflytt-runbook.md`, steg 10b).
+3. **Ändringen slås ihop** till `development`. Se att `migrera` (kontrollen
+   `releasens migrationer`) och `Verify` går gröna på pushen. Därefter tas
+   repohemligheterna bort:
+   `python scripts/ci_hemligheter_till_miljoer.py --ta-bort-repohemligheter --apply`.
+   Skriptet tar bara bort en hemlighet som finns i varje miljö den ska till, och
+   bara när miljöernas grenregler är de rätta.
+4. **Grenskyddet på `development` slås på** (Settings › Rules › Rulesets, mål
+   `development`): radering och force push spärrade, ändringsbegäran krävs, och
+   kontrollerna `Verify` och `säkerhets- och AI-frågan besvarad` måste vara gröna.
+   `releasens migrationer` krävs inte där: den körs efter pushen, inte på
+   ändringsbegäran. Om du och Sebbe ska kunna pusha direkt behöver ni stå på
+   undantagslistan. Det är ditt val.
+
+`drift-main` har ingen granskare som måste godkänna: med en sådan skulle
+migrationerna efter release-mergen vänta på ett godkännande, och i dag går de
+direkt. Vill du ha det steget läggs det till under miljöns inställningar.
+Miljöhemligheter kräver ett publikt repo eller en betald plan hos GitHub.
 
 ---
 
