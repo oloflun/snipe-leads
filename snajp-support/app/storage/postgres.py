@@ -9089,6 +9089,34 @@ class PostgresStorage:
             )
         return [self._granskning_ut(r) for r in rader]  # type: ignore[misc]
 
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        ids: list[str] = []
+        for arende_id in arende_ids:
+            try:
+                ids.append(str(uuid.UUID(str(arende_id))))
+            except ValueError:
+                continue
+        if not ids:
+            return {}
+        # En fråga för hela listan, inte en per ärende. Bilderna läses aldrig här:
+        # kolumnlistan bär bara `har_bilder`.
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"""
+                select distinct on (arende_id) {self._GRANSKNING_KOLUMNER}
+                  from plattformsarende_granskningar
+                 where arende_id = any($1::uuid[])
+                 order by arende_id, created_at desc, id
+                """,
+                ids,
+            )
+        ut: dict[str, dict[str, Any]] = {}
+        for r in rader:
+            rad = self._granskning_ut(r)
+            if rad is not None:
+                ut[str(rad["arende_id"])] = rad
+        return ut
+
     async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
         try:
             uuid.UUID(str(granskning_id))

@@ -194,9 +194,10 @@ def bedomning(sortering: Any, lage: Any, *, systemarende: Any = None) -> dict[st
     }
 
 
-def _rapport(granskning: Mapping[str, Any]) -> dict[str, Any]:
+def rapportvy(granskning: Mapping[str, Any]) -> dict[str, Any]:
     """Granskningens fasta fält och granskarens egen bild. Aldrig `kunden_sager` eller
-    `kontrollfraga`: de bär kundens ord eller är skrivna till kunden."""
+    `kontrollfraga`: de bär kundens ord eller är skrivna till kunden. Samma vy står på
+    kortet och i adminens lista (`granskare/ytan.py`, uppgift 2.6)."""
     rad = granskning.get("rapport") if isinstance(granskning.get("rapport"), Mapping) else {}
     rapport = granskning.get("utfall") == "rapport"
     ut: dict[str, Any] = {
@@ -291,7 +292,7 @@ def kort(
         "skal": skal or None,
         "steg": NASTA_STEG.get(skal, OKANT_STEG),
         "fraga": KRAVER_JA.get(skal),
-        "rapport": _rapport(ordnade[0]) if ordnade else None,
+        "rapport": rapportvy(ordnade[0]) if ordnade else None,
         "rapport_kunde_inte_lasas": granskningar is None,
         "bedomning": dict(bed) if bed else None,
         "provat": _provat(varv, ordnade if granskningar is not None else None),

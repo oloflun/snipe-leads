@@ -5,6 +5,8 @@
  *
  * - `GET /api/admin/plattformsarenden` → `{ arenden }`
  * - `GET /api/admin/plattformsarenden/{id}/bild` → `{ bild }` (en data-URL, på adminens begäran)
+ * - `GET /api/admin/plattformsarenden/{id}/granskningar/{granskning}/bilder/{vy}` → `{ bild }`: en av
+ *   granskarens bilder, på adminens begäran och en i taget (planen 2026-12-13, uppgift 2.6).
  * - `POST /api/admin/plattformsarenden/{id}/status` → hela ärendet med den nya händelsen.
  * - `POST /api/admin/plattformsarenden/{id}/ka/stoppa` → hela ärendet med varven.
  *   De två skrivningar på ett ärende proxyn släpper igenom, och bara för en uuid.
@@ -18,6 +20,7 @@
 import { CrmFel } from "@/lib/crm/api";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { lasBild, type AdminArende, type Statuskropp } from "@/lib/admin/plattformsarenden";
+import { granskningsbildvag, type Granskningsbildvy } from "@/lib/crm/granskning";
 import { lasAgentlage, type Agentlage } from "@/lib/crm/kodandeagent";
 import { readJsonBody } from "@/lib/http/json";
 
@@ -29,6 +32,14 @@ export async function lasFelrapporter(): Promise<AdminArende[]> {
 /** Kundens bild till ett ärende. Kastar `CrmFel` (415 när formatet inte visas). */
 export async function hamtaBild(id: string): Promise<string> {
   const kropp = await adminAnrop<unknown>(`/plattformsarenden/${encodeURIComponent(id)}/bild`);
+  const url = lasBild(kropp);
+  if (!url) throw new CrmFel({ sv: "Bilden har ett format som inte visas här.", en: "The image has a format that is not shown here." }, 415, null);
+  return url;
+}
+
+/** En av granskarens bilder till ett ärende. Kastar `CrmFel` (404 när den gallrats, 415 när formatet inte visas). */
+export async function hamtaGranskningsbild(arendeId: string, granskningId: string, vy: Granskningsbildvy): Promise<string> {
+  const kropp = await adminAnrop<unknown>(granskningsbildvag(arendeId, granskningId, vy));
   const url = lasBild(kropp);
   if (!url) throw new CrmFel({ sv: "Bilden har ett format som inte visas här.", en: "The image has a format that is not shown here." }, 415, null);
   return url;

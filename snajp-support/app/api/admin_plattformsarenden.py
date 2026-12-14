@@ -16,15 +16,19 @@ stängdes och vad Snajp behöver.
 from __future__ import annotations
 
 import re
+from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .adminlogg import ADMIN_RUBRIK, _uuid
+from .adminlogg import ADMIN_RUBRIK, _uuid, logga_for_kund
 from .deps import kraev_uuid, require_master_key
 from .plattformsarenden import adminvy, varv_per_arende
 from .schemas import KaPausRequest, PlattformsarendeStatus, PlattformsarendeStatusRequest
 from ..demoforfragan import ar_demoforfragan
+from ..granskare.session import granskare_pa
+from ..granskare.ytan import granskningar_for
 from ..ka.overlamning import kort_for
 from ..leads.stoppat_utskick import ar_stoppat_utskick
 
@@ -64,7 +68,10 @@ async def lista_plattformsarenden(
     system = await storage.list_plattformsarenden(status=status, kalla="system")
     arenden = sorted([*kund, *system], key=lambda a: (str(a.get("created_at")), str(a["id"])), reverse=True)
     varv = await varv_per_arende(storage, arenden)
-    return {"arenden": [adminvy(a, varv.get(a["id"]), await kort_for(storage, a, varv.get(a["id"])))
+    # Granskarens rapporter (uppgift 2.6): en läsning för hela listan, bara med brytaren på.
+    gr = await granskningar_for(storage, arenden)
+    return {"arenden": [adminvy(a, varv.get(a["id"]), await kort_for(storage, a, varv.get(a["id"])),
+                                gr["granskningar"].get(str(a["id"])), gr["kunde_inte_lasas"])
                         for a in arenden]}
 
 
@@ -81,6 +88,38 @@ async def hamta_bild(request: Request, arende_id: str) -> JSONResponse:
         raise HTTPException(status_code=404, detail="Ärendet har ingen bild.", headers=BILDHUVUDEN)
     if not BILD.fullmatch(bild):
         raise HTTPException(status_code=415, detail="Bilden har ett format som inte visas.", headers=BILDHUVUDEN)
+    return JSONResponse({"bild": bild}, headers=BILDHUVUDEN)
+
+
+@router.get("/plattformsarenden/{arende_id}/granskningar/{granskning_id}/bilder/{vy}")
+async def hamta_granskningsbild(
+    request: Request, arende_id: str, granskning_id: str, vy: Literal["bred", "telefon"]
+) -> JSONResponse:
+    """En av granskarens bilder (uppgift 2.6), på adminens begäran och aldrig i listan, som
+    kundens egen bild. Bara för en granskning av just det ärendet, och bara med brytaren
+    GRANSKARE_PA på. En gallrad eller saknad bild ger 404.
+
+    Bilden visar kundens sida, så läsningen står också i kundens åtkomstlogg: routerns rad
+    saknar kunden, och kunden ser bara rader med sitt id (`logga_for_kund`, som för
+    körningarna). Bilden själv loggas aldrig."""
+    if not granskare_pa():
+        raise HTTPException(status_code=404, detail="Sidan finns inte.", headers=BILDHUVUDEN)
+    kraev_uuid(arende_id, "Ärendet")
+    kraev_uuid(granskning_id, "Granskningen")
+    storage = request.app.state.storage
+    onskad = str(UUID(granskning_id))
+    if not any(str(g.get("id")) == onskad for g in await storage.list_granskningar(arende_id)):
+        raise HTTPException(status_code=404, detail="Ärendet har ingen sådan granskning.", headers=BILDHUVUDEN)
+    bild = ((await storage.hamta_granskningsbilder(onskad)) or {}).get(vy)
+    if not bild:
+        raise HTTPException(status_code=404, detail="Bilden finns inte, eller är gallrad.", headers=BILDHUVUDEN)
+    if not BILD.fullmatch(bild):
+        raise HTTPException(status_code=415, detail="Bilden har ett format som inte visas.", headers=BILDHUVUDEN)
+    arende = await storage.hamta_plattformsarende(arende_id)
+    slug = str((arende or {}).get("kund_tenant_slug") or "")
+    kund = next((t for t in await storage.list_tenants() if slug and t.get("slug") == slug), None)
+    if kund is not None:
+        await logga_for_kund(request, str(kund["id"]))
     return JSONResponse({"bild": bild}, headers=BILDHUVUDEN)
 
 
@@ -131,10 +170,15 @@ async def byt_status(request: Request, arende_id: str, payload: Plattformsarende
     return await _med_varv(request, arende)
 
 
-async def _med_varv(request: Request, arende: dict) -> dict:
+async def _med_varv(request: Request, arende: dict, varv: list | None = None) -> dict:
+    """Ärendet i adminens vy med varven, kortet och granskningen, som i listan: svaret ersätter
+    ärendet i panelen, så att granskarens rapport står kvar efter ett lägesbyte."""
     storage = request.app.state.storage
-    varv = (await varv_per_arende(storage, [arende])).get(arende["id"])
-    return adminvy(arende, varv, await kort_for(storage, arende, varv))
+    if varv is None:
+        varv = (await varv_per_arende(storage, [arende])).get(arende["id"])
+    gr = await granskningar_for(storage, [arende])
+    return adminvy(arende, varv, await kort_for(storage, arende, varv),
+                   gr["granskningar"].get(str(arende["id"])), gr["kunde_inte_lasas"])
 
 
 @router.post("/plattformsarenden/{arende_id}/ka/stoppa")
@@ -150,7 +194,7 @@ async def stoppa_kodande_agenten(request: Request, arende_id: str) -> dict:
     if utfall is None:
         raise HTTPException(status_code=404, detail="Ärendet finns inte.")
     arende = await request.app.state.storage.hamta_plattformsarende(arende_id)
-    return adminvy(arende, utfall["varv"], await kort_for(request.app.state.storage, arende, utfall["varv"]))
+    return await _med_varv(request, arende, utfall["varv"])
 
 
 async def _ka_lage(request: Request) -> dict:

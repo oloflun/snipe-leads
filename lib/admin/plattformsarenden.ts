@@ -13,6 +13,7 @@
  * Kör: node --test "lib/**\/*.test.ts"
  */
 
+import type { Granskning } from "../crm/granskning.ts";
 import type { Overlamning } from "../crm/overlamning.ts";
 
 export const STATUSAR = [
@@ -73,6 +74,13 @@ export type AdminArende = {
    * människa och GRANSKARE_PA är på. Saknas i äldre svar.
    */
   overlamning?: Overlamning | null;
+  /**
+   * Granskarens senaste rapport på ärendet (planen 2026-12-13, uppgift 2.6, lib/crm/granskning.ts):
+   * utan kundens ord och utan bilderna. Bara med GRANSKARE_PA på. Saknas i äldre svar.
+   */
+  granskning?: Granskning | null;
+  /** Granskningarna gick inte att läsa just nu: det sägs, och resten av ärendet står kvar. */
+  granskning_kunde_inte_lasas?: boolean;
   handelser: AdminHandelse[];
 };
 

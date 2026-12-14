@@ -17,6 +17,14 @@ därför ha setts av fler led än webbläsaren som använder sessionen. Att den 
 in en gång gör att en kopia av den är värdelös efter inlösningen. Sessionen lever bara i
 granskarens webbläsare som en httpOnly-kaka.
 
+## Raden i kundens åtkomstlogg (uppgift 2.6)
+
+Varje inlöst biljett är ett besök hos kunden och ger en rad i åtkomstloggen, i kanalen
+`granskare` (migration 216): kunden, ärendet och ärendets nummer, aldrig något ur ärendets
+text. Granskarens läsningar med sessionen ger inga fler rader. Kunden ser en rad per
+ärende, den senaste (`kundens_atkomstlogg`), och varje besök finns kvar internt. Går raden
+inte att skriva blir det inget besök: inlösningen svarar som för en biljett som inte gäller.
+
 ## Hemligheterna
 
 Biljetten och sessionsnyckeln skrivs aldrig i en adress, en logg eller ett felmeddelande,
@@ -53,6 +61,9 @@ SESSION_PREFIX = "snajp_gsess_"
 #: 32 slumpbyten i base64url utan utfyllnad ger 43 tecken.
 _BILJETT_FORM = re.compile(r"^snajp_gbilj_[A-Za-z0-9_-]{43}$")
 _SESSION_FORM = re.compile(r"^snajp_gsess_[A-Za-z0-9_-]{43}$")
+
+#: Ärendets nummer i åtkomstloggens rad (`arende:F-XXXX`). Ett nummer i annan form skrivs inte.
+_ARENDENUMMER = re.compile(r"^[A-Z]{1,3}-[0-9A-Z]{1,12}$")
 
 #: Metoder som bara läser. Allt annat nekas med en granskarsession.
 LASMETODER = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -197,7 +208,26 @@ async def losa_in(
     )
     if rad is None:
         return None
+    try:
+        await logga_besoket(storage, rad)
+    except Exception:  # noqa: BLE001 - utan raden i kundens logg blir det inget besök
+        return None
     return {**_ut(rad), "session": session}
+
+
+async def logga_besoket(storage: Any, rad: dict[str, Any]) -> None:
+    """Besökets rad i kundens åtkomstlogg: kunden ur biljetten, ärendet som `entity_id` och
+    ärendets nummer som resurs. Kastar när raden inte gick att skriva."""
+    arende = await storage.hamta_plattformsarende(str(rad["arende_id"]))
+    nummer = str((arende or {}).get("nummer") or "")
+    await storage.logga_adminatkomst(
+        kanal="granskare",
+        admin_user_id=None,
+        tenant_id=str(rad["tenant_id"]),
+        metod=None,
+        resurs=f"arende:{nummer}" if _ARENDENUMMER.match(nummer) else "arende",
+        entity_id=str(rad["arende_id"]),
+    )
 
 
 async def las_session(

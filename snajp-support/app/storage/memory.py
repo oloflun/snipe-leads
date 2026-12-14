@@ -5757,22 +5757,31 @@ class MemoryStorage:
         return dict(rad)
 
     async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
-        # Samma regler som databasfunktionerna (201): åtgärden ur kanal och
+        # Samma regler som databasfunktionerna (201, 216): åtgärden ur kanal och
         # metod, aktören utan id. Minneslagret känner inga plattformsadmins,
-        # så en rad med admin-id räknas som en person hos Snajp.
+        # så en rad med admin-id räknas som en person hos Snajp. Granskarens
+        # besök (216) står som en rad per ärende, den senaste.
         ut = []
+        sedda: set[str] = set()
         for rad in reversed(self.adminlogg):
             if rad.get("tenant_id") != tenant_id:
                 continue
+            if rad["kanal"] == "granskare":
+                nyckel = str(rad.get("entity_id") or rad["resurs"])
+                if nyckel in sedda:
+                    continue
+                sedda.add(nyckel)
             metod = (rad.get("metod") or "").upper()
             atgard = (
                 "fraga" if rad["kanal"] == "kund"
+                else "granska" if rad["kanal"] == "granskare"
                 else "oppna" if rad["kanal"] == "kundbesok" and not metod
                 else "las" if metod in ("GET", "HEAD", "OPTIONS") else "andra"
             )
             ut.append({
                 "nar": rad["created_at"], "kanal": rad["kanal"], "atgard": atgard, "resurs": rad["resurs"],
-                "aktor": "kund" if rad["kanal"] == "kund" else "support" if rad.get("admin_user_id") else "system",
+                "aktor": "kund" if rad["kanal"] == "kund" else "agent" if rad["kanal"] == "granskare"
+                else "support" if rad.get("admin_user_id") else "system",
             })
             if len(ut) >= max(1, min(limit, 500)):
                 break
@@ -5794,7 +5803,7 @@ class MemoryStorage:
         entity_id: str | None = None,
         request_id: str | None = None,
     ) -> None:
-        if kanal not in ("master", "kundbesok", "kund"):
+        if kanal not in ("master", "kundbesok", "kund", "granskare"):
             raise ValueError(f"okänd kanal {kanal!r}")
         self.adminlogg.append(
             {
@@ -6537,6 +6546,15 @@ class MemoryStorage:
     async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
         # Nyaste först: listan växer i skrivordning, så den vänds.
         return [self._granskning_ut(r) for r in reversed(self._granskningar()) if r["arende_id"] == str(arende_id)]
+
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        onskade = {str(a) for a in arende_ids}
+        ut: dict[str, dict[str, Any]] = {}
+        # Listan växer i skrivordning: den sista raden per ärende är den senaste.
+        for rad in self._granskningar():
+            if rad["arende_id"] in onskade:
+                ut[rad["arende_id"]] = self._granskning_ut(rad)
+        return ut
 
     async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
         rad = next((r for r in self._granskningar() if r["id"] == str(granskning_id)), None)

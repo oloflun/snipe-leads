@@ -3016,7 +3016,9 @@ class Storage(Protocol):
 
     async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         """Kundens rader ur åtkomstloggen, nyast först: `{nar, kanal, atgard,
-        resurs, aktor}`. `aktor` är `support` eller `system`, aldrig ett id."""
+        resurs, aktor}`. `aktor` är `support`, `system`, `kund` eller `agent`, aldrig
+        ett id. Granskarens besök (kanalen `granskare`, migration 216) står som en rad
+        per ärende, den senaste; varje besök finns kvar i tabellen."""
 
     # -- Åtkomstloggen (migration 123, app/api/adminlogg.py) ----------------
 
@@ -3033,7 +3035,8 @@ class Storage(Protocol):
     ) -> None:
         """En rad i audit_logs genom databasfunktionen logga_adminatkomst, som
         också gallrar rader äldre än 365 dagar. Inget innehåll, bara vem, när,
-        åtgärd, kund och resurs."""
+        åtgärd, kund och resurs. Kanalen är `master`, `kundbesok`, `kund` eller
+        `granskare` (granskarens besök, migration 216: ärendet som `entity_id`)."""
         ...
 
     async def ar_plattformsadmin(self, user_id: str) -> bool:
@@ -3491,6 +3494,12 @@ class Storage(Protocol):
 
     async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
         """Ärendets granskningar, nyaste först, utan bilderna."""
+        ...
+
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Den senaste granskningen per ärende, utan bilderna, i en enda läsning (adminens lista,
+        uppgift 2.6). Ett ärende utan granskning saknas i svaret. Ett id som inte är ett uuid
+        hoppas över."""
         ...
 
     async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:

@@ -149,7 +149,11 @@ def _stoppvy(arende: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def adminvy(
-    arende: dict[str, Any], varv: list[dict[str, Any]] | None = None, overlamning: dict[str, Any] | None = None
+    arende: dict[str, Any],
+    varv: list[dict[str, Any]] | None = None,
+    overlamning: dict[str, Any] | None = None,
+    granskning: dict[str, Any] | None = None,
+    granskning_kunde_inte_lasas: bool = False,
 ) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
@@ -159,6 +163,10 @@ def adminvy(
             # Överlämningskortet (planen 2026-12-13, uppgift 2.9, app/ka/overlamning.py):
             # None utom när ärendet lämnats till en människa och GRANSKARE_PA är på.
             "overlamning": overlamning,
+            # Granskarens senaste rapport på ärendet (uppgift 2.6, app/granskare/ytan.py):
+            # utan kundens ord och utan bilderna. None med brytaren av eller utan granskning.
+            "granskning": granskning,
+            "granskning_kunde_inte_lasas": bool(granskning_kunde_inte_lasas),
             # Källan (migration 183) och den kodande agentens spår (planen del L4).
             "kalla": arende.get("kalla") or "system",
             "ka_varv": kavy_admin(varv),
