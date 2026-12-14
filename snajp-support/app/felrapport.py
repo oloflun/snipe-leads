@@ -156,7 +156,13 @@ def spar_ur_undantag(fel: BaseException | None) -> str | None:
         if fel is None or fel.__traceback__ is None:
             return None
         ramar = traceback.extract_tb(fel.__traceback__)
-        rader = [f"{_sparfil(ram.filename)}:{ram.lineno or 0} {ram.name}" for ram in reversed(ramar)]
+        # Ett namn som inte håller (appen har funktioner med svenska bokstäver)
+        # blir `?`, så att ramens fil och rad inte stryks med det. Samma som
+        # webbens `funktion`.
+        rader = [
+            f"{_sparfil(ram.filename)}:{ram.lineno or 0} {ram.name if _SPARFUNKTION.fullmatch(ram.name or '') else '?'}"
+            for ram in reversed(ramar)
+        ]
         return ren_spar("\n".join(rader))
     except Exception:  # noqa: BLE001 — spåret får aldrig fälla rapporten
         return None

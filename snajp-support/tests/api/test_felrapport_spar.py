@@ -90,6 +90,23 @@ def test_appens_egna_filer_bar_sin_vag_inom_appen():
     assert spar is not None and spar.split("\n")[0].startswith("app/felrapport.py:")
 
 
+def _räkna_om() -> None:
+    raise ValueError("anna@example.com")
+
+
+def test_en_ram_vars_funktionsnamn_inte_haller_behaller_fil_och_rad():
+    # Appen har funktioner med svenska bokstäver i namnet (`slå_ihop`). Ramen
+    # där felet uppstod får inte försvinna för det: filen och raden står kvar.
+    try:
+        _räkna_om()
+    except ValueError as fel:
+        spar = felrapport.spar_ur_undantag(fel)
+    assert spar is not None
+    forsta = spar.split("\n")[0]
+    assert forsta.startswith("test_felrapport_spar.py:") and forsta.endswith(" ?")
+    assert "example" not in spar and "@" not in spar
+
+
 def test_bara_spar_i_fast_form_slapps_igenom():
     ren = "page-abc123.js:1:4521 hamtaLista\napp/leads/korning.py:88 kor\nmain.js:2 ?"
     assert felrapport.ren_spar(ren) == ren
