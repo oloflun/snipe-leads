@@ -1,5 +1,12 @@
 # Snipra Status
 
+## 2026-12-14 — Claude — grundarnas egna ord på Vårt team
+
+- **Citat under Sebastian och Anton** på /vart-team, på svenska och engelska (`94c61f00`, `edbf55e7`). Texterna bor i `lib/team.ts`, skälen i `docs/BESLUT.md`.
+- **Ligger i `development` och i release-PR 147.** Anton behöver läsa citatet som står i Antons namn före merge.
+- **Inte gjort:** resten av /vart-team är bara på svenska, så sidan blandar språk i engelskt läge. Mappen saknas i språktestets lista `YTOR` (INV-COPY-001), så testet fångar det inte.
+- Logg: `session-logs/2026-12-14-session-log-4.md`.
+
 ## 2026-12-14 — Claude — Iris svar och uppföljningar är provade med riktig text och rättade
 
 - **Ligger i `development` (`a9a75aa8`) och i release-PR 147**, som väntar på Antons granskning och merge.
