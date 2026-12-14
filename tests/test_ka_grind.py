@@ -1170,7 +1170,9 @@ def test_rodlag_ett_stycke_som_inte_ar_sa_langt_som_sitt_huvud_falls(profil):
     langre = huvud + "@@ -10,1 +10,2 @@\n const x = 1;\n+const y = 2;\n+const z = 3;\n"
     kortare = huvud + "@@ -10,1 +10,3 @@\n const x = 1;\n+const y = 2;\n"
     okant = huvud + "@@ -10,1 +10,2 @@ function x\n const x = 1;\n+const y = 2;\n*inte en rad i ett stycke\n"
-    for elak in (langre, kortare, okant, ratt.replace("--- a/", "similar a/")):
+    # Fler borttagna rader än huvudet säger, medan de tillagda ännu inte är räknade.
+    fler_borttagna = huvud + "@@ -10,1 +10,2 @@\n const x = 1;\n-const q = 0;\n+const y = 2;\n"
+    for elak in (langre, kortare, okant, fler_borttagna, ratt.replace("--- a/", "similar a/")):
         assert "trasig diff" in regler(kg.prova(elak, ARENDE, beroenden=BEROENDEN, profil=profil)), elak
     # Också i backendens Python, där grinden bygger ihop filen: den ska vara samma fil som git ger.
     py = py_andrad(APPFIL, APPENS_BAS, i_appen("n = 1"))
