@@ -172,6 +172,12 @@ async def test_andringens_lage_kontrollerna_och_vyerna():
     andring = await _github(natet).andring(12)
     assert andring.version == SHA and andring.kontroller == "roda" and andring.oppen and andring.vyer == ("oversikt",)
     assert all(a.headers["authorization"] == "Bearer test-nyckel" for a in natet.anrop)
+    # GitHub räknar `mergeable` i efterhand: null är okänt och ingen konflikt ännu, falskt är en konflikt.
+    assert andring.konflikt is False
+    for mergeable, konflikt in ((None, False), (True, False), (False, True)):
+        natet.svar[("GET", "api.github.com", "/repos/exempel/snajp/pulls/12")] = httpx.Response(
+            200, json=_pr(mergeable=mergeable))
+        assert (await _github(natet).andring(12)).konflikt is konflikt
 
 
 def _startat(satt: list[dict]):

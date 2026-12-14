@@ -376,6 +376,49 @@ async def test_en_rod_kontroll_efter_publiceringen_ger_en_manniska():
 
 
 @pytest.mark.anyio
+async def test_en_konflikt_med_development_efter_publiceringen_ger_mergen_foll():
+    """Planen 2026-12-13, uppgift 1.4: grenen utgår från main, och en konflikt med development
+    ger `mergen_foll` och en människa. CI körs aldrig på en ändringsbegäran med konflikt, så
+    kontrollerna står i `vantar`: konflikten prövas före dem."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    p.publicerad(v["gren"], kontroller="vantar")
+    p.m.github.andringar[17] = Andring(version="c1", kontroller="vantar", konflikt=True, vyer=(VY,))
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"], v["andringsbegaran"]) == ("eskalerad", "mergen_foll", 17)
+    assert p.aviseringar == [(a["nummer"], "mergen_foll")]
+    assert not any(x[0] == "bygg_forhandsmiljo" for x in p.m.railway.anrop)
+    assert not any(x[0] == "sla_ihop" for x in p.m.github.anrop)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("diff, granskade_vyer", [
+    (andring_for("v1"), ("kampanjer",)),                                      # bilder, men på en annan vy
+    (andring_for("v1") + diff_for("components/crm/app/Ny.tsx", "const b = 2;"), (VY, "okand")),  # okänd fil
+])
+async def test_bilder_som_inte_tacker_vyerna_ur_andringsfilen_ar_ett_nej(diff, granskade_vyer):
+    """Vyerna räknas av dirigenten ur ändringsfilens filer, och granskarens bilder ska täcka
+    varje vy. En fil utanför tabellen ger vyn `okand`, som ingen granskning kan täcka."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], diff=diff)
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas"
+    p.m.claude.granskningar[v["granskorning"]] = Granskning(
+        "ja", andring_sha256=v["andring_sha256"], bilder=("bild/1440.png",), vyer=granskade_vyer)
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar" and v["granskare_utslag"]["skal"] == ["bilder_saknas"]
+    assert p.publiceringar() == []
+
+
+@pytest.mark.anyio
 async def test_granskaren_nej_tva_ganger_eskalerar_och_ny_version_eller_saknade_bilder_ar_ett_nej():
     p = Prov()
     a = await p.s.skapa_plattformsarende(FALT)

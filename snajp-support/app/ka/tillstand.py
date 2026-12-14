@@ -8,7 +8,7 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
        ▼                           ▼                       ▼                        ▼
     eskalerad                  eskalerad               eskalerad          kodar / eskalerad
     granskas ──granskare_ja──▶ publiceras ──publicerad──▶ forhandsvisning
-                                   │ publicering_fel
+                                   │ publicering_fel, merge_fel (konflikt med development)
                                    ▼
                                eskalerad
     forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
@@ -183,6 +183,8 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("granskas", "granskare_ja"): Overgang("publiceras"),
         ("publiceras", "publicerad"): Overgang("forhandsvisning"),
         ("publiceras", "publicering_fel"): Overgang("eskalerad", eskalera="publiceringen_foll"),
+        # Grenen utgår från main; en konflikt med development är en människas (uppgift 1.4).
+        ("publiceras", "merge_fel"): Overgang("eskalerad", eskalera="mergen_foll"),
         ("forhandsvisning", "forhandsvisning_klar"): Overgang("merge"),
         ("forhandsvisning", "forhandsvisning_fel"): Overgang("eskalerad", eskalera="forhandsvisningen_foll"),
         ("merge", "merge_fel"): Overgang("eskalerad", eskalera="mergen_foll"),

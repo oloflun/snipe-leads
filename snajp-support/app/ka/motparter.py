@@ -88,6 +88,9 @@ class Andring:
     kontroller: Literal["vantar", "grona", "roda"]
     oppen: bool = True
     ihopslagen: bool = False
+    #: GitHub har räknat ut att ändringsbegäran inte går att slå ihop med development
+    #: (`mergeable` falskt). Okänt (null, inte uträknat ännu) räknas inte som en konflikt.
+    konflikt: bool = False
     #: Vyerna som filerna i ändringen rör (fast tabell från komponent till vy).
     vyer: tuple[str, ...] = field(default=())
 
@@ -400,7 +403,8 @@ class GitHubHttp:
         filer = [f["filename"] for f in (await self._anrop(
             "GET", f"/repos/{self.repo}/pulls/{int(nummer)}/files", params={"per_page": 100})).json()]
         return Andring(version=version, kontroller=kontroller, oppen=pr.get("state") == "open",
-                       ihopslagen=bool(pr.get("merged")), vyer=vyer_for_filer(filer))
+                       ihopslagen=bool(pr.get("merged")), konflikt=pr.get("mergeable") is False,
+                       vyer=vyer_for_filer(filer))
 
     async def diff(self, nummer: int) -> str:
         return (await self._anrop("GET", f"/repos/{self.repo}/pulls/{int(nummer)}",

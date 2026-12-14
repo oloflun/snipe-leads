@@ -343,7 +343,8 @@ class Dirigent:
                 or grind.get("andring_sha256") != v.get("andring_sha256"):
             godkand, skal = False, (*skal, "ny_version")
         # Granskaren ska ha sett ändringen: bilder som täcker varje vy som grinden räknade ur filen.
-        if godkand and (not g.bilder or not set(grind.get("vyer") or ()) <= set(g.vyer)):
+        # Vyn "okand" (en fil utanför tabellen) kan ingen granskning täcka.
+        if godkand and (not g.bilder or not set(grind.get("vyer") or ()) <= set(g.vyer) - {"okand"}):
             godkand, skal = False, (*skal, "bilder_saknas")
         if godkand:
             nytt = await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)})
@@ -408,9 +409,14 @@ class Dirigent:
             await self._publicera(arende, v, varven)
             return
         andring = await self.m.github.andring(int(nummer))
+        falt = {"andringsbegaran": int(nummer), "version": andring.version, "gren": gren}
+        if andring.konflikt and andring.oppen:
+            # Grenen utgår från main. En konflikt med development är en människas, och CI körs
+            # aldrig på den, så den prövas före kontrollerna (planen 2026-12-13, uppgift 1.4).
+            await self.overga(arende, v, "merge_fel", falt=falt)
+            return
         if andring.kontroller == "vantar" and andring.oppen:
             return
-        falt = {"andringsbegaran": int(nummer), "version": andring.version, "gren": gren}
         if andring.kontroller == "roda" or not andring.oppen:
             # Huvudrepots CI prövar ändringen ihop med development: en röd kontroll är en människas.
             await self.overga(arende, v, "publicering_fel", falt=falt)

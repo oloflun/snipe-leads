@@ -29,6 +29,7 @@ def varv(lage: str, **kw):
         ("granskas", "granskare_ja", "publiceras", None),
         ("publiceras", "publicerad", "forhandsvisning", None),
         ("publiceras", "publicering_fel", "eskalerad", "publiceringen_foll"),
+        ("publiceras", "merge_fel", "eskalerad", "mergen_foll"),
         ("forhandsvisning", "forhandsvisning_klar", "merge", None),
         ("forhandsvisning", "forhandsvisning_fel", "eskalerad", "forhandsvisningen_foll"),
         ("merge", "ihopslagen", "hos_kunden", None),
