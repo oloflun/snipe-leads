@@ -6456,6 +6456,64 @@ class MemoryStorage:
                 return self._granskarbiljett_ut(copy.deepcopy(rad)) if self._granskarbiljett_galler(rad, nu) else None
         return None
 
+    # -- Granskarens rapporter och bilder (migration 214) -------------------------
+
+    def _granskningar(self) -> list[dict[str, Any]]:
+        return self.__dict__.setdefault("granskningar_lager", [])
+
+    @staticmethod
+    def _granskning_ut(rad: dict[str, Any]) -> dict[str, Any]:
+        """Raden utan bilderna, med `har_bilder` som i Postgres."""
+        ut = {k: copy.deepcopy(v) for k, v in rad.items() if k not in ("bild_bred", "bild_telefon")}
+        ut["har_bilder"] = bool(rad["bild_bred"] or rad["bild_telefon"])
+        return ut
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+    ) -> dict[str, Any]:
+        from .base import kontrollera_granskning
+
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport)
+        if str(arende_id) not in self._plattformsarenden():
+            raise ValueError("Ärendet finns inte.")
+        rad = {
+            "id": str(uuid.uuid4()), "arende_id": str(arende_id), "varv": varv, "utfall": utfall, "skal": skal,
+            "rapport": copy.deepcopy(rapport), "modell": modell, "bild_bred": bild_bred,
+            "bild_telefon": bild_telefon, "bilder_gallras_at": bilder_gallras_at.isoformat(),
+            "bilder_gallrade_at": None, "created_at": _now(),
+        }
+        self._granskningar().append(rad)
+        return self._granskning_ut(rad)
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        # Nyaste först: listan växer i skrivordning, så den vänds.
+        return [self._granskning_ut(r) for r in reversed(self._granskningar()) if r["arende_id"] == str(arende_id)]
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        rad = next((r for r in self._granskningar() if r["id"] == str(granskning_id)), None)
+        return None if rad is None else {"bred": rad["bild_bred"], "telefon": rad["bild_telefon"]}
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        gallrade = 0
+        for rad in self._granskningar():
+            if rad["bilder_gallrade_at"] is None and datetime.fromisoformat(rad["bilder_gallras_at"]) <= nu:
+                if rad["bild_bred"] or rad["bild_telefon"]:
+                    gallrade += 1
+                rad["bild_bred"] = rad["bild_telefon"] = None
+                rad["bilder_gallrade_at"] = nu.isoformat()
+        kvar = sum(1 for r in self._granskningar() if r["bild_bred"] or r["bild_telefon"])
+        return {"gallrade": gallrade, "kvar": kvar}
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

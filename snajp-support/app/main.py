@@ -470,6 +470,13 @@ async def lifespan(app: FastAPI):
 
     ka_task = starta_ka_dirigent(app.state, settings)
 
+    # Gallringen av granskarens bilder (uppgift 2.3, migration 214). Går så länge
+    # GRANSKARE_PA är på eller bilder finns kvar, och slutar annars efter första varvet.
+    # Se app/jobs/granskare_gallring.py.
+    from .jobs.granskare_gallring import run_bildgallring
+
+    bildgallring_task = asyncio.create_task(run_bildgallring(app.state))
+
     # Vertex-tokenen hämtas och hålls färsk utanför händelseloopen (H7): utan
     # det blockerade det första kundanropet efter varje deploy, och sedan ett
     # i timmen, hela api:t medan tokenen förnyades. Se agent/llm.py.
@@ -487,7 +494,7 @@ async def lifespan(app: FastAPI):
     uppgifter = [
         t
         for t in (poller_task, send_scheduler_task, stadare_task, trial_task, kontomejl_task, gallring_task, vertex_task,
-                  webhook_task, stadjobb_task, ka_task, *chat_worker_tasks, *leads_worker_tasks)
+                  webhook_task, stadjobb_task, ka_task, bildgallring_task, *chat_worker_tasks, *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:

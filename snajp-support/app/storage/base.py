@@ -3456,6 +3456,43 @@ class Storage(Protocol):
         Raden utan summorna, eller None."""
         ...
 
+    # -- Granskarens rapporter och bilder (migration 214, uppgift 2.3, app/granskare/rapport.py) ---
+    #
+    # Samma radskydd som varven: oskopat, bara backendens roll. Bilderna lämnar aldrig
+    # lagret med raden: en rad bär `har_bilder`, och bilderna hämtas för sig.
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+    ) -> dict[str, Any]:
+        """En ny granskning av ärendet. Svarar med raden utan bilderna. ValueError när
+        ärendet saknas eller fälten bryter mot migrationens villkor (`kontrollera_granskning`)."""
+        ...
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        """Ärendets granskningar, nyaste först, utan bilderna."""
+        ...
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        """Granskningens bilder, `{"bred": ..., "telefon": ...}` (None för en gallrad eller
+        saknad bild), eller None när granskningen saknas."""
+        ...
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        """Tar bort bilderna på varje granskning vars `bilder_gallras_at` passerat och
+        stämplar `bilder_gallrade_at`. Rapporten står kvar. Svarar med hur många som
+        gallrades och hur många granskningar som fortfarande bär bilder."""
+        ...
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,
@@ -3779,6 +3816,24 @@ def kontrollera_ka_installningar(falt: dict[str, Any]) -> None:
         raise ValueError(f"Okänd spärr: {falt['sparr']!r}")
     if "pausad" in falt and not isinstance(falt["pausad"], bool):
         raise ValueError("pausad ska vara sant eller falskt.")
+
+
+#: Granskningens utfall (migration 214, app/granskare/rapport.py).
+GRANSKNING_UTFALL: tuple[str, ...] = ("rapport", "overlamning")
+
+
+def kontrollera_granskning(*, utfall: str, skal: str | None, varv: int | None, rapport: Any) -> None:
+    """Samma villkor som migration 214, så att minnet och Postgres säger nej till samma rad."""
+    if utfall not in GRANSKNING_UTFALL:
+        raise ValueError(f"Okänt utfall för en granskning: {utfall!r}")
+    if (utfall == "overlamning") != bool(skal):
+        raise ValueError("En överlämning bär ett skäl, och bara en överlämning gör det.")
+    if skal is not None and len(skal) > 64:
+        raise ValueError("Skälet är för långt.")
+    if varv is not None and int(varv) < 1:
+        raise ValueError("Varvet räknas från 1.")
+    if not isinstance(rapport, dict):
+        raise ValueError("Rapporten ska vara ett objekt.")
 
 #: Ärendenumrets tecken: inga som förväxlas när de läses upp eller skrivs av
 #: (0/O, 1/I/L, 2/Z, 5/S, 8/B, G/6). 22^4 ≈ 234 000 nummer.

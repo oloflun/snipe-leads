@@ -8988,6 +8988,118 @@ class PostgresStorage:
             )
         return _row(rad)
 
+    # -- Granskarens rapporter och bilder (migration 214) -------------------------
+    #
+    # Samma radskydd som varven. Bilderna står inte bland kolumnerna som returneras med
+    # raden: de hämtas för sig (`hamta_granskningsbilder`).
+
+    _GRANSKNING_KOLUMNER = (
+        "id, arende_id, varv, utfall, skal, rapport, modell, bilder_gallras_at, bilder_gallrade_at, created_at, "
+        "(bild_bred is not null or bild_telefon is not null) as har_bilder"
+    )
+
+    def _granskning_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
+        return _avkoda_jsonb(_row(rad), "rapport") if rad is not None else None
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+    ) -> dict[str, Any]:
+        from .base import kontrollera_granskning
+
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport)
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            raise ValueError("Ärendet finns inte.") from None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into plattformsarende_granskningar
+                  (arende_id, varv, utfall, skal, rapport, modell, bild_bred, bild_telefon, bilder_gallras_at)
+                select a.id, $2::int, $3, $4, $5::jsonb, $6, $7, $8, $9 from plattformsarenden a where a.id = $1::uuid
+                returning {self._GRANSKNING_KOLUMNER}
+                """,
+                str(arende_id),
+                varv,
+                utfall,
+                skal,
+                json.dumps(rapport),
+                modell,
+                bild_bred,
+                bild_telefon,
+                bilder_gallras_at,
+            )
+        if rad is None:
+            raise ValueError("Ärendet finns inte.")
+        return self._granskning_ut(rad)  # type: ignore[return-value]
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return []
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"""
+                select {self._GRANSKNING_KOLUMNER} from plattformsarende_granskningar
+                 where arende_id = $1::uuid
+                 order by created_at desc, id
+                """,
+                str(arende_id),
+            )
+        return [self._granskning_ut(r) for r in rader]  # type: ignore[misc]
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(granskning_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select bild_bred, bild_telefon from plattformsarende_granskningar where id = $1::uuid",
+                str(granskning_id),
+            )
+        return None if rad is None else {"bred": rad["bild_bred"], "telefon": rad["bild_telefon"]}
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        # En uppdatering, inte en radering: rapporten står kvar och backendens roll har
+        # ingen rätt att radera (migration 214).
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                hade = await conn.fetch(
+                    """
+                    with mal as (
+                      select id, (bild_bred is not null or bild_telefon is not null) as hade
+                        from plattformsarende_granskningar
+                       where bilder_gallrade_at is null and bilder_gallras_at <= $1
+                       for update
+                    )
+                    update plattformsarende_granskningar g
+                       set bild_bred = null, bild_telefon = null, bilder_gallrade_at = $1
+                      from mal
+                     where g.id = mal.id
+                    returning mal.hade
+                    """,
+                    nu,
+                )
+                kvar = await conn.fetchval(
+                    """
+                    select count(*) from plattformsarende_granskningar
+                     where bild_bred is not null or bild_telefon is not null
+                    """
+                )
+        return {"gallrade": sum(1 for r in hade if r["hade"]), "kvar": int(kvar or 0)}
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,
