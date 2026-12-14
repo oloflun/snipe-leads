@@ -223,6 +223,30 @@ async def test_kundmejl_svar_i_samma_trad_blir_handelse_pa_det_oppna_arendet(hja
 
 
 @pytest.mark.anyio
+async def test_kundmejl_svar_nar_snajp_behover_mer_flyttar_arendet_till_undersoks(hjalpen):
+    """Som svara_pa_arende: ett svar på ett ärende i behover_mer tar det tillbaka till undersoks."""
+    _, svar = hjalpen
+    svar["eskalerad"] = True
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    arende = (await storage.list_plattformsarenden())[0]
+    assert await storage.andra_plattformsarende(
+        arende["id"], status="behover_mer",
+        handelse={"typ": "status", "meddelande": "Vilken kampanj?", "synlig_for_kund": True,
+                  "aktor": "plattformsadmin"},
+    ) is not None
+
+    await process_email(storage, id_["snajp"], await _mejl(
+        storage, id_["snajp"], amne="Re: Kampanjen skickas inte", text="Den som heter Vår."))
+
+    arenden = await storage.list_plattformsarenden()
+    assert len(arenden) == 1
+    assert arenden[0]["status"] == "undersoks"
+    assert arenden[0]["handelser"][-1]["typ"] == "kundsvar"
+
+
+@pytest.mark.anyio
 async def test_kundmejl_pahopp_ger_inget_arende(hjalpen):
     _, svar = hjalpen
     svar["eskalerad"], svar["kod"] = True, "pahopp"
