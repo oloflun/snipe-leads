@@ -25,6 +25,7 @@ from .deps import kraev_uuid, require_master_key
 from .plattformsarenden import adminvy, varv_per_arende
 from .schemas import KaPausRequest, PlattformsarendeStatus, PlattformsarendeStatusRequest
 from ..demoforfragan import ar_demoforfragan
+from ..ka.overlamning import kort_for
 from ..leads.stoppat_utskick import ar_stoppat_utskick
 
 #: Händelsen när en demoförfrågan byter läge utan eget meddelande.
@@ -63,7 +64,8 @@ async def lista_plattformsarenden(
     system = await storage.list_plattformsarenden(status=status, kalla="system")
     arenden = sorted([*kund, *system], key=lambda a: (str(a.get("created_at")), str(a["id"])), reverse=True)
     varv = await varv_per_arende(storage, arenden)
-    return {"arenden": [adminvy(a, varv.get(a["id"])) for a in arenden]}
+    return {"arenden": [adminvy(a, varv.get(a["id"]), await kort_for(storage, a, varv.get(a["id"])))
+                        for a in arenden]}
 
 
 @router.get("/plattformsarenden/{arende_id}/bild")
@@ -131,7 +133,8 @@ async def byt_status(request: Request, arende_id: str, payload: Plattformsarende
 
 async def _med_varv(request: Request, arende: dict) -> dict:
     storage = request.app.state.storage
-    return adminvy(arende, (await varv_per_arende(storage, [arende])).get(arende["id"]))
+    varv = (await varv_per_arende(storage, [arende])).get(arende["id"])
+    return adminvy(arende, varv, await kort_for(storage, arende, varv))
 
 
 @router.post("/plattformsarenden/{arende_id}/ka/stoppa")
@@ -147,7 +150,7 @@ async def stoppa_kodande_agenten(request: Request, arende_id: str) -> dict:
     if utfall is None:
         raise HTTPException(status_code=404, detail="Ärendet finns inte.")
     arende = await request.app.state.storage.hamta_plattformsarende(arende_id)
-    return adminvy(arende, utfall["varv"])
+    return adminvy(arende, utfall["varv"], await kort_for(request.app.state.storage, arende, utfall["varv"]))
 
 
 async def _ka_lage(request: Request) -> dict:

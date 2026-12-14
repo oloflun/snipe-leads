@@ -16,12 +16,19 @@
  * över alla kunder, bara antalet per kund (`GET /api/admin/tenants`, `escalated`).
  */
 import { passarFilter, sorteraArenden, type Arendestatus, type Filter, type Stoppvy } from "../admin/plattformsarenden.ts";
+import type { Localized } from "../i18n.tsx";
 
 /** Parametern i mejlet om en ny felrapport eller demoförfrågan: `/admin?felrapport=<id>`. */
 export const FELRAPPORT_PARAM = "felrapport";
 
 /** Parametern i mejlet om ett eskalerat ärende: `/admin/kunder?arende=<id>`. */
 export const ARENDE_PARAM = "arende";
+
+/**
+ * Kortets rubrik på Admin-översikten, där felrapporterna står. Här och inte i komponenten,
+ * så att överlämningskortets klickväg (lib/crm/overlamning.ts) läser samma ord som skärmen.
+ */
+export const KORTET_FEL: Localized = { sv: "Fel och eskaleringar", en: "Errors and escalations" };
 
 /** Ankarna på översikten som talen leder till. */
 export const ANKARE = { felrapporter: "felrapporter", stoppade: "stoppade-utskick", demo: "demoforfragningar", eskalerade: "eskalerade" } as const;

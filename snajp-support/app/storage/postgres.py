@@ -8826,7 +8826,7 @@ class PostgresStorage:
     _KA_VARV_KOLUMNER = """
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
-        bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran,
+        bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
         created_at, updated_at
     """
 

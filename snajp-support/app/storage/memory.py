@@ -6389,7 +6389,8 @@ class MemoryStorage:
             "granskarvarv": 0, "gren": None, "andringsbegaran": None, "version": None, "underlag": None,
             "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
             "kostnad_ore": 0, "eskalering": None, "bas": None, "kodkorning": None, "granskorning": None,
-            "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None, "created_at": nu, "updated_at": nu,
+            "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None, "bedomning": None,
+            "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
         return copy.deepcopy(rad)

@@ -3786,14 +3786,15 @@ PLATTFORMSARENDE_STATUSAR = (
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
 
 #: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183, körningarnas fält
-#: från migration 211).
+#: från migration 211, sorteringens bedömning från migration 215).
 KA_VARV_FALT: tuple[str, ...] = (
     "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
     "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
     "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
+    "bedomning",
 )
 #: jsonb-kolumnerna bland dem.
-KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder")
+KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning")
 
 
 def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:

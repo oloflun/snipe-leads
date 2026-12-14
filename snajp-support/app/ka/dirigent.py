@@ -81,7 +81,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import klass, miljolage, spar
-from . import tillstand, underlag
+from . import overlamning, tillstand, underlag
 from .motparter import (
     Andringspaket,
     ArtefaktenHarLoptUt,
@@ -439,7 +439,11 @@ class Dirigent:
                 self.logg.append(f"{arende['nummer']}: samma läge som systemärende {system.get('nummer')}")
             v = await self.s.skapa_ka_varv(arende["id"], varv=1)
             if v:
-                await self.overga(arende, v, "underlag_traff", eskalering=s.skal or "samma_lage")
+                # Bedömningen sparas på varvet (uppgift 2.9): överlämningskortet visar vad
+                # sorteringen såg, också när läget ändrats sedan.
+                bed = overlamning.bedomning(s, lage, systemarende=(system or {}).get("nummer"))
+                await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
+                                  eskalering=s.skal or "samma_lage")
             return False
         if s.kodande_agent and not s.kontrollfraga:
             return True
@@ -455,7 +459,8 @@ class Dirigent:
             return True
         v = await self.s.skapa_ka_varv(arende["id"], varv=1)
         if v:
-            await self.overga(arende, v, "underlag_traff", eskalering=s.skal or spar.SPAR_SVAR)
+            await self.overga(arende, v, "underlag_traff", falt={"bedomning": overlamning.bedomning(s, lage)},
+                              eskalering=s.skal or spar.SPAR_SVAR)
         return False
 
     async def _lage(self, arende: dict[str, Any]) -> dict[str, Any]:

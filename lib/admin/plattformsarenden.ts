@@ -13,6 +13,8 @@
  * Kör: node --test "lib/**\/*.test.ts"
  */
 
+import type { Overlamning } from "../crm/overlamning.ts";
+
 export const STATUSAR = [
   "mottagen",
   "undersoks",
@@ -66,6 +68,11 @@ export type AdminArende = {
   kalla?: "kund" | "system";
   /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
   ka_varv?: KaVarv[];
+  /**
+   * Överlämningskortet (planen 2026-12-13, uppgift 2.9): bara när ärendet lämnats till en
+   * människa och GRANSKARE_PA är på. Saknas i äldre svar.
+   */
+  overlamning?: Overlamning | null;
   handelser: AdminHandelse[];
 };
 
