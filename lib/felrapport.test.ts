@@ -39,7 +39,7 @@ test("spåret bär filnamn, funktionsnamn och rader, aldrig värden eller meddel
 test("ett felmeddelande med en mejladress i når aldrig rapporten", () => {
   // Meddelandet kan försöka se ut som spårrader: det tas bort innan raderna läses.
   const fel = chromiumfel("Kontakten anna@example.com saknas\n    at anna@example.com (lista.js:1:1)\nanna.svensson@kund.js:4:2");
-  const kropp = rapportkropp({ kod: null, vag: "/crm/leads", feltyp: "felgrans", felnamn: fel.name, spar: sparUrFel(fel) });
+  const kropp = rapportkropp({ kod: null, vag: "/dashboard/leads", feltyp: "felgrans", felnamn: fel.name, spar: sparUrFel(fel) });
   assert.ok(kropp?.spar);
   assert.doesNotMatch(JSON.stringify(kropp), /anna|example|@/);
   // Också när meddelandet inte går att skilja ut faller raden som inte är ett funktionsnamn.
@@ -64,7 +64,7 @@ test("rapporten släpper bara igenom spårrader i fast form", () => {
     assert.equal(renSpar(rad), null, rad);
   assert.equal(renSpar(Array.from({ length: 20 }, (_, i) => `a.js:${i + 1} f`).join("\n"))?.split("\n").length, SPARRADER);
   assert.equal(renSpar(null), null);
-  assert.equal(rapportkropp({ kod: null, vag: "/crm", feltyp: "felgrans", spar: "anna@example.com:1 x" })?.spar, undefined);
+  assert.equal(rapportkropp({ kod: null, vag: "/dashboard", feltyp: "felgrans", spar: "anna@example.com:1 x" })?.spar, undefined);
 });
 
 test("spåret går vidare till backenden bara när GRANSKARE_PA är på", () => {
