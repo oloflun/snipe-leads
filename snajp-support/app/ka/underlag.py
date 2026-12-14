@@ -491,19 +491,24 @@ def _okanda_ord(text: str) -> list[str]:
     som ser ut som ett namn, `okant_ord` för övriga. Tom lista = varje ord är känt.
 
     Tre enstaka bokstäver i följd ("S.v.e.n" eller "S v e n") är ett ord skrivet bokstav för
-    bokstav och räknas som ett okänt namn. Förkortningar med punkt ("o.s.v.") stryks först."""
+    bokstav och räknas som ett okänt namn, liksom tre korta bitar i följd där minst två är
+    enstaka bokstäver ("S.v.en"). Förkortningar med punkt ("o.s.v.") stryks först."""
     koder: list[str] = []
-    i_foljd, slut = 0, -1
+    bitar, enstaka, slut = 0, 0, -1
     for m in _BOKSTAVER.finditer(_PUNKTFORKORTNING.sub(" ", text)):
         ord_ = m.group()
         lag = ord_.lower()
-        if len(ord_) == 1:
-            i_foljd = i_foljd + 1 if 0 <= m.start() - slut <= 2 else 1
-            slut = m.end()
-            if i_foljd >= 3 and "okant_namn" not in koder:
+        if len(ord_) <= 2:
+            # En följd av korta bitar med högst två tecken emellan.
+            if not 0 <= m.start() - slut <= 2:
+                bitar, enstaka = 0, 0
+            bitar, enstaka, slut = bitar + 1, enstaka + (len(ord_) == 1), m.end()
+            if (enstaka >= 3 or (bitar >= 3 and enstaka >= 2)) and "okant_namn" not in koder:
                 koder.append("okant_namn")
-            continue
-        i_foljd = 0
+            if len(ord_) == 1:
+                continue
+        else:
+            bitar, enstaka = 0, 0
         if _kant(lag):
             continue
         kod = "okant_namn" if ord_ != lag or _namnlikt(lag) else "okant_ord"

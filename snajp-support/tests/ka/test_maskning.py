@@ -192,6 +192,10 @@ def test_granssnittets_tal_och_platshallare_slapps(steg):
         # Ett namn bokstav för bokstav, och ett namn med ett kombinerande tecken inuti.
         "Kontakten S.v.e.n.s.s.o.n syns inte.",
         "Kontakten S v e n s s o n syns inte.",
+        # Ett namn i bitar om en och två bokstäver.
+        "Kontakten S.v.en.s.s.on syns inte.",
+        "Kontakten S v en syns inte.",
+        "Kontakten s-v-en syns inte.",
         "Kontakten Hol̈m syns inte.",
         # En gata i gemener, och en känd del i en okänd sammansättning.
         "Vi bytte adress till tornbladsgatan.",
