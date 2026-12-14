@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { glid, hjulsteg } from "@/lib/hjulscroll";
 
 const KANTZON = 64;
 const MAXFART = 18;
@@ -73,7 +74,8 @@ export function useTavlarullning() {
         }
       }
       e.preventDefault();
-      el.scrollLeft += e.deltaY;
+      // Samma mjuka glidning som resten av appen (lib/hjulscroll.ts).
+      glid(el, "x", hjulsteg(e.deltaY, e.deltaMode, el.clientWidth));
     };
     el.addEventListener("wheel", hjul, { passive: false });
 

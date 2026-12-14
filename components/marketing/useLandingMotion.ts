@@ -133,20 +133,16 @@ export function useLandingMotion({ root, lenis: lenisRef }: DomRefs, product: st
     let teardown: (() => void) | undefined;
 
     (async () => {
-      const [{ gsap, ScrollTrigger, SplitText, spring }, { default: lenis, arMjuk, vidNativ }] = await Promise.all([
+      const [{ gsap, ScrollTrigger, SplitText, spring }, { default: lenis }] = await Promise.all([
         import("@/gsap.js"),
         import("@/smooth-scroll.js")
       ]);
       const rootEl = root.current;
       if (cancelled || !rootEl) return;
-      // Mjukscrollen kan lämna över till webbläsarens egen scroll (smooth-scroll.js). Då ska
-      // ankarlänkarna i LandingPhoto inte längre gå via Lenis.
-      lenisRef.current = arMjuk() ? lenis : null;
-      const slutaLyssna = vidNativ(() => { lenisRef.current = null; });
+      lenisRef.current = lenis;
       const firstRun = first.current;
       first.current = false;
-      const riv = setup({ gsap, ScrollTrigger, SplitText, spring } as Gsap, rootEl, firstRun && !doorPlayed, () => (arMjuk() && lenis ? lenis.velocity : 0));
-      teardown = () => { slutaLyssna(); riv(); };
+      teardown = setup({ gsap, ScrollTrigger, SplitText, spring } as Gsap, rootEl, firstRun && !doorPlayed, () => lenis.velocity);
       if (firstRun) doorPlayed = true;
     })().catch((e: unknown) => {
       // Importen föll (nätet, en gammal webbläsare): sidan står synlig utan
@@ -203,7 +199,6 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
 
   const ctx = gsap.context(() => {
     // ---------------------------------------------------------------- dörren
-    const hero = $("[data-mo=\"hero\"]");
     const heroImg = $("[data-mo=\"hero-img\"]");
     const heroScrim = $("[data-mo=\"hero-scrim\"]");
     const h1 = $("[data-mo=\"hero-h1\"]");
@@ -263,11 +258,8 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
         tl.call(() => visaIngress(), [], 0.45)
           .to(door, { on: 1, duration: 1.6, ease: "power2.inOut" }, 1.0);
       }));
-      // hjältens foto glider långsammare än sidan när man lämnar den
-      if (hero && heroImg) {
-        gsap.fromTo(heroImg, { yPercent: 0 }, { yPercent: 12, ease: "none",
-          scrollTrigger: { trigger: hero, start: "top top", end: "bottom top", scrub: true } });
-      }
+      // Hjältens foto står still i sin sektion när man skrollar (Sebbe 2026-12-14). Det gled
+      // förut långsammare än sidan, flyttat av huvudtråden, och ryckte så fort den blev sen.
     }
 
     // ------------------------------------------------------------ ljusmotorn
@@ -616,23 +608,32 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
         cleanups.push(() => { yta.removeEventListener("pointerenter", in_); yta.removeEventListener("pointerleave", ut); });
       }
     }
+    // Fotonas glidning ägs av webbläsarens scrolltidslinje, inte av en scrub (2026-12-14):
+    // den räknas av kompositorn i samma bildruta som scrollen, så fotot kan inte släpa efter
+    // och rycka, inte heller på en telefon där webbläsaren skrollar själv. Sträckan är
+    // densamma som ScrollTriggers "top bottom" till "bottom top" (tidslinjens `cover`).
+    const Tidslinje = (window as unknown as { ViewTimeline?: new (o: { subject: Element }) => AnimationTimeline }).ViewTimeline;
+    function glid(el: HTMLElement, img: HTMLElement, procent: number, skala = 1) {
+      if (!Tidslinje) {
+        // Firefox: samma glidning skriven av GSAP.
+        gsap.fromTo(img, { yPercent: -procent, scale: skala }, { yPercent: procent, scale: skala, ease: "none",
+          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
+        return;
+      }
+      const lage = (p: number) => `translate3d(0, ${p}%, 0) scale(${skala})`;
+      const rorelse = img.animate({ transform: [lage(-procent), lage(procent)] }, { timeline: new Tidslinje({ subject: el }), fill: "both" });
+      cleanups.push(() => rorelse.cancel());
+    }
     function plate(el: HTMLElement) {
       // Fotot står helt från början, ingen avtäckning: en klippning som drogs
       // undan såg ut som en bild som laddade långsamt (Anton 2026-10-19).
       const img = el.querySelector<HTMLElement>("[data-parallax]");
-      if (img) {
-        gsap.set(img, { scale: 1.12 });
-        gsap.fromTo(img, { yPercent: -5 }, { yPercent: 5, ease: "none",
-          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
-      }
+      if (img) glid(el, img, 5, 1.12);
     }
     function band(el: HTMLElement) {
       // bandet står helt, bara fotot glider (klippningen togs bort 2026-10-19, se plate)
       const img = el.querySelector<HTMLElement>("[data-parallax]");
-      if (img) {
-        gsap.fromTo(img, { yPercent: -8 }, { yPercent: 8, ease: "none",
-          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
-      }
+      if (img) glid(el, img, 8);
     }
     function rule(el: HTMLElement) {
       gsap.fromTo(el, { scaleX: 0 }, { scaleX: 1, ease: "none",

@@ -41,7 +41,8 @@ const COPY = {
     sv: "AI-agenter för leads och kundtjänst, på *svenska*.",
     en: "AI agents for leads and customer service, in *Swedish*."
   },
-  lasMer: { sv: "Läs mer", en: "Read more" }
+  lasMer: { sv: "Läs mer", en: "Read more" },
+  omOss: { sv: "Om oss", en: "About us" }
 } satisfies Record<string, Localized>;
 
 const AGENTER: Record<
@@ -209,6 +210,16 @@ export function HemHjalte() {
           >
             {text(landningsPost("/ai-agenter").kort)}
           </p>
+          {/* Vägen till teamsidan (Sebbe 2026-12-14): bara text, ingen knappruta. Desktop: nere
+              till vänster i första skärmen (100svh, inte hjältens nederkant, som kan ligga
+              längre ned). Smalare skärmar: under ingressen, eftersom ytorna står längst ned där. */}
+          <Link
+            href="/vart-team"
+            className="focus-ring group mt-3 inline-flex min-h-11 items-center gap-2 rounded-input text-[0.9375rem] font-medium text-paper [text-shadow:0_1px_2px_oklch(var(--ink)/0.45)] transition-colors hover:text-paper/75 xl:absolute xl:left-10 xl:top-[calc(100svh-4.25rem)] xl:mt-0"
+          >
+            {text(COPY.omOss)}
+            <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
+          </Link>
         </div>
         <div className="col-span-12 grid gap-10 md:grid-cols-2 md:gap-6 xl:col-span-6">
           {ORDNING.map((agent, i) => (
