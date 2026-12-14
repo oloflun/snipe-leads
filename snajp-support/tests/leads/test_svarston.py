@@ -157,3 +157,11 @@ def test_prospektets_egen_tid_gar_fore_nasta_vecka():
     assert svarston.angav_egen_tid("Gärna, men tidigast i januari.")
     assert svarston.angav_egen_tid("Ja, på torsdag.") and svarston.angav_egen_tid("Om två veckor.")
     assert not svarston.angav_egen_tid("Kan vara intressant!")
+
+
+def test_visningen_ar_enkel_och_beromer_inte_det_egna_erbjudandet():
+    """Provet 2026-12-14: "Tack, det låter väl kul! Enklast är nog att jag visar live …"."""
+    klumpig = "Hej Danne,\n\nTack, det låter väl kul! Enklast är nog att jag visar live. Passar tisdag nästa vecka?"
+    assert "Det låter kul" in _fynd(klumpig, mote=True)
+    bra = "Hej Danne,\n\nVad kul! Jag visar gärna hur det fungerar på en kort visning. Passar tisdag nästa vecka?"
+    assert granska(bra, _krav(mote=True)) == []
