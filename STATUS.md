@@ -2,13 +2,13 @@
 
 ## 2026-12-14 — Claude — Iris svar och uppföljningar är provade med riktig text och rättade
 
-- **Ligger i `development` (`73e41f9b`) och i release-PR 147**, som väntar på Antons granskning och merge.
+- **Ligger i `development` (`a9a75aa8`) och i release-PR 147**, som väntar på Antons granskning och merge.
 - **Svaren** nämner mötet, veckan och kundens egen möteslängd. Invändningar sägs inte emot.
 - **Uppföljningarna** lovade i första provet saker ingen angett, till exempel att det tar en kvart att komma igång. Sådant stoppas nu före kön (`svarston.loften_utan_stod`, `namn_utan_stod`). Sista omgången: inget fel i tolv utkast.
 - **Provperioden är två månader också i databasen.** Migration 211 bytte talet i Snajps erbjudande och i 3 013 osända utkast i `development`. I `main` körs den när Anton mergar PR 147.
 - **De cirka 1 440 väntande uppföljningarna är inte omskrivna.** 24 är provade i `development`, men synken skriver över dem inom 48 timmar. Resten görs i `main` efter mergen. Skicka då `behall_autopilot: true` till `processa-om` (`adab46a9`), annars slutar autopiloten följa upp trådarna. Undantaget gäller när Anton godkänt PR 147.
 - **Kvar efter mergen:** Sebbe trycker "Skriv om" på det väntande svaret i skarp miljö. Väntande uppföljningar behåller den äldre texten tills de skrivs om.
-- **Inte gjort:** pris är inte provat, på Sebbes ord, och hela backendsviten är inte körd efter de sista rättningarna.
+- **Inte gjort:** pris är inte provat, på Sebbes ord. GitHubs Verify är grön på sista koden (9 069 backendtester).
 - Logg: `session-logs/2026-12-14-session-log-3.md`.
 
 ## 2026-12-14 — Claude — startsidans Iris-exempel visar vad kunden säljer, bolaget och mejlet
