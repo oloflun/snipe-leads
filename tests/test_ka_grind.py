@@ -1012,3 +1012,49 @@ def test_rodlag_kunskapsfilen_utanfor_sina_filer_eller_som_ny_fil_falls():
     assert "hela filen saknas" in regler(kg.prova_kunskap(ny_artikel(), KUNSKAPENS_ARENDE, bas_filer={}))
     dubbel = ny_artikel() + ny_artikel()
     assert "otillåten sökväg" in regler(kunskap(dubbel))
+
+
+def test_kunskapsfilen_har_git_diffs_egen_form():
+    """Grinden läser samma filer och rader som git apply: varje fil börjar med sitt filhuvud, och
+    varje stycke är så långt som dess huvud säger."""
+    assert kg._diffens_form(ny_artikel()) is None
+    bas = KUNSKAPENS_BAS[KUNSKAP_KLASSISK]
+    utan_huvud = kunskapsdiff(KUNSKAP_KLASSISK, bas.replace("from __future__ import annotations\n",
+                                                             "from __future__ import annotations\nimport os\n", 1))
+    utan_huvud = utan_huvud.split("\n", 1)[1]
+    andrad = bytt(KUNSKAP_CRM, '"Snajp support eller Snajps system."', '"Snajp support eller Snajps egna system."')
+    assert "trasig diff" in regler(kunskap(utan_huvud + andrad))
+    assert "trasig diff" in regler(kunskap(andrad + utan_huvud))
+    # Ett stycke med fler rader än huvudet säger, och ett med färre.
+    rader = KUNSKAPENS_BAS[KUNSKAP_CRM].split("\n")
+    sista = max(i for i, r in enumerate(rader) if r == '            "Snajp support eller Snajps system."')
+    huvud = f"diff --git a/{KUNSKAP_CRM} b/{KUNSKAP_CRM}\n--- a/{KUNSKAP_CRM}\n+++ b/{KUNSKAP_CRM}\n"
+    stycke = (f" {rader[sista - 1]}\n" + '+            """x\n'
+              + f" {rader[sista]}\n {rader[sista + 1]}\n {rader[sista + 2]}\n")
+    langre = huvud + f"@@ -{sista},4 +{sista},5 @@\n" + stycke + '+"""\n+        ),\n+    },\n'
+    assert "trasig diff" in regler(kunskap(langre))
+    assert "trasig diff" in regler(kunskap(huvud + f"@@ -{sista},4 +{sista},7 @@\n" + stycke))
+
+
+def test_rodlag_ord_ur_underlaget_provas_i_textens_varde():
+    """Fyra ord i följd ur underlaget fäller artikeln också när texten skrivs med escapesekvenser
+    eller i flera delar, och en text som redan stod på bas fäller inte."""
+    for text in ('"Tryck Sp\\x61ra i kampanjen."', '"Tryck Sp" "ara i kampanjen."',
+                 '"Tryck Sp\\N{LATIN SMALL LETTER A}ra i kampanjen."'):
+        artikel = NY_ARTIKEL.replace('"Tryck Exempel för att öppna den."', text)
+        assert "kundens ord" in regler(kunskap(ny_artikel(artikel))), text
+    andrad = bytt(KUNSKAP_CRM, '"Snajp support eller Snajps system."', '"Snajp support eller Snajps egna system."')
+    assert kunskap(andrad) == []
+    # Kunden citerar artikelns egen text, som står kvar oförändrad i den ändrade texten.
+    citerad = f"{KUNSKAPENS_ARENDE}\nLoggen visar aldrig innehållet och aldrig vem hos Snajp"
+    assert "kundens ord" not in regler(kunskap(andrad, citerad))
+
+
+def test_rodlag_andringen_bar_ett_filhuvud_for_varje_fil():
+    """Varje fil i ändringen börjar med diff --git: ett filhuvud utan det, före den första filen
+    eller efter ett stycke, fäller ändringen."""
+    utan = ("--- a/lib/auth.ts\n+++ b/lib/auth.ts\n@@ -1,1 +1,2 @@\n const x = 1;\n"
+            "+export const y = 2;\n")
+    assert "trasig diff" not in regler(kg.prova(REN, ARENDE, beroenden=BEROENDEN))
+    assert "trasig diff" in regler(kg.prova(utan + REN, ARENDE, beroenden=BEROENDEN))
+    assert "trasig diff" in regler(kg.prova(REN + utan, ARENDE, beroenden=BEROENDEN))

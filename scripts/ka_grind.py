@@ -415,6 +415,25 @@ def tolka_diff(text: str) -> list[Fil]:
     return filer
 
 
+def _filhuvudets_brist(text: str) -> str | None:
+    """Varje fil i ändringen ska börja med `diff --git`, som `tolka_diff` läser filerna ur: ingen
+    text före första filhuvudet, och inget nytt filhuvud (`--- `, `+++ ` och ett styckes huvud)
+    efter ett stycke. None när formen håller, annars skälet."""
+    rader = text.split("\n")
+    sett = i_huvudet = False
+    for i, rad in enumerate(rader):
+        if rad.startswith("diff --git "):
+            sett = i_huvudet = True
+        elif rad.startswith("@@"):
+            i_huvudet = False
+        elif not sett and rad.strip():
+            return f"rad {i + 1} står före första filhuvudet"
+        elif (not i_huvudet and rad.startswith("--- ") and i + 2 < len(rader)
+              and rader[i + 1].startswith("+++ ") and rader[i + 2].startswith("@@ -")):
+            return f"rad {i + 1} är ett filhuvud utan diff --git"
+    return None
+
+
 def _sparr(sokvag: str, profil: str = "granssnitt") -> str | None:
     regler = SPARRADE if profil == "granssnitt" else _GEMENSAMMA_SPARRADE + BACKENDENS_SPARRADE
     for vad, monster in regler:
@@ -1156,6 +1175,9 @@ def prova(
     filer = tolka_diff(diff)
     if not filer:
         return [Brist("tom", "-", "ändringen innehåller inga filer")]
+    huvud = _filhuvudets_brist(diff)
+    if huvud is not None:
+        brister.append(Brist("trasig diff", "-", huvud))
     beroenden = _beroenden() if beroenden is None else beroenden
     if profil == "backend" and py_beroenden is None:
         py_beroenden = _py_beroenden()
@@ -1316,16 +1338,20 @@ class _Kunskapsjamforelse:
         self.namn = namn
         self.nycklar = nycklar
         self.fel: list[tuple[int, str]] = []
+        #: (texten på bas, texten efter) för varje ändrad eller ny text, som den läses när filen
+        #: körs: kundens ord prövas mot värdet, inte bara mot raderna.
+        self.texter: list[tuple[str, str]] = []
 
     def _fall(self, nod: ast.AST, vad: str) -> None:
         self.fel.append((getattr(nod, "lineno", 0), vad))
 
-    def _text(self, nod: ast.AST, nyckel: str | None) -> bool:
+    def _text(self, nod: ast.AST, nyckel: str | None, fore: str = "") -> bool:
         text = _textvarde(nod, self.namn)
         if text is None:
             return False
         if nyckel == _KALLANS_NYCKEL and not _kallan_haller(text):
             self._fall(nod, KALLA_UTANFOR)
+        self.texter.append((fore, text))
         return True
 
     def ny_post(self, nod: ast.AST, nyckel: str | None = None) -> None:
@@ -1359,7 +1385,8 @@ class _Kunskapsjamforelse:
     def jamfor(self, bas: ast.AST, ny: ast.AST, nyckel: str | None = None) -> None:
         if ast.dump(bas) == ast.dump(ny):
             return
-        if _textvarde(bas, self.namn) is not None and self._text(ny, nyckel):
+        fore = _textvarde(bas, self.namn)
+        if fore is not None and self._text(ny, nyckel, fore):
             return  # ändrad text
         if isinstance(bas, (ast.Tuple, ast.List)) and type(ny) is type(bas):
             if len(ny.elts) < len(bas.elts):  # type: ignore[attr-defined]
@@ -1405,9 +1432,10 @@ def _utan_varde(sats: ast.stmt) -> str:
     return ast.dump(kopia)
 
 
-def _prova_kunskapsfil(fil: Fil, bas_filer: Mapping[str, str] | None) -> list[Brist]:
+def _prova_kunskapsfil(fil: Fil, bas_filer: Mapping[str, str] | None,
+                       texter: list[tuple[str, str]] | None = None) -> list[Brist]:
     """En kunskapsfils syntaxträd före och efter: bara de namngivna listorna får skilja sig, och
-    där bara med ändrad text och nya poster."""
+    där bara med ändrad text och nya poster. `texter` får (bas, efter) för varje ändrad text."""
     if fil.ny or fil.borttagen or fil.gammal_sokvag or fil.lagen:
         return [Brist("ändrar kod", fil.sokvag, "kunskapsfilen får bara ändra en befintlig fil, inte skapa, "
                       "flytta eller ta bort den")]
@@ -1447,7 +1475,65 @@ def _prova_kunskapsfil(fil: Fil, bas_filer: Mapping[str, str] | None) -> list[Br
         jamforelse = _Kunskapsjamforelse(namn, nycklar)
         jamforelse.jamfor(b.value, n.value)  # type: ignore[attr-defined]
         brister += [Brist("ändrar kod", f"{fil.sokvag}:{rad}", vad) for rad, vad in jamforelse.fel]
+        if texter is not None:
+            texter.extend(jamforelse.texter)
     return brister
+
+
+#: Rader som får stå i ett filhuvud i git diffs egen form, före filens första stycke.
+_HUVUDETS_RADER: tuple[str, ...] = (
+    "index ", "--- ", "+++ ", "new file mode ", "deleted file mode ", "old mode ", "new mode ",
+    "similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to ",
+)
+_STYCKETS_HUVUD = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def _diffens_form(text: str) -> str | None:
+    """None när diffen har git diffs egen form: varje fil börjar med `diff --git`, filhuvudet bär
+    bara kända rader och varje stycke är exakt så långt som dess huvud säger. Då läser grinden
+    samma filer och rader som `git apply` lägger på. Annars skälet."""
+    rader = text.split("\n")
+    if rader and rader[-1] == "":
+        rader.pop()
+    i, n = 0, len(rader)
+    while i < n:
+        if not rader[i].startswith("diff --git "):
+            return f"rad {i + 1} står utanför filernas huvuden och stycken"
+        i += 1
+        binar = False
+        while i < n and not rader[i].startswith(("diff --git ", "@@")):
+            if rader[i].startswith(("GIT binary patch", "Binary files ")):
+                binar = True
+            elif not binar and not rader[i].startswith(_HUVUDETS_RADER):
+                return f"rad {i + 1} hör inte till ett filhuvud"
+            i += 1
+        while i < n and rader[i].startswith("@@"):
+            m = _STYCKETS_HUVUD.match(rader[i])
+            if m is None:
+                return f"rad {i + 1} är inte ett styckes huvud"
+            gamla = int(m.group(1)) if m.group(1) is not None else 1
+            nya = int(m.group(2)) if m.group(2) is not None else 1
+            i += 1
+            while gamla > 0 or nya > 0:
+                if i >= n:
+                    return "ett stycke är kortare än sitt huvud"
+                rad = rader[i].removesuffix("\r")
+                i += 1
+                if rad.startswith("\\"):
+                    continue
+                if rad == "" or rad.startswith(" "):
+                    gamla, nya = gamla - 1, nya - 1
+                elif rad.startswith("-"):
+                    gamla -= 1
+                elif rad.startswith("+"):
+                    nya -= 1
+                else:
+                    return f"rad {i} hör inte till något stycke"
+                if gamla < 0 or nya < 0:
+                    return "ett stycke är längre än sitt huvud"
+            while i < n and rader[i].startswith("\\"):
+                i += 1
+    return None
 
 
 def prova_kunskap(
@@ -1467,6 +1553,10 @@ def prova_kunskap(
     if not filer:
         return [Brist("tom", "-", "kunskapsfilen innehåller inga filer")]
     brister: list[Brist] = []
+    form = _diffens_form(diff)
+    if form is not None:
+        brister.append(Brist("trasig diff", "-", form))
+    texter: list[tuple[str, str]] = []
     rader = sum(len(f.tillagda) + f.borttagna for f in filer)
     if rader > MAX_RADER:
         brister.append(Brist("storlek", "-", f"{rader} ändrade rader, taket är {MAX_RADER}"))
@@ -1490,9 +1580,18 @@ def prova_kunskap(
         for radnr, rad in fil.tillagda:
             if "\r" in rad:
                 brister.append(Brist("förbjuden konstruktion", f"{fil.sokvag}:{radnr}", RADBRYTNING))
-        brister.extend(_prova_kunskapsfil(fil, bas_filer))
+        brister.extend(_prova_kunskapsfil(fil, bas_filer, texter))
 
     foljder, enskilda = _arendets_spar(arende)
+    # Texterna som de läses när filen körs, utom det som redan stod på bas: escapesekvenser och
+    # text i flera delar prövas då som den text de blir.
+    fore_alla = " ".join(f for f, _ in texter)
+    for fore, efter in [*texter, (fore_alla, " ".join(e for _, e in texter))]:
+        nya_foljder = _foljder(_normalisera(efter)) - _foljder(_normalisera(fore))
+        nya_enskilda = {e for e in enskilda if not _bar_arendet(fore, set(), {e})}
+        if _bar_arendet(efter, foljder & nya_foljder, nya_enskilda):
+            brister.append(Brist("kundens ord", "-", "en artikels text bär text ur ärendet"))
+            break
     for fil in filer:
         for radnr, rad in fil.tillagda:
             if _bar_arendet(rad, foljder, enskilda):
