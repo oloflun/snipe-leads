@@ -365,6 +365,11 @@ async def synka(storage: Any, tenant_id: str, *, tenant: dict | None = None) -> 
     verifierade domänen, de aktiva inkorgarna och Snajp-adressen. Rader vars
     domän eller inkorg försvunnit tas bort. Standarden följer mejlvalet när
     en rad av rätt slag finns. Returnerar raderna."""
+    from ..granskare.session import endast_lasning
+
+    if endast_lasning():
+        # Granskarens session (uppgift 2.1) läser raderna som de står och stämmer inte av.
+        return await storage.list_avsandare(tenant_id)
     tenant = tenant if tenant is not None else await _kund(storage, tenant_id)
     cfg = await _domancfg(storage, tenant_id)
     inkorgar = await aktiva_inkorgar(storage, tenant_id)

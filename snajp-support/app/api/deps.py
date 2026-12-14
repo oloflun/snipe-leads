@@ -52,6 +52,7 @@ async def require_api_key(
         raise HTTPException(status_code=401, detail="X-API-Key saknas.")
     if x_api_key.startswith(granskarsession.SESSION_PREFIX):
         return await _granskartenant(request, x_api_key)
+    granskarsession.satt_endast_lasning(False)
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
         return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False,
@@ -96,6 +97,8 @@ async def _granskartenant(request: Request, nyckel: str) -> dict:
     # Märket för läsningar som annars skriver: `ar_kundbesok` (och därmed
     # `neka_kundbesok`) och GET /api/leads/produkter, som då inte flyttar kundens lista.
     request.state.granskare = True
+    # Samma märke för koden som läser utan `request` (`granskarsession.endast_lasning`).
+    granskarsession.satt_endast_lasning(True)
     return {
         "tenant_id": rad["tenant_id"],
         "tenant_name": rad["kund_tenant_slug"],

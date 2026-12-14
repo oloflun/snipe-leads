@@ -32,9 +32,11 @@ sessionsnyckel godtas, också en som utfärdats medan brytaren var på.
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import re
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -103,6 +105,26 @@ def far_anvandas(metod: str) -> bool:
     return str(metod or "").upper() in LASMETODER
 
 
+#: Sant under en begäran med granskarens session. Några läsningar skriver när kunden själv
+#: läser (de städar, stämmer av eller sparar något framräknat), och koden de går genom har
+#: ingen `request`. Sätts av `deps._granskartenant` och nollas runt varje begäran
+#: (`omfang.OmfangsMiddleware`), som omfånget.
+_ENDAST_LASNING: contextvars.ContextVar[bool] = contextvars.ContextVar("granskare_endast_lasning", default=False)
+
+
+def satt_endast_lasning(varde: bool) -> contextvars.Token[bool]:
+    return _ENDAST_LASNING.set(bool(varde))
+
+
+def nolla_endast_lasning(token: contextvars.Token[bool]) -> None:
+    _ENDAST_LASNING.reset(token)
+
+
+def endast_lasning() -> bool:
+    """Går begäran med granskarens session? Då skriver ingen läsning i lagret."""
+    return _ENDAST_LASNING.get()
+
+
 def _nu(nu: datetime | None) -> datetime:
     return nu if nu is not None else datetime.now(timezone.utc)
 
@@ -117,6 +139,11 @@ async def utfarda_biljett(
     är stängt och ärendets kund finns och är aktiv. Annars `BiljettNekad`."""
     if not granskare_pa(settings):
         raise GranskareAv("GRANSKARE_PA är av.")
+    try:
+        # Arbetsytan är ett id, aldrig en tom sträng som råkar stämma med ett tomt fält.
+        uuid.UUID(str(arbetsyta or "").strip())
+    except ValueError:
+        raise BiljettNekad("annan_arbetsyta") from None
     arende = await storage.hamta_plattformsarende(str(arende_id))
     if not arende:
         raise BiljettNekad("arendet_saknas")

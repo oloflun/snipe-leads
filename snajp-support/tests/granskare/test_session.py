@@ -354,7 +354,9 @@ async def test_biljetten_star_aldrig_i_adressen_loggen_eller_felet(pa, caplog):
         assert ratt.headers.get("cache-control") == "no-store"
 
         # Felen säger inte vilket villkor som föll och upprepar aldrig det som skickades.
-        for svar in (await _losa_in(c, biljett), await c.get("/api/kb", headers={"X-API-Key": session[:-1] + "A"}),
+        # Ett annat sista tecken än nyckelns eget (var sextonde nyckel slutar på A).
+        fel_nyckel = session[:-1] + ("B" if session[-1] != "B" else "C")
+        for svar in (await _losa_in(c, biljett), await c.get("/api/kb", headers={"X-API-Key": fel_nyckel}),
                      await c.post("/api/kb", headers={"X-API-Key": session}, json={"articles": []})):
             assert svar.status_code in (401, 403)
             assert biljett not in svar.text and session not in svar.text

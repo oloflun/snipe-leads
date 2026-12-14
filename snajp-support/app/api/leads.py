@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 from .. import kunskapsluckor, omfang
 from ..config import CATEGORY_LABELS, DEFAULT_TENANT_ID, get_settings
+from ..granskare import session as granskarsession
 from ..jobs.stadare import (
     UPPGIVET_JOBB,
     UPPGIVET_LISTA,
@@ -256,6 +257,9 @@ async def _stada_lat(app_state, tenant_id: str) -> None:
     Högst en gång per minut och tenant: den letar jobb och listor som hängt i
     MINUTER, men kördes vid varje läsning — två skrivande transaktioner per
     hämtning, och listvyn pollar var femte sekund (2026-10-10)."""
+    if granskarsession.endast_lasning():
+        # Granskarens session (uppgift 2.1) städar inte: kundens nästa läsning gör det.
+        return
     # Tidpunkterna bor på app_state: de hör till appinstansen, inte modulen.
     senast = getattr(app_state, "senast_stadad_lat", None)
     if senast is None:
@@ -2193,6 +2197,13 @@ async def get_iris_profil(request: Request, tenant: dict = Depends(require_tenan
     Kompileras om när indata ändrats (hashen i app/leads/profil.py), så
     kunden ser alltid tolkningen av det som faktiskt gäller i nästa körning.
     Utan LLM-nyckel blir profilen regelbaserad och säger det själv."""
+    if granskarsession.endast_lasning():
+        # Granskarens session (uppgift 2.1) läser den sparade profilen: en ny tolkning är ett
+        # modellanrop och en skrivning, och görs först när kunden själv läser.
+        sparad = (await request.app.state.storage.get_agent_settings(tenant["tenant_id"], agent_type="leads")).get(
+            "profil"
+        )
+        return {"profil": sparad if isinstance(sparad, dict) else None}
     return {"profil": await sakerstall_profil(request.app.state.storage, tenant["tenant_id"])}
 
 
@@ -5781,7 +5792,8 @@ async def _uppdatera_utkastforlopp(storage, tenant_id: str, lista: dict) -> dict
     if k.get("klar") or (rad or {}).get("status") in ("completed", "failed"):
         ny.update(status="klar" if (rad or {}).get("status") != "failed" else "fallen",
                   klar_at=datetime.now(timezone.utc).isoformat(), sammanfattning=k.get("sammanfattning"))
-    if ny != p:
+    if ny != p and not granskarsession.endast_lasning():
+        # Granskarens session (uppgift 2.1) ser förloppet men skriver inte tillbaka det.
         await storage.satt_listprocessering(tenant_id, lista["id"], ny)
     return {**lista, "processering": ny}
 

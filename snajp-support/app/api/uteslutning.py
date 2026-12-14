@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ..config import DEFAULT_TENANT_ID
+from ..granskare import session as granskarsession
 from ..leads import upptagna
 from .deps import kraev_uuid, neka_kundbesok, require_tenant
 
@@ -108,7 +109,11 @@ async def las(request: Request, tenant: dict = Depends(require_tenant)) -> dict:
     _neka_demo(tenant)
     storage = request.app.state.storage
     tenant_id = tenant["tenant_id"]
-    salt = await storage.uteslutningssalt(tenant_id, skapa=True)
+    # Granskarens session (uppgift 2.1) skapar inget salt: utan salt finns inga skyddade listor.
+    las = granskarsession.endast_lasning()
+    salt = await storage.uteslutningssalt(tenant_id, skapa=not las)
+    if not salt and las:
+        return {"salt": None, "listor": []}
     if not salt:
         # Tabellen saknas: migration 200 är inte körd i den här miljön.
         raise HTTPException(
