@@ -41,9 +41,15 @@ Arbetet gjordes i tillfälliga arbetsträd, eftersom huvudmappen låg över 1 00
 - INV-COPY-001 läser nu `app/vart-team` och `lib/team.ts`.
 - Kontrollerat: typkontroll, 24 invarianttester och 151 nodtester. Den engelska sidan sedd på dator och mobil.
 
+## Tillägg: FAQ och Boka demo på engelska (26b62a4b)
+- Innehållet bor i components/marketing/FaqInnehall.tsx och BokaDemoInnehall.tsx. bokaDemo i lib/actions/demo.ts svarar med fel på båda språken.
+- INV-COPY-001 läser nu app/faq och app/boka-demo.
+- Kontrollerat: typkontroll, 24 invarianttester, båda sidorna på svenska och engelska, och formulärets fel för en ogiltig adress. Sju av 799 nodtester faller av radslut på Windows, samma sju utan ändringen.
+
 ## Open Threads
 - PR 147 väntar på Antons granskning och merge. Anton behöver läsa citatet som står i Antons namn innan dess.
-- /faq och /boka-demo har svensk rubrik och ingress i engelskt läge, och språktestet läser inte `app/faq` och `app/boka-demo`. Nästa steg: översätt dem på samma sätt som /vart-team och lägg mapparna i `YTOR` i `tests/invariants/test_inv_copy_001.py`.
+- De juridiska sidornas sidhuvud (components/marketing/JuridiskSida.tsx) säger "Till startsidan" också i engelskt läge. Nästa steg: använd LoggaHem och TillStartsidan ur components/marketing/TillStartsidan.tsx där.
+- Demons längd anges olika: femton minuter på Vårt team och FAQ, 15 till 20 minuter på Boka demo och sökordssidorna. Nästa steg: Sebbe väljer en.
 - Huvudmappens `development` ligger över 1 000 commits efter, med köade filändringar i `marknad/video` och `docs/BESLUT.md`. Nästa steg: Sebbe avgör om de ska sparas innan mappen uppdateras.
 
 ## Cross-Project Handoffs
@@ -54,7 +60,7 @@ Arbetet gjordes i tillfälliga arbetsträd, eftersom huvudmappen låg över 1 00
 - `conclude-finalize.py` finns inte på datorn. Stegen gjordes för hand, se avslutets rapport i konversationen.
 
 ## Current State After This Session
-Citaten och den engelska versionen av Vårt team är klara och ligger i PR 147. Samma språkfel finns kvar på /faq och /boka-demo.
+Citaten och de engelska versionerna av Vårt team, FAQ och Boka demo är klara.
 
 <!-- session-state
 date: 2026-12-14
@@ -76,5 +82,5 @@ handoffs_pending: []
 priority_changes: false
 status_updated: true
 goals_updated: "skipped -- två texter på teamsidan, målbilden orörd"
-next_session_focus: "Översätt rubrik och ingress på /faq och /boka-demo och lägg dem i språktestets lista"
+next_session_focus: "Invänta Antons granskning av PR 147"
 session-state -->

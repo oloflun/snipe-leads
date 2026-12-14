@@ -5,7 +5,7 @@
 - **Citat under Sebastian och Anton** på /vart-team, på svenska och engelska (`94c61f00`, `edbf55e7`). Texterna bor i `lib/team.ts`, skälen i `docs/BESLUT.md`.
 - **Ligger i `development` och i release-PR 147.** Anton behöver läsa citatet som står i Antons namn före merge.
 - **Hela /vart-team finns på engelska** (`8ba0bb0c`), och språktestet INV-COPY-001 läser nu sidan. Sebbe har godkänt texterna.
-- **Inte gjort:** /faq och /boka-demo har svensk rubrik och ingress i engelskt läge.
+- **/faq och /boka-demo finns också helt på engelska** (26b62a4b), med demoformulärets felmeddelanden. Språktestet läser dem.
 - Logg: `session-logs/2026-12-14-session-log-4.md`.
 
 ## 2026-12-14 — Claude — Iris svar och uppföljningar är provade med riktig text och rättade
