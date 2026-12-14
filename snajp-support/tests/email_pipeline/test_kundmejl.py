@@ -797,6 +797,39 @@ async def test_kundmejl_kundsvar_nar_hjalpen_faller_skrivs_en_gang_aven_om_skriv
 
 
 @pytest.mark.anyio
+async def test_kundmejl_kundsvar_nar_hjalpen_faller_skrivs_efter_att_mejlet_lagts_i_att_hantera(hjalpen, monkeypatch):
+    """Hjälpen faller: mejlet läggs i Att hantera före händelsen. Faller den skrivningen
+    står mejlet kvar som nytt utan händelse, och en ny körning av samma mejl ger
+    händelsen kundsvar en gång, inte två."""
+    _, svar = hjalpen
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    await _oppet_arende(storage, id_, svar)
+    svar["kastar"] = True
+    verklig = storage.update_email
+    fallna: list[int] = []
+
+    async def faller_forsta_gangen(*a, **k):
+        if not fallna:
+            fallna.append(1)
+            raise RuntimeError("databasen svarar inte")
+        return await verklig(*a, **k)
+
+    monkeypatch.setattr(storage, "update_email", faller_forsta_gangen)
+    mejl = await _mejl(storage, id_["snajp"], amne="SV: Kampanjen skickas inte", text="Den som heter Vår.")
+    with pytest.raises(RuntimeError):
+        await process_email(storage, id_["snajp"], mejl)
+    (fore,) = await storage.list_plattformsarenden()
+    assert _kundsvar(fore) == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "new"
+
+    await process_email(storage, id_["snajp"], rad)
+    (efter,) = await storage.list_plattformsarenden()
+    assert [h["meddelande"] for h in _kundsvar(efter)] == ["Den som heter Vår."]
+
+
+@pytest.mark.anyio
 async def test_kundmejl_utan_fel_och_utan_oppet_arende_skapas_inget(hjalpen):
     """Händelsen kräver ett öppet ärende i tråden: utan det, och utan fel, inget ärende."""
     storage = MemoryStorage()

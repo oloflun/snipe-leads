@@ -206,12 +206,18 @@ BRON_EJ_STYRKTA = {
     "forfalskad-langre-ner": ["mx.test; spf=pass smtp.mailfrom=bageriet.test", "mx.test; dkim=pass header.d=bageriet.test"],
     "utan-authserv-id": ["dkim=pass header.d=bageriet.test"],
     "saknas": [],
+    # En signerande domän är en domän, aldrig en adress.
+    "dkim-header-d-med-snabel-a": ["mx.test; dkim=pass header.d=utskicket.test@bageriet.test"],
+    # Har servern sagt dmarc=fail för From-domänen avgör det, också bredvid en dkim=pass.
+    "dmarc-fail-och-dkim-pass": ["mx.test; dmarc=fail header.from=bageriet.test; dkim=pass header.d=bageriet.test"],
 }
 
 BRON_STYRKTA = {
     "dmarc": (["mx.test; spf=fail smtp.mailfrom=x.test; dmarc=pass header.from=bageriet.test"], "dmarc"),
     "dkim": (["mx.test; dkim=pass header.i=@bageriet.test header.d=bageriet.test; spf=softfail smtp.mailfrom=x.test"], "dkim"),
     "dkim-bland-flera": (["mx.test; dkim=pass header.d=utskicket.test; dkim=pass header.d=Bageriet.TEST"], "dkim"),
+    # Utan DMARC-post för domänen (dmarc=none) avgör signaturen.
+    "dkim-och-dmarc-none": (["mx.test; dkim=pass header.d=bageriet.test; dmarc=none header.from=bageriet.test"], "dkim"),
 }
 
 

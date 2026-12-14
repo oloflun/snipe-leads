@@ -286,7 +286,10 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         logger.warning("Hjälpen kunde inte ta kundmejlet %s (%s); till Att hantera.", email_id, type(orsak).__name__)
         # Kundens svar i tråden hamnar ändå på det öppna ärendet (avtal, budget, tak,
         # fel), så att ett ärende i behover_mer inte står kvar där. Inget nytt ärende:
-        # hjälpen har inte bedömt något.
+        # hjälpen har inte bedömt något. Mejlet läggs i Att hantera först: faller den
+        # skrivningen står mejlet kvar som nytt utan händelse, och en ny körning av
+        # samma mejl skriver den en gång.
+        await storage.update_email(tenant_id, email_id, status="att_hantera")
         nummer = None
         if not arende_provat:
             try:
@@ -294,7 +297,6 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
             except Exception as fel_i_arendet:  # noqa: BLE001 — mejlet går ändå till en människa
                 logger.warning("Kundsvaret på mejlet %s kunde inte skrivas på ärendet (%s).",
                                email_id, type(fel_i_arendet).__name__)
-        await storage.update_email(tenant_id, email_id, status="att_hantera")
         await storage.log_decision(
             tenant_id, email_id=email_id, event="kundmejl",
             detail={"note": "Från en registrerad kund, men hjälpen kunde inte svara: till Att hantera.",

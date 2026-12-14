@@ -129,6 +129,9 @@ def _godkanda(
             continue
         mekanism = m.group(1).lower()
         v = re.search(rf"(?:^|\s){re.escape(_EGENSKAP[mekanism])}\s*=\s*([^\s;]+)", m.group(3), re.I)
+        # Den signerande domänen (header.d) är en domän, aldrig en adress.
+        if v and mekanism == "dkim" and "@" in v.group(1):
+            continue
         styrkt = avsandarval._idna(v.group(1).rsplit("@", 1)[-1]) if v else None
         # En domän utan punkt (en toppdomän ensam) styrker ingenting.
         if styrkt and "." in styrkt:
@@ -155,6 +158,11 @@ def styrkt_av(
     return None
 
 
+def _dmarc_fail(rad: str) -> bool:
+    """Bär raden (utan kommentarer) utfallet dmarc=fail?"""
+    return any(re.match(r"\s*dmarc\s*=\s*fail\b", del_, re.I) for del_ in rad.split(";")[1:])
+
+
 def styrkt_for_bron(
     from_email: object, autentisering: Iterable[object] | None, *, betrodda: Iterable[str] | None = None
 ) -> str | None:
@@ -162,9 +170,13 @@ def styrkt_for_bron(
     From-domänen, `dkim` när en godkänd signatur är gjord av just From-domänen
     (header.d), annars None. spf=pass räcker aldrig här: SPF styrker bara
     kuvertets domän, som på en delad tjänst kan skilja sig från From. En
-    underdomän eller överdomän räknas inte. Samma krav på raden som styrkt_av."""
+    underdomän eller överdomän räknas inte. Samma krav på raden som styrkt_av.
+    Säger raden dmarc=fail avgör det: en signatur av just From-domänen ger dmarc=pass
+    hos servern, så den raden godtas inte heller med dkim."""
     utfall = _godkanda(from_email, autentisering, betrodda)
     if utfall is None:
+        return None
+    if _dmarc_fail(_utan_kommentarer(_oversta(autentisering) or "") or ""):
         return None
     doman, godkanda = utfall
     for onskad in BRON_STYRKER:
