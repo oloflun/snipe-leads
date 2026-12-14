@@ -477,6 +477,13 @@ async def lifespan(app: FastAPI):
 
     bildgallring_task = asyncio.create_task(run_bildgallring(app.state))
 
+    # De proaktiva kontrollerna (uppgift 2.8): det som står i systemet innan någon säger
+    # till blir systemärenden genom sorteringen. Startas bara när PROAKTIVA_PA och
+    # GRANSKARE_PA båda är på. Se app/jobs/proaktiva.py.
+    from .jobs.proaktiva import starta_proaktiva
+
+    proaktiva_task = starta_proaktiva(app.state, settings)
+
     # Vertex-tokenen hämtas och hålls färsk utanför händelseloopen (H7): utan
     # det blockerade det första kundanropet efter varje deploy, och sedan ett
     # i timmen, hela api:t medan tokenen förnyades. Se agent/llm.py.
@@ -494,7 +501,8 @@ async def lifespan(app: FastAPI):
     uppgifter = [
         t
         for t in (poller_task, send_scheduler_task, stadare_task, trial_task, kontomejl_task, gallring_task, vertex_task,
-                  webhook_task, stadjobb_task, ka_task, bildgallring_task, *chat_worker_tasks, *leads_worker_tasks)
+                  webhook_task, stadjobb_task, ka_task, bildgallring_task, proaktiva_task, *chat_worker_tasks,
+                  *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:

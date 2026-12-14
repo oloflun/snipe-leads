@@ -657,8 +657,14 @@ class Settings(BaseSettings):
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
     # `web` (samma namn, lib/snajp/granskare.ts). Env: GRANSKARE_PA.
     granskare_pa: bool = False
+    # De proaktiva kontrollerna (den autonoma supportagenten, uppgift 2.8, app/jobs/proaktiva.py):
+    # det som stod i systemet innan någon sa till blir systemärenden genom sorteringen. Egen
+    # brytare, AV som standard i varje miljö, och jobbet startas bara när också GRANSKARE_PA är
+    # på. Intervallet i sekunder mellan två rundor. Env: PROAKTIVA_PA, PROAKTIVA_SEKUNDER.
+    proaktiva_pa: bool = False
+    proaktiva_sekunder: int = 3600
 
-    @field_validator("granskare_pa", mode="before")
+    @field_validator("granskare_pa", "proaktiva_pa", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben
