@@ -273,8 +273,9 @@ class ActionsKorare:
         if await self._korningar(fil, korning):
             return  # samma id: samma körning, ingen ny
         # Tiden skrivs före anropet: går svaret förlorat räknas körningen ändå som pågående i
-        # synlighetsfristen, i stället för att startas en gång till direkt.
-        self._startade.setdefault(korning, self.nu())
+        # synlighetsfristen, i stället för att startas en gång till direkt. Varje start får sin
+        # egen frist: en omstart efter fristen räknas från omstarten, inte från första starten.
+        self._startade[korning] = self.nu()
         svar = await self._anrop("POST", f"/actions/workflows/{fil}/dispatches",
                                  json={"ref": self.gren, "inputs": indata})
         svar.raise_for_status()

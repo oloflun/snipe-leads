@@ -170,7 +170,7 @@ async def test_starten_vagrar_ett_falaktigt_id_en_falaktig_bas_och_for_stora_ind
     with pytest.raises(ValueError):
         await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS,
                                     underlag={"steg": "x" * 70_000})
-    assert natet.anrop == [] or all(a.method == "GET" for a in natet.anrop)
+    assert natet.anrop == [], "allt prövas före första anropet"
 
 
 async def test_granskningen_startas_med_bara_id_basen_och_kontrollsumman():
@@ -202,6 +202,31 @@ async def test_en_startad_korning_som_annu_inte_syns_ar_pagande_i_tre_minuter():
     klocka.tid = START + timedelta(minutes=3, seconds=1)
     with pytest.raises(KorningSaknas):
         await korare.kodningens_lage(korning=KORNING)
+
+
+async def test_en_omstart_efter_fristen_far_en_egen_frist():
+    """Dirigenten gör om starten med samma id när fristen gått ut. Den nya starten ska räknas
+    som pågående i tre minuter från omstarten, inte från den första starten: annars skickas
+    en ny start varje runda så länge GitHub inte visar körningen."""
+    starter: list[datetime] = []
+    klocka = Klocka()
+
+    def starta(request: httpx.Request) -> httpx.Response:
+        starter.append(klocka.tid)
+        return httpx.Response(200, json={"workflow_run_id": 77})
+
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): starta,
+                   ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={})})
+    korare = _korare(natet, klocka)
+    await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    klocka.tid = START + timedelta(minutes=3, seconds=1)
+    with pytest.raises(KorningSaknas):
+        await korare.kodningens_lage(korning=KORNING)
+    await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    klocka.tid = START + timedelta(minutes=4)
+    assert await korare.kodningens_lage(korning=KORNING) == Kodning("pagar")
+    assert len(starter) == 2
 
 
 async def test_en_korning_som_aldrig_startats_harifran_och_inte_syns_saknas():
