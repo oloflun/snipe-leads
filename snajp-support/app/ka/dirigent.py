@@ -478,6 +478,8 @@ class Dirigent:
         if self.granskare:
             # Kontraktets `lage` och `tidigare` (uppgift 2.5): koder och antal, aldrig kundens värden.
             indata["lage"] = await self._lage(arende)
+            indata["lage"]["delas_av"] = await klass.delas_av(
+                self.s, arende, indata["lage"], las_lage=self._lage, oppna=self.oppna)
             tidigare = await miljolage.tidigare(self.s, arende)
             if tidigare is None:
                 indata["lage"]["kunde_inte_lasas"] = [*indata["lage"].get("kunde_inte_lasas", []), "tidigare"]

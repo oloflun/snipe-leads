@@ -234,6 +234,8 @@ async def test_ett_arende_pa_en_sida_med_en_tidigare_rattning_bar_den_i_tidigare
     assert varv["lage"] == "kodar"
     assert varv["underlag"]["tidigare"] == tidigare
     assert varv["underlag"]["lage"]["konto"] == "kund"
+    # Kontraktets `delas_av` följer med i underlaget: här bara ärendets egen kund.
+    assert varv["underlag"]["lage"]["delas_av"] == 1
     [kodning] = p.kodningar()
     assert kodning["underlag"]["tidigare"] == tidigare
 
@@ -307,6 +309,22 @@ async def test_en_kund_som_inte_gar_att_lasa_ar_inget_fynd():
     assert {"kunden", "konto", "inkorgar", "utskickskon"} <= set(lage["kunde_inte_lasas"])
     assert "mejlval" not in lage and "konto" not in lage
     assert klass.hinder(lage) == ()
+
+
+@pytest.mark.anyio
+async def test_ett_testlage_som_inte_gar_att_lasa_ar_ingen_kontosort():
+    """Testläget faller stängt när det inte går att läsa. Det är spärrens val, inte ett
+    fynd: kontots sort står då som "kunde inte läsas", inte som testkund."""
+    s = MemoryStorage()
+    tid = tenant_id(1)
+    s.tenants[tid] = {"id": tid, "slug": "testkund-prov", "name": "Prov", "active": True}
+
+    async def faller(*_a, **_k):
+        raise ConnectionError("läsningen föll")
+
+    s.las_agent_installning = faller  # type: ignore[method-assign]
+    lage = await miljolage.las(s, {"kund_tenant_slug": "testkund-prov", "sida": SIDA}, settings=PA, nu=NU)
+    assert "konto" not in lage and "konto" in lage["kunde_inte_lasas"]
 
 
 @pytest.mark.anyio

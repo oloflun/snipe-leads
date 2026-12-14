@@ -295,9 +295,14 @@ async def las(
         from .. import testlage
 
         try:
-            lage["konto"] = _kontosort(tid, await testlage.lage(storage, tid, slug=slug))
+            testlaget = await testlage.lage(storage, tid, slug=slug)
         except Exception:  # noqa: BLE001 - kundraden gick inte att läsa
+            testlaget = None
+        # Ett testläge som inte gick att läsa faller stängt (spärrens val): det är ingen sort.
+        if testlaget is None or testlaget.okant:
             olast.append("konto")
+        else:
+            lage["konto"] = _kontosort(tid, testlaget)
         installt = tenant.get("settings") if isinstance(tenant.get("settings"), dict) else {}
         policy = tenant.get("policy_url") or installt.get("policy_url")
         lage["foretagsnamn"] = _finns(tenant.get("company_name") or tenant.get("name"))
