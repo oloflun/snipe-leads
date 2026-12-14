@@ -7,6 +7,16 @@
 - **Inte sett:** sökordssidorna med det nya exemplet (`irisUtkast` och `irisLista` i `lib/landningssidor.ts`).
 - Logg: `session-logs/2026-12-14-session-log-2.md`.
 
+## 2026-12-14 — Claude — scrollen rättad på hela Snajp, och "Om oss" på startsidan
+
+- **I `development` och i release-PR 147, väntar på Antons granskning.** Inte i `main` än, så snajp.se hackar tills den är mergad.
+- **Publika sidor:** säkringen från 2026-11-23 stängde av mjukscrollen för hela besöket efter en upptagen laddning. Den är borttagen, och hjältebilden står still.
+- **Arbetsytan:** mushjulet var dött för den som gick in via startsidan. Nu sköter `lib/hjulscroll.ts` allt som rullar inuti en sida, i samma takt som startsidan (`fadba0c6`). Prova alltid scroll genom att gå in via `/`: felet syntes aldrig när vyn laddades direkt.
+- **"Om oss →"** nere till vänster på startsidan leder till Vårt team.
+- **Anton:** `npm test` körs inte i Verify. INV-SEC-022 hade därför fallit osynligt sedan 2026-12-10 (rättat i `0a60cc64`). Lägg `- run: npm test` efter `npm run type-check` i `.github/workflows/verify.yml`.
+- **Inte gjort:** scrollen är inte provad inloggad på ett riktigt konto.
+- Logg: `session-logs/2026-12-14-session-log.md`.
+
 ## 2026-12-13 — Claude — synken byggd om för Railway-kostnaden, och kostnadsregeln är skriven
 
 - **Railway stängde Snajp 2026-12-12 21:38–22:21** när Hobby-planens tak på 50 USD nåddes. Anton höjde taket och gick över till Pro.
