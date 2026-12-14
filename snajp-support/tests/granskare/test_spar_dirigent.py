@@ -199,6 +199,25 @@ async def test_kontrollfragan_satter_behover_mer_en_gang():
 
 
 @pytest.mark.anyio
+async def test_kontrollfragan_stalls_inte_igen_nar_arendet_ar_tillbaka_i_mottagen():
+    """Flyttar en admin ärendet tillbaka till mottagen efter frågan, frågar dirigenten inte
+    igen: en rättning i gränssnittet tas då som förut."""
+    fraga = "Var såg du texten: i mejlet du fick, i utkastet eller i ett testmejl?"
+    p = Prov()
+    a = await p.arende(rapport("granssnitt", stammer_med_kunden="nej", kontrollfraga=fraga))
+    await p.kor()
+    assert (await p.s.hamta_plattformsarende(a["id"]))["status"] == "behover_mer"
+    await p.s.andra_plattformsarende(
+        a["id"], status="mottagen",
+        handelse={"typ": "status", "meddelande": None, "synlig_for_kund": False, "aktor": "admin"})
+    await _tva_rundor(p)
+    arende = await p.s.hamta_plattformsarende(a["id"])
+    assert len([h for h in arende["handelser"] if h.get("status") == "behover_mer"]) == 1
+    [v] = await p.varv(a["id"])
+    assert v["lage"] == "kodar" and len(p.kodningar()) == 1
+
+
+@pytest.mark.anyio
 async def test_en_kontrollfraga_stoppar_inte_ett_arende_som_gar_till_en_manniska():
     p = Prov()
     a = await p.arende(rapport("miljo", stammer_med_kunden="nej", kontrollfraga="Vilken sida står du på?"))
