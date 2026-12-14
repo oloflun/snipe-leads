@@ -242,7 +242,8 @@ INRIKTNING: dict[str, Inriktning] = {
         (
             ("dag", "Säg att du gärna bokar in ett möte och föreslå en konkret dag. Låt klockslaget vara öppet."),
             ("oppen", "Fråga öppet när det passar med ett möte, utan att nämna en veckodag."),
-            ("demo", "Erbjud en kort visning och fråga om de hellre ser det live än läser om det."),
+            ("demo", "Säg att du gärna visar hur det fungerar på en kort visning, och fråga om det passar. En tanke per "
+             "mening."),
         ),
     ),
     "fraga": Inriktning(
@@ -324,6 +325,8 @@ _FORBJUDET: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"tveka\s+(?:inte|gärna\s+inte)\s+(?:att|på\s+att)", "tveka inte att"),
         (r"(?:du|ni)\s+(?:nämnde|skrev|sa)\s+att\s+(?:du|ni)\s+(?:är|var)\s+intressera", "Du nämnde att du är intresserad av"),
         (r"det\s+låter\s+(?:fint|bra|kul|roligt)\s+att\s+det\s+(?:kan\s+vara|är)\s+intressant", "Det låter fint att det är intressant"),
+        # Svaret på ett ja: att deras intresse "låter kul" är att betygsätta det egna erbjudandet (2026-12-14).
+        (r"\bdet\s+låter\s+(?:väl\s+)?(?:kul|roligt)\b(?!\s+att)", "Det låter kul"),
         (r"tider\s+som\s+passar\s+(?:oss|mig)\s*:", "Här är några tider som passar oss"),
         (r"svara\s+med\s+den\s+tid", "Svara med den tid som passar"),
         (r"i\s+hope\s+this\s+(?:email|message)\s+finds\s+you", "I hope this email finds you well"),
