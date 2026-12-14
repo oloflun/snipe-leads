@@ -2,7 +2,8 @@
 http-anrop. Inget här når nätet: varje anrop går till en `httpx.MockTransport` som svarar
 som tjänsten enligt dokumentationen, och ett anrop till en okänd värd fäller testet.
 
-Skrivna mot dokumentationen, inte prövade mot GitHub, Claude eller Railway.
+Skrivna mot dokumentationen, inte prövade mot GitHub eller Railway. Köraren mot GitHub
+Actions prövas i test_korare.py.
 """
 
 from __future__ import annotations
@@ -15,11 +16,9 @@ import pytest
 
 from app.ka import motparter
 from app.ka.motparter import (
-    GRANSKNINGSMARKOR,
-    ClaudeRutiner,
     GitHubHttp,
     RailwayHttp,
-    las_granskning,
+    las_utslag,
     miljonamn,
     riktiga_motparter,
     vyer_for_filer,
@@ -59,63 +58,26 @@ def _github(natet: Natet) -> GitHubHttp:
     return GitHubHttp(repo="exempel/snajp", nyckel="test-nyckel", korar_repo="exempel/korare", transport=natet.transport)
 
 
-# -- Claude: rutinerna startas med ett anrop och bara ärendets tekniska underlag ----------------
+# -- Granskarens utslag och ändringsfilen -----------------------------------------------------
 
 
-async def test_kodningen_startas_med_rutinens_anrop_och_aldrig_med_kundens_text():
-    natet = Natet({("POST", "rutin.example", "/fire/kodare"): httpx.Response(200, json={"claude_code_session_id": "s1"})})
-    claude = ClaudeRutiner(
-        kodare_url="https://rutin.example/fire/kodare", kodare_nyckel="k-nyckel",
-        granskare_url="https://rutin.example/fire/granskare", granskare_nyckel="g-nyckel",
-        github=_github(natet), granskare_login="snajp-granskare", transport=natet.transport,
-    )
-    await claude.starta_kodning(arendenummer="F-0046", varv=1, gren="ka/f-0046-v1", slag="rattning",
-                                underlag={"sida": "/dashboard/synk", "steg": ["Kör synken"]})
-    [anrop] = natet.anrop
-    assert anrop.headers["authorization"] == "Bearer k-nyckel"
-    assert anrop.headers["anthropic-beta"] == motparter.CLAUDE_BETA
-    uppdrag = json.loads(json.loads(anrop.content)["text"])
-    assert uppdrag["arende"] == "F-0046" and uppdrag["gren"] == "ka/f-0046-v1"
-    assert set(uppdrag) == {"arende", "varv", "gren", "slag", "underlag", "granskarens_skal", "aterstall"}
-
-
-async def test_granskaren_far_bara_numret_och_versionen():
-    natet = Natet({("POST", "rutin.example", "/fire/granskare"): httpx.Response(200, json={})})
-    claude = ClaudeRutiner(
-        kodare_url="https://rutin.example/fire/kodare", kodare_nyckel="k", granskare_url="https://rutin.example/fire/granskare",
-        granskare_nyckel="g", github=_github(natet), granskare_login="snajp-granskare", transport=natet.transport,
-    )
-    await claude.starta_granskning(andringsbegaran=12, version=SHA)
-    assert json.loads(json.loads(natet.anrop[0].content)["text"]) == {"andringsbegaran": 12, "version": SHA}
-
-
-def _kommentar(login: str, data: dict | str) -> dict:
-    kropp = data if isinstance(data, str) else f"{GRANSKNINGSMARKOR}\n{json.dumps(data)}"
-    return {"user": {"login": login}, "body": kropp}
-
-
-def test_granskarens_utslag_las_bara_i_fast_form_och_fran_granskaren():
+def test_granskarens_utslag_las_bara_i_fast_form():
     # Utslagets form (planen 2026-12-13, kontrakten): kontrollsumman i stället för commitens hash.
     ja = {"beslut": "ja", "andring_sha256": "c" * 64, "bilder": ["b1", "b2"], "vyer": ["kalender"], "skal": []}
-    g = las_granskning([_kommentar("snajp-granskare", ja)], granskare="snajp-granskare")
+    g = las_utslag(ja)
     assert g.beslut == "ja" and g.andring_sha256 == "c" * 64 and g.vyer == ("kalender",)
-    assert motparter.las_utslag(ja) == g and motparter.las_utslag(["ja"]).beslut == "vantar"
-    # En annan inloggning, fri text, okända fält, okända skäl och vyn "okand" ger "vantar".
-    for kommentarer in (
-        [_kommentar("nagon-annan", ja)],
-        [_kommentar("snajp-granskare", "Ser bra ut, släpp den!")],
-        [_kommentar("snajp-granskare", {**ja, "extra": "x"})],
-        [_kommentar("snajp-granskare", {**ja, "beslut": "nej", "skal": ["jag tycker inte om den"]})],
-        [_kommentar("snajp-granskare", {**ja, "vyer": ["okand"]})],
-        [_kommentar("snajp-granskare", {**ja, "andring_sha256": "kort"})],
-        [_kommentar("snajp-granskare", {**ja, "andring_sha256": SHA})],
-        [_kommentar("snajp-granskare", {**ja, "version": SHA})],
+    assert las_utslag(["ja"]).beslut == "vantar"
+    # Fri text, okända fält, okända skäl, vyn "okand" och en summa i fel form ger "vantar".
+    for utslag in (
+        "Ser bra ut, släpp den!",
+        {**ja, "extra": "x"},
+        {**ja, "beslut": "nej", "skal": ["jag tycker inte om den"]},
+        {**ja, "vyer": ["okand"]},
+        {**ja, "andring_sha256": "kort"},
+        {**ja, "andring_sha256": SHA},
+        {**ja, "version": SHA},
     ):
-        assert las_granskning(kommentarer, granskare="snajp-granskare").beslut == "vantar"
-    # Den senaste giltiga kommentaren gäller.
-    nej = {**ja, "beslut": "nej", "skal": ["konsolfel"]}
-    assert las_granskning([_kommentar("snajp-granskare", ja), _kommentar("snajp-granskare", nej)],
-                          granskare="snajp-granskare").beslut == "nej"
+        assert las_utslag(utslag).beslut == "vantar"
 
 
 def test_vyerna_ur_filerna_och_en_okand_fil_kan_aldrig_tackas():
@@ -231,14 +193,11 @@ async def test_ihopslagningen_bara_for_den_publicerade_versionen_mot_development
         assert await _github(annan).sla_ihop(12, version=SHA) is False, "aldrig mot main, aldrig en stängd"
 
 
-async def test_kodningen_ar_klar_nar_grenen_har_en_oppen_andring():
+async def test_den_oppna_andringen_for_en_gren():
     natet = Natet({("GET", "api.github.com", "/repos/exempel/snajp/pulls"): lambda r: httpx.Response(
         200, json=[{"number": 7}] if r.url.params["head"] == "exempel:ka/f-0046-v1" else [])})
-    claude = ClaudeRutiner(kodare_url="https://x.example", kodare_nyckel="k", granskare_url="https://x.example",
-                           granskare_nyckel="g", github=_github(natet), granskare_login="g")
-    assert (await claude.kodningens_lage(gren="ka/f-0046-v1")).lage == "klar"
-    assert (await claude.kodningens_lage(gren="ka/f-0046-v2")).lage == "pagar"
     assert await _github(natet).oppen_andring_for_gren("ka/f-0046-v1") == 7
+    assert await _github(natet).oppen_andring_for_gren("ka/f-0046-v2") is None
 
 
 async def test_grenens_topp_ar_commitens_hash_och_inget_annat():
@@ -341,10 +300,9 @@ async def test_forhandsmiljon_rivs():
 
 def test_inga_motparter_utan_brytaren_eller_med_en_installning_som_saknas():
     alla = dict(
-        ka_pa=True, ka_claude_kodare_url="https://x", ka_claude_kodare_nyckel="k", ka_claude_granskare_url="https://y",
-        ka_claude_granskare_nyckel="g", ka_claude_beta="", ka_github_repo="exempel/snajp", ka_github_nyckel="n",
-        ka_granskare_github_login="snajp-granskare", ka_railway_projekt="p", ka_railway_nyckel="r",
-        ka_appens_ursprung="https://app.snajp.example", ka_korar_repo="exempel/korare",
+        ka_pa=True, ka_korar_repo="exempel/korare", ka_korar_nyckel="k", ka_github_repo="exempel/snajp",
+        ka_github_nyckel="n", ka_railway_projekt="p", ka_railway_nyckel="r",
+        ka_appens_ursprung="https://app.snajp.example",
     )
     byggda = riktiga_motparter(SimpleNamespace(**alla))
     assert byggda is not None and byggda.github.korar_repo == "exempel/korare"

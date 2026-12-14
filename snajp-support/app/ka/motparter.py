@@ -14,7 +14,7 @@ Allt som talar med en tjänst utanför Snajp går genom de här gränssnitten:
   * ``Railway``: bygger och river förhandsmiljön för ett ärende (L8).
 
 De påhittade i ``pahittade.py`` används i testerna av dirigenten. De riktiga
-(``ClaudeRutiner``, ``GitHubHttp``, ``RailwayHttp`` längre ned) är skrivna mot
+(``ActionsKorare`` i ``korare.py``, ``GitHubHttp`` och ``RailwayHttp`` längre ned) är skrivna mot
 leverantörernas dokumentation och INTE prövade mot tjänsterna; de prövas bara med
 ersatta http-anrop. Dirigenten litar bara på det som står i fälten, och ingen agents
 fria text räcker för att släppa något.
@@ -159,19 +159,15 @@ class Motparter:
 # och den ger None tills varje inställning är satt. KA_PA är av i varje miljö.
 #
 # Inställningarna (app/config.py, DEPLOY.md § Den kodande agenten):
-#   KA_CLAUDE_KODARE_URL, KA_CLAUDE_KODARE_NYCKEL        rutinen som kodar (anropet som startar den)
-#   KA_CLAUDE_GRANSKARE_URL, KA_CLAUDE_GRANSKARE_NYCKEL  rutinen som granskar
-#   KA_CLAUDE_BETA                                       rutinanropets beta-rubrik
-#   KA_GITHUB_REPO, KA_GITHUB_NYCKEL                     repot (ägare/namn) och dirigentens app-nyckel
-#   KA_KORAR_REPO                                        körar-repot, där publiceringen startas (uppgift
-#                                                        1.4; inställningen läggs i config.py i uppgift 1.5)
-#   KA_GRANSKARE_GITHUB_LOGIN                            granskarens inloggning, den enda vars utslag läses
+#   KA_KORAR_REPO, KA_KORAR_NYCKEL                       körar-repot (ägare/namn), där kodningen, granskningen
+#                                                        och publiceringen körs, och dirigentens nyckel dit
+#                                                        (uppgift 1.5, `korare.ActionsKorare`)
+#   KA_GITHUB_REPO, KA_GITHUB_NYCKEL                     det publika repot (ägare/namn) och nyckeln som läser det
 #   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en projektnyckel hos Railway
 #   KA_APPENS_URSPRUNG                                   appens ursprung, som förhandsmiljön får ramas in av
 # ===========================================================================================
 
 import hashlib  # noqa: E402
-import json  # noqa: E402
 import re  # noqa: E402
 from typing import Any  # noqa: E402
 
@@ -179,10 +175,6 @@ import httpx  # noqa: E402
 
 #: Hur länge ett anrop till en motpart får ta.
 _TIDSTAK = httpx.Timeout(30.0, connect=10.0)
-#: Rutinanropets beta-rubrik enligt dokumentationen 2026-12-04 (funktionen är i förhandsläge).
-CLAUDE_BETA = "experimental-cc-routine-2026-04-01"
-#: Markören granskarens utslag börjar med i dess kommentar på ändringsbegäran.
-GRANSKNINGSMARKOR = "<!-- snajp-ka-granskning -->"
 #: Fasta koder granskaren får ange som skäl. Fri text läses aldrig.
 #: `text_ovanpa_felvag` och `fel_lage` underkänner på supportskillens arbetssätt (planen 2026-12-13,
 #: uppgift 1.8): en text som förklarar bort felet i stället för att rätta vägen, och en rättning
@@ -274,84 +266,6 @@ def las_utslag(data: Any) -> Granskning:
     return Granskning(beslut, andring_sha256=summa, bilder=bilder, vyer=vyer, skal=skal)
 
 
-def las_granskning(kommentarer: list[dict[str, Any]], *, granskare: str) -> Granskning:
-    """Granskarens senaste utslag ur ändringsbegärans kommentarer. Bara kommentarer från
-    `granskare` som börjar med markören och bär ett utslag i fast form (`las_utslag`) räknas;
-    allt annat ger "vantar"."""
-    for k in reversed(kommentarer):
-        if str((k.get("user") or {}).get("login") or "").casefold() != granskare.casefold():
-            continue
-        kropp = str(k.get("body") or "").strip()
-        if not kropp.startswith(GRANSKNINGSMARKOR):
-            continue
-        try:
-            data = json.loads(kropp[len(GRANSKNINGSMARKOR):].strip())
-        except ValueError:
-            return Granskning("vantar")
-        return las_utslag(data)
-    return Granskning("vantar")
-
-
-@dataclass
-class ClaudeRutiner:
-    """De två rutinerna i Claude Code i molnet. Varje start är ett anrop med en text; rutinens
-    fasta uppdrag står i rutinen själv (app/ka/uppdrag/). Sessionens läge läses inte hos Claude:
-    den kodande sessionens resultat är en ändringsbegäran på dess gren, och granskarens är en
-    kommentar i fast form, båda hos GitHub.
-
-    UPPFYLLER INTE `Claude` sedan uppgift 1.3 (planen 2026-12-13): rutinerna känner inga
-    körningar med id. Den ersätts av köraren mot GitHub Actions i uppgift 1.5 och tas bort
-    då, tillsammans med inställningarna `ka_claude_*`. Den är inte inkopplad någonstans."""
-
-    kodare_url: str
-    kodare_nyckel: str
-    granskare_url: str
-    granskare_nyckel: str
-    github: "GitHubHttp"
-    granskare_login: str
-    beta: str = CLAUDE_BETA
-    transport: httpx.AsyncBaseTransport | None = None
-
-    async def _starta(self, url: str, nyckel: str, text: str) -> None:
-        async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport) as klient:
-            svar = await klient.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {nyckel}",
-                    "anthropic-beta": self.beta,
-                    "anthropic-version": "2023-06-01",
-                    "Content-Type": "application/json",
-                },
-                json={"text": text},
-            )
-        svar.raise_for_status()
-
-    async def starta_kodning(
-        self, *, arendenummer: str, varv: int, gren: str, slag: str, underlag: dict | None,
-        granskarens_skal: tuple[str, ...] = (), aterstall: int | None = None,
-    ) -> None:
-        # Bara ärendenumret, grenen och det tvättade underlaget: aldrig kundens text eller data.
-        uppdrag = {
-            "arende": arendenummer, "varv": varv, "gren": gren, "slag": slag,
-            "underlag": underlag, "granskarens_skal": list(granskarens_skal), "aterstall": aterstall,
-        }
-        await self._starta(self.kodare_url, self.kodare_nyckel, json.dumps(uppdrag, ensure_ascii=False))
-
-    async def kodningens_lage(self, *, gren: str) -> Kodning:
-        nummer = await self.github.oppen_andring_for_gren(gren)
-        return Kodning("klar") if nummer else Kodning("pagar")
-
-    async def starta_granskning(self, *, andringsbegaran: int, version: str) -> None:
-        # Granskaren får bara ändringsbegärans nummer och versionen.
-        await self._starta(
-            self.granskare_url, self.granskare_nyckel,
-            json.dumps({"andringsbegaran": andringsbegaran, "version": version}),
-        )
-
-    async def granskningens_utslag(self, *, andringsbegaran: int) -> Granskning:
-        return las_granskning(await self.github.kommentarer(andringsbegaran), granskare=self.granskare_login)
-
-
 @dataclass
 class GitHubHttp:
     """GitHubs REST-API med dirigentens nyckel. `repo` är det publika repot ("ägare/namn"), som
@@ -418,10 +332,6 @@ class GitHubHttp:
     async def text(self, nummer: int) -> str:
         pr = await self._pr(nummer)
         return f"{pr.get('title') or ''}\n\n{pr.get('body') or ''}"
-
-    async def kommentarer(self, nummer: int) -> list[dict[str, Any]]:
-        return (await self._anrop("GET", f"/repos/{self.repo}/issues/{int(nummer)}/comments",
-                                  params={"per_page": 100})).json()
 
     async def oppen_andring_for_gren(self, gren: str) -> int | None:
         agare = self.repo.split("/", 1)[0]
@@ -563,20 +473,16 @@ class RailwayHttp:
 def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | None = None) -> Motparter | None:
     """De riktiga motparterna, eller None när en inställning saknas eller KA_PA är av. Kopplas
     inte in i uppstarten härifrån: den som slår på flödet gör det, efter stegen L0 till L2."""
-    falt = ("ka_claude_kodare_url", "ka_claude_kodare_nyckel", "ka_claude_granskare_url", "ka_claude_granskare_nyckel",
-            "ka_github_repo", "ka_github_nyckel", "ka_granskare_github_login", "ka_railway_projekt",
-            "ka_railway_nyckel", "ka_appens_ursprung", "ka_korar_repo")
+    from .korare import ActionsKorare  # korare.py läser formerna härifrån
+
+    falt = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_github_nyckel", "ka_railway_projekt",
+            "ka_railway_nyckel", "ka_appens_ursprung")
     if not getattr(settings, "ka_pa", False) or not all(str(getattr(settings, f, "") or "").strip() for f in falt):
         return None
     github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_github_nyckel,
                         korar_repo=settings.ka_korar_repo, transport=transport)
     return Motparter(
-        claude=ClaudeRutiner(
-            kodare_url=settings.ka_claude_kodare_url, kodare_nyckel=settings.ka_claude_kodare_nyckel,
-            granskare_url=settings.ka_claude_granskare_url, granskare_nyckel=settings.ka_claude_granskare_nyckel,
-            github=github, granskare_login=settings.ka_granskare_github_login,
-            beta=getattr(settings, "ka_claude_beta", "") or CLAUDE_BETA, transport=transport,
-        ),
+        claude=ActionsKorare(settings.ka_korar_repo, settings.ka_korar_nyckel, transport),
         github=github,
         railway=RailwayHttp(projekt=settings.ka_railway_projekt, nyckel=settings.ka_railway_nyckel,
                             repo=settings.ka_github_repo, appens_ursprung=settings.ka_appens_ursprung,

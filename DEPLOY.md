@@ -703,8 +703,8 @@ backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till
 planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
 
 **Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
-`snajp-support/app/ka/motparter.py` (`ClaudeRutiner`, `GitHubHttp`, `RailwayHttp`,
-`riktiga_motparter`) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
+`snajp-support/app/ka/motparter.py` (`GitHubHttp`, `RailwayHttp`, `riktiga_motparter`; köraren
+`ActionsKorare` i `korare.py` sedan 2026-12-14) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
 De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
 fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
 är av eller ett värde nedan saknas. Inget är satt i någon miljö.
@@ -713,14 +713,8 @@ Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig 
 
 | Variabel | Vad | Var den kommer ifrån |
 |---|---|---|
-| `KA_CLAUDE_KODARE_URL` | Adressen som startar rutinen "Snajp, kodande agent" | Rutinens API-utlösare hos Claude Code i molnet |
-| `KA_CLAUDE_KODARE_NYCKEL` | Rutinens nyckel för utlösaren (hemlig) | Samma ställe, visas en gång |
-| `KA_CLAUDE_GRANSKARE_URL` | Adressen som startar rutinen "Snajp, granskare" | Som ovan |
-| `KA_CLAUDE_GRANSKARE_NYCKEL` | Granskarrutinens nyckel (hemlig) | Som ovan |
-| `KA_CLAUDE_BETA` | Rutinanropets beta-rubrik. Tom = `experimental-cc-routine-2026-04-01` | Dokumentationen för anropet; funktionen är i förhandsläge |
 | `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
 | `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
-| `KA_GRANSKARE_GITHUB_LOGIN` | Granskarens inloggning hos GitHub; bara dess kommentarer i fast form läses som utslag | Granskarrutinens GitHub-identitet |
 | `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
 | `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
 | `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
@@ -749,8 +743,10 @@ bara i agentens steg, publiceringsnyckeln bara i `publicera.yml` och `slaihop.ym
 publicerar och slår ihop genom att starta de arbetsflödena.
 
 `KA_CLAUDE_KODARE_URL`, `KA_CLAUDE_KODARE_NYCKEL`, `KA_CLAUDE_GRANSKARE_URL`,
-`KA_CLAUDE_GRANSKARE_NYCKEL` och `KA_CLAUDE_BETA` tas bort när köraren mot GitHub Actions ersätter
-molnrutinerna (`ClaudeRutiner`). Till dess står de kvar i koden, osatta.
+`KA_CLAUDE_GRANSKARE_NYCKEL`, `KA_CLAUDE_BETA` och `KA_GRANSKARE_GITHUB_LOGIN` är borttagna
+(2026-12-14, uppgift 1.5): köraren mot GitHub Actions (`snajp-support/app/ka/korare.py`) ersätter
+molnrutinerna, och granskarens utslag läses ur körningens artefakt i stället för ur en kommentar.
+De läses inte längre av koden och ska inte sättas.
 
 Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
 vid bygget, så en ändring kräver en ny deploy:

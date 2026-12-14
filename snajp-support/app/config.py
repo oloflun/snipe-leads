@@ -612,21 +612,18 @@ class Settings(BaseSettings):
     hjalp_lagesbild_nyckel: str = ""
     # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
     # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
-    # GitHub, Claude och Railway finns, och sådana är inte byggda. Env: KA_PA.
+    # GitHub och Railway är inställda, och dirigenten är inte inkopplad i uppstarten. Env: KA_PA.
     ka_pa: bool = False
     # De riktiga motparterna (app/ka/motparter.py, riktiga_motparter): tomma i varje miljö.
     # Skrivna mot dokumentationen, inte prövade. Utan alla värden byggs inga motparter.
-    # Env: KA_CLAUDE_KODARE_URL, KA_CLAUDE_KODARE_NYCKEL, KA_CLAUDE_GRANSKARE_URL,
-    # KA_CLAUDE_GRANSKARE_NYCKEL, KA_CLAUDE_BETA, KA_GITHUB_REPO, KA_GITHUB_NYCKEL,
-    # KA_GRANSKARE_GITHUB_LOGIN, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL, KA_APPENS_URSPRUNG.
-    ka_claude_kodare_url: str = ""
-    ka_claude_kodare_nyckel: str = ""
-    ka_claude_granskare_url: str = ""
-    ka_claude_granskare_nyckel: str = ""
-    ka_claude_beta: str = ""
+    # Körar-repot (planen 2026-12-13, uppgift 1.5, app/ka/korare.py): det privata repot där
+    # kodningen och granskningen körs i GitHub Actions, och dirigentens nyckel som får starta
+    # och läsa arbetsflöden där. Env: KA_KORAR_REPO, KA_KORAR_NYCKEL, KA_GITHUB_REPO,
+    # KA_GITHUB_NYCKEL, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL, KA_APPENS_URSPRUNG.
+    ka_korar_repo: str = ""
+    ka_korar_nyckel: str = ""
     ka_github_repo: str = ""
     ka_github_nyckel: str = ""
-    ka_granskare_github_login: str = ""
     ka_railway_projekt: str = ""
     ka_railway_nyckel: str = ""
     ka_appens_ursprung: str = ""
