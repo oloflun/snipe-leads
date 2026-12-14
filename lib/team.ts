@@ -42,12 +42,20 @@
  * spamfälla, och kontaktvägen till bolaget finns redan i sidfoten
  * (KONTAKT_MEJL i components/marketing/copy.ts).
  *
+ * ## Citatet är personens egna ord
+ *
+ * `citat` är det personen själv säger, i jag-form. Båda texterna kom
+ * från Sebbe 2026-12-14 (docs/BESLUT.md). `null`
+ * utelämnas på samma sätt som en tom bio.
+ *
  * Foton: lägg dem i public/images/team/ och peka `foto` dit. Saknas fotot
  * ritas en initialbubbla i stället — aldrig en trasig bildikon. Sedan
  * 2026-11-19 har båda foto: kvadratiska, 800 px, beskurna så att huvudena
  * blir lika stora, och med bakgrunden ljusmatchad till samma neutrala grå så
  * att korten ser tagna i samma ljus ut.
  */
+
+import type { Localized } from "@/lib/i18n";
 
 export type Teammedlem = {
   /** Stabil nyckel för React och för ankare. Ändra inte när fälten fylls i. */
@@ -56,6 +64,8 @@ export type Teammedlem = {
   roll: string;
   /** Tom sträng = utelämnas. Se resonemanget ovan. */
   bio: string;
+  /** Personens egna ord, eller null = utelämnas. */
+  citat: Localized | null;
   /** Sökväg under /public, eller null för initialbubbla. */
   foto: string | null;
 };
@@ -66,6 +76,10 @@ export const TEAM: Teammedlem[] = [
     namn: "Sebastian Bergman",
     roll: "Grundare & VD",
     bio: "",
+    citat: {
+      sv: "Jag har suttit på båda sidor av bordet: som säljare som missat leads, och som kund som fått tråkiga massmejl. Efter 10+ år av försäljning mot företag vet jag vad som får en kund att svara, och det har vi byggt in i Snajp. Det är vårt svar på hur B2B-försäljning borde fungera.",
+      en: "I have sat on both sides of the table: as a salesperson who missed leads, and as a customer who got dull mass emails. After 10+ years of selling to businesses I know what makes a customer reply, and we have built that into Snajp. It is our answer to how B2B sales should work."
+    },
     foto: "/images/team/sebastian-bergman.webp"
   },
   {
@@ -73,6 +87,10 @@ export const TEAM: Teammedlem[] = [
     namn: "Anton Lundin",
     roll: "Grundare & Teknikchef",
     bio: "",
+    citat: {
+      sv: "Jag har över 5 år av erfarenhet av att bygga tekniska lösningar och system åt företag. Med en djup förståelse för hur system hänger ihop vet jag vad som krävs för att göra något som inte bara fungerar, utan som också är enkelt och smidigt att använda. Det är den förståelsen som ligger bakom Snajp.",
+      en: "I have over 5 years of experience building technical solutions and systems for businesses. With a deep understanding of how systems fit together, I know what it takes to make something that not only works, but is also simple and smooth to use. That understanding is what lies behind Snajp."
+    },
     foto: "/images/team/anton-lundin.webp"
   }
 ];

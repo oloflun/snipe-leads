@@ -7,6 +7,18 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Grundarna med egna ord på Vårt team (Sebbe)
+
+**Beslutet:** Under namn och titel på Sebastians och Antons kort på /vart-team står ett citat
+i jag-form, kursivt, gråtonat och med talstreck före. Båda texterna är skrivna av Sebbe i beställningen.
+
+**Resonemanget (Sebbe):** texterna ska läsas som riktiga beskrivningar som personen själv säger:
+vad var och en har med sig, och hur det ligger bakom Snajp. Ersätter beslutet 2026-11-17 att korten
+bara bär namn och titel.
+
+**I koden:** `lib/team.ts` (`citat`, svenska och engelska), `components/marketing/TeamCitat.tsx`,
+`app/vart-team/page.tsx`.
+
 ## 2026-12-14 — Samma mjuka scroll på hela Snajp, och mjukscrollen stänger aldrig av sig själv (Sebbe)
 
 **Beslutet:**

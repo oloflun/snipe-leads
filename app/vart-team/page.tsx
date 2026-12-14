@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { InnehallsSida, SidAvslut, SidRubrik } from "@/components/marketing/InnehallsSida";
 import { KONTAKT_MEJL, varforSnajp } from "@/components/marketing/copy";
+import { TeamCitat } from "@/components/marketing/TeamCitat";
 import { sidmeta } from "@/lib/seo";
 import { initialer, TEAM, teametArIfyllt } from "@/lib/team";
 import { notFoundOnTenant } from "@/lib/tenants/server";
@@ -114,6 +115,7 @@ export default async function Page() {
               {medlem.bio ? (
                 <p className="mt-3 text-[0.9375rem] leading-[1.65] text-ink-muted">{medlem.bio}</p>
               ) : null}
+              {medlem.citat ? <TeamCitat citat={medlem.citat} /> : null}
             </li>
           ))}
         </ul>
