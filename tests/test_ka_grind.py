@@ -744,10 +744,12 @@ def test_rodlag_backend_ett_namn_tas_ur_en_annan_modul(rader):
         "import pytest\n\nX = pytest.main([\"-q\"])\n",
         "import pytest\n\nMP = pytest.MonkeyPatch()\nMP.setattr(\"app.leads.rakna.antal\", len)\n",
         "from app.leads.rakna import antal\n\nX = (lambda: antal([]))()\n",
+        "from unittest import mock\n\nX = mock.patch.stopall()\n",
+        "from unittest import mock\nfrom app.leads import rakna\n\nX = mock.seal(rakna)\n",
     ],
     ids=["tilldelning", "annoterad", "if", "for", "try", "assert", "standardvarde", "klasskropp", "metaklass",
          "listbygge", "parametrar_med_anrop", "egen_dekorator", "pytest_main", "monkeypatch_pa_modulniva",
-         "lambda_som_anropas"],
+         "lambda_som_anropas", "mock_stoppar_alla", "mock_forseglar"],
 )
 def test_rodlag_backend_ett_nytt_prov_kor_nagot_pa_modulniva(kod):
     brister = backend(py_ny("snajp-support/tests/leads/test_ny.py", kod))

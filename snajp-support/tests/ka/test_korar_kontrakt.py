@@ -303,7 +303,8 @@ def test_bildkravet_ar_kontraktets():
     """Kontraktets version 3: en ändring i backendens profil som bara rör `bara_under` kräver inga
     bilder. Dirigenten läser samma regel (`motparter.utan_bilder`)."""
     assert K["version"] == 3
-    assert {"profil": motparter.UTAN_BILDER_PROFIL, "bara_under": list(motparter.UTAN_BILDER_UNDER)}         == K["bildkrav"]["utan_bilder"]
+    assert {"profil": motparter.UTAN_BILDER_PROFIL, "bara_under": list(motparter.UTAN_BILDER_UNDER)} \
+        == K["bildkrav"]["utan_bilder"]
     assert motparter.UTAN_BILDER_PROFIL in K["uppdrag"]["profiler"]
 
 

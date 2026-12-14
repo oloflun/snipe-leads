@@ -271,9 +271,16 @@ _SKRIVLAGE = re.compile(r"^[rwxabtU+]*[wax+][rwxabtU+]*$")
 _HOPPA_ATTR = frozenset({"skip", "skipif", "xfail", "importorskip"})
 #: Det ett nytt prov får anropa på modulnivå (uppgift 5.2), och bara med konstanta argument: pytests
 #: märken, fixturer och parametrar, och unittest.mocks ersättningar (som dekoratorer gäller de först
-#: när provet körs).
-_PROVETS_BYGGSTENAR = ("pytest.mark.", "unittest.mock.")
-_PROVETS_BYGGSTENAR_EXAKT = frozenset({"pytest.fixture", "pytest.param", "pytest.approx"})
+#: när provet körs). unittest.mock bara med namn: modulen har också anrop som verkar direkt
+#: (`patch.stopall`, `seal`) och moduler den själv importerat (`mock.sys`).
+_PROVETS_BYGGSTENAR = ("pytest.mark.",)
+_PROVETS_BYGGSTENAR_EXAKT = frozenset({
+    "pytest.fixture", "pytest.param", "pytest.approx",
+    *(f"unittest.mock.{n}" for n in (
+        "patch", "patch.object", "patch.dict", "patch.multiple", "Mock", "MagicMock", "AsyncMock",
+        "NonCallableMock", "NonCallableMagicMock", "PropertyMock", "create_autospec", "call",
+    )),
+})
 #: Inbyggda dekoratorer som bara bygger definitionen.
 _INBYGGDA_DEKORATORER = frozenset({"staticmethod", "classmethod", "property"})
 #: Uttryck som är konstanter: värden, namn och deras delar, och sammansättningar av dem. Ett anrop
