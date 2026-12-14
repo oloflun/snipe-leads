@@ -772,7 +772,13 @@ async def _en_uppfoljning(
         company_name=company_name,
     )
     verdict = check_grounding(f"{subject}\n\n{body}", facts)
-    gissningar = check_gissningar(f"{subject}\n\n{body}")
+    # En ämnesrad ur kundens egen lista är kundens ord och ingen gissning:
+    # "Hur vet ni vilka bolag ni borde ringa i dag?" stoppade annars samma
+    # leads varje gång, eftersom raden väljs ur leadets id.
+    egen_rad = bool(erbjudande) and subject.casefold() in {
+        x.casefold() for r in erbjudande.amnen for x in (r, erbjudanden.till_ni(r))
+    }
+    gissningar = check_gissningar(body if egen_rad else f"{subject}\n\n{body}")
     eskalerade = [s.skill for s in trace.steps if s.escalated]
     # En platshållare, en punktlista eller en tidszon når aldrig kön.
     # Prövas på modellens råa text: strip_markdown tar bort "[namn]" och lämnar

@@ -114,7 +114,11 @@ igång", "tre färdiga exempel på företag i Göteborg" och att mejlen godkänn
 första var kopierat ur instruktionens eget exempel, så exemplen handlar nu om en fönsterputsare:
 då syns det direkt om modellen lånar ur dem. Nästa omgång gav "med nio anställda är det fullt
 upp", så gissningar om hur mycket någon har att göra fälls också. I sista omgången hade inget av
-tolv utkast ett påstående utan stöd. Inget av felen fanns i någon av de 1 444
+tolv utkast ett påstående utan stöd. Samma dag skrevs 24 riktiga väntande uppföljningar om i
+development, på Sebbes ord. Utan nyhet om bolaget pressade Iris in registerfakta ("Postadressen i
+Göteborg är 417 07, och därifrån kan Iris …"), så prompten bär nu bara meningar med något nytt i
+(`_om_bolaget`). Saknas det börjar mejlet med produkten. En ämnesrad ur kundens lista prövas inte
+längre som en gissning. Inget av felen fanns i någon av de 1 444
 uppföljningar och svar som väntade i development.
 
 **Kostnad:** noll extra anrop när texten håller. Annars det enda omtag som redan fanns.

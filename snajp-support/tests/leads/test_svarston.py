@@ -184,7 +184,7 @@ def test_ett_lofte_ur_underlaget_gar_igenom():
 
 @pytest.mark.parametrize("text", [
     "Det tar ungefär en kvart att komma igång med agenten.", "Du behöver inte byta några system.",
-    "Du godkänner förslagen i efterhand.",
+    "Du godkänner förslagen i efterhand.", "Den kopplar upp sig på egen hand, så du slipper installera något.",
 ])
 def test_uppfoljningens_loften_maste_sta_i_underlaget(text):
     """Provet 2026-12-14: modellen lånade overlayens exempel som om det gällde kunden."""

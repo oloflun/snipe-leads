@@ -456,7 +456,7 @@ _LOFTEN = re.compile(
     r"\b\w*(?:katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund)\w*\b"
     r"|\b(?:ingen|inga)\s+(?:minimi\w*|undre\s+gräns|nedre\s+gräns|bindningstid|startavgift\w*|uppsägningstid)\b"
     r"|\b(?:alla\s+storlekar|oavsett\s+storlek|gratis|utan\s+kostnad|kostnadsfri\w*)\b"
-    r"|\bi\s+efterhand\b|\bbyta\s+(?:\w+\s+){0,2}system\w*",
+    r"|\bi\s+efterhand\b|\bpå\s+egen\s+hand\b|\binstallera\w*|\bbyta\s+(?:\w+\s+){0,2}system\w*",
     re.IGNORECASE,
 )
 #: Hur lång tid det tar att komma igång, i ord (siffror tar grounding_gate).
