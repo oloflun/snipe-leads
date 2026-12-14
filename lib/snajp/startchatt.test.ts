@@ -41,8 +41,11 @@ const STUBBAR: Record<string, string> = {
   "@/lib/db": "export function hasDatabase() { return true; } export async function sqlAsUser() { return []; }",
   // Ingen session: den anonyma besökaren.
   "@/lib/workspace": "export async function getWorkspaceContext() { return null; }",
+  // Serverns läge: räknar uppslagen och kan ges ett tillstånd eller ett fel (startchattForBesokaren nedan).
   "@/lib/data/dashboard":
-    "export async function resolveDashboardState() { return { products: [], addons: [], isPlatformAdmin: false }; }"
+    "export async function resolveDashboardState() { const g = globalThis; g.__lasningar = (g.__lasningar ?? 0) + 1;" +
+    " if (g.__lageFel) throw new Error('uppslaget föll');" +
+    " return g.__lage ?? { products: [], addons: [], isPlatformAdmin: false }; }"
 };
 
 const RIKTIGA: Record<string, string> = {
@@ -66,6 +69,7 @@ registerHooks({
 });
 
 const { CHATT_HJALP_FLAGGA, chattHjalpPa, startchatt } = await import("./startchatt.ts");
+const { startchattForBesokaren } = await import("./startchattServer.ts");
 const publik = await import("../../app/api/snajp-support/chat/route.ts");
 const hjalpvag = await import("../../app/api/snajp-support/hjalp/route.ts");
 
@@ -104,6 +108,55 @@ test("med brytaren får den inloggade kunden hjälprutan och alla andra den publ
 test("valet bär bara sessionens fält: ett namn eller en adress från besökaren ändrar inget", () => {
   const besokare = { signedIn: false, isDemo: false, vy: "admin", namn: "Exempelkund AB", customer_email: "kund@exempelkund.se", tenant: "exempelkund" };
   assert.equal(startchatt(true, besokare as never), "anonym");
+});
+
+// ---------------------------------------------------------------------------
+// Layoutens uppslag (startchattServer.ts): brytaren först, sessionen sedan
+// ---------------------------------------------------------------------------
+
+type Lagesglobal = { __lasningar?: number; __lageFel?: boolean; __lage?: unknown };
+
+async function lageMed(pa: string | undefined, lage: unknown, fel = false) {
+  const g = globalThis as unknown as Lagesglobal;
+  const fore = process.env.CHATT_HJALP_PA;
+  if (pa === undefined) delete process.env.CHATT_HJALP_PA;
+  else process.env.CHATT_HJALP_PA = pa;
+  g.__lasningar = 0;
+  g.__lageFel = fel;
+  g.__lage = lage;
+  try {
+    const svar = await startchattForBesokaren();
+    return { svar, lasningar: g.__lasningar };
+  } finally {
+    if (fore === undefined) delete process.env.CHATT_HJALP_PA;
+    else process.env.CHATT_HJALP_PA = fore;
+    delete g.__lage;
+    delete g.__lageFel;
+  }
+}
+
+const KUND = { signedIn: true, isDemo: false, vy: "admin", arLasare: false };
+
+test("utan brytaren läser layouten ingen session, också för en inloggad kund", async () => {
+  for (const av of [undefined, "", "0"]) {
+    const { svar, lasningar } = await lageMed(av, KUND);
+    assert.deepEqual(svar, { lage: "som_i_dag", lasare: false }, String(av));
+    assert.equal(lasningar, 0, String(av));
+  }
+});
+
+test("med brytaren ger sessionen läget, och läsrollen följer bara med till hjälprutan", async () => {
+  assert.deepEqual((await lageMed("1", KUND)).svar, { lage: "hjalp", lasare: false });
+  assert.deepEqual((await lageMed("1", { ...KUND, arLasare: true })).svar, { lage: "hjalp", lasare: true });
+  assert.deepEqual((await lageMed("1", { signedIn: false, isDemo: false, vy: "admin", arLasare: false })).svar, { lage: "anonym", lasare: false });
+  assert.deepEqual((await lageMed("1", { ...KUND, isDemo: true, arLasare: true })).svar, { lage: "anonym", lasare: false });
+  assert.deepEqual((await lageMed("1", { ...KUND, vy: "demo" })).svar, { lage: "anonym", lasare: false });
+});
+
+test("ett fel i uppslaget ger den publika chatten, aldrig hjälprutan", async () => {
+  const { svar, lasningar } = await lageMed("1", KUND, true);
+  assert.deepEqual(svar, { lage: "anonym", lasare: false });
+  assert.equal(lasningar, 1);
 });
 
 // ---------------------------------------------------------------------------
