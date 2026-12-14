@@ -242,6 +242,10 @@ _AVSLUTANDE_NAMN = frozenset({"exit", "quit", "SystemExit", "KeyboardInterrupt"}
 _MUTERANDE = frozenset({"append", "extend", "insert", "remove", "pop", "popitem", "clear", "update", "add",
                         "discard", "setdefault", "sort", "reverse", "difference_update", "intersection_update",
                         "symmetric_difference_update"})
+#: Nätets och processernas klienter under sina vanliga namn, när de nås genom en annan modul.
+_KLIENTNAMN = frozenset({"AsyncClient", "Client", "ClientSession", "urlopen", "SMTP", "SMTP_SSL", "IMAP4",
+                         "IMAP4_SSL", "Popen", "check_output", "check_call", "getoutput", "OpenAI", "AsyncOpenAI",
+                         "Anthropic", "AsyncAnthropic"})
 #: Klasser och funktioner som öppnar en fil med ett läge (ett läge som skriver skriver filen).
 _OPPNARE = frozenset({"open", "ZipFile", "TarFile"})
 #: Namn i ett prov som ändrar hur pytest läser och kör proven.
@@ -699,6 +703,12 @@ class _Pygranskning:
                 self._brist(nod, STJARNA)
             fulla = [(f"{modul}.{a.name}", modul.split(".")[0], not nod.level) for a in nod.names if a.name != "*"]
             fulla.append((modul, modul.split(".")[0], not nod.level))
+            for a in nod.names:
+                # Ett namn som en annan modul själv importerat (`from app.leads.listvy import os`):
+                # samma regler som när namnet läses som attribut.
+                skal = self._attributets_skal(a.name, ur_modul=modul)
+                if a.name != "*" and skal:
+                    self._brist(nod, skal)
             if modul in _BEGRANSADE:
                 vad, tillatna = _BEGRANSADE[modul]
                 if any(a.name == "*" or a.name not in tillatna for a in nod.names):
@@ -740,8 +750,26 @@ class _Pygranskning:
             if attr.split(".")[0] not in _BEGRANSADE[modul][1]:
                 self._brist(nod, _BEGRANSADE[modul][0])
 
+    def _attributets_skal(self, namn: str, *, ur_modul: str | None) -> str | None:
+        """Skälet att ett namn inte får tas ur en modul eller ett värde, eller None."""
+        if namn in _MILJO_ATTR or _HEMLIGT_ATTR.search(namn) or (not self.prov and namn in _INSTALLNINGAR_ATTR):
+            return MILJO
+        if namn in _NAT_ATTR or (namn in _KLIENTNAMN and not (self.prov and ur_modul == "httpx")):
+            return NAT
+        if namn in _FIL_ATTR:
+            return PROCESS
+        if namn in _LAGRING_ATTR:
+            return LAGRING
+        if namn in _AVSLUT_ATTR:
+            return AVSLUTAR
+        if namn in _MODULATTR or namn in _INRE_ATTR or namn.startswith("__"):
+            return DYNAMISKT
+        return None
+
     def _attribut(self, nod: ast.Attribute) -> None:
         attr = nod.attr
+        if attr in _KLIENTNAMN and not (self.prov and self._kval(nod.value) == "httpx"):
+            self._brist(nod, NAT)
         if attr in _INRE_ATTR:
             self._brist(nod, DYNAMISKT)
         if attr in _MILJO_ATTR:

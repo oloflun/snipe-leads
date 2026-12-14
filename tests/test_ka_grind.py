@@ -702,3 +702,20 @@ def test_rodlag_samma_fil_tva_ganger_falls():
 def test_tolkningen_delar_bara_vid_radbrytning():
     fil = kg.tolka_diff(diff("components/X.tsx", "a b", "c\x0cd"))[0]
     assert [r for _, r in fil.tillagda] == ["a b", "c\x0cd"]
+
+
+@pytest.mark.parametrize(
+    "rader",
+    [
+        ("from app.leads.listvy import os as o", 'o.system("true")'),
+        ("from app.leads.listvy import get_settings", "n = get_settings()"),
+        ("from asyncio import open_connection", 'open_connection("h", 1)'),
+        ("from asyncio import create_subprocess_exec", 'create_subprocess_exec("true")'),
+        ("from app.leads.listvy import AsyncClient", 'AsyncClient().get("x")'),
+        ("from app.leads import listvy", 'listvy.AsyncClient().get("x")'),
+    ],
+    ids=["modul_ur_en_annan", "installningar_ur_en_annan", "asyncio_nat", "asyncio_process", "klient_ur_en_annan",
+         "klient_som_attribut"],
+)
+def test_rodlag_backend_ett_namn_tas_ur_en_annan_modul(rader):
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
