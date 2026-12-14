@@ -128,10 +128,9 @@ MAX_STOPP = 3
 #: trycka på, koden bestämmer VILKEN.
 _VINKLAR: dict[int, str] = {
     1: (
-        "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Om bolaget\" eller \"Ur deras egna "
-        "sidor\", och vad den har med produkten att göra. Finns ingen ny sak: ett konkret exempel på vad produkten "
-        "gör, ur underlaget. Antal anställda, ort och bransch är ingen ny sak: det vet de redan, så står bara sådant "
-        "om dem börjar mejlet med produkten. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Nytt om bolaget\", och "
+        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: ett konkret exempel på vad "
+        "produkten gör, ur underlaget, och inget om bolaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -453,6 +452,35 @@ async def skriv_om_uppfoljning(
     return rad
 
 
+#: Det som är värt att höra av sig om: något som händer hos dem, eller när
+#: deras kunder hör av sig. Ort, antal anställda, sortiment och grundningsår är
+#: ingen nyhet för den som läser.
+_NYHET = re.compile(
+    r"\b(?:öppna(?:r|t|de)|flyttar|flyttat|flyttade|rekryter\w+|anställer|expander\w+|växer|vuxit|lanser\w+|nyligen|"
+    r"förvärva\w*|söker\s+(?:\w+\s+){0,2}\w*(?:säljare|medarbetare|personal|montör|snickare|tekniker|konsult)\w*|"
+    r"(?:ny|nya|nytt)\s+(?:\w*butik|\w*lokal|\w*kontor|\w*sajt|\w*webbplats|\w*anläggning)\w*|"
+    r"\w*jour|\w*bokning\w*|dygnet\s+runt|kvällar|helger)\b",
+    re.IGNORECASE,
+)
+
+
+def _om_bolaget(lage: str, citat: list[str]) -> str:
+    """Promptens avsnitt om bolaget: bara meningarna med något nytt i.
+
+    Omskrivningen av 14 riktiga första uppföljningar 2026-12-14 pressade in
+    registerfakta när det inte fanns något nytt ("Postadressen i Göteborg är
+    417 07, och därifrån kan Iris …"). Utan nyhet handlar mejlet om produkten.
+    Citaten är bara deras egna sidor: webbplatsbedömningens mätvärden ligger i
+    ett eget fält och hör inte hemma här."""
+    rader = [m.strip() for t in (lage, *citat) for m in re.split(r"(?<=[.!?])\s+|\n", t) if _NYHET.search(m)]
+    if rader:
+        return "## Nytt om bolaget\n" + "\n".join(f"- {r}" for r in dict.fromkeys(rader)) + "\n\n"
+    return (
+        "## Om bolaget\nVi vet inget nytt om dem. Skriv ingenting om bolaget, branschen eller orten: "
+        "börja med produkten och vad den gör.\n\n"
+    )
+
+
 #: Gissad arbetsbelastning ("med nio anställda är det fullt upp").
 _FULLT_UPP = re.compile(
     r"\b(?:fullt upp|mycket att (?:göra|stå i|hålla reda på)|går det åt (?:mycket )?tid|har (?:ni|du) knappt tid)\b", re.IGNORECASE
@@ -608,10 +636,7 @@ async def _en_uppfoljning(
             if produkttext else ""
         )
         + (f"{erbjudanden.uppfoljningsblock(villkor, kort=sekvens > 1)}\n\n" if erbjudande else "")
-        + (f"## Om bolaget\n{prospekt['lagesbeskrivning']}\n\n" if prospekt.get("lagesbeskrivning") else "")
-        # Bara citaten ur deras egna sidor: webbplatsbedömningens mätvärden
-        # ligger i ett eget fält och hör inte hemma här.
-        + ("## Ur deras egna sidor\n" + "\n".join(f"- {c}" for c in citat) + "\n\n" if citat else "")
+        + _om_bolaget(str(prospekt.get("lagesbeskrivning") or ""), citat)
         + f"## Tonen\n{svarston.tontext(ton)}\n\n"
         + f"{context_pack}\n\n"
         f"## Tidigare mejl i tråden (skriv INTE om dem, upprepa inte innehållet)\n{historik}\n\n"

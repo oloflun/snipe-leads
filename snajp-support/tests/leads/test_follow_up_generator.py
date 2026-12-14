@@ -497,3 +497,14 @@ def test_ingangen_borjar_rakt_pa():
     rakt = fug._tonfynd("Hej,\n\nNi har jour. Vill ni se hur Iris hittar kunder?", 2, 2, None)
     assert not [f for f in rakt if "Med …" in f.text]
     assert fug._GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), "Hej Johan,\n\nni har jour.") == "Hej Johan,\n\nNi har jour."
+
+
+def test_bara_nyheter_om_bolaget_nar_prompten():
+    """Omskrivningen i development 2026-12-14: "Postadressen i Göteborg är 417 07, och därifrån kan Iris …"."""
+    from app.leads.follow_up_generator import _om_bolaget
+
+    utan = _om_bolaget("Färghandel i Göteborg med fyra anställda. Grundat 1949.", ["Postadress: 417 07 Göteborg"])
+    assert "Göteborg" not in utan and "Vi vet inget nytt" in utan
+    med = _om_bolaget("Golvläggare i Umeå med 14 anställda. Har nyligen öppnat en butik i Skellefteå.", [])
+    assert "Skellefteå" in med and "14 anställda" not in med
+    assert "Vi vet inget nytt" in _om_bolaget("Servicebyrå med flyttstädning.", [])
