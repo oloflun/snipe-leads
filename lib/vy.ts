@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getPlatformAdmin } from "@/lib/auth/admin";
 import {
   GRANSKARE_COOKIE,
@@ -10,6 +10,7 @@ import {
   granskarlageUr,
   type Granskarlage
 } from "@/lib/snajp/granskare";
+import { arServeratgard, granskarensArbetsytaUr, type GranskarArbetsyta } from "@/lib/snajp/granskarvy";
 
 /**
  * Vilken av plattformsadminens två ytor som är aktiv.
@@ -116,12 +117,35 @@ export async function aktivVy(): Promise<Lage> {
  * tiden kommer ur svaret. Brytaren av, en nyckel med fel form, ett nekat svar eller ett
  * nätfel ger null, aldrig ett gissat läge. Nyckeln skrivs aldrig i en logg och aldrig i
  * en adress.
+ *
+ * Läget finns aldrig för en inloggad användare och aldrig under en serveråtgärd (K2,
+ * `inteGranskaren`): en åtgärd ser då en besökare utan inloggning och nekas.
  */
 export async function granskarLage(): Promise<Granskarlage | null> {
   if (!granskarePa()) return null;
   const nyckel = (await cookies()).get(GRANSKARE_COOKIE)?.value ?? "";
   if (!arSessionsnyckel(nyckel)) return null;
+  if (await inteGranskaren()) return null;
   return medGranskarcache(nyckel, () => slaUppGranskarsession(nyckel));
+}
+
+/**
+ * Granskarens arbetsyta för layouten (K2, `app/(app)/layout.tsx` genom
+ * `resolveDashboardState`): sessionen och kundens namn, produkter och tillägg, frågade
+ * hos backenden vid VARJE sida och aldrig ur minnet, så att en session som stängts med
+ * ärendet eller kunden slutar rita kundens sidor direkt. Null med brytaren av, utan en
+ * kaka i sessionens form, med en inloggning, under en serveråtgärd och för varje svar som
+ * inte går att läsa.
+ */
+export async function granskarensArbetsyta(): Promise<{ lage: Granskarlage; arbetsyta: GranskarArbetsyta } | null> {
+  if (!granskarePa()) return null;
+  const nyckel = (await cookies()).get(GRANSKARE_COOKIE)?.value ?? "";
+  if (!arSessionsnyckel(nyckel)) return null;
+  if (await inteGranskaren()) return null;
+  const svar = await hamtaGranskarsessionen(nyckel);
+  const lage = granskarlageUr(svar);
+  const arbetsyta = granskarensArbetsytaUr(svar);
+  return lage && arbetsyta ? { lage, arbetsyta } : null;
 }
 
 /** Sessionsnyckeln ur kakan, för proxyn. Samma prövning som `granskarLage`. */
@@ -131,7 +155,24 @@ export async function granskarNyckel(): Promise<string | null> {
   return arSessionsnyckel(nyckel) ? nyckel : null;
 }
 
+/**
+ * Sant när granskarens läge inte får finnas, vad kakan än säger: en inloggad användare
+ * (plattformsadmin inräknad) kan aldrig få läget, och en serveråtgärd ser aldrig
+ * granskaren (K2). Sessionen laddas här och inte överst, av samma skäl som backendBas.
+ */
+async function inteGranskaren(): Promise<boolean> {
+  if (arServeratgard(await headers())) return true;
+  const { auth } = await import("@/lib/auth");
+  const session = await auth().catch(() => null);
+  return Boolean(session?.user?.id);
+}
+
 async function slaUppGranskarsession(nyckel: string): Promise<Granskarlage | null> {
+  return granskarlageUr(await hamtaGranskarsessionen(nyckel));
+}
+
+/** Backendens svar för sessionsnyckeln, eller null. Nyckeln går i ett huvud, aldrig i adressen. */
+async function hamtaGranskarsessionen(nyckel: string): Promise<unknown> {
   const avbryt = new AbortController();
   const timer = setTimeout(() => avbryt.abort(), 5000);
   try {
@@ -145,7 +186,7 @@ async function slaUppGranskarsession(nyckel: string): Promise<Granskarlage | nul
       signal: avbryt.signal
     });
     if (!svar.ok) return null;
-    return granskarlageUr(await svar.json().catch(() => null));
+    return await svar.json().catch(() => null);
   } catch {
     // Nätfel eller tidsgräns: ingen session. Felet säger ingenting om nyckeln.
     return null;

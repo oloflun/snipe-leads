@@ -9031,6 +9031,24 @@ class PostgresStorage:
             )
         return _row(rad)
 
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        # Oskopad med flit, samma väg och policy som get_tenant_products (064): `workspaces`
+        # bär workspace-RLS, och en kundskopad anslutning ser noll rader. Arbetsytan prövas
+        # mot kunden i samma fråga, och bara de tre fälten lämnar lagret.
+        try:
+            arbetsyta, kund = uuid.UUID(str(kund_workspace_id)), uuid.UUID(str(tenant_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select name, products, addons from workspaces where id = $1 and ss_tenant_id = $2",
+                arbetsyta,
+                kund,
+            )
+        if rad is None:
+            return None
+        return {"name": rad["name"], "products": list(rad["products"] or []), "addons": list(rad["addons"] or [])}
+
     # -- Granskarens rapporter och bilder (migration 214) -------------------------
     #
     # Samma radskydd som varven. Bilderna står inte bland kolumnerna som returneras med

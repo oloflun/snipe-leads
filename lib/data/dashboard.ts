@@ -6,8 +6,9 @@ import { SCOPE_COOKIE, arVilande, isProductKey, productKeys, type ProductKey, ty
 import { isAddonKey, type AddonKey } from "@/lib/addons";
 import { hamtaTillagg } from "@/lib/actions/tillagg";
 import { listTenants, unwrap } from "@/lib/data/admin";
-import { DEMO_ARBETSYTA, aktivVy, type Vy } from "@/lib/vy";
+import { DEMO_ARBETSYTA, aktivVy, granskarensArbetsyta, type Vy } from "@/lib/vy";
 import { egenInsyn, snajpIdentitet } from "@/lib/snajp/tenant";
+import { granskarTillstand } from "@/lib/snajp/granskarvy";
 import type { Insyn } from "@/lib/snajp/omfangsrubriker";
 import { cookies } from "next/headers";
 import { cache } from "react";
@@ -111,6 +112,12 @@ export type DashboardState = {
    * publika demosidorna, som inte har någon session att jämföra med.
    */
   identitet?: string;
+  /**
+   * Granskarens session (den autonoma supportagenten, K2): ärendet den är bunden till och
+   * när den slutar gälla. Finns bara utan inloggning, när backenden just bekräftat sessionen
+   * (`granskarTillstand` i lib/snajp/granskarvy.ts). Då är tillståndet skrivskyddat.
+   */
+  granskare?: { arendeId: string; giltigTill: string };
 };
 
 /**
@@ -217,7 +224,11 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
 
   const context = await getWorkspaceContext();
   if (!context) {
-    return ANONYMOUS;
+    // Granskarens session (K2): kundens arbetsyta ur sessionen, prövad mot backenden vid
+    // varje sida. Brytaren av, en inloggning eller ingen giltig session: som förut.
+    const granskare = await granskarensArbetsyta();
+    if (!granskare) return ANONYMOUS;
+    return granskarTillstand(granskare.lage, granskare.arbetsyta, await scopeFranCookie(granskare.arbetsyta.produkter));
   }
 
   // Fail-CLOSED. Tidigare föll en tom eller okänd produktlista tillbaka på

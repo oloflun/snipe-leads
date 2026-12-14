@@ -1,0 +1,321 @@
+/**
+ * Granskarens vy i appen (K2, den autonoma supportagenten). Kör: node --test lib/snajp/granskarvy.test.ts
+ *
+ * Fyra delar:
+ *  1. Vägarna: granskarens session ritar kundens sidor under /dashboard och aldrig en adminvy.
+ *     Provet går igenom navigationens register (NAVDATA och SEKTIONSDATA) och adminytans
+ *     sidor på disken, och fäller om en adminvy eller något under Plattform blir nåbar.
+ *  2. Proxyns beslut: med brytaren av, med en inloggning eller utan en kaka i rätt form gör
+ *     proxyn som förut. Varje skrivning, serveråtgärder med, nekas.
+ *  3. Arbetsytan layouten bygger ur backendens svar: skrivskyddad, läsarens omfång.
+ *  4. En grind över källan: proxy.ts, layouten, dashboard.ts och vy.ts går den vägen, och
+ *     ändringen i proxyn och layouten är liten.
+ */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { ADMINROT, APPENS_BAS, adress } from "../crm/adress.ts";
+import { NAVDATA, SEKTIONSALIAS, SEKTIONSDATA } from "../crm/vyregister.ts";
+import { STANDARDINSYN } from "./omfangsrubriker.ts";
+import {
+  arServeratgard,
+  granskarProxybeslut,
+  granskarTillstand,
+  granskarenFarOppna,
+  granskarensArbetsytaUr
+} from "./granskarvy.ts";
+
+const ROT = fileURLToPath(new URL("../../", import.meta.url));
+const las = (vag: string) => readFileSync(join(ROT, vag), "utf8");
+
+const SESSION = "snajp_gsess_" + "b".repeat(43);
+const BILJETT = "snajp_gbilj_" + "A".repeat(43);
+const ID = "44444444-4444-4444-8444-444444444444";
+
+const arAdminpost = (p: (typeof NAVDATA)[number]) =>
+  p.roll === "plattformsadmin" || p.kategori === "plattform" || /^admin(?=$|\/)/.test(p.nyckel);
+const arAdminsektion = (s: (typeof SEKTIONSDATA)[number]) => Boolean(s.adminOnly) || s.grupp === "plattformen";
+
+// -- 1. Vägarna ----------------------------------------------------------------------
+
+test("ingen adminvy och inget under Plattform i navigationens register går att öppna", () => {
+  const admin = NAVDATA.filter(arAdminpost);
+  assert.ok(admin.length >= 6, `registret har adminvyerna (${admin.length})`);
+  for (const post of admin) {
+    for (const vag of [adress(APPENS_BAS, post.nyckel), `${APPENS_BAS}/${post.nyckel}`, `${adress(APPENS_BAS, post.nyckel)}/${ID}`]) {
+      assert.equal(granskarenFarOppna(vag), false, `${post.nyckel}: ${vag}`);
+    }
+  }
+  const sektioner = SEKTIONSDATA.filter(arAdminsektion);
+  assert.ok(sektioner.length >= 2, "registret har plattformens sektioner");
+  for (const s of sektioner) {
+    assert.equal(granskarenFarOppna(`${APPENS_BAS}/installningar/${s.nyckel}`), false, s.nyckel);
+  }
+  assert.equal(granskarenFarOppna(`${APPENS_BAS}/installningar/plattformen`), false);
+});
+
+test("ingen av adminytans sidor på disken går att öppna", () => {
+  const katalog = join(ROT, "app", "(app)", "admin");
+  const vagar: string[] = [ADMINROT];
+  const ga = (dir: string) => {
+    for (const namn of readdirSync(dir)) {
+      const vag = join(dir, namn);
+      if (!statSync(vag).isDirectory()) continue;
+      const delar = relative(katalog, vag).split(sep).map((d) => (d.startsWith("[") ? ID : d));
+      vagar.push(`${ADMINROT}/${delar.join("/")}`);
+      ga(vag);
+    }
+  };
+  ga(katalog);
+  assert.ok(vagar.length >= 5, `adminytans sidor hittas (${vagar.length})`);
+  for (const vag of vagar) assert.equal(granskarenFarOppna(vag), false, vag);
+  // Också med adminytans väg under /dashboard, och de andra skyddade ytorna.
+  for (const vag of ["/dashboard/admin", "/dashboard/admin/kunder", "/settings", "/settings/team", "/onboarding",
+    "/gamla/dashboard", "/crm/bolag", "/login", "/", "/api/admin/tenants", "/api/snajp-support/kb"]) {
+    assert.equal(granskarenFarOppna(vag), false, vag);
+  }
+});
+
+test("kundens vyer och sektioner går att öppna, med undersidor", () => {
+  const kund = NAVDATA.filter((p) => !arAdminpost(p) && p.byggd);
+  assert.ok(kund.length >= 20, `registret har kundens vyer (${kund.length})`);
+  for (const post of kund) {
+    const vag = adress(APPENS_BAS, post.nyckel);
+    assert.equal(granskarenFarOppna(vag), true, vag);
+    assert.equal(granskarenFarOppna(`${vag}/${ID}`), true, `${vag}/<id>`);
+  }
+  for (const s of SEKTIONSDATA.filter((x) => !arAdminsektion(x) && x.byggd)) {
+    assert.equal(granskarenFarOppna(`${APPENS_BAS}/installningar/${s.nyckel}`), true, s.nyckel);
+  }
+  for (const alias of Object.keys(SEKTIONSALIAS)) {
+    assert.equal(granskarenFarOppna(`${APPENS_BAS}/installningar/${alias}`), true, alias);
+  }
+  for (const vag of ["/dashboard", "/dashboard/", "/dashboard/oversikt", "/dashboard/installningar"]) {
+    assert.equal(granskarenFarOppna(vag), true, vag);
+  }
+});
+
+test("varje sida under /dashboard på disken står i registret, och Kvitton är plattformsadminens", () => {
+  const katalog = join(ROT, "app", "(app)", "dashboard");
+  for (const namn of readdirSync(katalog)) {
+    if (!statSync(join(katalog, namn)).isDirectory() || namn.startsWith("[")) continue;
+    const vag = `${APPENS_BAS}/${namn}`;
+    const vantat = namn !== "kvitton";
+    assert.equal(granskarenFarOppna(vag), vantat, `${vag}: registrera vyn i lib/crm/vyregister.ts`);
+  }
+});
+
+test("en väg i fel form nekas, också när den ser ut att leda till en kundvy", () => {
+  for (const vag of [
+    "/dashboard/../admin",
+    "/dashboard/%2e%2e/admin",
+    "/dashboard/bolag/../../admin",
+    "/dashboard//bolag",
+    "/dashboard/bolag/a.b",
+    "/dashboard/bolag?x=1",
+    "/dashboardx",
+    "/dashboard/okand-vy",
+    "/dashboard/installningar/okand",
+    "/dashboard/installningar/plattformen/tvasteg",
+    "/dashboard/kvitton/underlag",
+    "",
+    "dashboard/bolag"
+  ]) {
+    assert.equal(granskarenFarOppna(vag), false, vag);
+  }
+  assert.equal(granskarenFarOppna(undefined as unknown as string), false);
+});
+
+// -- 2. Proxyns beslut -------------------------------------------------------------------
+
+const GRUND = { metod: "GET", pathname: "/dashboard/bolag", inloggad: false, pa: true, kaka: SESSION, broms: false };
+
+test("med brytaren av gör proxyn som förut, för varje väg, metod och kaka", () => {
+  for (const pathname of ["/dashboard", "/dashboard/bolag", "/admin", "/admin/kunder", "/settings"]) {
+    for (const metod of ["GET", "POST", "DELETE"]) {
+      for (const kaka of [SESSION, BILJETT, undefined, "skrap"]) {
+        assert.equal(granskarProxybeslut({ ...GRUND, pa: false, pathname, metod, kaka }), null, `${metod} ${pathname}`);
+      }
+    }
+  }
+});
+
+test("en inloggad användare får aldrig granskarens läge, och utan en kaka i rätt form finns inget läge", () => {
+  for (const metod of ["GET", "POST"]) {
+    assert.equal(granskarProxybeslut({ ...GRUND, metod, inloggad: true }), null);
+  }
+  for (const kaka of [undefined, null, "", BILJETT, `${SESSION}x`, "snajp_live_abc"]) {
+    assert.equal(granskarProxybeslut({ ...GRUND, kaka }), null, String(kaka));
+  }
+});
+
+test("en läsning av en kundvy släpps igenom, en adminvy och nödbromsen gör som förut", () => {
+  assert.equal(granskarProxybeslut(GRUND), "slapp");
+  assert.equal(granskarProxybeslut({ ...GRUND, metod: "HEAD" }), "slapp");
+  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/admin" }), null);
+  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/admin/kunder" }), null);
+  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/dashboard/installningar/plattformen/tvasteg" }), null);
+  assert.equal(granskarProxybeslut({ ...GRUND, broms: true }), null, "dagens app bakom nödbromsen ritas aldrig");
+});
+
+test("varje skrivning nekas, serveråtgärder med: 403 granskare_las, eller 404 på en adminväg", () => {
+  for (const metod of ["POST", "PUT", "PATCH", "DELETE", "post", "OPTIONS"]) {
+    const nej = granskarProxybeslut({ ...GRUND, metod });
+    assert.ok(nej && nej !== "slapp", metod);
+    assert.equal(nej.status, 403, metod);
+    assert.equal(nej.kropp.detail.code, "granskare_las");
+    assert.ok(nej.kropp.detail.message && nej.kropp.detail.meddelande, "på båda språken");
+  }
+  const admin = granskarProxybeslut({ ...GRUND, metod: "POST", pathname: "/admin/kunder" });
+  assert.ok(admin && admin !== "slapp");
+  assert.equal(admin.status, 404);
+  // Också med nödbromsen: en skrivning med granskarens kaka når aldrig en sida.
+  const broms = granskarProxybeslut({ ...GRUND, metod: "POST", broms: true });
+  assert.ok(broms && broms !== "slapp" && broms.status === 403);
+});
+
+test("en serveråtgärd känns igen på sitt huvud och på en formulärkropp", () => {
+  assert.equal(arServeratgard(new Headers({ "Next-Action": "abc123" })), true);
+  assert.equal(arServeratgard(new Headers({ "content-type": "multipart/form-data; boundary=x" })), true);
+  assert.equal(arServeratgard(new Headers({ "content-type": "application/x-www-form-urlencoded" })), true);
+  assert.equal(arServeratgard(new Headers({ accept: "text/html", rsc: "1" })), false);
+  assert.equal(arServeratgard(new Headers()), false);
+});
+
+// -- 3. Arbetsytan ------------------------------------------------------------------------
+
+const LAGE = {
+  biljettId: "11111111-1111-4111-8111-111111111111",
+  arendeId: "22222222-2222-4222-8222-222222222222",
+  workspaceId: "33333333-3333-4333-8333-333333333333",
+  slug: "exempel-ab",
+  giltigTill: "2026-12-14T12:09:00.000Z"
+};
+
+test("arbetsytan ur backendens svar: kända produkter utan de vilande, kända tillägg, namnet", () => {
+  assert.deepEqual(
+    granskarensArbetsytaUr({ arbetsyta: { namn: "Exempel AB", produkter: ["leads", "bookkeeping", "okand"], tillagg: ["crm", "nej"] } }),
+    { namn: "Exempel AB", produkter: ["leads"], tillagg: ["crm"] }
+  );
+  assert.deepEqual(granskarensArbetsytaUr({ arbetsyta: { namn: null, produkter: [], tillagg: [] } }), {
+    namn: null,
+    produkter: [],
+    tillagg: []
+  });
+  for (const fel of [null, {}, { arbetsyta: null }, { arbetsyta: { namn: 1, produkter: [], tillagg: [] } },
+    { arbetsyta: { namn: "x", produkter: "leads", tillagg: [] } }, { arbetsyta: { namn: "x", produkter: [] } }]) {
+    assert.equal(granskarensArbetsytaUr(fel), null, JSON.stringify(fel));
+  }
+});
+
+test("granskarens tillstånd är skrivskyddat och bär läsarens omfång med hela insynen", () => {
+  const arbetsyta = { namn: "Exempel AB", produkter: ["leads", "support"] as const, tillagg: ["crm"] as const };
+  const t = granskarTillstand(LAGE, { ...arbetsyta, produkter: [...arbetsyta.produkter], tillagg: [...arbetsyta.tillagg] }, "both");
+  assert.deepEqual(t.products, ["leads", "support"]);
+  assert.deepEqual(t.addons, ["crm"]);
+  assert.equal(t.workspaceName, "Exempel AB");
+  assert.equal(t.arLasare, true, "läsrollen stänger varje skrivande knapp (useSkrivratt)");
+  assert.equal(t.roll, "lasare");
+  assert.deepEqual(t.insyn, STANDARDINSYN);
+  assert.equal(t.signedIn, false, "ingen inloggning: hjälpen och notiserna ritas inte");
+  assert.equal(t.isPlatformAdmin, false);
+  assert.equal(t.impersonation, null);
+  assert.equal(t.userEmail, null);
+  assert.equal(t.vy, "admin", "samma värde som för varje användare som inte är plattformsadmin");
+  assert.deepEqual(t.granskare, { arendeId: LAGE.arendeId, giltigTill: LAGE.giltigTill });
+  assert.equal(t.initialScope, "both");
+  // Utan namn står kundens slug, aldrig ett annat bolags namn.
+  assert.equal(granskarTillstand(LAGE, { namn: null, produkter: [], tillagg: [] }, "both").workspaceName, "exempel-ab");
+});
+
+// -- 4. Grinden över källan ----------------------------------------------------------------
+
+/** Källan utan kommentarer, så att en förklaring aldrig räknas som kod. */
+function kod(vag: string): string {
+  return las(vag)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'])\/\/[^\n]*/g, "$1");
+}
+
+test("proxyn frågar granskarens beslut bara utan inloggning på en skyddad väg, före inloggningens omdirigering", () => {
+  const k = kod("proxy.ts");
+  const gren = k.indexOf("if (isProtectedRoute(pathname) && !token) {");
+  const beslut = k.indexOf("granskarProxybeslut(", gren);
+  const login = k.indexOf('loginUrl.pathname = "/login";', gren);
+  assert.ok(gren > 0 && beslut > gren && login > beslut, "beslutet står först i grenen utan inloggning");
+  assert.equal(k.split("granskarProxybeslut(").length - 1, 1, "frågas på ett enda ställe");
+  assert.match(k.slice(beslut, login), /pa: granskarePa\(\)/, "brytaren avgör");
+  assert.match(k.slice(beslut, login), /kaka: request\.cookies\.get\(GRANSKARE_COOKIE\)\?\.value/);
+  assert.match(k.slice(beslut, login), /broms\b/);
+  assert.match(k.slice(beslut, login), /if \(granskaren === "slapp"\) return vidare\(\);/);
+  assert.match(k.slice(beslut, login), /if \(granskaren\) return NextResponse\.json\(granskaren\.kropp, \{ status: granskaren\.status \}\);/);
+  // Grenen utan AUTH_SECRET släpper aldrig granskaren: allt där går till inloggningen som förut.
+  const utanHemlighet = k.slice(k.indexOf("if (!process.env.AUTH_SECRET) {"), k.indexOf("const token = await getToken("));
+  assert.doesNotMatch(utanHemlighet, /granskar/i);
+});
+
+test("proxyns matcher heter config och är oförändrad", () => {
+  const k = kod("proxy.ts");
+  assert.match(k, /export const config = \{/);
+  assert.doesNotMatch(k, /proxyConfig/);
+  const matcher = [...k.slice(k.indexOf("export const config")).matchAll(/^\s+"([^"]+)",?\r?$/gm)].map((m) => m[1]);
+  assert.deepEqual(matcher, [
+    "/dashboard/:path*", "/settings/:path*", "/onboarding/:path*", "/crm/:path*", "/gamla/:path*",
+    "/admin/:path*", "/login", "/auth/reset", "/embed/:path*"
+  ]);
+});
+
+test("layouten hoppar bara över onboardinggrinden för granskarens tillstånd, och bygger det ur sessionen", () => {
+  const layout = kod("app/(app)/layout.tsx");
+  assert.match(layout, /if \(state\.vy !== "demo" && !state\.granskare\) \{\s*await requireOnboarded\(\);/);
+  const d = kod("lib/data/dashboard.ts");
+  const utan = d.indexOf("if (!context) {", d.indexOf("async function tillstandUtanIdentitet"));
+  const slut = d.indexOf("}", d.indexOf("return ANONYMOUS;", utan));
+  assert.ok(utan > 0, "granskargrenen ligger i if (!context)");
+  const gren = d.slice(utan, slut);
+  assert.match(gren, /await granskarensArbetsyta\(\)/);
+  assert.match(gren, /granskarTillstand\(/);
+  assert.equal(d.split("granskarensArbetsyta(").length - 1, 1, "ingen inloggad gren frågar granskaren");
+  // Ingen annan än byggaren sätter granskarens fält.
+  assert.doesNotMatch(d, /granskare: \{/);
+});
+
+test("arbetsytan prövas mot backenden varje gång, aldrig bara ur kakan, och aldrig för en inloggad eller en serveråtgärd", () => {
+  const k = kod("lib/vy.ts");
+  const start = k.indexOf("export async function granskarensArbetsyta");
+  const slut = k.indexOf("\n}", start);
+  assert.ok(start > 0);
+  const f = k.slice(start, slut);
+  assert.match(f, /if \(!granskarePa\(\)\) return null;/);
+  assert.match(f, /await hamtaGranskarsessionen\(nyckel\)/, "frågar backenden");
+  assert.doesNotMatch(f, /medGranskarcache/, "inget minne mellan sidorna");
+  const lage = k.slice(k.indexOf("export async function granskarLage"), k.indexOf("export async function granskarNyckel"));
+  for (const [namn, kropp] of [["granskarensArbetsyta", f], ["granskarLage", lage]] as const) {
+    assert.match(kropp, /await inteGranskaren\(\)/, `${namn} prövar inloggningen och serveråtgärden`);
+  }
+  const vakt = k.slice(k.indexOf("async function inteGranskaren"), k.indexOf("async function hamtaGranskarsessionen"));
+  assert.match(vakt, /arServeratgard\(await headers\(\)\)/);
+  assert.match(vakt, /session\?\.user\?\.id/);
+});
+
+test("ingen serveråtgärd läser granskarens kaka eller läge själv", () => {
+  const ut: string[] = [];
+  const ga = (dir: string) => {
+    for (const namn of readdirSync(dir)) {
+      if (namn === "node_modules" || namn.startsWith(".")) continue;
+      const vag = join(dir, namn);
+      if (statSync(vag).isDirectory()) ga(vag);
+      else if (/\.tsx?$/.test(namn) && !/\.test\.tsx?$/.test(namn)) {
+        const kalla = readFileSync(vag, "utf8");
+        if (/^\s*["']use server["']/m.test(kalla) && /GRANSKARE_COOKIE|granskarLage|granskarNyckel|granskarensArbetsyta/.test(kalla)) {
+          ut.push(relative(ROT, vag));
+        }
+      }
+    }
+  };
+  for (const dir of ["lib", "app", "components"]) ga(join(ROT, dir));
+  assert.deepEqual(ut, []);
+});

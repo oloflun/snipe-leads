@@ -43,7 +43,9 @@ export const metadata: Metadata = { title: "Snajp CRM" };
  */
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const state = await resolveDashboardState();
-  if (state.vy !== "demo") {
+  // Granskarens session (K2, lib/snajp/granskarvy.ts) har ingen inloggning och ingen onboarding:
+  // tillståndet finns bara när backenden just bekräftat sessionen. Annars går grinden till /login.
+  if (state.vy !== "demo" && !state.granskare) {
     await requireOnboarded();
   }
   const tema = parseTema((await cookies()).get(TEMA_COOKIE)?.value);

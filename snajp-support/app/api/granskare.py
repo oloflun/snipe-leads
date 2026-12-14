@@ -5,6 +5,8 @@
   aldrig i adressen, där den hade hamnat i loggar.
 - `GET /api/granskare/session`: webben frågar vad en sessionsnyckel gäller (ärendet,
   kunden och tiden). Nyckeln går som `X-API-Key`, som kundens egen nyckel annars gör.
+  Svaret bär också ärendets arbetsyta (namnet, produkterna och tilläggen), som webbens
+  layout ritar kundens sidor med vid varje sida (K2).
 
 Båda svarar 404 när brytaren GRANSKARE_PA är av, och samma 401 för varje biljett eller
 session som inte gäller, så att svaret aldrig säger varför.
@@ -52,7 +54,9 @@ async def losa_in_biljett(
 
 
 @router.get("/api/granskare/session")
-async def granskarsessionen(response: Response, tenant: dict = Depends(require_api_key)) -> dict:
+async def granskarsessionen(
+    request: Request, response: Response, tenant: dict = Depends(require_api_key)
+) -> dict:
     if not granskarsession.granskare_pa():
         raise _avstangd()
     sessionen = tenant.get("granskare")
@@ -66,4 +70,8 @@ async def granskarsessionen(response: Response, tenant: dict = Depends(require_a
         "kund_workspace_id": sessionen["kund_workspace_id"],
         "kund_tenant_slug": sessionen["kund_tenant_slug"],
         "giltig_till": sessionen["giltig_till"],
+        "arbetsyta": await granskarsession.arbetsyta(
+            request.app.state.storage,
+            {"tenant_id": tenant["tenant_id"], "kund_workspace_id": sessionen["kund_workspace_id"]},
+        ),
     }

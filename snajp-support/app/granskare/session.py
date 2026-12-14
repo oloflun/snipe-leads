@@ -231,6 +231,23 @@ async def logga_besoket(storage: Any, rad: dict[str, Any]) -> None:
     )
 
 
+async def arbetsyta(storage: Any, sessionen: dict[str, Any]) -> dict[str, Any]:
+    """Arbetsytan granskarens vy i webben ritar (K2, `lib/snajp/granskarvy.ts`): namnet,
+    produkterna och tilläggen i ärendets arbetsyta, och bara när den hör till sessionens
+    kund. Saknas raden ser granskaren mindre, aldrig mer: inget namn och tomma listor."""
+    rad = await storage.hamta_granskarens_arbetsyta(
+        tenant_id=str(sessionen["tenant_id"]), kund_workspace_id=str(sessionen["kund_workspace_id"])
+    )
+    if not rad:
+        return {"namn": None, "produkter": [], "tillagg": []}
+    namn = str(rad.get("name") or "").strip()
+    return {
+        "namn": namn or None,
+        "produkter": [str(p) for p in rad.get("products") or []],
+        "tillagg": [str(t) for t in rad.get("addons") or []],
+    }
+
+
 async def las_session(
     storage: Any, nyckel: object, *, settings: Any = None, nu: datetime | None = None
 ) -> dict[str, Any] | None:

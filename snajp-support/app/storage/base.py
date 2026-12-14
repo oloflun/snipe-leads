@@ -3470,6 +3470,12 @@ class Storage(Protocol):
         Raden utan summorna, eller None."""
         ...
 
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        """Ärendets arbetsyta för granskarens vy i webben (K2): `name`, `products` och
+        `addons`, och inget annat. Bara när arbetsytan hör till kunden (`ss_tenant_id`),
+        annars None. Ett id i fel form ger None utan att fråga."""
+        ...
+
     # -- Granskarens rapporter och bilder (migration 214, uppgift 2.3, app/granskare/rapport.py) ---
     #
     # Samma radskydd som varven: oskopat, bara backendens roll. Bilderna lämnar aldrig

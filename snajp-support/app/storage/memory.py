@@ -6516,6 +6516,25 @@ class MemoryStorage:
                 return self._granskarbiljett_ut(copy.deepcopy(rad)) if self._granskarbiljett_galler(rad, nu) else None
         return None
 
+    def _arbetsytor(self) -> dict[str, dict[str, Any]]:
+        """Webbens arbetsytor (`workspaces`), som minnet annars inte har. Prov lägger in
+        rader med `id`, `ss_tenant_id`, `name`, `products` och `addons`."""
+        return self.__dict__.setdefault("arbetsytor_lager", {})
+
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        try:
+            nyckel = str(uuid.UUID(str(kund_workspace_id)))
+        except ValueError:
+            return None
+        rad = self._arbetsytor().get(nyckel)
+        if not rad or str(rad.get("ss_tenant_id") or "") != str(tenant_id):
+            return None
+        return {
+            "name": rad.get("name"),
+            "products": list(rad.get("products") or []),
+            "addons": list(rad.get("addons") or []),
+        }
+
     # -- Granskarens rapporter och bilder (migration 214) -------------------------
 
     def _granskningar(self) -> list[dict[str, Any]]:

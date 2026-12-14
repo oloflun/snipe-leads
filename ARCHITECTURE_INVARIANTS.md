@@ -1628,6 +1628,13 @@ plattformsadmin; adminsidornas grind (`app/(app)/admin/layout.tsx`) frågar sess
 Varför: en adress hamnar i åtkomstloggar, historik och Referer, och en logg läses av
 fler än den som borde ha nyckeln. Granskaren är aldrig en adminsession, och dagens
 grind stoppar den eftersom den saknar inloggning.
+Kundens sidor ritas för sessionen bara genom `lib/snajp/granskarvy.ts` (K2): proxyn
+släpper igenom läsningar av kundens vyer ur navigationens register, aldrig adminytan,
+Plattform eller en vy för plattformsadmin, och nekar varje skrivning, serveråtgärder med.
+Layouten bygger arbetsytan ur backendens svar vid varje sida, och läget finns aldrig för
+en inloggad användare eller under en serveråtgärd (`lib/vy.ts`). Fångsten löser in
+biljetten en gång, från Node, och sidans anrop bär bara kakan (`granskare/src/inlosning.js`).
+Provet över registret står i `lib/snajp/granskarvy.test.ts`.
 Test: tests/invariants/test_inv_gransk_003.py
 Införd: 2026-12-14 · Upphävs endast genom waiver
 
