@@ -82,6 +82,8 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     "underlaget_bar_personuppgifter", "kodningen_foll", "grinden_fallde", "granskartaket", "forhandsvisningen_foll",
     "mergen_foll", "kundtaket", "aterstalld", "alltid_eskaleras", "kraver_backenden", "tidsgransen",
     "taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok", "publiceringen_foll",
+    # Sorteringen (uppgift 2.4, `granskare/spar.py`) lämnade ärendet till en människa.
+    "spar_sakerhet", "spar_data", "spar_miljo", "spar_beslut", "spar_oklart", "spar_svar",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),

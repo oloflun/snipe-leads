@@ -1,0 +1,291 @@
+"""Sorteringen: ärendets spår avgörs av kod (planen 2026-12-13, uppgift 2.4).
+
+## Vad som händer
+
+Granskaren har skrivit en rapport om kundens sida (uppgift 2.3, `rapport.py`). Den här
+modulen läser rapportens fasta fält och läget, och säger vilket spår ärendet går i och
+vem som tar det. Ingen modell fattar beslutet: `sortera` är ren kod utan I/O. Dirigenten
+(`dirigent._ta`) gör det sorteringen säger när `GRANSKARE_PA` är på.
+
+## De åtta spåren
+
+`svar`, `kundens_atgard`, `rattning` (gränssnittet), `backend` (fas 5), `miljo`, `data`,
+`sakerhet` och `beslut`. Ett ärende kan gå i flera spår. Spåren `svar` och
+`kundens_atgard` tas först: svaret och klickvägen som häver kundens stopp går före
+utredningen (arbetssättets steg 5 och 8).
+
+- Rapportens kategori ger grundspåret (`_KATEGORINS_SPAR`). En fråga är spåret `svar`,
+  även en fråga om säkerhet (ur löftestabellen, och till en människa när svaret inte kan
+  ges positivt med säkerhet, fas 7) och en juridisk fråga (källor och kundens eget val,
+  aldrig ett råd).
+- Ett önskemål byggs som kundens eget val, men att bygga det är Snajps `beslut`.
+- Det felet rör (`ror`): säkerhet, behörighet och en annan kunds data ger `sakerhet`,
+  data ger `data`, betalning ger `beslut`.
+- Ett besked som inte namnger nästa steg är ett produktfel och ger `rattning`. Samma
+  felväg hos två kunder i gränssnittet gör det också.
+- Läget (`LAGETS_FALT`) lägger till: ett lås som är av, en inloggning som inte går, utskick
+  som står eller en kraschad tjänst ger `miljo`; en spärr kunden själv kan häva ger
+  `kundens_atgard`; en spärr som inte fyllts i bakåt ger `data`; databasen och appen som
+  skiljer sig åt ger `sakerhet` (en behörighet). Läget kan bara lägga till spår, aldrig ta
+  bort ett.
+
+## Vem som tar ärendet
+
+Miljö, data, beslut och säkerhet går alltid till en människa. Det gör också allt som
+`underlag.ESKALERAS_ALLTID` bär (säkerhet, behörighet, betalning, data, en annan kund,
+backend och oklart): backend stryks därifrån först i uppgift 5.1. Ett oklart ärende, en
+överlämning från granskaren, ett svar utanför formen och låg visshet går till en människa
+med `spar_oklart`. Bara en rättning i gränssnittet som inget av det gäller når den kodande
+agenten. Svaret och kundens åtgärd tas av den interna agenten i fas 7; tills den finns går
+ett ärende som bara är det till en människa (`SPAR_SVAR`).
+
+Ett besked utan nästa steg, eller samma läge hos två kunder, märks `arende_till_snajp`.
+Går kundens bild och det granskaren såg isär följer kontrollfrågan med, och dirigenten
+sätter då läget `behover_mer` med frågan som meddelande.
+
+## Första kontrollen
+
+`FORSTA_KONTROLLEN` är tabellen "Första kontrollen per slags ärende" i supportskillens
+arbetssätt: vad som läses först för varje slags ärende, som lägets fält i läsordning.
+Slaget väljs ur rapporten och läget (`_arendeslag`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from ..ka.underlag import ESKALERAS_ALLTID
+from .rapport import RAPPORTKATEGORIER, ROR, SLAG, STAMMER, VISSHET
+
+#: De åtta spåren, i den ordning de räknas upp i planen.
+SPAR: tuple[str, ...] = ("svar", "kundens_atgard", "rattning", "backend", "miljo", "data", "sakerhet", "beslut")
+#: Spåren som alltid går till en människa, i den ordning skälet väljs.
+TILL_MANNISKA: tuple[str, ...] = ("sakerhet", "data", "miljo", "beslut")
+#: Spåren som tas först: svaret och hävningen av kundens stopp.
+FORST: tuple[str, ...] = ("svar", "kundens_atgard")
+
+#: Ett ärende som bara är svar eller kundens åtgärd, tills den interna agenten finns (fas 7).
+SPAR_SVAR = "spar_svar"
+#: Skälen till att en människa tar ärendet. Varje kod är en eskaleringskod
+#: (`tillstand.ESKALERINGSSKAL`).
+SKAL: tuple[str, ...] = (
+    "spar_sakerhet", "spar_data", "spar_miljo", "spar_beslut", "kraver_backenden", "alltid_eskaleras",
+    "spar_oklart", SPAR_SVAR,
+)
+
+#: Grundspåret per rapportkategori. `oklart` har inget spår och går till en människa.
+_KATEGORINS_SPAR: dict[str, str] = {
+    "granssnitt": "rattning",
+    "backend": "backend",
+    "sakerhet": "sakerhet",
+    "behorighet": "sakerhet",
+    "annan_kund": "sakerhet",
+    "data": "data",
+    "betalning": "beslut",
+    "miljo": "miljo",
+    "kundens_atgard": "kundens_atgard",
+    "beslut": "beslut",
+    "juridik": "svar",
+}
+#: Det felet rör, som spår.
+_RORS_SPAR: dict[str, str] = {
+    "sakerhet": "sakerhet", "behorighet": "sakerhet", "annan_kund": "sakerhet", "data": "data",
+    "betalning": "beslut",
+}
+
+#: Lägets fält som sorteringen läser. Läget fylls av uppgift 2.5 (miljöns läge och klassen)
+#: och bär bara uppräkningar, heltal och sant eller falskt:
+#: - `las`: miljöns lås som rör ärendet, namn -> "av" eller "pa" (satt men inte driftsatt är av)
+#: - `inloggning`: leverantör -> "mojlig" eller "inte_mojlig"
+#: - `delas_av`: hur många kunder som har samma läge
+#: - `ko_sparrar`: spärrarna på kundens köade mejl (`beredskap.SPARR_KRAV`:s krav)
+#: - `sparr_utan_ifyllnad`: en spärr infördes utan att fyllas i bakåt för befintliga kunder
+#: - `utskick_star`: sista utskicket är äldre än senaste releasen medan kön växer
+#: - `tjanst_kraschad`: en tjänst står som kraschad
+#: - `behorighet`: databasen mot appen, "skiljer" när raderna finns men vyn är tom
+#: - `inkorg_koppling`: hur inkorgen är kopplad, till exempel "app_losenord"
+LAGETS_FALT: tuple[str, ...] = (
+    "las", "inloggning", "delas_av", "ko_sparrar", "sparr_utan_ifyllnad", "utskick_star", "tjanst_kraschad",
+    "behorighet", "inkorg_koppling",
+)
+
+#: Tabellen "Första kontrollen per slags ärende" i arbetssättet: vad som läses först.
+FORSTA_KONTROLLEN: dict[str, tuple[str, ...]] = {
+    # "Mejlen går inte iväg": är utkasten godkända, mejlval, spärrarnas skäl, autopilotens lås, testläge.
+    "mejlen_gar_inte": ("ko_sparrar", "godkanda", "mejlval", "las", "testlage"),
+    # "Vi bytte konto eller domän": kön först, sedan inkorgens rad och sänddomänens SPF och DKIM.
+    "bytt_konto_eller_doman": ("ko_sparrar", "inkorg", "sanddoman"),
+    # "Godkända mejl ligger kvar": planerad tid, sändfönster, dagstak.
+    "godkanda_ligger_kvar": ("planerad_tid", "sandfonster", "dagstak"),
+    # "Gmail nekar kopplingen": kopplingssättet på inkorgskortet.
+    "gmail_nekar": ("inkorg", "inkorg_koppling"),
+    # "Avsändare saknas": inkorgens rad, kan skicka eller inte.
+    "avsandare_saknas": ("inkorg", "kan_skicka"),
+    # "Autopiloten kör inte": vald i inställningarna, och låset i miljön.
+    "autopiloten": ("autopilot", "las"),
+    # "VAR hittar jag ...?": var kunden står, och vägen i navigationskoden.
+    "var_hittar_jag": ("var_kunden_star", "funktionsgrafen"),
+    # "Det ser inte ut så i mejlet": var kunden såg det.
+    "ser_annorlunda_ut_i_mejlet": ("var_kunden_sag",),
+    # "Listan är tom" eller "kontot är borta": databasen mot appen för samma kund.
+    "listan_tom": ("behorighet",),
+    # "Hur skyddas vår data?": säkerhetssvaren.
+    "hur_skyddas_data": ("sakerhetssvaren",),
+    # "Ett tal går inte att hitta": vad talet räknar och var raderna finns.
+    "tal_gar_inte_att_hitta": ("talets_rader",),
+    # "Felkoderna i bilderna": kundens felrapporter och loggen.
+    "felkoder": ("felrapporter", "loggen"),
+}
+
+#: Kundens läge i ärendet som `behover_mer` väntar på (`plattformsarenden.status`).
+STAMMER_INTE: tuple[str, ...] = ("nej", "oklart")
+
+
+@dataclass(frozen=True)
+class Sortering:
+    """Sorteringens utslag. Fasta värden, aldrig kundens ord, utom kontrollfrågan som
+    granskaren skrev till kunden."""
+
+    #: Spåren i den ordning de tas.
+    spar: tuple[str, ...]
+    #: En människa tar ärendet.
+    manniska: bool
+    #: Varför en människa tar det: en kod ur `SKAL`. None när ingen människa behövs.
+    skal: str | None
+    #: Rättningen får gå till den kodande agenten.
+    kodande_agent: bool
+    #: Svaret eller kundens åtgärd tas av den interna agenten (fas 7).
+    intern_agent: bool
+    #: Ett besked utan nästa steg, eller samma läge hos två kunder: ett ärende till Snajp.
+    arende_till_snajp: bool
+    #: Granskarens fråga till kunden när bilden och kundens ord går isär, annars None.
+    kontrollfraga: str | None
+    #: Raden i `FORSTA_KONTROLLEN`, eller None.
+    arendeslag: str | None
+    #: Vad som läses först, ur `FORSTA_KONTROLLEN`.
+    las_forst: tuple[str, ...]
+
+
+def _oklar() -> Sortering:
+    return Sortering((), True, "spar_oklart", False, False, False, None, None, ())
+
+
+def _ar_rapport(rapport: Any) -> bool:
+    """Bär rapporten modellens fasta fält med värden ur sina listor (2.3:s form)?"""
+    if not isinstance(rapport, Mapping):
+        return False
+    ror = rapport.get("ror")
+    return (
+        rapport.get("kategori") in RAPPORTKATEGORIER
+        and rapport.get("slag") in SLAG
+        and rapport.get("visshet") in VISSHET
+        and rapport.get("stammer_med_kunden") in STAMMER
+        and isinstance(rapport.get("besked_utan_nasta_steg"), bool)
+        and isinstance(ror, list) and all(isinstance(r, str) and r in ROR for r in ror)
+    )
+
+
+def _ordbok(varde: Any) -> dict[str, Any]:
+    return dict(varde) if isinstance(varde, Mapping) else {}
+
+
+def _lista(varde: Any) -> list[str]:
+    return [str(x) for x in varde] if isinstance(varde, (list, tuple)) else []
+
+
+def _heltal(varde: Any) -> int:
+    return varde if isinstance(varde, int) and not isinstance(varde, bool) else 0
+
+
+def _kundens_krav() -> frozenset[str]:
+    """Spärrarnas krav som kunden själv kan åtgärda: de som har ett kundfält."""
+    from ..leads.beredskap import SPARR_KRAV
+
+    return frozenset(par.krav for par in SPARR_KRAV if par.falt)
+
+
+def _miljon_hindrar(lage: dict[str, Any]) -> bool:
+    return (
+        any(v == "av" for v in _ordbok(lage.get("las")).values())
+        or any(v == "inte_mojlig" for v in _ordbok(lage.get("inloggning")).values())
+        or lage.get("utskick_star") is True
+        or lage.get("tjanst_kraschad") is True
+    )
+
+
+def _arendeslag(rapport: Mapping[str, Any], lage: dict[str, Any]) -> str | None:
+    """Raden i `FORSTA_KONTROLLEN` som ärendet hör till, ur rapporten och läget."""
+    kategori, slag = rapport["kategori"], rapport["slag"]
+    sparrar = _lista(lage.get("ko_sparrar"))
+    if kategori == "sakerhet" and slag == "fraga":
+        return "hur_skyddas_data"
+    if kategori == "behorighet" or lage.get("behorighet") == "skiljer":
+        return "listan_tom"
+    if "avsandare" in sparrar:
+        return "avsandare_saknas"
+    if lage.get("inkorg_koppling") == "app_losenord":
+        return "gmail_nekar"
+    if "LEADS_AUTOPILOT" in _ordbok(lage.get("las")):
+        return "autopiloten"
+    if sparrar or lage.get("utskick_star") is True:
+        return "mejlen_gar_inte"
+    return None
+
+
+def sortera(rapport: Any, lage: Any = None) -> Sortering:
+    """Ärendets spår och vem som tar det, ur granskarens rapport och läget. Ren kod: samma
+    in ger samma ut. En rapport utanför formen (eller en överlämning, None) är oklar och
+    går till en människa. Läget i fel form läses som tomt."""
+    if not _ar_rapport(rapport):
+        return _oklar()
+    kategori, slag = rapport["kategori"], rapport["slag"]
+    grund = _KATEGORINS_SPAR.get(kategori)
+    if grund is None:  # oklart
+        return _oklar()
+    lage = _ordbok(lage)
+    fraga = slag == "fraga" or kategori == "juridik"
+    ror: list[str] = [] if fraga else list(rapport["ror"])
+
+    spar: set[str] = {"svar" if fraga else grund}
+    if slag == "onskemal":
+        spar.add("beslut")
+    spar.update(_RORS_SPAR[r] for r in ror)
+    delas_av = _heltal(lage.get("delas_av"))
+    if rapport["besked_utan_nasta_steg"] or (delas_av >= 2 and kategori == "granssnitt"):
+        spar.add("rattning")
+    if _miljon_hindrar(lage):
+        spar.add("miljo")
+    if set(_lista(lage.get("ko_sparrar"))) & _kundens_krav():
+        spar.add("kundens_atgard")
+    if lage.get("sparr_utan_ifyllnad") is True:
+        spar.add("data")
+    if lage.get("behorighet") == "skiljer":
+        spar.add("sakerhet")
+    ordnade = tuple(sorted(spar, key=lambda s: (s not in FORST, SPAR.index(s))))
+
+    skal: str | None = None
+    manniskans = [s for s in TILL_MANNISKA if s in spar]
+    eskaleras = ESKALERAS_ALLTID & ({kategori} if not fraga else set()) | (ESKALERAS_ALLTID & set(ror))
+    if manniskans:
+        skal = f"spar_{manniskans[0]}"
+    elif "backend" in spar and "backend" in ESKALERAS_ALLTID:
+        skal = "kraver_backenden"
+    elif eskaleras:
+        skal = "alltid_eskaleras"
+    elif rapport["visshet"] != "hog":
+        skal = "spar_oklart"
+
+    fragan = str(rapport.get("kontrollfraga") or "").strip()
+    slaget = _arendeslag(rapport, lage)
+    return Sortering(
+        spar=ordnade,
+        manniska=skal is not None,
+        skal=skal,
+        kodande_agent=skal is None and "rattning" in spar,
+        intern_agent=any(s in spar for s in FORST),
+        arende_till_snajp=bool(rapport["besked_utan_nasta_steg"]) or delas_av >= 2,
+        kontrollfraga=fragan if fragan and rapport["stammer_med_kunden"] in STAMMER_INTE else None,
+        arendeslag=slaget,
+        las_forst=FORSTA_KONTROLLEN[slaget] if slaget else (),
+    )

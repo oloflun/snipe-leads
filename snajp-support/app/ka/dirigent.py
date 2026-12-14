@@ -26,6 +26,14 @@ aldrig en demoförfrågan (``demoforfragan.far_lamnas_till_agent``), aldrig ett
 adminbesök och aldrig ett ärende som en människa stoppat. Högst
 ``TAK_PER_KUND_DYGN`` nya ärenden per kund och dygn.
 
+Sorteringen (planen 2026-12-13, uppgift 2.4, `granskare/spar.py`). Med `GRANSKARE_PA` på
+tas ett nytt ärende först när granskaren skrivit sin rapport, och bara en rättning i
+gränssnittet går vidare till underlaget och den kodande agenten. Ett ärende i spåren miljö,
+data, beslut eller säkerhet, ett oklart ärende, backend och ett som bara är ett svar
+eskaleras direkt med sorteringens skäl och räknas inte mot kundens tak. Går kundens bild och
+det granskaren såg isär sätts läget `behover_mer` med kontrollfrågan, en gång per ärende.
+Med brytaren av tas ärendet som förut.
+
 En eskalering går till plattformsadmin: läget i listan Felrapporter (en intern
 händelse med koden) och ett prioriterat mejl med ärendenumret, koden och länken,
 aldrig kundens text.
@@ -65,6 +73,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
+from ..granskare import spar
 from . import tillstand, underlag
 from .motparter import (
     Andringspaket,
@@ -224,6 +233,17 @@ async def _avisera_sparr(kod: str) -> None:
     )
 
 
+def _sorterad_till_manniska(v: dict[str, Any]) -> bool:
+    """Lämnade sorteringen ärendet till en människa? Ett sådant varv har inget underlag och
+    räknas inte mot kundens tak för dygnet: taket gäller det som når den kodande agenten."""
+    return v.get("lage") == "eskalerad" and v.get("eskalering") in spar.SKAL and not v.get("underlag")
+
+
+def _har_fragat(arende: dict[str, Any]) -> bool:
+    """Har ärendet redan stått i `behover_mer`? Kontrollfrågan ställs en gång per ärende."""
+    return any(h.get("status") == "behover_mer" for h in arende.get("handelser") or [])
+
+
 def _dag(varde: Any) -> str | None:
     t = tillstand._tid(varde)
     return t.astimezone(_SVERIGE).date().isoformat() if t else None
@@ -244,6 +264,7 @@ class Dirigent:
         aterupptagen: Any = None,
         sparr: str | None = None,
         tak_ore_korning: int = TAK_ORE_KORNING,
+        granskare: bool = False,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -261,6 +282,8 @@ class Dirigent:
         #: Säkringen eller månadstaket: inga nya ärenden.
         self.sparr = sparr
         self.tak_ore_korning = int(tak_ore_korning)
+        #: `GRANSKARE_PA`: sorteringen (uppgift 2.4) avgör om ett nytt ärende når agenten.
+        self.granskare = granskare
         self.logg: list[str] = []
 
     # -- Övergången ---------------------------------------------------------------
@@ -365,6 +388,8 @@ class Dirigent:
         if self.pausad or self.sparr:
             self.logg.append(f"{arende['nummer']}: tas inte ({'pausad' if self.pausad else self.sparr})")
             return
+        if self.granskare and not await self._sortera(arende):
+            return
         kund = str(arende.get("kund_workspace_id"))
         if tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
             self.logg.append(f"{arende['nummer']}: kundens tak för dygnet är nått")
@@ -372,6 +397,39 @@ class Dirigent:
         if await self.s.skapa_ka_varv(arende["id"], varv=1):
             tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
             self.logg.append(f"{arende['nummer']} v1: tagen")
+
+    async def _sortera(self, arende: dict[str, Any]) -> bool:
+        """Sorteringen (uppgift 2.4) ur ärendets senaste granskning och läget. Sant när
+        ärendet får tas som förut, för en rättning till den kodande agenten. Annars har
+        sorteringen redan gjort sitt: ingen granskning än (ärendet väntar), en människa
+        (ett varv som eskaleras direkt med sorteringens skäl, så att ärendet står hos
+        adminen och aldrig når agenten), eller kontrollfrågan (läget `behover_mer` med
+        frågan till kunden, en gång per ärende). Ett ärende som bara är svar eller kundens
+        åtgärd går till en människa tills den interna agenten finns (fas 7)."""
+        granskningar = await self.s.list_granskningar(arende["id"])
+        if not granskningar:
+            self.logg.append(f"{arende['nummer']}: väntar på granskningen")
+            return False
+        senaste = granskningar[0]
+        s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None,
+                         arende.get("lage"))
+        self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
+        if s.kodande_agent and not s.kontrollfraga:
+            return True
+        if not s.manniska and s.kontrollfraga and not _har_fragat(arende):
+            await self.s.andra_plattformsarende(
+                arende["id"], status="behover_mer", kraver_status=("mottagen",),
+                handelse={"typ": "status", "meddelande": s.kontrollfraga, "synlig_for_kund": True,
+                          "aktor": "system"},
+            )
+            self.logg.append(f"{arende['nummer']}: kontrollfrågan ställd")
+            return False
+        if s.kodande_agent:
+            return True
+        v = await self.s.skapa_ka_varv(arende["id"], varv=1)
+        if v:
+            await self.overga(arende, v, "underlag_traff", eskalering=s.skal or spar.SPAR_SVAR)
+        return False
 
     async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if self.pausad:
@@ -700,6 +758,7 @@ async def kor(
     Gör ingenting när KA_PA är av, motparter saknas eller inställningarna inte går att läsa."""
     from ..config import get_settings
     from ..demoforfragan import far_lamnas_till_agent
+    from ..granskare.session import granskare_pa
 
     settings = settings or get_settings()
     if not getattr(settings, "ka_pa", False) or motparter is None:
@@ -730,7 +789,7 @@ async def kor(
     tagna_idag: dict[str, int] = {}
     for a in arenden:
         forsta = next((x for x in per_arende.get(a["id"], []) if int(x["varv"]) == 1), None)
-        if forsta and _dag(forsta.get("created_at")) == idag:
+        if forsta and _dag(forsta.get("created_at")) == idag and not _sorterad_till_manniska(forsta):
             kund = str(a.get("kund_workspace_id"))
             tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
     dirigent = Dirigent(
@@ -739,6 +798,7 @@ async def kor(
         pausad=pausad, pausad_at=installningar.get("pausad_at"), aterupptagen=installningar.get("aterupptagen_at"),
         sparr=sparr,
         tak_ore_korning=int(getattr(settings, "ka_tak_ore_korning", TAK_ORE_KORNING)),
+        granskare=granskare_pa(settings),
     )
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
         try:

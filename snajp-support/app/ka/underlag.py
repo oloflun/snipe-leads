@@ -15,7 +15,10 @@ underlaget går ingenstans.
 
 Kategorierna `sakerhet`, `betalning`, `data` och `annan_kund` eskaleras alltid
 (planens lista), och `backend` eskaleras i första versionen, som bara tar
-ändringar i gränssnittet (beslut 17b).
+ändringar i gränssnittet (beslut 17b). `behorighet` (en lista som är tom fast
+raderna finns) eskaleras också alltid. Underlagets modell sätter den inte, men granskarens
+rapport gör det, och sorteringen (`granskare/spar.py`, uppgift 2.4) läser samma lista.
+`backend` stryks först i uppgift 5.1.
 """
 
 from __future__ import annotations
@@ -30,8 +33,11 @@ from typing import Any, Awaitable, Callable
 #: Fälten och deras tak.
 TAK: dict[str, int] = {"steg": 600, "vantat": 400, "faktiskt": 400}
 KATEGORIER: tuple[str, ...] = ("granssnitt", "backend", "sakerhet", "betalning", "data", "annan_kund", "oklart")
-#: Kategorierna som alltid går till en människa i första versionen.
-ESKALERAS_ALLTID: frozenset[str] = frozenset({"sakerhet", "betalning", "data", "annan_kund", "backend", "oklart"})
+#: Kategorierna som alltid går till en människa i första versionen. `behorighet` kommer ur
+#: granskarens rapport (uppgift 2.4); `backend` stryks i uppgift 5.1.
+ESKALERAS_ALLTID: frozenset[str] = frozenset(
+    {"sakerhet", "behorighet", "betalning", "data", "annan_kund", "backend", "oklart"}
+)
 
 _SYSTEM = (
     "Du gör om en felrapport från en kund till ett tekniskt underlag för en utvecklare. "

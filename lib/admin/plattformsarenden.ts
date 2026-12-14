@@ -120,7 +120,13 @@ export const KA_ESKALERINGAR = [
   "utanfor_uppdraget",
   "kunde_inte_aterskapa",
   "styrforsok",
-  "publiceringen_foll"
+  "publiceringen_foll",
+  "spar_sakerhet",
+  "spar_data",
+  "spar_miljo",
+  "spar_beslut",
+  "spar_oklart",
+  "spar_svar"
 ] as const;
 
 export type KaVarv = {
