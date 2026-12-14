@@ -389,6 +389,21 @@ async def test_korningen_hittas_aven_bortom_forsta_sidan():
     assert {a.url.params.get("page") for a in natet.anrop if a.url.path == f"{KODA}/runs"} >= {"1", "2"}
 
 
+async def test_efter_sidan_med_en_traff_lases_en_sida_till_for_en_dubblerad_start():
+    """En dubblerad start kan hamna på sidan efter den första träffen. Den sidan läses också, så
+    att en avbruten dubblett inte fäller körningen som gick. Sidan därefter läses inte."""
+    andra = [_korning(1000 + i, namn=f"annan-{i}") for i in range(200)]
+    sidor = {
+        "1": [*andra[:99], _korning(76, slutsats="cancelled")],
+        "2": [_korning(77), *andra[99:198]],
+        "3": andra[:100],
+    }
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()))
+    natet.svar[("GET", "api.github.com", f"{KODA}/runs")] = lambda r: _korningar(*sidor[r.url.params["page"]])
+    assert (await _korare(natet).kodningens_lage(korning=KORNING)).lage == "klar"
+    assert [a.url.params["page"] for a in natet.anrop if a.url.path == f"{KODA}/runs"] == ["1", "2", "3"]
+
+
 async def test_sokningen_bladdrar_ett_begransat_antal_sidor():
     andra = [_korning(1000 + i, namn=f"annan-{i}") for i in range(100)]
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(*andra),
