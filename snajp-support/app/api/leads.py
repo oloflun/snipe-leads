@@ -2571,9 +2571,12 @@ async def list_review_queue(
         if sig:
             ny = med_signatur_fore_fot(ny, sig, halsning=halsning)
         if ny != (item.get("body") or "") and item.get("message_id"):
-            await storage.update_outreach_message_text(
-                tenant["tenant_id"], item["message_id"], subject=item.get("subject") or "", body=ny
-            )
+            # Granskarens session (uppgift 2.1) skriver aldrig: den ser det rättade
+            # utkastet, men lagret rättas först när kunden själv läser.
+            if not getattr(request.state, "granskare", False):
+                await storage.update_outreach_message_text(
+                    tenant["tenant_id"], item["message_id"], subject=item.get("subject") or "", body=ny
+                )
             item["body"] = ny
         item["brodtext"], item["svans"] = dela_utkast(item.get("body") or "", sig)
     svar: dict = {"items": items}

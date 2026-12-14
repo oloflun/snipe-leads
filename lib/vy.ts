@@ -2,7 +2,6 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
-import { backendBas } from "@/app/api/snajp-support/_lib";
 import { getPlatformAdmin } from "@/lib/auth/admin";
 import {
   GRANSKARE_COOKIE,
@@ -136,6 +135,9 @@ async function slaUppGranskarsession(nyckel: string): Promise<Granskarlage | nul
   const avbryt = new AbortController();
   const timer = setTimeout(() => avbryt.abort(), 5000);
   try {
+    // Laddas här och inte överst: proxyns modul drar in next/server, och vy.ts laddas
+    // utan Next i lib/supportatkomst-webb.test.ts. Med brytaren av nås raden aldrig.
+    const { backendBas } = await import("@/app/api/snajp-support/_lib");
     const svar = await fetch(`${backendBas()}/api/granskare/session`, {
       method: "GET",
       headers: { "X-API-Key": nyckel },

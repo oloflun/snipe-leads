@@ -175,6 +175,33 @@ async def test_en_lasning_som_annars_skriver_gor_det_inte_at_granskaren(pa, monk
     assert [k["flytta"] for k in anrop] == [False, True]
 
 
+async def test_utkastkon_rattar_inte_kundens_utkast_at_granskaren(pa, monkeypatch):
+    """GET /api/leads/queue rättar ett äldre utkast i lagret när det läses. Granskaren
+    får se det rättade utkastet, men ingenting skrivs åt den."""
+    from app.api import leads as leads_api
+
+    sparade: list[str] = []
+
+    async def kon(tenant_id, limit=200):
+        return [{"message_id": "00000000-0000-4000-8000-0000000000c1", "body": "Hej", "subject": "Ämne"}]
+
+    async def spara(tenant_id, message_id, *, subject, body):
+        sparade.append(body)
+
+    monkeypatch.setattr(leads_api, "sla_ihop", lambda *a, **kw: "Rättad text")
+    async with app.router.lifespan_context(app), _klient() as c:
+        a, _, _, session = await _uppsattning(c)
+        monkeypatch.setattr(app.state.storage, "list_review_queue", kon)
+        monkeypatch.setattr(app.state.storage, "update_outreach_message_text", spara)
+        granskarens = await c.get("/api/leads/queue", headers={"X-API-Key": session})
+        assert granskarens.status_code == 200, granskarens.text
+        assert granskarens.json()["items"][0]["body"] == "Rättad text"
+        assert sparade == []
+        # Kunden själv rättar utkastet i lagret som förut.
+        assert (await c.get("/api/leads/queue", headers=a)).status_code == 200
+    assert sparade == ["Rättad text"]
+
+
 # -- Prov 2: en annan arbetsyta nekas --------------------------------------------
 
 
