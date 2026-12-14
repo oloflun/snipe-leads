@@ -7,6 +7,20 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Demon är 15–20 minuter överallt på webbplatsen (Sebbe)
+
+**Beslutet:** varje sida som anger demons längd säger 15–20 minuter, på svenska och engelska.
+
+**Resonemanget:** Vårt team och FAQ sa femton minuter och Boka demo 15 till 20, så samma demo hade två
+längder beroende på var besökaren läste.
+
+**Gäller inte:** Iris säljmejl. Där erbjuds 20 minuter i villkoren, och de texterna är låsta av
+INV-LEADS-UTKAST-002.
+
+**I koden:** `VartTeam.tsx`, `FaqInnehall.tsx`, `BokaDemoInnehall.tsx`, `Landningssida.tsx`,
+`lib/landningssidor.ts`, `lib/llms.ts` och metadatan på /boka-demo ("15 till 20" där: INV-SEO-001
+förbjuder tankstreck i beskrivningen).
+
 ## 2026-12-14 — FAQ och Boka demo finns helt på engelska (Sebbe)
 
 **Beslutet:** rubrik, ingress och avslut på /faq och /boka-demo följer besökarens språkval, liksom

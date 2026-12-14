@@ -16,11 +16,14 @@ export function LoggaHem() {
   );
 }
 
-/** Textlänken bredvid menyn i samma sidhuvud. */
-export function TillStartsidan() {
+/**
+ * Textlänken i samma sidhuvud. Luften runt den passar bredvid menyn; de juridiska
+ * sidorna har ingen meny och skickar `luft=""`.
+ */
+export function TillStartsidan({ luft = "rounded-input px-3 py-2" }: Readonly<{ luft?: string }>) {
   const { text } = useLocale();
   return (
-    <Link href="/" className="focus-ring rounded-input px-3 py-2 text-sm text-ink-muted hover:text-ink">
+    <Link href="/" className={`focus-ring ${luft} text-sm text-ink-muted hover:text-ink`}>
       {text(TILL_STARTSIDAN)}
     </Link>
   );

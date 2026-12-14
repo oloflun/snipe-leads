@@ -6,8 +6,8 @@ import { useLocale, type Localized } from "@/lib/i18n";
 
 const RUBRIK: Localized = { sv: "Boka en demo", en: "Book a demo" };
 const INGRESS: Localized = {
-  sv: "Femton till tjugo minuter. Vi visar plattformen live mot era egna ärenden, svarar på det ni undrar och säger rakt ut om vi tror att den passar er.",
-  en: "Fifteen to twenty minutes. We show the platform live on your own cases, answer your questions and tell you straight whether we think it suits you."
+  sv: "15–20 minuter. Vi visar plattformen live mot era egna ärenden, svarar på det ni undrar och säger rakt ut om vi tror att den passar er.",
+  en: "15–20 minutes. We show the platform live on your own cases, answer your questions and tell you straight whether we think it suits you."
 };
 
 const PUNKTER: { rubrik: Localized; text: Localized }[] = [

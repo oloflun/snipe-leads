@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     vag: "/boka-demo",
     titel: "Boka demo av Snajps AI-agenter för leads och support",
     beskrivning:
-      "Femton till tjugo minuter där vi kör Iris eller supportagenten live mot era egna kunder och ärenden. Inga förpliktelser, och vi säger rakt ut om det passar."
+      "15 till 20 minuter där vi kör Iris eller supportagenten live mot era egna kunder och ärenden. Inga förpliktelser, och vi säger rakt ut om det passar."
   })
 };
 

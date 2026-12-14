@@ -13,8 +13,8 @@ const COPY = {
   },
   avslutRubrik: { sv: "Kvar med en fråga?", en: "Still have a question?" },
   avslutText: {
-    sv: "Femton minuter räcker för att se plattformen köra mot era egna ärenden. Vi säger rakt ut om vi tror att det passar er.",
-    en: "Fifteen minutes is enough to see the platform run on your own cases. We tell you straight whether we think it suits you."
+    sv: "15–20 minuter räcker för att se plattformen köra mot era egna ärenden. Vi säger rakt ut om vi tror att det passar er.",
+    en: "15–20 minutes is enough to see the platform run on your own cases. We tell you straight whether we think it suits you."
   }
 } satisfies Record<string, Localized>;
 

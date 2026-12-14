@@ -55,7 +55,7 @@ export function llmsText(kontaktMejl: string): string {
     "",
     sida("/faq", "Frågor och svar", "plattformen, data och källor, pris och avtal, dataskydd och uppstart."),
     sida("/vart-team", "Vårt team", "vilka som bygger Snajp och hur vi arbetar."),
-    sida("/boka-demo", "Boka demo", "15 till 20 minuter mot era egna kunder eller ärenden."),
+    sida("/boka-demo", "Boka demo", "15–20 minuter mot era egna kunder eller ärenden."),
     sida("/integritetspolicy", "Integritetspolicy", "underleverantörer med namn och var behandlingen sker."),
     `- Kontakt: ${kontaktMejl}`,
     ""

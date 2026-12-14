@@ -70,22 +70,22 @@ const AVSLUT: Record<Paket["id"], { rubrik: Localized; text: Localized }> = {
   leads: {
     rubrik: { sv: "Se Iris arbeta med era egna kunder.", en: "See Iris work with your own customers." },
     text: {
-      sv: "Boka en demo på 15 till 20 minuter. Vi kör Iris mot er målgrupp och säger rakt ut om vi tror att det passar er.",
-      en: "Book a 15 to 20 minute demo. We run Iris against your target market and tell you plainly whether we think it fits."
+      sv: "Boka en demo på 15–20 minuter. Vi kör Iris mot er målgrupp och säger rakt ut om vi tror att det passar er.",
+      en: "Book a 15–20 minute demo. We run Iris against your target market and tell you plainly whether we think it fits."
     }
   },
   support: {
     rubrik: { sv: "Se agenten svara på era egna ärenden.", en: "See the agent answer your own cases." },
     text: {
-      sv: "Boka en demo på 15 till 20 minuter. Vi kör agenten mot era vanligaste frågor och säger rakt ut om vi tror att det passar er.",
-      en: "Book a 15 to 20 minute demo. We run the agent against your most common questions and tell you plainly whether we think it fits."
+      sv: "Boka en demo på 15–20 minuter. Vi kör agenten mot era vanligaste frågor och säger rakt ut om vi tror att det passar er.",
+      en: "Book a 15–20 minute demo. We run the agent against your most common questions and tell you plainly whether we think it fits."
     }
   },
   duo: {
     rubrik: { sv: "Se agenterna arbeta med er verksamhet.", en: "See the agents work with your business." },
     text: {
-      sv: "Boka en demo på 15 till 20 minuter. Vi visar båda agenterna mot era egna kunder och ärenden, och säger rakt ut vad som passar er.",
-      en: "Book a 15 to 20 minute demo. We show both agents against your own customers and cases, and tell you plainly what fits."
+      sv: "Boka en demo på 15–20 minuter. Vi visar båda agenterna mot era egna kunder och ärenden, och säger rakt ut vad som passar er.",
+      en: "Book a 15–20 minute demo. We show both agents against your own customers and cases, and tell you plainly what fits."
     }
   }
 };

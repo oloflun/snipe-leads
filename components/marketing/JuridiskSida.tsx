@@ -1,6 +1,5 @@
-import Link from "next/link";
-import { Logo } from "@/components/Logo";
 import { Sidfot } from "@/components/marketing/Sidfot";
+import { LoggaHem, TillStartsidan } from "@/components/marketing/TillStartsidan";
 import { utanPlatshallare } from "@/lib/bolag";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
@@ -43,12 +42,8 @@ export function JuridiskSida({
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-ink/10">
         <div className="mx-auto flex max-w-[1480px] items-center justify-between px-6 py-5 md:px-10">
-          <Link href="/" className="focus-ring" aria-label="Till startsidan">
-            <Logo />
-          </Link>
-          <Link href="/" className="focus-ring text-sm text-ink-muted hover:text-ink">
-            Till startsidan
-          </Link>
+          <LoggaHem />
+          <TillStartsidan luft="" />
         </div>
       </header>
 

@@ -20,8 +20,8 @@ const COPY = {
   arbetssatt: { sv: "Så arbetar vi", en: "How we work" },
   avslutRubrik: { sv: "Vill du veta mer om hur vi jobbar?", en: "Want to know more about how we work?" },
   avslutText: {
-    sv: "Boka en demo på femton minuter. Vi visar plattformen live mot era egna ärenden och säger rakt ut om vi tror att den passar er.",
-    en: "Book a fifteen-minute demo. We show the platform live on your own cases and tell you straight whether we think it suits you."
+    sv: "Boka en demo på 15–20 minuter. Vi visar plattformen live mot era egna ärenden och säger rakt ut om vi tror att den passar er.",
+    en: "Book a 15–20 minute demo. We show the platform live on your own cases and tell you straight whether we think it suits you."
   }
 } satisfies Record<string, Localized>;
 

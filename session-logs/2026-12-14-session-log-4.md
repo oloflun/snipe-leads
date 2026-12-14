@@ -46,10 +46,14 @@ Arbetet gjordes i tillfälliga arbetsträd, eftersom huvudmappen låg över 1 00
 - INV-COPY-001 läser nu app/faq och app/boka-demo.
 - Kontrollerat: typkontroll, 24 invarianttester, båda sidorna på svenska och engelska, och formulärets fel för en ogiltig adress. Sju av 799 nodtester faller av radslut på Windows, samma sju utan ändringen.
 
+## Tillägg: demons längd och länken på de juridiska sidorna
+- Sebbe valde 15–20 minuter på hela webbplatsen. Vårt team och FAQ sa femton.
+- `JuridiskSida.tsx` använder `LoggaHem` och `TillStartsidan`, så länken hem följer språkvalet på villkoren, integritetspolicyn, cookies, ångerrätten och /kalender-for-it.
+- Kontrollerat: typkontroll, 24 invarianttester, och villkoren, integritetspolicyn, Boka demo, FAQ och Vårt team i engelskt läge.
+
 ## Open Threads
 - PR 147 väntar på Antons granskning och merge. Anton behöver läsa citatet som står i Antons namn innan dess.
-- De juridiska sidornas sidhuvud (components/marketing/JuridiskSida.tsx) säger "Till startsidan" också i engelskt läge. Nästa steg: använd LoggaHem och TillStartsidan ur components/marketing/TillStartsidan.tsx där.
-- Demons längd anges olika: femton minuter på Vårt team och FAQ, 15 till 20 minuter på Boka demo och sökordssidorna. Nästa steg: Sebbe väljer en.
+- Iris säljmejl erbjuder fortfarande 20 minuter (villkoren i `scripts/snajp_malgrupp.py`, låsta av INV-LEADS-UTKAST-002). Nästa steg: Anton avgör om de också ska säga 15–20.
 - Huvudmappens `development` ligger över 1 000 commits efter, med köade filändringar i `marknad/video` och `docs/BESLUT.md`. Nästa steg: Sebbe avgör om de ska sparas innan mappen uppdateras.
 
 ## Cross-Project Handoffs
