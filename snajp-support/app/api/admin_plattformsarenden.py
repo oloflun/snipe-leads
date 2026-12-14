@@ -204,13 +204,16 @@ async def _ka_lage(request: Request) -> dict:
 
     from ..config import get_settings
     from ..ka.dirigent import manadens_kostnad, manadens_start
-    from ..ka.raknaren import lagesradens_backend
+    from ..ka.raknaren import lagesradens_backend, lagesradens_kunskap
 
     storage = request.app.state.storage
     settings = get_settings()
     nu = datetime.now(timezone.utc)
     inst = await storage.hamta_ka_installningar()
     varv = await storage.list_ka_varv_sedan(sedan=manadens_start(nu))
+    # Kunskapsfilen rör aldrig varvets updated_at: de ihopslagna läses på sitt läge (uppgift 5.5).
+    kunskaper = await storage.list_ka_varv_med_kunskap(lagen=("ihopslagen",)) \
+        if getattr(settings, "ka_kunskap_pa", False) is True else []
     return {
         "pa": bool(settings.ka_pa),
         "pausad": bool(inst.get("pausad")),
@@ -224,6 +227,8 @@ async def _ka_lage(request: Request) -> dict:
         # Räknaren (uppgift 5.4): månadens ihopslagna backendändringar och hur många av dem ingen
         # människa ändrat. None när backendspåret är av.
         "backend": lagesradens_backend(varv, settings=settings, nu=nu),
+        # Samma räknare för kunskapsfilen (uppgift 5.5). None när kunskapsfilen är av.
+        "kunskap": lagesradens_kunskap(kunskaper, settings=settings, nu=nu),
     }
 
 

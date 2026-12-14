@@ -152,6 +152,45 @@ def test_lagesraden_bar_talet_bara_nar_backendsparet_ar_pa():
     assert raknaren.lagesradens_backend([forra], settings=pa, nu=NU) == {"ihopslagna": 0, "utan_andring": 0}
 
 
+def test_lagesraden_bar_kunskapsfilernas_tal_bara_nar_kunskapsfilen_ar_pa():
+    """Samma räknare för kunskapsfilen (uppgift 5.5), samma månad som backendens."""
+    def k(**falt) -> dict:
+        return {"kunskap": {"lage": "ihopslagen", "version": "k1", "ihopslagen_version": "k1",
+                            "ihopslagen_at": NU.isoformat(), **falt}}
+
+    varv = [k(), k(ihopslagen_version="k2"),
+            k(ihopslagen_at=datetime(2026, 11, 30, 22, 59, tzinfo=timezone.utc).isoformat())]
+    assert raknaren.lagesradens_kunskap(varv, settings=SimpleNamespace(ka_kunskap_pa=False), nu=NU) is None
+    assert raknaren.lagesradens_kunskap(varv, settings=SimpleNamespace(), nu=NU) is None
+    assert raknaren.lagesradens_kunskap(varv, settings=SimpleNamespace(ka_kunskap_pa=True), nu=NU) == {
+        "ihopslagna": 2, "utan_andring": 1}
+
+
+@pytest.mark.anyio
+async def test_adminens_lage_bar_kunskapsfilernas_tal_ocksa_for_ett_varv_som_inte_rorts_i_manaden(monkeypatch):
+    """Kunskapsfilen rör aldrig varvets updated_at: en kunskapsfil som slås ihop i månaden på ett
+    varv som slutade förra månaden räknas ändå. Av: null."""
+    from tests.api.test_plattformsarenden import MASTER, _klient
+
+    from app.config import get_settings
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        a = await storage.skapa_plattformsarende(FALT)
+        v = await storage.skapa_ka_varv(a["id"], varv=1)
+        await storage.andra_ka_kunskap(v["id"], kunskap={
+            "lage": "ihopslagen", "version": "k1", "ihopslagen_version": "k1",
+            "ihopslagen_at": datetime.now(timezone.utc).isoformat()})
+        storage._ka_varv()[v["id"]]["updated_at"] = "2020-01-01T00:00:00+00:00"
+        async with _klient() as c:
+            av = (await c.get("/api/admin/ka/lage", headers=MASTER)).json()
+            monkeypatch.setattr(get_settings(), "ka_kunskap_pa", True)
+            pa = (await c.get("/api/admin/ka/lage", headers=MASTER)).json()
+    assert "kunskap" in av and av["kunskap"] is None
+    assert pa["kunskap"] == {"ihopslagna": 1, "utan_andring": 1}
+
+
 @pytest.mark.anyio
 async def test_adminens_lage_bar_backend_som_null_nar_brytaren_ar_av():
     from tests.api.test_plattformsarenden import MASTER, _klient

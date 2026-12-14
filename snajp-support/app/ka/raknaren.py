@@ -88,6 +88,17 @@ def kunskapens_ihopslagningar(
     return {"ihopslagna": ihopslagna, "utan_andring": utan_andring}
 
 
+def lagesradens_kunskap(varv: Iterable[dict[str, Any]], *, settings: Any, nu: datetime) -> dict[str, int] | None:
+    """Kunskapsfilernas tal för adminens lägesrad (uppgift 5.5), samma månad som backendens. None när
+    kunskapsfilen är av. Läs varven med `list_ka_varv_med_kunskap`, inte på updated_at: kunskapsfilen
+    rör aldrig varvets tider."""
+    if getattr(settings, "ka_kunskap_pa", False) is not True:
+        return None
+    from .dirigent import manadens_start
+
+    return kunskapens_ihopslagningar(varv, sedan=manadens_start(nu), till=nu)
+
+
 def lagesradens_backend(varv: Iterable[dict[str, Any]], *, settings: Any, nu: datetime) -> dict[str, int] | None:
     """Talet för adminens lägesrad: den svenska kalendermånaden fram till `nu`, som kostnaden
     bredvid. None när backendspåret är av: då står ingen rad där."""

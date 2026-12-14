@@ -970,6 +970,14 @@ def test_rodlag_kod_utanfor_artiklarna_falls():
     assert "ändrar kod" in regler(kunskap(beskrivning))
 
 
+@pytest.mark.parametrize("sokvag", [KUNSKAP_CRM, KUNSKAP_KLASSISK])
+@pytest.mark.parametrize("tillagg", ["import os\n", "print(__name__)\n", "PRODUKTHJALP_EXTRA = []\n"])
+def test_rodlag_en_ny_sats_sist_i_filen_falls(sokvag, tillagg):
+    """En sats efter filens sista: syntaxträden jämförs sats för sats, och en sats utan motsvarighet
+    på bas får aldrig falla bort ur jämförelsen."""
+    assert "ändrar kod" in regler(kunskap(kunskapsdiff(sokvag, KUNSKAPENS_BAS[sokvag] + "\n" + tillagg)))
+
+
 def test_rodlag_kod_i_en_kommentar_med_en_annan_kodning_falls():
     text = KUNSKAPENS_BAS[KUNSKAP_CRM]
     forsta = text.split("\n", 1)[0]
