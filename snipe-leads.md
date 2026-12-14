@@ -15,7 +15,7 @@ milestone_blockers:
   - "Vantar pa kundens bekraftelse av garantiperioden"
   - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Snipra / Snajp
@@ -53,6 +53,7 @@ stays theirs).
 | Layer | What | Where |
 | --- | --- | --- |
 | Frontend | Next.js App Router, Vercel, multi-tenant via workspace/proxy routing | `app/` |
+| Scroll | Same smooth scroll everywhere: Lenis owns the window on public pages, one wheel listener owns every inner container in the product, the browser owns `/embed` and `/chat` | `components/MjukScroll.tsx`, `lib/mjukscroll.ts`, `smooth-scroll.js`, `lib/hjulscroll.ts` |
 | Support backend | FastAPI, tenant-scoped Postgres RLS, agent runtime | `snajp-support/` |
 | Agent core | Skill registry + read-guarantee mechanism (Del C) | `snajp-support/app/agentcore/` |
 | Agent execution | One LLM call per skill step, not a concatenated prompt. Support AND leads Fas B/C since 2026-08-09; Fas A (onboarding) still `Runner.run` | `snajp-support/app/agent/step_runner.py` |
