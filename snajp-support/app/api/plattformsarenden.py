@@ -69,9 +69,30 @@ def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     }
 
 
-def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+#: Det publika repots namn, `ägare/namn` (KA_GITHUB_REPO). Allt annat ger ingen länk.
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+
+
+def andringsbegarans_adress(repo: str | None, nummer: Any) -> str | None:
+    """Länken till ändringsbegäran hos GitHub (uppgift 5.3, raden "väntar på dig"), eller None
+    när repot inte är inställt eller inte har formen `ägare/namn`, eller numret inte är ett
+    positivt heltal. Byggs här, så att webben aldrig sätter ihop en adress själv."""
+    if not isinstance(nummer, int) or isinstance(nummer, bool) or nummer <= 0:
+        return None
+    repo = (repo or "").strip()
+    if not _REPO.fullmatch(repo) or ".." in repo:
+        return None
+    return f"https://github.com/{repo}/pull/{nummer}"
+
+
+def kavy_admin(varv: list[dict[str, Any]] | None, *, repo: str | None = None) -> list[dict[str, Any]]:
     """Varvens spår för plattformsadmin. Underlaget följer inte med i listan, bara att det
-    finns; bilderna bara som antal (de ligger i Snajps lagring)."""
+    finns; bilderna bara som antal (de ligger i Snajps lagring). `repo` är det publika repot för
+    länken till ändringsbegäran; None läser KA_GITHUB_REPO ur inställningarna."""
+    if repo is None:
+        from ..config import get_settings
+
+        repo = getattr(get_settings(), "ka_github_repo", "") or ""
     return [
         {
             "varv": v["varv"],
@@ -80,6 +101,8 @@ def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
             "granskarvarv": v.get("granskarvarv") or 0,
             "gren": v.get("gren"),
             "andringsbegaran": v.get("andringsbegaran"),
+            # Länken till ändringsbegäran (uppgift 5.3): raden "väntar på dig" visar den.
+            "andringsbegaran_url": andringsbegarans_adress(repo, v.get("andringsbegaran")),
             "version": v.get("version"),
             "grind": v.get("grind_utslag"),
             "granskare": v.get("granskare_utslag"),

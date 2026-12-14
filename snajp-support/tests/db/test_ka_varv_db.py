@@ -219,6 +219,34 @@ async def test_varvets_villkor_i_databasen_haller_det_lagret_inte_provar():
         await agare.close()
 
 
+@pytest.mark.anyio
+async def test_lage_vantar_manniska_tas_av_databasen_och_ett_okant_lage_falls():
+    """Migration 219 (uppgift 5.3): läget vantar_manniska skrivs och läses som approllen, och
+    databasens villkor fäller fortfarande ett läge som inte finns, också förbi lagrets prövning."""
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=1)
+    arende_id = None
+    try:
+        lager = PostgresStorage(pool)
+        arende_id = (await lager.skapa_plattformsarende(_falt("kund-test")))["id"]
+        varv = await lager.skapa_ka_varv(arende_id, varv=1)
+        await lager.andra_ka_varv(varv["id"], falt={"lage": "forhandsvisning", "andringsbegaran": 446})
+        nytt = await lager.andra_ka_varv(varv["id"], falt={"lage": "vantar_manniska"},
+                                         kraver_lage=("forhandsvisning",))
+        assert (nytt["lage"], nytt["andringsbegaran"]) == ("vantar_manniska", 446)
+        assert (await lager.list_ka_varv(arende_ids=[arende_id]))[0]["lage"] == "vantar_manniska"
+        with pytest.raises(asyncpg.exceptions.CheckViolationError):
+            async with pool.acquire() as conn:
+                await conn.execute("update ka_varv set lage = 'vantar_pa_nagon' where id = $1::uuid", varv["id"])
+    finally:
+        await pool.close()
+        if arende_id:
+            await agare.execute("delete from plattformsarenden where id = $1::uuid", arende_id)
+        await agare.close()
+
+
 def _inst(rad: dict) -> dict:
     """Inställningarna utan updated_at, med tiderna som datum."""
     return {k: _tid(v) if k.endswith("_at") else v for k, v in rad.items() if k != "updated_at"}

@@ -12,12 +12,17 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
                                    ▼
                                eskalerad
     forhandsvisning ──forhandsvisning_klar──▶ merge ──ihopslagen──▶ hos_kunden
+    forhandsvisning ──kraver_manniskans_merge──▶ vantar_manniska ──ihopslagen (av en människa)──▶ hos_kunden
+                                                      │ andringsbegaran_stangd, sju dagar utan något
+                                                      ▼
+                                                  eskalerad
     hos_kunden ──kund_lost──▶ lost (klart i development)
                ──kund_inte_riktigt──▶ nytt_varv (högst tre varv hos kunden, sedan eskalerad)
                ──kund_samre──▶ aterstalls (ett återställningsvarv börjar i publiceras, utan agent)
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
     varje läge som inte är ett slutläge ──stoppa──▶ stoppad
-    varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen)
+    varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen; vantade_for_lange
+                                                             i vantar_manniska)
 
 (*) En kodning som dog utan kod får först `KODNINGSFORSOK` nya körningar i samma läge
 (`skal_for_fallen_kodning`); en kod från agenten eskaleras direkt med `KODENS_SKAL`.
@@ -27,6 +32,13 @@ och granskaren prövar ändringsfilen hos köraren, och ingenting når det publi
 
 Varje läge har en tidsgräns (planen 2026-12-13, uppgift 1.2): en körning som dör tyst
 (maskinen avbryts, nätfel) lämnar aldrig ärendet stående längre än `TIDSGRANSER`.
+
+En ändring i backendens profil slås aldrig ihop av dirigenten (planen 2026-12-13, uppgift 5.3).
+Ändringsbegäran öppnas och förhandsmiljön byggs som förut, och sedan väntar varvet i
+`vantar_manniska` på att en människa slår ihop den (som då går vidare som en vanlig merge) eller
+stänger den (en människa tar ärendet, `andringsbegaran_stangd`). Gränsen där är sju dagar, och
+skälet är eget (`vantade_for_lange`): en människa som inte hunnit är ingen körning som dog, och
+säkringen räknar bara `tidsgransen`.
 
 Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
 kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
@@ -51,8 +63,11 @@ SVARSTID = timedelta(days=7)
 
 #: Ordningen (planen 2026-12-13, uppgift 1.4): ändringen publiceras först efter granskarens ja.
 AKTIVA: tuple[str, ...] = (
-    "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "hos_kunden",
+    "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "vantar_manniska",
+    "hos_kunden",
 )
+#: Så länge en ändringsbegäran i backendens profil får vänta på en människas merge (uppgift 5.3).
+MANNISKANS_TID = timedelta(days=7)
 SLUTLAGEN: tuple[str, ...] = (
     "lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen",
 )
@@ -69,11 +84,16 @@ TIDSGRANSER: dict[str, timedelta] = {
     "publiceras": timedelta(minutes=45),
     "forhandsvisning": timedelta(minutes=45),
     "merge": timedelta(minutes=60),
+    "vantar_manniska": MANNISKANS_TID,
 }
+#: Skälet när lägets gräns passeras, där det inte är `tidsgransen`. I `vantar_manniska` väntar
+#: varvet på en människa, inte på en körning: det får inte räknas mot säkringen (uppgift 5.3).
+TIDSGRANSENS_SKAL: dict[str, str] = {"vantar_manniska": "vantade_for_lange"}
 
 HANDELSER: tuple[str, ...] = (
     "underlag_klart", "underlag_traff", "andring_klar", "kodning_fel", "grind_godkand", "grind_falld",
     "granskare_ja", "granskare_nej", "publicerad", "publicering_fel", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
+    "kraver_manniskans_merge", "andringsbegaran_stangd",
     "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "lagets_tidsgrans", "stoppa",
 )
 
@@ -87,6 +107,9 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     # Samma läge hos flera kunder (uppgift 2.5, `granskare/klass.py`): ett systemärende, och
     # kundernas ärenden till en människa i stället för var sitt till den kodande agenten.
     "samma_lage",
+    # Backendspåret (uppgift 5.3): en människa stängde ändringsbegäran utan att slå ihop den,
+    # eller ingen slog ihop eller stängde den på sju dagar.
+    "andringsbegaran_stangd", "vantade_for_lange",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -176,7 +199,7 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         return Overgang("stoppad")
 
     if handelse == "lagets_tidsgrans" and lage in TIDSGRANSER:
-        return Overgang("eskalerad", eskalera="tidsgransen")
+        return Overgang("eskalerad", eskalera=TIDSGRANSENS_SKAL.get(lage, "tidsgransen"))
 
     tabell: dict[tuple[str, str], Overgang] = {
         ("underlag", "underlag_klart"): Overgang("kodar"),
@@ -193,6 +216,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("forhandsvisning", "forhandsvisning_klar"): Overgang("merge"),
         ("forhandsvisning", "forhandsvisning_fel"): Overgang("eskalerad", eskalera="forhandsvisningen_foll"),
         ("merge", "merge_fel"): Overgang("eskalerad", eskalera="mergen_foll"),
+        # Backendspåret (uppgift 5.3): ingen automatisk merge, en människa slår ihop eller stänger.
+        ("forhandsvisning", "kraver_manniskans_merge"): Overgang("vantar_manniska"),
+        ("vantar_manniska", "andringsbegaran_stangd"): Overgang("eskalerad", eskalera="andringsbegaran_stangd"),
         ("hos_kunden", "kund_lost"): Overgang("lost"),
         ("hos_kunden", "tidsgrans"): Overgang("utgangen"),
     }
@@ -205,8 +231,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
             return Overgang("eskalerad", {"granskarvarv": antal}, eskalera="granskartaket")
         return Overgang("kodar", {"granskarvarv": antal})
 
-    if (lage, handelse) == ("merge", "ihopslagen"):
-        # En återställning som slagits ihop är slutet på flödet: en människa tar över.
+    if handelse == "ihopslagen" and lage in ("merge", "vantar_manniska"):
+        # En människas merge går vidare som en vanlig (uppgift 5.3). En återställning som slagits
+        # ihop är slutet på flödet: en människa tar över.
         if slag == "aterstallning":
             return Overgang("aterstalld", eskalera="aterstalld")
         return Overgang("hos_kunden")
@@ -238,6 +265,8 @@ KUNDSTATUS: dict[str, str | None] = {
     "publiceras": "rattning_pagar",
     "forhandsvisning": "rattning_pagar",
     "merge": "rattning_pagar",
+    # Kunden ser Rättning pågår medan ändringen väntar på en människa (uppgift 5.3).
+    "vantar_manniska": "rattning_pagar",
     "hos_kunden": "redo_att_testa",
     "lost": "i_development",
     "nytt_varv": "rattning_pagar",

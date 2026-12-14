@@ -133,6 +133,7 @@
   "andring_sha256",
   "andringar",
   "andringsbegaran",
+  "andringsbegaran_url",
   "angra",
   "ankare",
   "anmarkning",
@@ -3466,7 +3467,8 @@
    "system",
    "underlag",
    "undersoks",
-   "utgangen"
+   "utgangen",
+   "vantar_manniska"
   ],
   "armar": [
    "for_tidigt",
@@ -5319,7 +5321,8 @@
    "rattning",
    "stoppad",
    "underlag",
-   "utgangen"
+   "utgangen",
+   "vantar_manniska"
   ],
   "kalla": [
    "agent",
@@ -6072,6 +6075,7 @@
    "utkast",
    "vald",
    "vantar",
+   "vantar_manniska",
    "vila",
    "vision",
    "webblank",

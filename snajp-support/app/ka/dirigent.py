@@ -16,6 +16,13 @@ körning som pågår får vänta, en som slutat med fel eskaleras direkt (`publi
 respektive `mergen_foll`), och bara när ingen körning finns startas en. Ingen ny start varje
 runda.
 
+En ändring i backendens profil slås aldrig ihop här (uppgift 5.3). Efter förhandsvisningen
+står varvet i `vantar_manniska`: kunden ser Rättning pågår, plattformsadmin får ett mejl och en
+rad med länken i panelen Kodande agenten. Dirigenten läser ändringsbegäran varje runda. Slår en
+människa ihop den går varvet vidare som efter en vanlig ihopslagning; stänger hon den tar en
+människa ärendet med överlämningskortet. Grinden sparar profilen den prövade med, så att en
+backendändring väntar också om brytaren slås av mitt i varvet.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -272,6 +279,24 @@ async def _avisera_admin(arende: dict[str, Any], kod: str) -> None:
     )
 
 
+async def _avisera_vantar(arende: dict[str, Any], kod: str) -> None:
+    """Prioriterat mejl när en ändring i backendens profil väntar på en människas merge
+    (uppgift 5.3): numret och länken till ärendet, där raden med ändringsbegäran står. Aldrig
+    kundens text."""
+    from ..config import get_settings
+    from ..notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
+
+    await skicka_prioriterat(
+        "Den kodande agenten väntar på dig",
+        tenant_id="",
+        vad=f"Felrapport {arende['nummer']} har en ändring i backenden som väntar på att en människa slår ihop den.",
+        varfor="Ändringar i backenden slås aldrig ihop av agenten. Slå ihop ändringsbegäran när den är granskad, "
+               "eller stäng den, så tar en människa över ärendet. Länken står i panelen Kodande agenten.",
+        lank=felrapportlank(get_settings().publik_bas_url, arende["id"]),
+        nyckel=f"ka-vantar:{arende['id']}:{kod}",
+    )
+
+
 async def _avisera_sortering(arende: dict[str, Any], kod: str) -> None:
     """Prioriterat mejl när sorteringen lämnar ärendet till en människa innan den kodande
     agenten börjat (byggloggens K5): numret, koden och länken. Aldrig kundens text."""
@@ -346,6 +371,7 @@ class Dirigent:
         settings: Any = None,
         granskningsmodell: Any = None,
         avisera_sortering: Avisera | None = None,
+        avisera_vantar: Avisera | None = None,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -353,6 +379,8 @@ class Dirigent:
         self.avisera = avisera
         #: Aviseringen när sorteringen lämnar över. Utan egen: samma som `avisera`.
         self.avisera_sortering = avisera_sortering or avisera
+        #: Aviseringen när en ändring väntar på en människas merge (uppgift 5.3). Utan egen: `avisera`.
+        self.avisera_vantar = avisera_vantar or avisera
         self.grind = grind
         self.modell = modell
         #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.
@@ -783,8 +811,11 @@ class Dirigent:
             brister = await self._prova(arende, v, paket)
         # Bildkravet (kontraktets bildkrav.utan_bilder, uppgift 5.2), räknat ur samma filer och
         # varvets profil. Granskningen läser det tillsammans med profilen när utslaget kommer.
+        # Profilen grinden prövade med sparas (uppgift 5.3): en ändring som gick igenom backendens
+        # profil väntar alltid på en människas merge, också om brytaren slås av efteråt.
+        profil = self._profil(v)
         utslag = {"godkand": not brister, "andring_sha256": summa, "vyer": list(vyer), "brister": brister[:50],
-                  "utan_bilder": utan_bilder(filer, profil=self._profil(v))}
+                  "utan_bilder": utan_bilder(filer, profil=profil), "profil": profil}
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
             return
@@ -846,21 +877,37 @@ class Dirigent:
 
     # -- Publiceringen -------------------------------------------------------------
 
+    @staticmethod
+    def _andringens_kalla(v: dict[str, Any], varven: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Varvet vars ändringsfil varvet publicerar: varvet självt, eller för en återställning
+        det senaste tidigare varvet som publicerats. None när en återställning saknar ett sådant."""
+        if v.get("slag") != "aterstallning":
+            return v
+        forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")
+                 and x.get("kodkorning") and x.get("andring_sha256")]
+        return max(forra, key=lambda x: int(x["varv"])) if forra else None
+
+    def _kraver_manniskans_merge(self, v: dict[str, Any], varven: list[dict[str, Any]]) -> bool:
+        """Ska ändringsbegäran slås ihop av en människa (uppgift 5.3)? Ja för en ändring i
+        backendens profil: den profil grinden prövade med, eller den varvet har nu. En
+        återställning rör samma filer som varvet den återställer och följer det. Går källan inte
+        att hitta väntar ändringen på en människa: hellre en människa för mycket."""
+        kalla = self._andringens_kalla(v, varven)
+        if kalla is None:
+            return True
+        grind = kalla.get("grind_utslag") or {}
+        return grind.get("profil") == "backend" or self._profil(kalla) == "backend"
+
     async def _publicera(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         """Startar publiceringen av varvets ändringsfil, efter att filen prövats igen mot
         kontrollsumman (och för en rättning mot grinden). En återställning kör ingen agent: den
         publicerar förra publicerade varvets fil baklänges, med fasta texter utan kundens ord.
         Faller prövningen blir det `publicering_fel` och en människa."""
         nummer = arende["nummer"]
-        if v.get("slag") == "aterstallning":
-            forra = [x for x in varven if int(x["varv"]) < int(v["varv"]) and x.get("andringsbegaran")
-                     and x.get("kodkorning") and x.get("andring_sha256")]
-            if not forra:
-                await self.overga(arende, v, "publicering_fel")
-                return
-            kalla = max(forra, key=lambda x: int(x["varv"]))
-        else:
-            kalla = v
+        kalla = self._andringens_kalla(v, varven)
+        if kalla is None:
+            await self.overga(arende, v, "publicering_fel")
+            return
         try:
             paket = await self.m.claude.andringen(korning=kalla["kodkorning"])
         except ArtefaktenHarLoptUt:
@@ -931,9 +978,30 @@ class Dirigent:
         if adress == "fel":
             await self.overga(arende, v, "forhandsvisning_fel")
             return
+        if self._kraver_manniskans_merge(v, varven):
+            # Backendspåret (uppgift 5.3): ingen automatisk merge. Ändringsbegäran står öppen,
+            # kunden ser Rättning pågår och plattformsadmin får en rad med länken och ett mejl.
+            nytt = await self.overga(arende, v, "kraver_manniskans_merge", falt={"forhandsvisning_url": adress})
+            if nytt:
+                try:
+                    await self.avisera_vantar(arende, "vantar_manniska")
+                except Exception:  # noqa: BLE001 - aviseringen får aldrig fälla flödet
+                    log.warning("Aviseringen om %s kunde inte skickas.", arende["nummer"], exc_info=True)
+            return
         nytt = await self.overga(arende, v, "forhandsvisning_klar", falt={"forhandsvisning_url": adress})
         if nytt:
             await self._sla_ihop(arende, nytt)
+
+    async def _i_vantar_manniska(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        """Läser ändringsbegäran och väntar. Ihopslagen av en människa: vidare som en vanlig merge,
+        också om hon ändrat den först (det är hennes val). Stängd utan merge: en människa tar
+        ärendet med kortet. Öppen, med röda kontroller eller en konflikt: hennes att avgöra.
+        Dirigenten startar aldrig en ihopslagning här."""
+        andring = await self.m.github.andring(int(v["andringsbegaran"]))
+        if andring.ihopslagen:
+            await self.overga(arende, v, "ihopslagen")
+        elif not andring.oppen:
+            await self.overga(arende, v, "andringsbegaran_stangd")
 
     async def _sla_ihop(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
         """Startar ihopslagningen för exakt den publicerade versionen. Falskt från GitHub (ändringen
@@ -995,12 +1063,14 @@ async def kor(
     avisera_sparr: AviseraSparr | None = None,
     granskningsmodell: Any = None,
     avisera_sortering: Avisera | None = None,
+    avisera_vantar: Avisera | None = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
     Gör ingenting när KA_PA är av, motparter saknas eller inställningarna inte går att läsa.
     En inskjuten `avisera` tar också sorteringens överlämningar, om inte `avisera_sortering`
-    ges; utan någon av dem har sorteringen sin egen avisering (`_avisera_sortering`)."""
+    ges; utan någon av dem har sorteringen sin egen avisering (`_avisera_sortering`). Samma
+    sak för raden "väntar på dig" (`avisera_vantar`, `_avisera_vantar`, uppgift 5.3)."""
     from ..config import get_settings
     from ..demoforfragan import far_lamnas_till_agent
     from ..granskare.session import granskare_pa
@@ -1051,6 +1121,7 @@ async def kor(
         settings=settings,
         granskningsmodell=granskningsmodell,
         avisera_sortering=avisera_sortering or (avisera if avisera else _avisera_sortering),
+        avisera_vantar=avisera_vantar or (avisera if avisera else _avisera_vantar),
     )
     dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):

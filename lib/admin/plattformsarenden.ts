@@ -106,6 +106,7 @@ export const KA_LAGEN = [
   "publiceras",
   "forhandsvisning",
   "merge",
+  "vantar_manniska",
   "hos_kunden",
   "lost",
   "nytt_varv",
@@ -142,7 +143,9 @@ export const KA_ESKALERINGAR = [
   "spar_beslut",
   "spar_oklart",
   "spar_svar",
-  "samma_lage"
+  "samma_lage",
+  "andringsbegaran_stangd",
+  "vantade_for_lange"
 ] as const;
 
 export type KaVarv = {
@@ -152,6 +155,8 @@ export type KaVarv = {
   granskarvarv: number;
   gren: string | null;
   andringsbegaran: number | null;
+  /** Länken till ändringsbegäran, byggd av backenden ur KA_GITHUB_REPO (uppgift 5.3). Saknas i äldre svar. */
+  andringsbegaran_url?: string | null;
   version: string | null;
   grind: { godkand: boolean; version?: string; brister: { regel: string; var: string }[] } | null;
   granskare: { beslut: string; version?: string | null; vyer?: string[]; skal?: string[] } | null;
@@ -181,6 +186,24 @@ export function kaAktuellt(varv: readonly KaVarv[] | undefined): KaVarv | null {
 export function kaKanStoppas(arende: Pick<AdminArende, "kalla" | "demoforfragan" | "status" | "ka_varv">): boolean {
   if (arende.kalla !== "kund" || arende.demoforfragan || arende.status === "stangd") return false;
   return !(arende.ka_varv ?? []).some((v) => v.lage === "stoppad");
+}
+
+/** En länk till en ändringsbegäran hos GitHub, och inget annat (https, rätt värd, `/ägare/namn/pull/nr`). */
+const ANDRINGSBEGARAN = /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/;
+
+/**
+ * Raden "väntar på dig" (planen 2026-12-13, uppgift 5.3): det senaste varvet väntar på att en
+ * människa slår ihop ändringsbegäran eller stänger den. Länken visas bara när backenden byggt en
+ * adress till en ändringsbegäran hos GitHub; annars står numret ensamt. Null när inget väntar.
+ */
+export function kaVantarPaDig(
+  varv: readonly Pick<KaVarv, "varv" | "lage" | "andringsbegaran" | "andringsbegaran_url">[] | undefined
+): { varv: number; andringsbegaran: number | null; url: string | null } | null {
+  if (!varv || varv.length === 0) return null;
+  const v = varv.reduce((x, y) => (y.varv > x.varv ? y : x));
+  if (v.lage !== "vantar_manniska") return null;
+  const url = typeof v.andringsbegaran_url === "string" && ANDRINGSBEGARAN.test(v.andringsbegaran_url) ? v.andringsbegaran_url : null;
+  return { varv: v.varv, andringsbegaran: v.andringsbegaran ?? null, url };
 }
 
 /** Den kodande agentens rad i listan: varvet och läget, eller null när agenten inte rört ärendet. */

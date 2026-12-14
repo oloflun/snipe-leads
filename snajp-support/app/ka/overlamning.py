@@ -90,6 +90,10 @@ NASTA_STEG: dict[str, str] = {
     "spar_oklart": "valj_spar",
     "spar_svar": "svara_kunden",
     "samma_lage": "systemarendet",
+    # Backendspåret (uppgift 5.3): ändringsbegäran stängdes utan merge, eller ingen tog den på
+    # sju dagar. Rättningen är en människas, med ändringsbegäran som underlag.
+    "andringsbegaran_stangd": "ta_rattningen",
+    "vantade_for_lange": "ta_rattningen",
 }
 #: Ett skäl kortet inte känner: ingen gissning, en människa läser och avgör.
 OKANT_STEG = "valj_spar"

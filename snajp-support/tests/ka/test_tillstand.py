@@ -34,6 +34,10 @@ def varv(lage: str, **kw):
         ("forhandsvisning", "forhandsvisning_fel", "eskalerad", "forhandsvisningen_foll"),
         ("merge", "ihopslagen", "hos_kunden", None),
         ("merge", "merge_fel", "eskalerad", "mergen_foll"),
+        # Backendspåret (uppgift 5.3): en människa slår ihop, eller stänger.
+        ("forhandsvisning", "kraver_manniskans_merge", "vantar_manniska", None),
+        ("vantar_manniska", "ihopslagen", "hos_kunden", None),
+        ("vantar_manniska", "andringsbegaran_stangd", "eskalerad", "andringsbegaran_stangd"),
         ("hos_kunden", "kund_lost", "lost", None),
         ("hos_kunden", "tidsgrans", "utgangen", None),
     ],
@@ -126,7 +130,10 @@ def test_vagen_till_merge_gar_alltid_genom_grinden_och_granskaren():
             except t.OgiltigOvergang:
                 continue
             if o.lage in ("merge", "hos_kunden"):
-                assert lage in ("forhandsvisning", "merge"), (lage, handelse)
+                assert lage in ("forhandsvisning", "merge", "vantar_manniska"), (lage, handelse)
+            # Människans merge nås bara från förhandsvisningen (uppgift 5.3).
+            if o.lage == "vantar_manniska":
+                assert (lage, handelse) == ("forhandsvisning", "kraver_manniskans_merge"), (lage, handelse)
             # Publiceringen nås bara med granskarens ja (planen 2026-12-13, uppgift 1.4).
             if o.lage == "publiceras":
                 assert (lage, handelse) == ("granskas", "granskare_ja"), (lage, handelse)
@@ -159,7 +166,7 @@ def test_tidsgransernas_varden_och_att_inget_aktivt_lage_saknar_en():
     """Planen 2026-12-13, uppgift 1.2. Ett nytt aktivt läge utan gräns fäller provet."""
     minuter = {lage: int(g.total_seconds() // 60) for lage, g in t.TIDSGRANSER.items()}
     assert minuter == {"underlag": 15, "kodar": 90, "grind": 15, "granskas": 60, "publiceras": 45,
-                       "forhandsvisning": 45, "merge": 60}
+                       "forhandsvisning": 45, "merge": 60, "vantar_manniska": 7 * 24 * 60}
     # hos_kunden behåller sina sju dagar (har_gatt_ut, händelsen tidsgrans).
     assert set(t.TIDSGRANSER) | {"hos_kunden"} == set(t.AKTIVA)
     assert "tidsgransen" in t.ESKALERINGSSKAL and "lagets_tidsgrans" in t.HANDELSER
@@ -176,6 +183,32 @@ def test_tidsgransen_pa_gransen_och_utan_tid():
         assert not t.har_passerat_tidsgrans({"lage": lage, "updated_at": NU - timedelta(days=30)}, NU)
         with pytest.raises(t.OgiltigOvergang):
             t.overgang(varv(lage), "lagets_tidsgrans")
+
+
+def test_vantar_manniska_har_sju_dagar_och_ett_eget_skal_som_inte_ar_sakringens():
+    """Uppgift 5.3: en människa som inte hunnit slå ihop är inte en körning som dog. Skälet är
+    eget, så att säkringen (som räknar `tidsgransen`) inte stannar agenten för det."""
+    v = {"lage": "vantar_manniska", "varv": 1, "updated_at": NU - timedelta(days=7)}
+    assert t.har_passerat_tidsgrans(v, NU)
+    assert not t.har_passerat_tidsgrans({**v, "updated_at": NU - timedelta(days=6, hours=23)}, NU)
+    o = t.overgang(v, "lagets_tidsgrans")
+    assert (o.lage, o.eskalera) == ("eskalerad", "vantade_for_lange")
+    assert {"vantade_for_lange", "andringsbegaran_stangd"} <= set(t.ESKALERINGSSKAL)
+    from app.ka.dirigent import SAKRINGENS_SKAL
+
+    assert "vantade_for_lange" not in SAKRINGENS_SKAL and "andringsbegaran_stangd" not in SAKRINGENS_SKAL
+
+
+def test_vantar_manniska_ser_ut_som_rattning_pagar_for_kunden_och_tar_bara_sina_handelser():
+    assert t.KUNDSTATUS["vantar_manniska"] == "rattning_pagar"
+    assert "vantar_manniska" in t.AKTIVA
+    # Ingen automatisk ihopslagning och ingen publicering härifrån.
+    for handelse in ("forhandsvisning_klar", "publicerad", "merge_fel", "granskare_ja", "kund_lost"):
+        with pytest.raises(t.OgiltigOvergang):
+            t.overgang(varv("vantar_manniska"), handelse)
+    # En återställning som en människa slagit ihop slutar som en vanlig återställning.
+    slut = t.overgang(varv("vantar_manniska", slag="aterstallning"), "ihopslagen")
+    assert slut.lage == "aterstalld" and slut.eskalera == "aterstalld"
 
 
 def test_kundens_steg_finns_for_varje_lage_och_ar_befintliga_statusar():

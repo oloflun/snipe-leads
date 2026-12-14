@@ -177,3 +177,28 @@ test("varje varvläge och eskaleringskod har en text på båda språken", async 
     assert.ok(ADMIN[`frKaEsk_${kod}`]?.sv && ADMIN[`frKaEsk_${kod}`]?.en, kod);
   }
 });
+
+// --- Backendspåret: en människas merge (planen 2026-12-13, uppgift 5.3) ------------------
+
+test("raden väntar på dig: bara när det senaste varvet väntar, med länken bara om den är GitHubs", async () => {
+  const { kaVantarPaDig } = await import("./plattformsarenden.ts");
+  const varv = (n: number, lage: string, extra: Record<string, unknown> = {}) =>
+    ({ varv: n, lage, andringsbegaran: null, andringsbegaran_url: null, ...extra }) as never;
+  const lank = "https://github.com/exempel-org/exempel-repo/pull/446";
+  assert.deepEqual(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 446, andringsbegaran_url: lank })]), {
+    varv: 1,
+    andringsbegaran: 446,
+    url: lank
+  });
+  // Utan inställt repo: numret står kvar, utan länk.
+  assert.deepEqual(kaVantarPaDig([varv(2, "vantar_manniska", { andringsbegaran: 446 })]), { varv: 2, andringsbegaran: 446, url: null });
+  // En adress som inte är en ändringsbegäran hos GitHub visas aldrig som länk.
+  for (const fel of ["http://github.com/a/b/pull/1", "https://ond.example/a/b/pull/1", "javascript:alert(1)", "https://github.com.ond.example/a/b/pull/1"]) {
+    assert.equal(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 1, andringsbegaran_url: fel })])?.url, null, fel);
+  }
+  // Ett äldre varv som väntade räknas inte: det senaste avgör.
+  assert.equal(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 4 }), varv(2, "kodar")]), null);
+  assert.equal(kaVantarPaDig([varv(1, "merge", { andringsbegaran: 4 })]), null);
+  assert.equal(kaVantarPaDig(undefined), null);
+  assert.equal(kaVantarPaDig([]), null);
+});
