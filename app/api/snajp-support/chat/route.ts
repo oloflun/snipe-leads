@@ -135,11 +135,14 @@ export async function POST(request: NextRequest) {
   // Chatten utan kund (eller med en okänd slug) är den publika demon: den går
   // med demonyckeln och behåller sina lägre tak i backenden
   // (rate_limit_db.anonyma_chattscopes). En registrerad kund får aldrig huvudet.
+  // X-Snajp-Anonym märker varje fråga härifrån, också utan adress: backenden prövar
+  // då själv adressen och fälten ovan (snajp-support/app/api/chat.py).
   const demochatt = !tenant || !getTenant(tenant);
   const init: RequestInit = {
     method: "POST",
     body: payload,
     headers: {
+      "X-Snajp-Anonym": "1",
       ...(ip ? { "X-Snajp-Klient-Ip": ip } : {}),
       ...(demochatt ? { "X-Snajp-Demochatt": "1" } : {})
     }

@@ -74,3 +74,43 @@ async def test_integrationen_med_egen_nyckel_och_riktig_adress_paverkas_inte():
 
 async def test_inloggad_fraga_paverkas_inte():
     assert await _fraga({"X-Snajp-User": ANVANDARE, "X-Snajp-Roll": "agare", "X-Snajp-Klient-Ip": "203.0.113.7"}, RIKTIG) == 202
+
+
+@pytest.mark.parametrize("adress", ["   ", "\t", " \n "])
+async def test_anonym_fraga_med_adress_av_bara_blanksteg_nekas(adress):
+    """Next-vägen godtar bara en session eller ingen adress; blanksteg är ingen av dem."""
+    assert await _fraga({"X-Snajp-Klient-Ip": "203.0.113.7"}, adress) == 422
+
+
+async def test_anonyma_vagens_eget_marke_racker_utan_klientadress():
+    """Next-vägen märker varje fråga med X-Snajp-Anonym, också när kantproxyn inte gav någon adress."""
+    assert await _fraga({"X-Snajp-Anonym": "1"}, RIKTIG) == 422
+    assert await _fraga({"X-Snajp-Anonym": "1"}, SESSION) == 202
+    assert await _fraga({"X-Snajp-Anonym": "1"}, None) == 202
+
+
+async def _fraga_med(huvud: dict, falt: dict) -> int:
+    kropp: dict = {"message": "Vad kostar tjänsten?", "customer_email": SESSION, **falt}
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as klient:
+            svar = await klient.post("/api/chat", headers={"X-API-Key": DEMO_KEY, **huvud}, json=kropp)
+    return svar.status_code
+
+
+@pytest.mark.parametrize("falt", [
+    {"arbetsyta": True},
+    {"is_test": True},
+    {"sida": "/dashboard/leads"},
+    {"lagesbild": {"v": 1}},
+], ids=["arbetsyta", "is_test", "sida", "lagesbild"])
+async def test_anonym_fraga_med_falt_bara_inloggade_satter_nekas(falt):
+    """Samma lista som lib/snajp/anonymChatt.ts:BARA_INLOGGADE_FALT, som Next-vägen tar bort."""
+    assert await _fraga_med({"X-Snajp-Klient-Ip": "203.0.113.7"}, falt) == 422
+    assert await _fraga_med({"X-Snajp-Anonym": "1"}, falt) == 422
+
+
+@pytest.mark.parametrize("falt", [{"arbetsyta": True}, {"is_test": True}, {"sida": "/dashboard/leads"}])
+async def test_inloggad_fraga_med_inloggade_falt_paverkas_inte(falt):
+    huvud = {"X-Snajp-User": ANVANDARE, "X-Snajp-Roll": "agare", "X-Snajp-Klient-Ip": "203.0.113.7"}
+    assert await _fraga_med(huvud, falt) == 202
+    assert await _fraga_med({}, falt) == 202

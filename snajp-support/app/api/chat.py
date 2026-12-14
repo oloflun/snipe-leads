@@ -368,12 +368,30 @@ def _sessionsidentitet(customer_email: str | None) -> str | None:
     return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
 
 
+#: Huvudena bara den anonyma Next-vägen sätter (app/api/snajp-support/chat/route.ts).
+#: X-Snajp-Anonym sätts på varje fråga därifrån, också när kantproxyn inte gav någon adress.
+_ANONYMA_VAGENS_HUVUDEN = ("x-snajp-anonym", "x-snajp-klient-ip", "x-snajp-demochatt")
+
+
 def _fran_anonyma_vagen(headers, x_snajp_user: str | None) -> bool:
-    """Bär frågan den anonyma Next-vägens märken (X-Snajp-Klient-Ip eller
-    X-Snajp-Demochatt) utan en inloggad användare (X-Snajp-User)?"""
+    """Bär frågan den anonyma Next-vägens märken (X-Snajp-Anonym, X-Snajp-Klient-Ip
+    eller X-Snajp-Demochatt) utan en inloggad användare (X-Snajp-User)?"""
     if x_snajp_user:
         return False
-    return headers.get("x-snajp-klient-ip") is not None or headers.get("x-snajp-demochatt") is not None
+    return any(headers.get(namn) is not None for namn in _ANONYMA_VAGENS_HUVUDEN)
+
+
+def _bara_inloggades_falt(payload: ChatRequest) -> list[str]:
+    """Fälten som bara en inloggad väg får sätta och som den anonyma Next-vägen tar
+    bort (lib/snajp/anonymChatt.ts:BARA_INLOGGADE_FALT), när de ändå har ett värde."""
+    falt = {
+        "arbetsyta": payload.arbetsyta,
+        "is_test": payload.is_test,
+        "sida": payload.sida,
+        "lage": payload.lage,
+        "lagesbild": payload.lagesbild,
+    }
+    return [namn for namn, varde in falt.items() if varde]
 
 
 async def _dott_i_kon(jobs, job_id: str) -> bool:
@@ -487,10 +505,9 @@ async def chat(
     # /api/chat/samtal. Agentens kontext laddas utifrån adressen, så att webbens väg
     # inte får vara den enda grinden. Den anonyma vägen känns igen på huvudena bara
     # den sätter; kundens egen integration och de inloggade vägarna rörs inte.
-    if (
-        _fran_anonyma_vagen(request.headers, x_snajp_user)
-        and (payload.customer_email or "").strip()
-        and session is None
+    # Samma sak för fälten som bara en inloggad väg sätter: Next-vägen tar bort dem.
+    if _fran_anonyma_vagen(request.headers, x_snajp_user) and (
+        (payload.customer_email and session is None) or _bara_inloggades_falt(payload)
     ):
         raise HTTPException(status_code=422, detail="Bara chattsessioner kan fråga här.")
     ip_id = (
