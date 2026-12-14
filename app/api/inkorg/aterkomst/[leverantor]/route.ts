@@ -48,6 +48,8 @@ export async function GET(request: NextRequest, { params }: Params) {
     return tillbaka("ogiltigt_tillstand");
   }
   if (tenant.impersonerar) return tillbaka("kundbesok");
+  // Granskarens session (K2) kopplar ingenting: den läser bara, vilken roll rapportören än har.
+  if (tenant.granskare) return tillbaka("ogiltigt_tillstand");
 
   const svar = await proxyWithApiKey(
     "/api/inbox/oauth/aterkomst",

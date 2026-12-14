@@ -2,6 +2,7 @@ import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextRequest, NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
 import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
+import { granskarNekar } from "@/lib/snajp/granskare";
 import { SnajpTenantError, snajpIdentitet, svarForTenantfel, type SnajpTenant } from "@/lib/snajp/tenant";
 import { IDENTITET_HUVUD } from "../_auth";
 import { backendBas } from "../_lib";
@@ -31,6 +32,11 @@ export function tenantfel(orsak: unknown): Response {
 }
 
 export async function vidarebefordraBilaga(request: NextRequest, tenant: SnajpTenant, backendVag: string, metod: "GET" | "POST"): Promise<Response> {
+  // Granskarens session (K2): bara läsningar, vilken roll rapportören än har. Först, som i `../_auth.ts`.
+  if (tenant.granskare) {
+    const nej = granskarNekar(metod, backendVag);
+    if (nej) return NextResponse.json(nej.kropp, { status: nej.status });
+  }
   let kropp: ArrayBuffer | undefined;
   if (metod === "POST") {
     if (tenant.roll === LASROLL) return NextResponse.json({ error: LASROLL_FEL, kod: "lasroll" }, { status: 403 });

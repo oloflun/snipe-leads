@@ -407,3 +407,23 @@ test("ingen serveråtgärd läser granskarens kaka eller läge själv", () => {
   for (const dir of ["lib", "app", "components"]) ga(join(ROT, dir));
   assert.deepEqual(ut, []);
 });
+
+test("varje webbväg som själv skickar vidare med sessionens nyckel nekar granskaren, oavsett roll", () => {
+  // Rollen är rapportörens (resten av K2) och kan vara ägarens: läsrollens spärr räcker inte.
+  // En väg som inte går genom `proxyAsTenant` prövar granskaren själv, eller bara inloggade.
+  const ut: string[] = [];
+  const ga = (dir: string) => {
+    for (const namn of readdirSync(dir)) {
+      const vag = join(dir, namn);
+      if (statSync(vag).isDirectory()) ga(vag);
+      else if (/\.tsx?$/.test(namn) && !/\.test\.tsx?$/.test(namn)) {
+        const kalla = readFileSync(vag, "utf8");
+        if (!/tenant\.apiKey/.test(kalla)) continue;
+        if (/granskarNekar\(|tenant\.granskare\b|!signedIn\b/.test(kalla)) continue;
+        ut.push(relative(ROT, vag).split(sep).join("/"));
+      }
+    }
+  };
+  ga(join(ROT, "app", "api"));
+  assert.deepEqual(ut, []);
+});
