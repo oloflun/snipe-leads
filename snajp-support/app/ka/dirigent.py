@@ -46,6 +46,11 @@ och spärren gäller som för allt annat dirigenten startar: med någon av dem s
 Hur många rader vyn visade (rapportens `vyns_antal`) når jämförelsen databasen mot appen
 (`miljolage.las`), så att en tom lista i vyn där raderna finns blir en behörighet.
 
+Svarspaketet (uppgift 3.4). Med `GRANSKARE_PA` och `KA_MASKNING_PA` på bär uppdraget till den
+kodande agenten ärendets svarspaket (`svarspaket` i `uppdrag.json`): paketet som byggdes ur
+fångsten i granskningens steg, med påhittade värden, läst ur ärendets senaste granskning.
+Utan någon av brytarna, eller utan paket, är fältet `null` som förut.
+
 Miljöns läge och klassen (uppgift 2.5, `granskare/miljolage.py` och `klass.py`). Med
 `GRANSKARE_PA` på läses kundens läge i den här miljön innan sorteringen, och hur många kunder
 som delar det (`delas_av`). Delar två kunder samma läge blir det ett systemärende, och
@@ -634,10 +639,13 @@ class Dirigent:
         if self.pausad:
             self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen startas inte, agenten är pausad")
             return
+        # Svarspaketet (uppgift 3.4): bara med båda brytarna på, ur ärendets senaste granskning.
+        paket = await self.s.hamta_svarspaket(arende["id"]) if granskning.svarspaket_pa(self.settings) else None
         await self.m.claude.starta_kodning(
             korning=v["kodkorning"], arendenummer=arende["nummer"], varv=int(v["varv"]), bas=v["bas"],
             underlag=v.get("underlag") or {},
             granskarens_skal=tuple((v.get("granskare_utslag") or {}).get("skal") or ()),
+            svarspaket=paket,
         )
 
     async def _skicka_granskning(self, v: dict[str, Any]) -> None:

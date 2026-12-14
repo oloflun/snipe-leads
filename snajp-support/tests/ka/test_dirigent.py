@@ -182,7 +182,9 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
     # basen och kontrollsumman (planen 2026-12-13, uppgift 1.3).
     [kodning] = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
     assert (kodning["korning"], kodning["bas"], v["bas"]) == (v["kodkorning"], BAS, BAS)
-    assert set(kodning) == {"korning", "arendenummer", "varv", "bas", "underlag", "granskarens_skal"}
+    assert set(kodning) == {"korning", "arendenummer", "varv", "bas", "underlag", "granskarens_skal", "svarspaket"}
+    # Svarspaketet följer bara med GRANSKARE_PA och KA_MASKNING_PA på (uppgift 3.4).
+    assert kodning["svarspaket"] is None
     [granskning] = [k for namn, k in p.m.claude.anrop if namn == "starta_granskning"]
     assert granskning == {"korning": v["granskorning"], "bas": BAS, "kodkorning": v["kodkorning"],
                           "andring_sha256": sha("v1")}

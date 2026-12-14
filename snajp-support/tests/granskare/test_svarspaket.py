@@ -10,6 +10,11 @@ id blir samma påhittade id i hela paketet (också i adresserna, så att en list
 detaljsida hänger ihop), att lägets koder står kvar så att sidan visar samma läge, att bara
 appens anrop följer med och att bilderna, sidans text och konsolen aldrig gör det.
 
+Det som står kvar är appens eget ordförråd, belagt i repot (`app/granskare/appens_ord.json`,
+byggt av `scripts/ka_appens_ord.py`): en nyckel bara när den är ett av appens fältnamn, en
+kod bara när den är en av appens koder för just det fältet, och en vägdel bara när den är en
+del av appens vägar. Ett tal står kvar bara när det går att räkna fram ur paketets egen form.
+
 Inspelningen är påhittad i fångsttjänstens form (granskare/src/fangst.js). Alla namn och
 värden är påhittade, och de som provet letar efter är valda för att inte kunna uppstå av en
 slump i det paketet hittar på.
@@ -85,7 +90,7 @@ def _inspelning(antal: int = 3) -> dict:
              "kropp": json.dumps(lista[0])},
             {"vy": "bred", "metod": "GET", "url": f"{VARD}/api/snajp-support/crm/v1/companies/{ID_A}/history",
              "typ": "xhr", "status": 500, "innehallstyp": "application/json",
-             "kropp": json.dumps({"detail": {"code": "internal", "meddelande": "Grönkvist kunde inte läsas"}})},
+             "kropp": json.dumps({"detail": {"code": "company_not_found", "meddelande": "Grönkvist kunde inte läsas"}})},
             {"vy": "telefon", "metod": "GET", "url": f"{VARD}/api/snajp-support/crm/oversikt", "typ": "fetch",
              "status": 200, "innehallstyp": "application/json", "kropp_utelamnad": "storlek"},
             {"vy": "telefon", "metod": "GET", "url": f"{VARD}/api/snajp-support/crm/tillgang", "typ": "fetch",
@@ -109,6 +114,18 @@ def _lov(varde, ut: list) -> list:
             _lov(v, ut)
     else:
         ut.append(varde)
+    return ut
+
+
+def _nycklar(varde, ut: set) -> set:
+    """Alla nycklar i ett JSON-värde."""
+    if isinstance(varde, dict):
+        ut.update(varde)
+        for v in varde.values():
+            _nycklar(v, ut)
+    elif isinstance(varde, list):
+        for v in varde:
+            _nycklar(v, ut)
     return ut
 
 
@@ -143,11 +160,17 @@ def test_inget_varde_ur_inspelningen_finns_kvar():
     inspelade = _lov(kroppar, [])
     # Lägets koder och sanningsvärden är appens egna ord och står kvar (provet nedan). Allt
     # annat, varje text och varje tal ur svaren, får inte finnas någonstans i paketet.
-    koder = {"customer", "active", "hubspot", "SE", "internal"}
+    koder = {"customer", "active", "company_not_found"}
     letade = [v for v in inspelade if not isinstance(v, bool) and v not in (None, 0) and v not in koder]
     assert len(letade) > 40
     for varde in letade:
         assert str(varde) not in text, f"{varde!r} finns kvar i paketet"
+    # Och varje nyckel som inte är ett av appens fältnamn.
+    nycklar = _nycklar(kroppar, set())
+    okanda = nycklar - sp.FALTNAMN
+    assert {"notering", "taggar"} <= okanda
+    for nyckel in okanda:
+        assert f'"{nyckel}"' not in text and f'\\"{nyckel}\\"' not in text, f"nyckeln {nyckel!r} finns kvar"
     # Och det som står utanför svaren: värden, sökorden, id:t i adressen, sidans text, konsolen.
     for rest in ("prov-vard.example", "annan.example", "Gr%C3%B6nkvist", "Grönkvist", "Lena", "aGVtbGln",
                  ID_A, "48113", "Kvarnbäcken", "stamkund"):
@@ -201,15 +224,18 @@ def test_listor_i_listor_kapas_ocksa():
 def test_okant_falt_blir_tomt_varde_av_ratt_typ():
     paket = sp.bygg_svarspaket(_inspelning(), settings=_pa())
     bolag = _kropp(paket, "/api/snajp-support/crm/v1/companies")["data"][0]
-    # Ett fält ingen regel känner: tom text, tom text i en lista av text.
-    assert bolag["notering"] == ""
-    assert bolag["taggar"] == ["", ""]
-    # Samma nycklar och samma typer som inspelningen, hela vägen ner.
+    # Ett fält ingen regel känner, under en påhittad nyckel: tom text, tom text i en lista av text.
     original = _bolag(0, ID_A)
-    assert set(bolag) == set(original)
+    okanda = [k for k in bolag if k not in original]
+    assert len(okanda) == 2 and all(k.startswith("nyckel_") for k in okanda)
+    assert sorted(bolag[k] for k in okanda if isinstance(bolag[k], str)) == [""]
+    assert [bolag[k] for k in okanda if isinstance(bolag[k], list)] == [["", ""]]
+    # Lika många nycklar och samma typer som inspelningen, hela vägen ner.
+    assert len(bolag) == len(original)
     assert set(bolag["address"]) == set(original["address"])
     for nyckel, varde in original.items():
-        assert type(bolag[nyckel]) is type(varde), nyckel
+        if nyckel in bolag:
+            assert type(bolag[nyckel]) is type(varde), nyckel
 
 
 def test_kanda_falt_far_pahittade_varden_i_samma_form():
@@ -234,7 +260,8 @@ def test_lagets_koder_sanningsvarden_null_och_noll_star_kvar():
     lista = _kropp(paket, "/api/snajp-support/crm/v1/companies")["data"]
     assert [b["relation"] for b in lista] == ["customer"] * 3
     assert lista[0]["registry_status"] == "active"
-    assert lista[0]["address"]["country"] == "SE"
+    # Landet har inga koder i appens källor: koden töms, som allt annat i ett lägesfält.
+    assert lista[0]["address"]["country"] == ""
     assert [b["do_not_contact"] for b in lista] == [True, False, True]
     assert lista[0]["contract_end"] is None
     assert _kropp(paket, "/api/snajp-support/crm/v1/companies")["next_cursor"] is None
@@ -248,8 +275,10 @@ def test_en_kod_i_ett_lagesfalt_som_inte_ser_ut_som_en_kod_blir_tom():
         {"status": "Lena Grönkvist", "type": "lena.gronkvist@gronkvist.se", "kind": "queued", "antal": 0,
          "andel": -0.37, "lage_kod": "Vänta"})}]
     kropp = _kropp(sp.bygg_svarspaket(inspelning, settings=_pa()), "/api/snajp-support/crm/v1/companies")
-    assert kropp["status"] == "" and kropp["type"] == "" and kropp["lage_kod"] == ""
-    assert kropp["kind"] == "queued"
+    assert kropp["status"] == "" and kropp["type"] == ""
+    # lage_kod är inget av appens fältnamn: nyckeln byts, och koden töms.
+    assert "lage_kod" not in kropp and [v for k, v in kropp.items() if k.startswith("nyckel_")] == [""]
+    assert kropp["kind"] == ""  # queued ser ut som en kod, men är ingen av appens koder för kind
     assert kropp["antal"] == 0
     assert isinstance(kropp["andel"], float) and kropp["andel"] < 0 and kropp["andel"] != -0.37
 
@@ -260,7 +289,9 @@ def test_nycklar_som_bar_data_byts_ut():
         {"per_bolag": {"Grönkvist Rörmokeri AB": 4, ID_B: 2, "lena@gronkvist.se": 1, "2026-11-30": 3},
          "relation": {"customer": 12}})}]
     kropp = _kropp(sp.bygg_svarspaket(inspelning, settings=_pa()), "/api/snajp-support/crm/v1/companies")
-    nycklar = list(kropp["per_bolag"])
+    # per_bolag är inget av appens fältnamn: också den byts.
+    assert "per_bolag" not in kropp and len(kropp) == 2
+    nycklar = list(next(v for k, v in kropp.items() if k != "relation"))
     assert len(nycklar) == 4
     assert not {"Grönkvist Rörmokeri AB", ID_B, "lena@gronkvist.se", "2026-11-30"} & set(nycklar)
     assert sp._UUID.match(nycklar[1]) and sp._DATUM.match(nycklar[3])
@@ -288,15 +319,16 @@ def test_felet_natfelet_och_det_utelamnade_star_kvar_som_lagen():
     fel = poster[next(v for v in poster if v.endswith("/history"))]
     assert fel["status"] == 500
     detalj = json.loads(fel["kropp"])["detail"]
-    assert detalj["code"] == "internal"
+    assert detalj["code"] == "company_not_found"
     assert detalj["meddelande"] and "Grönkvist" not in detalj["meddelande"]
     assert poster["/api/snajp-support/crm/oversikt"]["kropp_utelamnad"] == "storlek"
     assert "kropp" not in poster["/api/snajp-support/crm/oversikt"]
     assert poster["/api/snajp-support/crm/tillgang"] == {
         "vy": "telefon", "metod": "GET", "url": "/api/snajp-support/crm/tillgang", "typ": "fetch", "status": 0,
         "fel": "natfel"}
-    # Ett svar som inte är JSON följer med utan sin kropp.
-    kb = poster["/api/snajp-support/kb/sida"]
+    # Ett svar som inte är JSON följer med utan sin kropp. "sida" är ingen av appens vägdelar.
+    assert "/api/snajp-support/kb/sida" not in poster
+    kb = poster[next(v for v in poster if v.startswith("/api/snajp-support/kb/"))]
     assert "kropp" not in kb and kb["kropp_utelamnad"] == "inte_json"
     assert poster["/api/snajp-support/crm/v1/companies"]["innehallstyp"] == "application/json"
 
@@ -308,7 +340,8 @@ def test_adressens_id_och_frageled_maskas_men_vagens_ord_star_kvar():
     urls = [p["url"] for p in paket["svar"]]
     assert f"/api/snajp-support/crm/v1/companies/{nytt_id}" in urls
     assert f"/api/snajp-support/crm/v1/companies/{nytt_id}/history" in urls
-    assert paket["adress"] == f"/crm/bolag/{nytt_id}?q=&flik=alla"
+    # alla är ingen av appens koder för flik: värdet töms.
+    assert paket["adress"] == f"/crm/bolag/{nytt_id}?q=&flik="
     lista_url = next(u for u in urls if u.startswith("/api/snajp-support/crm/v1/companies?"))
     # Sökordet töms, lägets koder står kvar, ett tal utan känd mening töms.
     assert lista_url == "/api/snajp-support/crm/v1/companies?q=&limit=&relation=customer"
@@ -321,7 +354,7 @@ def test_ett_sokord_som_ser_ut_som_en_kod_toms_anda():
     inspelning["svar"] = [{**inspelning["svar"][2],
                            "url": f"{VARD}/api/snajp-support/crm/v1/companies?q=gronkvist&sok=lena&relation=customer"}]
     paket = sp.bygg_svarspaket(inspelning, settings=_pa())
-    assert paket["adress"] == "/crm/bolag?q=&flik=alla"
+    assert paket["adress"] == "/crm/bolag?q=&flik="
     assert paket["svar"][0]["url"] == "/api/snajp-support/crm/v1/companies?q=&sok=&relation=customer"
 
 
@@ -342,3 +375,119 @@ def test_paketet_ar_json_och_byggs_likadant_varje_gang():
     a = sp.bygg_svarspaket(_inspelning(), settings=_pa())
     b = sp.bygg_svarspaket(_inspelning(), settings=_pa())
     assert json.loads(json.dumps(a)) == a == b
+
+
+# -- Bara appens eget ordförråd står kvar (granskarens fynd i 3.4) ---------------------------
+
+
+def _med_kropp(kropp, url: str = "/api/snajp-support/crm/v1/companies") -> dict:
+    inspelning = _inspelning(1)
+    inspelning["svar"] = [{**inspelning["svar"][2], "url": VARD + url, "kropp": json.dumps(kropp)}]
+    return inspelning
+
+
+def test_vitlistan_kommer_ur_appens_egna_kallor():
+    import importlib.util
+    from pathlib import Path
+
+    rot = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("ka_appens_ord", rot / "scripts" / "ka_appens_ord.py")
+    skript = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(skript)
+    data = json.loads(skript.FIL.read_bytes().decode("utf-8"))
+    assert sp.FALTNAMN == frozenset(data["faltnamn"])
+    assert sp.VAGDELAR == frozenset(data["vagdelar"])
+    assert sp.KODER == {k: frozenset(v) for k, v in data["koder"].items()}
+
+
+def test_en_nyckel_star_bara_kvar_om_den_ar_appens_faltnamn():
+    kropp = {"per_kampanj": {"Sommarkampanj": 12, "andersson": 3, "ANDERSSON": 1, "Grön Kvist": 2},
+             "data": [{"andersson": 1}, {"andersson": 2}], "next_cursor": None}
+    paket = sp.bygg_svarspaket(_med_kropp(kropp), settings=_pa())
+    text = json.dumps(paket, ensure_ascii=False)
+    for rest in ("per_kampanj", "Sommarkampanj", "andersson", "ANDERSSON", "Grön"):
+        assert rest not in text, rest
+    ut = _kropp(paket, "/api/snajp-support/crm/v1/companies")
+    # Fältnamnen står kvar, resten får påhittade nycklar av samma form.
+    assert set(ut) - {"data", "next_cursor"} and {"data", "next_cursor"} <= set(ut)
+    [kampanjer] = [v for k, v in ut.items() if k not in ("data", "next_cursor")]
+    nycklar = list(kampanjer)
+    assert nycklar[0].startswith("Nyckel_") and nycklar[1].startswith("nyckel_")
+    assert nycklar[2].startswith("NYCKEL_") and nycklar[3].startswith("Nyckel ")
+    # Lika för lika genom hela paketet: samma okända nyckel får samma påhitt överallt.
+    assert {k for rad in ut["data"] for k in rad} == {nycklar[1]}
+
+
+def test_en_kod_som_ar_appens_kod_far_sta_som_nyckel():
+    kropp = {"relation": {"customer": 12, "kund": 3, "andersson": 1}}
+    ut = _kropp(sp.bygg_svarspaket(_med_kropp(kropp), settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    assert {"customer", "kund"} <= set(ut["relation"]) and "andersson" not in ut["relation"]
+
+
+def test_en_kod_star_bara_kvar_om_den_ar_appens_kod_for_just_det_faltet():
+    kropp = {"agent": "erik", "code": "SOMMAR2026", "category": "restaurang", "source": "nyhetsbrev",
+             "relation": "customer", "registry_status": "active", "sort": "-updated",
+             # Appens egna koder, men för ett annat fält.
+             "conflict_rule": "customer", "products": ["leads", "source_wins"],
+             # Ett fält utan slag men med koder i källan.
+             "lost_reason_code": "price"}
+    ut = _kropp(sp.bygg_svarspaket(_med_kropp(kropp), settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    assert ut["agent"] == ut["code"] == ut["category"] == ut["source"] == ""
+    assert ut["relation"] == "customer" and ut["registry_status"] == "active" and ut["sort"] == "-updated"
+    assert ut["conflict_rule"] == "" and ut["products"] == ["leads", ""]
+    assert ut["lost_reason_code"] == ("price" if "price" in sp.KODER.get("lost_reason_code", ()) else "")
+
+
+def test_en_fraga_behaller_bara_appens_koder_for_sin_nyckel():
+    inspelning = _med_kropp({"data": []}, "/api/snajp-support/crm/v1/companies?sort=-updated&relation=kund"
+                                         "&relation2=customer&agent=erik&andersson=1")
+    url = sp.bygg_svarspaket(inspelning, settings=_pa())["svar"][0]["url"]
+    vag, fraga = url.split("?")
+    par = [p.split("=") for p in fraga.split("&")]
+    assert par[0] == ["sort", "-updated"] and par[1] == ["relation", "kund"]
+    assert par[3] == ["agent", ""]
+    # En nyckel som inte är appens: påhittad, och utan värde.
+    assert "andersson" not in url and par[4][1] == ""
+
+
+def test_en_vagdel_star_bara_kvar_om_den_ar_en_del_av_appens_vagar():
+    inspelning = _inspelning(1)
+    inspelning["adress"] = f"{VARD}/crm/sok/andersson"
+    inspelning["svar"] = [{**inspelning["svar"][2], "url": f"{VARD}/api/snajp-support/crm/v1/companies/lena-ab/history"}]
+    paket = sp.bygg_svarspaket(inspelning, settings=_pa())
+    assert "andersson" not in paket["adress"] and paket["adress"].startswith("/crm/")
+    url = paket["svar"][0]["url"]
+    assert "lena" not in url
+    delar = url.split("/")
+    assert delar[:6] == ["", "api", "snajp-support", "crm", "v1", "companies"] and delar[7] == "history"
+
+
+def test_ett_tal_som_hor_ihop_med_listan_ar_listans_langd():
+    rader = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "relation": r}
+             for i, r in enumerate(["customer", "customer", "prospect", "partner"])]
+    inspelning = _inspelning(1)
+    inspelning["svar"] = [
+        {**inspelning["svar"][2], "kropp": json.dumps({"data": rader, "total": 4321, "next_cursor": None})},
+        {**inspelning["svar"][5], "kropp": json.dumps({"bolag": {"alla": 4, "kund": 2, "prospekt": 1, "partner": 1},
+                                                        "personer": 4737, "anslutningar": 0}),
+         "kropp_utelamnad": None, "innehallstyp": "application/json"},
+    ]
+    paket = sp.bygg_svarspaket(inspelning, settings=_pa())
+    lista = _kropp(paket, "/api/snajp-support/crm/v1/companies")
+    # Räknaren bredvid listan i samma svar är listans längd.
+    assert lista["total"] == 4 == len(lista["data"])
+    # Räknarna i översikten går att räkna fram ur listans form (längden och relationernas koder),
+    # och står därför kvar. Ett tal som inte går det byts mot ett påhittat, noll står kvar.
+    oversikt = _kropp(paket, "/api/snajp-support/crm/oversikt")
+    assert oversikt["bolag"] == {"alla": 4, "kund": 2, "prospekt": 1, "partner": 1}
+    assert oversikt["personer"] != 4737 and oversikt["personer"] > 0
+    assert oversikt["anslutningar"] == 0
+
+
+def test_ett_tal_som_inte_ar_en_raknare_star_aldrig_kvar_fast_det_ar_listans_langd():
+    rader = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "employees": 4} for i in range(4)]
+    paket = sp.bygg_svarspaket(_med_kropp({"data": rader}), settings=_pa())
+    data = _kropp(paket, "/api/snajp-support/crm/v1/companies")["data"]
+    assert len(data) == 4
+    # Samma tal får samma påhitt, men talet självt ur inspelningen står aldrig kvar.
+    assert len({r["employees"] for r in data}) == 1 and data[0]["employees"] != 4

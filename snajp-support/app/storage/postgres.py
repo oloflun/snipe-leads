@@ -9146,10 +9146,11 @@ class PostgresStorage:
         bild_bred: str | None,
         bild_telefon: str | None,
         bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         from .base import kontrollera_granskning
 
-        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport)
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport, svarspaket=svarspaket)
         try:
             uuid.UUID(str(arende_id))
         except ValueError:
@@ -9158,8 +9159,10 @@ class PostgresStorage:
             rad = await conn.fetchrow(
                 f"""
                 insert into plattformsarende_granskningar
-                  (arende_id, varv, utfall, skal, rapport, modell, bild_bred, bild_telefon, bilder_gallras_at)
-                select a.id, $2::int, $3, $4, $5::jsonb, $6, $7, $8, $9 from plattformsarenden a where a.id = $1::uuid
+                  (arende_id, varv, utfall, skal, rapport, modell, bild_bred, bild_telefon, bilder_gallras_at,
+                   svarspaket)
+                select a.id, $2::int, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb
+                  from plattformsarenden a where a.id = $1::uuid
                 returning {self._GRANSKNING_KOLUMNER}
                 """,
                 str(arende_id),
@@ -9171,10 +9174,30 @@ class PostgresStorage:
                 bild_bred,
                 bild_telefon,
                 bilder_gallras_at,
+                None if svarspaket is None else json.dumps(svarspaket, ensure_ascii=False),
             )
         if rad is None:
             raise ValueError("Ärendet finns inte.")
         return self._granskning_ut(rad)  # type: ignore[return-value]
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            varde = await conn.fetchval(
+                """
+                select svarspaket from plattformsarende_granskningar
+                 where arende_id = $1::uuid
+                 order by created_at desc, id
+                 limit 1
+                """,
+                str(arende_id),
+            )
+        if isinstance(varde, str):
+            varde = json.loads(varde)
+        return varde if isinstance(varde, dict) else None
 
     async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
         try:

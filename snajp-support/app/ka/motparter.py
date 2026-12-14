@@ -129,7 +129,8 @@ class Claude(Protocol):
     id den inte känner."""
 
     async def starta_kodning(self, *, korning: str, arendenummer: str, varv: int, bas: str,
-                             underlag: dict, granskarens_skal: tuple[str, ...] = ()) -> None: ...
+                             underlag: dict, granskarens_skal: tuple[str, ...] = (),
+                             svarspaket: dict | None = None) -> None: ...
 
     async def kodningens_lage(self, *, korning: str) -> Kodning: ...
 

@@ -113,6 +113,31 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
+def _med_svarspaket(uppdrag: dict[str, Any], svarspaket: dict[str, Any], *, tak: int) -> str:
+    """Uppdraget som text, med så mycket av svarspaketet som ryms i arbetsflödets indata.
+
+    GitHub tar högst 65 535 tecken indata. Ryms inte hela paketet tas svar bort bakifrån, så att
+    sidans första anrop följer med. Ryms inte ens paketet utan svar blir fältet `null`: ett för
+    stort paket hindrar aldrig starten."""
+    svar = svarspaket.get("svar") if isinstance(svarspaket.get("svar"), list) else []
+
+    def text(antal: int) -> str:
+        return json.dumps({**uppdrag, "svarspaket": {**svarspaket, "svar": svar[:antal]}}, ensure_ascii=False)
+
+    if len(text(len(svar))) <= tak:
+        return text(len(svar))
+    if len(text(0)) > tak:
+        return json.dumps(uppdrag, ensure_ascii=False)
+    ryms, ryms_inte = 0, len(svar)
+    while ryms_inte - ryms > 1:
+        mitt = (ryms + ryms_inte) // 2
+        if len(text(mitt)) <= tak:
+            ryms = mitt
+        else:
+            ryms_inte = mitt
+    return text(ryms)
+
+
 def _nu() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -405,17 +430,22 @@ class ActionsKorare:
     # -- Claude ---------------------------------------------------------------------------
 
     async def starta_kodning(self, *, korning: str, arendenummer: str, varv: int, bas: str,
-                             underlag: dict, granskarens_skal: tuple[str, ...] = ()) -> None:
+                             underlag: dict, granskarens_skal: tuple[str, ...] = (),
+                             svarspaket: dict | None = None) -> None:
         if not _COMMIT.fullmatch(bas or ""):
             raise ValueError("Basen ska vara en commits hash, 40 tecken.")
-        # Planens kontrakt för `uppdrag.json`: bara id:n, basen och det tvättade underlaget.
+        # Planens kontrakt för `uppdrag.json`: bara id:n, basen, det tvättade underlaget och
+        # svarspaketet med påhittade värden (uppgift 3.4, null utan paket).
         uppdrag = {
             "korning": korning, "arende": arendenummer, "varv": int(varv), "bas": bas, "underlag": underlag,
             "svarspaket": None, "granskarens_skal": list(granskarens_skal),
             "tak": {"steg": self.tak_steg, "kostnad_usd": self.tak_kostnad_usd},
         }
-        await self._starta(KODA, korning, {"korning": korning,
-                                           "uppdrag": json.dumps(uppdrag, ensure_ascii=False)})
+        text = json.dumps(uppdrag, ensure_ascii=False)
+        if svarspaket is not None:
+            text = _med_svarspaket(uppdrag, svarspaket, tak=STORSTA_INDATA_TECKEN - len("korning") - len(korning)
+                                   - len("uppdrag"))
+        await self._starta(KODA, korning, {"korning": korning, "uppdrag": text})
 
     async def kodningens_lage(self, *, korning: str) -> Kodning:
         try:

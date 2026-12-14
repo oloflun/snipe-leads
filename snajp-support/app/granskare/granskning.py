@@ -26,6 +26,14 @@ Sorteringen läser en överlämning som oklar och lämnar ärendet till en männ
 Fångstens svar är kundens data. Det lämnas bara till rapporten, vars modellsteg är den väg
 uppgift 2.3 prövar (Vertex i EU), och sparas inte utöver rapportens fält och bilderna.
 Biljetten och svaret loggas aldrig: loggen här bär bara ärendets nummer och en kod.
+
+## Svarspaketet
+
+Med `KA_MASKNING_PA` på (utöver `GRANSKARE_PA`) byggs svarspaketet i samma steg, ur samma
+fångst (`svarspaket.bygg_svarspaket`, uppgift 3.4): svaren sidan fick, i samma form och med
+påhittade värden. Bara paketet sparas med granskningen (migration 218), aldrig svaren.
+Dirigenten lägger det i uppdraget till den kodande agenten. Går paketet inte att bygga
+sparas granskningen utan paket: rapporten väntar aldrig på det.
 """
 
 from __future__ import annotations
@@ -37,12 +45,30 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import rapport
-from .session import utfarda_biljett
+from .session import GranskareAv, utfarda_biljett
+from .svarspaket import bygg_svarspaket
 
 log = logging.getLogger(__name__)
 
 #: Ärendets sida är en sökväg utan frågedel (schemas.py, `_bara_sokvag`). Prövas igen här.
 _SOKVAG = re.compile(r"^/(?!/)[^\s?#]*$")
+
+
+def svarspaket_pa(settings: Any) -> bool:
+    """Byggs och skickas svarspaketet? Bara med både `GRANSKARE_PA` och `KA_MASKNING_PA` på."""
+    return getattr(settings, "granskare_pa", False) is True and getattr(settings, "ka_maskning_pa", False) is True
+
+
+def _paketet(settings: Any, fangstens_svar: Any, nummer: Any) -> dict[str, Any] | None:
+    if fangstens_svar is None or not svarspaket_pa(settings):
+        return None
+    try:
+        return bygg_svarspaket(fangstens_svar, settings=settings)
+    except GranskareAv:
+        return None
+    except Exception:  # noqa: BLE001 - ett paket som inte går att bygga hindrar aldrig rapporten
+        log.warning("Granskningen av %s: svarspaketet kunde inte byggas.", nummer)
+        return None
 
 
 def sidans_adress(settings: Any, sida: Any) -> str | None:
@@ -89,8 +115,10 @@ async def granska(
             kod = getattr(fel, "skal", None) or getattr(fel, "kod", None) or type(fel).__name__
             log.warning("Granskningen av %s: ingen fångst (%s).", nummer, str(kod)[:40])
             fangstens_svar = None
+    paket = _paketet(settings, fangstens_svar, nummer)
     try:
-        return await rapport.skriv_rapport(storage, arende, fangstens_svar, modell=modell, settings=settings, nu=nu)
+        return await rapport.skriv_rapport(storage, arende, fangstens_svar, modell=modell, settings=settings, nu=nu,
+                                           svarspaket=paket)
     except Exception:  # noqa: BLE001 - rapportsteget föll: ändå en sparad granskning
         log.warning("Granskningen av %s: rapporten kunde inte skrivas, överlämning.", nummer)
         return await rapport.spara_overlamning(storage, arende, "modellen_foll", nu=nu)

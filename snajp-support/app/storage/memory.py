@@ -6616,8 +6616,8 @@ class MemoryStorage:
 
     @staticmethod
     def _granskning_ut(rad: dict[str, Any]) -> dict[str, Any]:
-        """Raden utan bilderna, med `har_bilder` som i Postgres."""
-        ut = {k: copy.deepcopy(v) for k, v in rad.items() if k not in ("bild_bred", "bild_telefon")}
+        """Raden utan bilderna och svarspaketet, med `har_bilder` som i Postgres."""
+        ut = {k: copy.deepcopy(v) for k, v in rad.items() if k not in ("bild_bred", "bild_telefon", "svarspaket")}
         ut["har_bilder"] = bool(rad["bild_bred"] or rad["bild_telefon"])
         return ut
 
@@ -6633,20 +6633,26 @@ class MemoryStorage:
         bild_bred: str | None,
         bild_telefon: str | None,
         bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         from .base import kontrollera_granskning
 
-        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport)
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport, svarspaket=svarspaket)
         if str(arende_id) not in self._plattformsarenden():
             raise ValueError("Ärendet finns inte.")
         rad = {
             "id": str(uuid.uuid4()), "arende_id": str(arende_id), "varv": varv, "utfall": utfall, "skal": skal,
             "rapport": copy.deepcopy(rapport), "modell": modell, "bild_bred": bild_bred,
             "bild_telefon": bild_telefon, "bilder_gallras_at": bilder_gallras_at.isoformat(),
-            "bilder_gallrade_at": None, "created_at": _now(),
+            "bilder_gallrade_at": None, "created_at": _now(), "svarspaket": copy.deepcopy(svarspaket),
         }
         self._granskningar().append(rad)
         return self._granskning_ut(rad)
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        # Listan växer i skrivordning: den sista raden för ärendet är den senaste.
+        rad = next((r for r in reversed(self._granskningar()) if r["arende_id"] == str(arende_id)), None)
+        return copy.deepcopy(rad.get("svarspaket")) if rad is not None else None
 
     async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
         # Nyaste först: listan växer i skrivordning, så den vänds.

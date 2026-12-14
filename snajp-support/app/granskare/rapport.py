@@ -369,10 +369,12 @@ async def skriv_rapport(
     modell: Modell | None = None,
     settings: Any = None,
     nu: datetime | None = None,
+    svarspaket: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Granskningen av ärendet, sparad på ärendet: en rapport eller en överlämning med
     skälet. Svarar med raden utan bilderna. Fäller aldrig på modellen eller formen: ett
-    fel där blir en överlämning. `GranskareAv` när brytaren är av."""
+    fel där blir en överlämning. `GranskareAv` när brytaren är av. `svarspaket` sparas med
+    granskningen (migration 218): paketet med påhittade värden, aldrig fångstens svar."""
     settings = settings or get_settings()
     if not granskare_pa(settings):
         raise GranskareAv("GRANSKARE_PA är av.")
@@ -410,6 +412,7 @@ async def skriv_rapport(
         bild_bred=bilder.get("bred"),
         bild_telefon=bilder.get("telefon"),
         bilder_gallras_at=nu + BILDERNAS_LIVSTID,
+        svarspaket=svarspaket,
     )
 
 

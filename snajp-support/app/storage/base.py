@@ -3526,9 +3526,17 @@ class Storage(Protocol):
         bild_bred: str | None,
         bild_telefon: str | None,
         bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """En ny granskning av ärendet. Svarar med raden utan bilderna. ValueError när
-        ärendet saknas eller fälten bryter mot migrationens villkor (`kontrollera_granskning`)."""
+        """En ny granskning av ärendet. Svarar med raden utan bilderna och utan svarspaketet.
+        ValueError när ärendet saknas eller fälten bryter mot migrationens villkor
+        (`kontrollera_granskning`). `svarspaket` (migration 218) är paketet med påhittade
+        värden (app/granskare/svarspaket.py), aldrig fångstens egna svar."""
+        ...
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        """Svarspaketet på ärendets senaste granskning (migration 218), eller None när den
+        senaste granskningen saknar paket, ärendet saknar granskning eller id:t inte är ett uuid."""
         ...
 
     async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
@@ -3900,8 +3908,20 @@ def kontrollera_ka_installningar(falt: dict[str, Any]) -> None:
 GRANSKNING_UTFALL: tuple[str, ...] = ("rapport", "overlamning")
 
 
-def kontrollera_granskning(*, utfall: str, skal: str | None, varv: int | None, rapport: Any) -> None:
-    """Samma villkor som migration 214, så att minnet och Postgres säger nej till samma rad."""
+#: Största svarspaket som sparas, i byte JSON (migration 218).
+SVARSPAKET_TAK_BYTE = 4_000_000
+
+
+def kontrollera_granskning(*, utfall: str, skal: str | None, varv: int | None, rapport: Any,
+                           svarspaket: Any = None) -> None:
+    """Samma villkor som migration 214 och 218, så att minnet och Postgres säger nej till samma rad."""
+    if svarspaket is not None:
+        import json
+
+        if not isinstance(svarspaket, dict):
+            raise ValueError("Svarspaketet ska vara ett objekt.")
+        if len(json.dumps(svarspaket, ensure_ascii=False).encode("utf-8")) > SVARSPAKET_TAK_BYTE:
+            raise ValueError("Svarspaketet är för stort.")
     if utfall not in GRANSKNING_UTFALL:
         raise ValueError(f"Okänt utfall för en granskning: {utfall!r}")
     if (utfall == "overlamning") != bool(skal):

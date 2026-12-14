@@ -10,30 +10,54 @@ värden. Läsaren i förhandsvisningen (`app/forhandsvisning/crm/svar/svarspaket
 paketet och besvarar appens anrop ur det.
 
 Paketet går till Claude-sidan (planen, Global Constraints). Därför är regeln sträng: inget
-värde ur inspelningen finns kvar.
+värde ur inspelningen finns kvar. Det som står kvar är appens eget ordförråd, och det ska gå
+att belägga i repot, inte gissas ur formen. Orden står i `appens_ord.json`, som
+`scripts/ka_appens_ord.py` bygger ur webbens typer, backendens svarsmodeller, lagringens
+kolumner och appens vägar (`tests/granskare/test_appens_ord.py` fäller när filen och
+källorna går isär).
 
 ## Vad som står kvar och vad som byts
 
-- **Formen står kvar:** varje nyckel som ser ut som ett fältnamn, varje typ, och varje listas
-  längd upp till `TAK_RADER`. En längre lista kapas.
-- **Lägen står kvar:** `null`, sanningsvärden, talet noll, och en kod i ett lägesfält
-  (`status`, `relation`, `type` …) när koden ser ut som appens egna ord (`queued`, `customer`,
-  `SE`). Det är appens ordförråd, inte kundens. Allt annat i ett lägesfält töms.
+- **Formen står kvar:** varje typ och varje listas längd upp till `TAK_RADER`. En längre
+  lista kapas.
+- **En nyckel står kvar bara när den är ett av appens fältnamn** (`FALTNAMN`), eller en av
+  appens koder (`relation: {"customer": 12}`, en räkning per kod). Varje annan nyckel byts mot
+  en påhittad nyckel av samma form (gemener, Versal eller VERSALER, med samma skiljetecken),
+  lika för lika genom hela paketet. Ett id, en tid eller ett datum som nyckel byts i sin form.
+- **Lägen står kvar:** `null`, sanningsvärden, talet noll, och en kod i ett lägesfält bara när
+  den är en av appens koder för just det fältet (`KODER`: `relation` får `customer` men inte
+  `queued`). Allt annat i ett lägesfält töms, också ett ord som bara ser ut som en kod.
 - **Ett känt fält får ett påhittat värde i samma form:** id, mejl, telefon, webbplats, domän,
   organisationsnummer, namn, adress och fritext. Samma värde får samma påhitt i hela paketet,
   så att en lista och en detaljsida hänger ihop. Tider och uuid känns igen på formen och byts
   i samma form var de än står, eftersom en tom text där får sidan att gå sönder på ett sätt
   inspelningen aldrig gjorde.
-- **Ett tal** byts mot ett påhittat med samma typ och tecken. Noll står kvar, så att en tom
-  räknare fortfarande är tom.
 - **Ett okänt fält blir ett tomt värde av rätt typ:** en text som ingen regel känner blir `""`.
-- **En nyckel som bär data** (ett namn, ett id, ett datum som nyckel) byts mot en påhittad.
-- **Adresserna** förlorar värden och schema. En del av vägen som är ett id, eller som också
-  står som data i svaren, byts mot samma påhitt som i svaren. Frågeleden behåller sina
-  nycklar, och bara en kod under ett lägesfälts nyckel står kvar som värde (`relation=customer`,
-  men aldrig `q=` eller `sok=`, där ett sökord i gemener annars såg ut som en kod).
+- **Adresserna** förlorar värden och schema. En del av vägen står kvar bara när den är en del
+  av appens vägar (`VAGDELAR`) och inte också står som data i svaren. Ett id byts mot samma
+  påhitt som i svaren, allt annat mot ett påhittat id. Frågeleden behåller appens nycklar
+  (andra byts som i svaren), och bara en av appens koder för just den nyckeln står kvar som
+  värde (`relation=customer`, `sort=-updated`, aldrig ett sökord).
 - **Bara appens anrop** (`fetch` och `xhr` under `/api/`) följer med. Bilderna, sidans text,
   konsolen och de nekade anropen följer aldrig med.
+
+## Talen
+
+Ett tal byts mot ett påhittat med samma typ och tecken (1 till 9), inte mot noll. Skälet är
+lägena: sidan väljer ofta läge på om ett tal är noll (en tom räknare, "Inga bolag", ett
+dolt märke), och noll i stället för ett tal skulle visa ett annat läge än inspelningen. Noll
+står kvar av samma skäl. Samma tal får samma påhitt i hela paketet.
+
+Två slags tal står kvar, eftersom de går att räkna fram ur paketets egen form och därför
+inte säger något utöver den:
+
+- en räknare bredvid en lista i samma svar (`total`, `count`, `antal`, `totalt`) är listans
+  längd i paketet, så att räknaren och raderna stämmer,
+- en räknare (de namnen, `alla`, eller ett tal i en räkning, en ordbok med bara heltal som
+  `bolag: {"alla": 4, "kund": 2}`) som är lika med längden på en lista i paketet (högst
+  `TAK_RADER`), eller med antalet rader i en sådan lista som bär samma kod i ett fält. Ett
+  annat tal, till exempel antal anställda på en rad, står aldrig kvar fast det råkar vara lika
+  med en längd.
 
 ## Brytaren
 
@@ -44,7 +68,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
@@ -70,13 +96,28 @@ _TIDPUNKT = re.compile(
     r"^(\d{4}-\d{2}-\d{2})([T ])(\d{2}:\d{2})(:\d{2})?(\.\d{1,9})?(Z|[+-]\d{2}:?\d{2})?$"
 )
 _SIFFROR = re.compile(r"^\d{1,30}$")
-#: Appens egna koder: ett ord i gemener med understreck eller bindestreck, eller i versaler.
+#: Fångstens egna koder (`kropp_utelamnad`, `fel`): ett ord i gemener med understreck eller
+#: bindestreck, eller i versaler. Aldrig ett värde ur kundens svar.
 _KOD = re.compile(r"^(?:[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)$")
 _KODTAK = 48
-#: En nyckel som ser ut som ett fältnamn står kvar.
-_FALTNAMN = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$-]{0,63}$")
-#: Ett ord i en väg som ser ut som appens egen väg (`companies`, `v1`, `processa-om`).
-_VAGORD = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
+
+_ORDEN = Path(__file__).with_name("appens_ord.json")
+
+
+def _las_orden() -> tuple[frozenset[str], dict[str, frozenset[str]], frozenset[str]]:
+    data = json.loads(_ORDEN.read_bytes().decode("utf-8"))
+    return (frozenset(data["faltnamn"]), {k: frozenset(v) for k, v in data["koder"].items()},
+            frozenset(data["vagdelar"]))
+
+
+#: Appens egna ord, belagda i repot (`scripts/ka_appens_ord.py`): fältnamnen, koderna per fält
+#: och vägdelarna.
+FALTNAMN, KODER, VAGDELAR = _las_orden()
+_ALLA_KODER: frozenset[str] = frozenset().union(*KODER.values())
+#: Räknare bredvid en lista i samma svar: de är listans längd.
+_RAKNARE_BREDVID = frozenset({"total", "count", "antal", "totalt", "total_count", "antal_totalt"})
+#: Räknare som står kvar när de går att räkna fram ur paketets form.
+_RAKNARE = _RAKNARE_BREDVID | {"alla", "all"}
 
 _BAS = datetime(2026, 1, 5, 9, 0, tzinfo=timezone.utc)
 
@@ -178,13 +219,66 @@ def _ar_kod(varde: str) -> bool:
     return len(varde) <= _KODTAK and bool(_KOD.match(varde))
 
 
+def _koder_for(nyckel: str | None) -> frozenset[str] | None:
+    """Appens koder för fältet, eller None när källorna inte ger fältet några."""
+    if not nyckel:
+        return None
+    return KODER.get(nyckel) or KODER.get(_normalisera_nyckel(nyckel))
+
+
+def _ar_appens_kod(nyckel: str | None, varde: str) -> bool:
+    """Är värdet en av appens koder för just det fältet? Bara i ett fält som inte bär data."""
+    koder = _koder_for(nyckel)
+    return koder is not None and varde in koder and _kategori(nyckel) in ("kod", None)
+
+
+def _ar_raknare(nyckel: str | None) -> bool:
+    return nyckel is not None and _normalisera_nyckel(nyckel) in _RAKNARE
+
+
+def _ar_rakning(varde: dict[Any, Any]) -> bool:
+    """En räkning: minst två nycklar och bara heltal (`bolag: {"alla": 4, "kund": 2}`)."""
+    return len(varde) >= 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in varde.values())
+
+
+def _harledbara(kroppar: list[Any]) -> frozenset[int]:
+    """Talen som går att räkna fram ur paketets form: längden på varje lista som inte kapas,
+    och hur många rader i en sådan lista som bär samma av appens koder i ett fält."""
+    ut: set[int] = set()
+
+    def gå(varde: Any, djup: int) -> None:
+        if djup > _MAX_DJUP:
+            return
+        if isinstance(varde, dict):
+            for v in varde.values():
+                gå(v, djup + 1)
+        elif isinstance(varde, list):
+            if len(varde) <= TAK_RADER:
+                ut.add(len(varde))
+                per_kod: Counter[tuple[str, str]] = Counter()
+                for rad in varde:
+                    if isinstance(rad, dict):
+                        for k, v in rad.items():
+                            if isinstance(v, str) and _ar_appens_kod(str(k), v):
+                                per_kod[(str(k), v)] += 1
+                ut.update(per_kod.values())
+            for v in varde[:TAK_RADER]:
+                gå(v, djup + 1)
+
+    for kropp in kroppar:
+        gå(kropp, 0)
+    return frozenset(ut)
+
+
 class _Maskare:
     """Håller påhitten för ett paket: samma värde får samma påhitt i hela paketet."""
 
-    def __init__(self, dataord: frozenset[str]) -> None:
-        # Text som står som data i svaren (inte som en kod). Ett ord i en väg eller en fråga
-        # som också står där byts ut, fast det ser ut som appens eget ord.
+    def __init__(self, dataord: frozenset[str], harledbara: frozenset[int] = frozenset()) -> None:
+        # Text som står som data i svaren (inte som en kod). Ett ord i en väg som också står
+        # där byts ut, fast det är en av appens vägdelar.
         self.dataord = dataord
+        # Talen som går att räkna fram ur paketets form (`_harledbara`).
+        self.harledbara = harledbara
         self._ider: dict[str, int] = {}
         self._pahitt: dict[tuple[str, str], int] = {}
         self._raknare: dict[str, int] = {}
@@ -235,26 +329,34 @@ class _Maskare:
             ut += "." + "0" * (len(brak) - 1)
         return ut + (zon or "")
 
-    def tal(self, original: int | float) -> int | float:
+    def tal(self, original: int | float, nyckel: str | None = None) -> int | float:
         if original == 0:
+            return original
+        if isinstance(original, int) and original in self.harledbara and _ar_raknare(nyckel):
             return original
         # Samma tal får samma påhitt, så att ett bolag visar samma siffror i listan och på sin sida.
         storlek = self._nummer("tal", repr(original)) % 9 + 1
+        if storlek == abs(original):
+            # Påhittet blir aldrig talet självt, också när inspelningen bar ett litet tal.
+            storlek = storlek % 9 + 1
         tecken = -1 if original < 0 else 1
         if isinstance(original, float):
             return tecken * (storlek + 0.25)
         return tecken * storlek
 
-    def text(self, slag: str | None, original: str) -> str:
-        """Ett påhittat värde för ett känt fält, ett tomt för ett okänt."""
+    def text(self, slag: str | None, original: str, koder: frozenset[str] | None = None) -> str:
+        """Ett påhittat värde för ett känt fält, ett tomt för ett okänt. En kod står kvar bara
+        när den är en av appens koder för fältet."""
         if original == "":
             return ""
         if _UUID.match(original):
             return self.id_(original)
         if _DATUM.match(original) or _TIDPUNKT.match(original):
             return self.tid(original)
+        if slag in ("kod", None) and koder is not None:
+            return original if original in koder else ""
         if slag == "kod":
-            return original if _ar_kod(original) else ""
+            return ""
         if slag == "id":
             return self.id_(original)
         if slag is None:
@@ -278,14 +380,28 @@ class _Maskare:
         }[slag]
 
     def nyckel(self, original: str) -> str:
-        """En nyckel som ser ut som ett fältnamn står kvar. En som bär data byts."""
+        """Ett av appens fältnamn eller koder står kvar. Varje annan nyckel byts mot en påhittad
+        av samma form, lika för lika genom hela paketet."""
         if _UUID.match(original) or _SIFFROR.match(original):
             return str(self.id_(original))
         if _DATUM.match(original) or _TIDPUNKT.match(original):
             return self.tid(original)
-        if _FALTNAMN.match(original) and original not in self.dataord:
+        if original in FALTNAMN or original in _ALLA_KODER:
             return original
-        return f"nyckel_{self._nummer('nyckel', original)}"
+        return self._pahittad_nyckel(original)
+
+    def _pahittad_nyckel(self, original: str) -> str:
+        """`Sommarkampanj` blir `Nyckel_1`, `andersson` `nyckel_2`, `ANDERSSON` `NYCKEL_3`."""
+        n = self._nummer("nyckel", original)
+        bokstaver = [c for c in original if c.isalpha()]
+        if bokstaver and all(c.isupper() for c in bokstaver):
+            stam = "NYCKEL"
+        elif bokstaver and bokstaver[0].isupper():
+            stam = "Nyckel"
+        else:
+            stam = "nyckel"
+        skilje = " " if " " in original else "-" if "-" in original and "_" not in original else "_"
+        return f"{stam}{skilje}{n}"
 
     # -- värden -----------------------------------------------------------------------------
 
@@ -296,20 +412,34 @@ class _Maskare:
         if varde is None or isinstance(varde, bool):
             return varde
         if isinstance(varde, (int, float)):
-            return self.id_(varde) if slag == "id" and isinstance(varde, int) else self.tal(varde)
+            return self.id_(varde) if slag == "id" and isinstance(varde, int) else self.tal(varde, nyckel)
         if isinstance(varde, str):
-            return self.text(slag, varde)
+            return self.text(slag, varde, _koder_for(nyckel))
         if isinstance(varde, list):
             # En lista ärver sin nyckel, så att `emails: [...]` blir mejl och `taggar: [...]` töms.
             return [self.varde(v, nyckel, djup + 1) for v in varde[:TAK_RADER]]
         if isinstance(varde, dict):
             ut: dict[str, Any] = {}
+            nya: dict[str, str] = {}
             for k, v in varde.items():
                 ny = self.nyckel(str(k))
                 # Två nycklar som blir samma: den andra får en egen, så att formen står kvar.
                 while ny in ut:
                     ny = f"nyckel_{self._nummer('nyckel', ny + '#')}"
+                nya[str(k)] = ny
                 ut[ny] = self.varde(v, str(k) if ny == str(k) else None, djup + 1)
+            # En räkning vars tal går att räkna fram ur paketets form står kvar.
+            if _ar_rakning(varde):
+                for k, v in varde.items():
+                    if v in self.harledbara:
+                        ut[nya[str(k)]] = v
+            # En räknare bredvid den enda listan i samma svar är listans längd i paketet.
+            listor = [k for k, v in varde.items() if isinstance(v, list)]
+            if len(listor) == 1:
+                for k, v in varde.items():
+                    if (isinstance(v, int) and not isinstance(v, bool) and v != 0
+                            and _normalisera_nyckel(str(k)) in _RAKNARE_BREDVID):
+                        ut[nya[str(k)]] = len(ut[nya[str(listor[0])]])
             return ut
         return None
 
@@ -320,7 +450,7 @@ class _Maskare:
             return del_
         if self.kant_id(del_) or _UUID.match(del_) or _SIFFROR.match(del_):
             return str(self.id_(del_))
-        if _VAGORD.match(del_) and del_ not in self.dataord:
+        if del_ in VAGDELAR and del_ not in self.dataord:
             return del_
         return str(self.id_(del_))
 
@@ -332,12 +462,12 @@ class _Maskare:
             return vag
         par = []
         for k, v in parse_qsl(delar.query, keep_blank_values=True):
-            nyckel = k if _FALTNAMN.match(k) and k not in self.dataord else self.nyckel(k)
+            nyckel = self.nyckel(k)
+            koder = _koder_for(k) if nyckel == k else None
             if self.kant_id(v):
                 varde = str(self.id_(v))
-            elif (_kategori(k) == "kod" and _ar_kod(v) and v not in self.dataord
-                  and not _SIFFROR.match(v)):
-                # Bara ett lägesfält behåller sin kod. Ett sökord i gemener ser ut som en kod.
+            elif koder is not None and v in koder and not _SIFFROR.match(v):
+                # Bara en av appens koder för just den nyckeln står kvar, aldrig ett sökord.
                 varde = v
             else:
                 varde = ""
@@ -356,7 +486,7 @@ def _dataord(varde: Any, nyckel: str | None, ut: set[str], djup: int = 0) -> Non
         for v in varde[:TAK_RADER]:
             _dataord(v, nyckel, ut, djup + 1)
     elif isinstance(varde, str) and varde:
-        if _kategori(nyckel) == "kod" and _ar_kod(varde):
+        if _ar_appens_kod(nyckel, varde):
             return
         ut.add(varde)
     elif isinstance(varde, int) and not isinstance(varde, bool) and _kategori(nyckel) == "id":
@@ -427,7 +557,7 @@ def bygg_svarspaket(fangst: Fangst | dict[str, Any] | Any, *, settings: Any = No
     for ok, kropp in kroppar:
         if ok:
             _dataord(kropp, None, ord_)
-    maskare = _Maskare(frozenset(ord_))
+    maskare = _Maskare(frozenset(ord_), _harledbara([kropp for ok, kropp in kroppar if ok]))
     for ok, kropp in kroppar:
         if ok:
             _ider(kropp, None, maskare)
