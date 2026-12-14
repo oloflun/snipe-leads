@@ -142,6 +142,26 @@ De andra uppföljningar som sedan skrivs hade skrivits ändå.
 
 **I koden:** `ProcessaOmRequest.behall_autopilot`, genom kön till `api/leads.py:_run_uppfoljningsjobb`.
 
+## 2026-12-14 — Två månaders provperiod också i databasen, med releasen (Sebbe)
+
+> Ändra till 2 månader!! Sedan pusha till PR mot main
+
+**Beslutet:** Snajps sparade erbjudande och alla utkast som inte gått ut byts från tre till två månader av
+migration 211. I `main` körs den när Anton mergar PR 147, och mergen är alltså hans ja. Det genomför
+hans beslut från 2026-11-30.
+
+**Resonemanget:** koden sa två sedan 30 november, men texten Iris skriver ur ligger i databasen och
+ändrades aldrig. Varje nytt utkast fick därför fel längd, och sändspärren höll det. En migration följer
+med releasen, så att ingen behöver minnas två kommandon efteråt.
+
+**Prövat** mot development i en transaktion som rullades tillbaka: av 4 054 osända utkast ändrade den 3 013,
+samma och exakt lika som `scripts/provperiod_i_utkast.py`. Ett oklart utkast lämnas till en människa. Inga
+skickade mejl och ingen köstatus ändras, och det som väntar på granskning väntar kvar.
+
+**Kostnad:** ingen. Ingen modell körs.
+
+**I koden:** `db/migrations/20261214200000_211_provperioden_tva_manader.sql`.
+
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
 
 **Beslutet:** svarsutkasten och uppföljningarna skrivs om från grunden. Ett svar är två till fem
