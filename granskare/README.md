@@ -1,0 +1,49 @@
+# Fångsten
+
+Granskarens ögon (planen för den autonoma supportagenten, uppgift 2.2). En liten tjänst som öppnar en sida
+på den inställda värden i Chromium och lämnar två bilder (bred 1440 och telefon 390), sidans text,
+konsolfel och de svar sidan fick. Rapporten skrivs av ett annat steg (uppgift 2.3).
+
+**Avstängd som standard.** Utan `GRANSKARE_PA`, `GRANSKARE_VARD` och `GRANSKARE_NYCKEL` vägras varje fångst.
+
+## Anropet
+
+```
+POST /fanga
+Authorization: Bearer <GRANSKARE_NYCKEL>
+x-granskare-biljett: <biljetten från granskarsessionen>
+Content-Type: application/json
+
+{"adress": "https://<värden>/<sida>"}
+```
+
+Svaret är `{"adress", "bilder": {"bred", "telefon"}, "text", "status", "konsolfel", "svar", "nekade"}`.
+Varje bild är `{"bredd", "hojd", "kapad", "png"}` med PNG:en som base64. Ett fel är `{"fel": "<kod>"}`:
+`avstangd`, `vard_saknas`, `nyckel_saknas` (503), `nyckel` (401), `adress_saknas`, `fel_vard`,
+`biljett_saknas`, `biljett_ogiltig`, `biljett_i_adressen`, `trasig_kropp` (400), `for_stor` (413),
+`upptagen` (429), `navigering_nekad` (422), `tidsgrans` (504) och `internt` (500).
+
+`GET /halsa` svarar `{"ok": true, "pa": <brytaren>}`.
+
+## Gränserna
+
+- Bara exakt den inställda värden nås (schema, värd och port). Varje annat anrop nekas, också
+  omdirigeringar (varje steg prövas för sig) och anrop sidan själv gör. Webbsocketar och service workers
+  nekas alltid, och Chromium kan inte slå upp något annat namn än värdens.
+- Bara läsningar: allt utom GET och HEAD nekas och står bland `nekade`.
+- Biljetten går bara i rubriken `x-granskare-biljett`, på varje anrop till värden under en fångst (båda
+  vyerna), aldrig i en adress. En adress som bär biljetten vägras. Kakor som värden sätter i den breda vyn
+  följer med till telefonvyn i minnet.
+- Ingenting sparas på disk av tjänstens kod, och loggen bär bara metod, väg, status, tid och antal.
+- En fångst åt gången.
+
+## Prov
+
+```
+cd granskare
+npm ci
+node --test
+```
+
+Proven i webbläsaren kräver Playwrights Chromium för den låsta versionen och hoppas annars över med
+skälet utskrivet.

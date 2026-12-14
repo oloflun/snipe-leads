@@ -1,0 +1,33 @@
+# Fångsten för granskaren (planen 2026-12-13, uppgift 2.2): en liten tjänst
+# som öppnar en sida på den inställda värden i Chromium och lämnar bilder,
+# text, konsolfel och svar. Koden ligger i granskare/.
+#
+# Byggkontexten är repo-roten, som för drift och api. Allowlisten bor i
+# railway/Dockerfile.granskare.dockerignore (BuildKit läser
+# <Dockerfile>.dockerignore före rotens fil), så avbilden får bara
+# granskare/package.json, granskare/package-lock.json och granskare/src.
+#
+# Avbilden är Playwrights egen, med samma version som playwright-core i
+# package-lock.json (1.60.0), så att Chromium-revisionen stämmer med
+# biblioteket. Byts den ena måste den andra bytas i samma commit.
+#
+# Driftsätts inte av det här bygget: tjänsten hos Railway är Antons steg S5.
+# Den ska ligga i en EU-region, eftersom den ser kundens sidor och bilder
+# (INV-DATA-006). Inga hemligheter i avbilden: GRANSKARE_PA, GRANSKARE_VARD
+# och GRANSKARE_NYCKEL kommer ur tjänstens variabler vid körning, och utan dem
+# vägrar tjänsten varje fångst.
+FROM mcr.microsoft.com/playwright:v1.60.0-noble
+
+WORKDIR /srv
+
+COPY granskare/package.json granskare/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+
+COPY granskare/src ./src
+
+ENV NODE_ENV=production
+
+# Playwrights avbild har användaren pwuser; Chromium körs aldrig som root.
+USER pwuser
+
+CMD ["node", "src/server.js"]
