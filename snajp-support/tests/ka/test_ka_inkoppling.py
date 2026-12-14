@@ -389,6 +389,22 @@ async def test_admin_pausar_och_aterupptar_och_ser_laget_efter_omladdning():
 
 
 @pytest.mark.anyio
+async def test_ateruppta_tar_bort_sakringens_sparr_direkt_men_inte_manadstaket():
+    from tests.api.test_plattformsarenden import MASTER, _klient
+
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            s = app.state.storage
+            await s.andra_ka_installningar(falt={"sparr": "sakringen", "sparr_at": NU})
+            assert (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": False})).json()["sparr"] is None
+            await s.andra_ka_installningar(falt={"sparr": "manadstaket", "sparr_at": NU})
+            ater = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": False})).json()
+            assert ater["sparr"] == "manadstaket"
+
+
+@pytest.mark.anyio
 async def test_pausen_kraver_master_nyckeln():
     from tests.api.test_plattformsarenden import _klient
 
