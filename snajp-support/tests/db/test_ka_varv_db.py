@@ -1,5 +1,5 @@
 """Mot en riktig Postgres, som approllen snajp_app: den kodande agentens varv och
-dirigentens inställningar (migration 211, 212 och 215).
+dirigentens inställningar (migration 211, 212, 215, 219 och 220).
 
 * Varvets nya fält (211: bas, körningarna, kontrollsumman, försöken, ändringsbegäran
   mot main och läget publiceras) och sorteringens bedömning (215) skrivs och läses
@@ -240,6 +240,48 @@ async def test_lage_vantar_manniska_tas_av_databasen_och_ett_okant_lage_falls():
         with pytest.raises(asyncpg.exceptions.CheckViolationError):
             async with pool.acquire() as conn:
                 await conn.execute("update ka_varv set lage = 'vantar_pa_nagon' where id = $1::uuid", varv["id"])
+    finally:
+        await pool.close()
+        if arende_id:
+            await agare.execute("delete from plattformsarenden where id = $1::uuid", arende_id)
+        await agare.close()
+
+
+@pytest.mark.anyio
+async def test_ihopslagningen_skrivs_och_lases_och_raknaren_raknar_ur_databasen():
+    """Migration 220 (uppgift 5.4): den ihopslagna versionen och tiden skrivs som dirigenten
+    skriver dem (en tid, inte en text), läses tillbaka och räknas av räknaren. Databasen fäller
+    en för lång version."""
+    from app.ka import raknaren
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=1)
+    arende_id = None
+    nu = datetime.now(timezone.utc).replace(microsecond=0)
+    try:
+        lager = PostgresStorage(pool)
+        arende_id = (await lager.skapa_plattformsarende(_falt("kund-test")))["id"]
+        varv = await lager.skapa_ka_varv(arende_id, varv=1)
+        assert (varv["ihopslagen_version"], varv["ihopslagen_at"]) == (None, None)
+        await lager.andra_ka_varv(varv["id"], falt={
+            "lage": "vantar_manniska", "version": "a" * 40, "andringsbegaran": 446,
+            "grind_utslag": {"godkand": True, "profil": "backend"},
+        })
+        nytt = await lager.andra_ka_varv(
+            varv["id"], falt={"lage": "hos_kunden", "ihopslagen_version": "a" * 40, "ihopslagen_at": nu},
+            kraver_lage=("vantar_manniska",),
+        )
+        assert nytt["ihopslagen_version"] == "a" * 40 and _tid(nytt["ihopslagen_at"]) == nu
+        [last] = await lager.list_ka_varv(arende_ids=[arende_id])
+        sedan = nu - timedelta(days=7)
+        assert raknaren.backendens_ihopslagningar([last], sedan=sedan) == {"ihopslagna": 1, "utan_andring": 1}
+        # En människa lade till en commit: samma varv räknas som ihopslaget men inte orört.
+        await lager.andra_ka_varv(varv["id"], falt={"ihopslagen_version": "b" * 40})
+        [last] = await lager.list_ka_varv(arende_ids=[arende_id])
+        assert raknaren.backendens_ihopslagningar([last], sedan=sedan) == {"ihopslagna": 1, "utan_andring": 0}
+        with pytest.raises(asyncpg.exceptions.CheckViolationError):
+            await lager.andra_ka_varv(varv["id"], falt={"ihopslagen_version": "c" * 65})
     finally:
         await pool.close()
         if arende_id:

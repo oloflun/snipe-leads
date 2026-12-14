@@ -3866,7 +3866,7 @@ KA_VARV_FALT: tuple[str, ...] = (
     "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
     "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
     "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
-    "bedomning",
+    "bedomning", "ihopslagen_version", "ihopslagen_at",
 )
 #: jsonb-kolumnerna bland dem.
 KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning")

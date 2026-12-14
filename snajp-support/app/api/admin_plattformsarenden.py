@@ -204,6 +204,7 @@ async def _ka_lage(request: Request) -> dict:
 
     from ..config import get_settings
     from ..ka.dirigent import manadens_kostnad, manadens_start
+    from ..ka.raknaren import lagesradens_backend
 
     storage = request.app.state.storage
     settings = get_settings()
@@ -220,6 +221,9 @@ async def _ka_lage(request: Request) -> dict:
         "manadens_kostnad_ore": manadens_kostnad(varv, nu=nu),
         "tak_ore_manad": int(settings.ka_tak_ore_manad),
         "tak_ore_korning": int(settings.ka_tak_ore_korning),
+        # Räknaren (uppgift 5.4): månadens ihopslagna backendändringar och hur många av dem ingen
+        # människa ändrat. None när backendspåret är av.
+        "backend": lagesradens_backend(varv, settings=settings, nu=nu),
     }
 
 

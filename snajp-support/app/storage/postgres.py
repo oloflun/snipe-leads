@@ -8879,7 +8879,7 @@ class PostgresStorage:
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
         bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
-        created_at, updated_at
+        ihopslagen_version, ihopslagen_at, created_at, updated_at
     """
 
     def _ka_varv_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:

@@ -25,7 +25,16 @@ export type Agentlage = {
   manadens_kostnad_ore: number;
   tak_ore_manad: number;
   tak_ore_korning: number;
+  /**
+   * Räknaren (uppgift 5.4, snajp-support/app/ka/raknaren.py): månadens ihopslagna
+   * backendändringar och hur många av dem ingen människa ändrat. Null när backendspåret är av
+   * (KA_BACKEND_PA): då står ingen rad i panelen.
+   */
+  backend: Backendrakning | null;
 };
+
+/** Månadens backendändringar: ihopslagna, och de av dem vars sista commit var agentens. */
+export type Backendrakning = { ihopslagna: number; utan_andring: number };
 
 /** Vad panelen säger om agenten, i den ordning det väger: brytaren, sedan pausen, sedan spärren. */
 export type Agentstatus = "pausad" | KaSparr | "av" | "igang";
@@ -36,6 +45,15 @@ export type Pausatgard = { slag: "pausa" | "ateruppta"; pausad: boolean };
 const tid = (x: unknown): x is string | null => x === null || (typeof x === "string" && x.length > 0);
 const heltal = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
 
+/** Räknarens del: null när den saknas eller är null, undefined när den är trasig. */
+function lasBackend(x: unknown): Backendrakning | null | undefined {
+  if (x === undefined || x === null) return null;
+  if (typeof x !== "object") return undefined;
+  const b = x as Record<string, unknown>;
+  if (!heltal(b.ihopslagna) || !heltal(b.utan_andring) || b.utan_andring > b.ihopslagna) return undefined;
+  return { ihopslagna: b.ihopslagna, utan_andring: b.utan_andring };
+}
+
 /** Backendens svar i fast form, eller null när det inte är det (ett fel, en proxy som svarade annat). */
 export function lasAgentlage(kropp: unknown): Agentlage | null {
   if (!kropp || typeof kropp !== "object") return null;
@@ -45,6 +63,8 @@ export function lasAgentlage(kropp: unknown): Agentlage | null {
   const sparr = k.sparr ?? null;
   if (sparr !== null && !KA_SPARRAR.includes(sparr as KaSparr)) return null;
   if (!heltal(k.manadens_kostnad_ore) || !heltal(k.tak_ore_manad) || !heltal(k.tak_ore_korning)) return null;
+  const backend = lasBackend(k.backend);
+  if (backend === undefined) return null;
   return {
     pa: k.pa,
     pausad: k.pausad,
@@ -54,7 +74,8 @@ export function lasAgentlage(kropp: unknown): Agentlage | null {
     sparr_at: (k.sparr_at as string | null | undefined) ?? null,
     manadens_kostnad_ore: k.manadens_kostnad_ore,
     tak_ore_manad: k.tak_ore_manad,
-    tak_ore_korning: k.tak_ore_korning
+    tak_ore_korning: k.tak_ore_korning,
+    backend
   };
 }
 
@@ -99,4 +120,9 @@ export function manadensKostnad(lage: Pick<Agentlage, "manadens_kostnad_ore" | "
 export function varvetsKostnad(v: { kostnad_ore?: number | null }, sprak: "sv" | "en"): string | null {
   const ore = v.kostnad_ore ?? 0;
   return ore > 0 ? kronor(ore, sprak) : null;
+}
+
+/** Räknarens rad i adminens mall (`frKaBackendVarde`): `{k}` orörda av `{n}` ihopslagna. */
+export function backendensRad(b: Backendrakning, mall: string): string {
+  return mall.replace("{k}", String(b.utan_andring)).replace("{n}", String(b.ihopslagna));
 }

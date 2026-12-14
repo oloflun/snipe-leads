@@ -992,6 +992,12 @@ class Dirigent:
         if nytt:
             await self._sla_ihop(arende, nytt)
 
+    def _ihopslagningens_falt(self, andring: Any) -> dict[str, Any]:
+        """Versionen GitHub visade när ändringsbegäran var ihopslagen, och när dirigenten såg det
+        (uppgift 5.4, migration 220). Lika med varvets publicerade version: ingen människa
+        ändrade den. Räknaren (`raknaren.py`) räknar ur det, utan att fråga GitHub igen."""
+        return {"ihopslagen_version": andring.version, "ihopslagen_at": self.nu}
+
     async def _i_vantar_manniska(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         """Läser ändringsbegäran och väntar. Ihopslagen av en människa: vidare som en vanlig merge,
         också om hon ändrat den först (det är hennes val). Stängd utan merge: en människa tar
@@ -999,7 +1005,7 @@ class Dirigent:
         Dirigenten startar aldrig en ihopslagning här."""
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen:
-            await self.overga(arende, v, "ihopslagen")
+            await self.overga(arende, v, "ihopslagen", falt=self._ihopslagningens_falt(andring))
         elif not andring.oppen:
             await self.overga(arende, v, "andringsbegaran_stangd")
 
@@ -1012,7 +1018,7 @@ class Dirigent:
     async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen and andring.version == v.get("version"):
-            await self.overga(arende, v, "ihopslagen")
+            await self.overga(arende, v, "ihopslagen", falt=self._ihopslagningens_falt(andring))
             return
         if andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
             await self.overga(arende, v, "merge_fel")

@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentstatus, kronor, lasAgentlage, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "./kodandeagent.ts";
+import { agentstatus, backendensRad, kronor, lasAgentlage, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "./kodandeagent.ts";
 
 const LAGE: Agentlage = {
   pa: true,
@@ -18,7 +18,8 @@ const LAGE: Agentlage = {
   sparr_at: null,
   manadens_kostnad_ore: 32000,
   tak_ore_manad: 150000,
-  tak_ore_korning: 15000
+  tak_ore_korning: 15000,
+  backend: null
 };
 
 const ren = (s: string) => s.replace(/\s/g, " ");
@@ -65,4 +66,22 @@ test("knappen pausar, återupptar efter paus eller säkring, och finns inte när
   assert.deepEqual(pausatgard({ ...LAGE, sparr: "manadstaket" }), { slag: "pausa", pausad: true });
   assert.equal(pausatgard({ ...LAGE, pa: false }), null);
   assert.equal(pausatgard({ ...LAGE, pa: false, pausad: true }), null);
+});
+
+test("räknaren (uppgift 5.4): backend saknas eller är null utan backendspåret, annars två heltal i ordning", () => {
+  const { backend: _, ...utan } = LAGE;
+  assert.equal(lasAgentlage(utan)?.backend, null);
+  assert.equal(lasAgentlage({ ...LAGE, backend: null })?.backend, null);
+  assert.deepEqual(lasAgentlage({ ...LAGE, backend: { ihopslagna: 3, utan_andring: 2 } })?.backend, { ihopslagna: 3, utan_andring: 2 });
+  // Ett trasigt tal är ett trasigt svar: hellre ingen panel än ett tal som inte stämmer.
+  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 2, utan_andring: 3 } }), null);
+  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: -1, utan_andring: 0 } }), null);
+  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 1.5, utan_andring: 0 } }), null);
+  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 1 } }), null);
+  assert.equal(lasAgentlage({ ...LAGE, backend: 4 }), null);
+});
+
+test("räknarens tal i lägesraden: orörda av ihopslagna, i adminens mall", () => {
+  assert.equal(backendensRad({ ihopslagna: 3, utan_andring: 2 }, "{k} av {n} ihopslagna utan ändring"), "2 av 3 ihopslagna utan ändring");
+  assert.equal(backendensRad({ ihopslagna: 0, utan_andring: 0 }, "{k} of {n} merged unchanged"), "0 of 0 merged unchanged");
 });
