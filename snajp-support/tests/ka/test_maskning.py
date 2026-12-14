@@ -166,6 +166,98 @@ def test_granssnittets_tal_och_platshallare_slapps(steg):
     assert traffar == []
 
 
+# -- 3.3b: varje ord ska vara känt -----------------------------------------------------
+#
+# Alla namn och nummer är påhittade. Ett ord går bara igenom om det är en platshållare, ett
+# vanligt ord eller ett ord ur appens vokabulär (`app/ka/vokabular.txt`), också i en annan
+# böjning eller som en sammansättning av två kända ord, aldrig om det ser ut som ett namn.
+
+
+@pytest.mark.parametrize(
+    "steg",
+    [
+        # Gemener, versaler och ensamt först i en mening.
+        "Leadet för holm öppnades inte.",
+        "Kontakten svensson syns inte i listan.",
+        "kollegan gunvor fick ett fel.",
+        "Kontakten SVENSSON syns inte.",
+        "Leadet för TORNBLAD öppnades inte.",
+        "Holm öppnade leadet.",
+        "2. Svensson syns inte i listan.",
+        "Gunvor tryckte Spara.",
+        "Tornblad öppnade leadet och fick ett fel.",
+        "1. Tornblads lista visas tom.",
+        # Ett okänt ord som inte liknar ett namn stoppar också.
+        "Leadet för blorptiss öppnades inte.",
+        # Ett namn bokstav för bokstav, och ett namn med ett kombinerande tecken inuti.
+        "Kontakten S.v.e.n.s.s.o.n syns inte.",
+        "Kontakten S v e n s s o n syns inte.",
+        "Kontakten Hol̈m syns inte.",
+        # En gata i gemener, och en känd del i en okänd sammansättning.
+        "Vi bytte adress till tornbladsgatan.",
+    ],
+)
+def test_varje_okant_ord_stoppar(steg):
+    _maskat, traffar, _m = _maska_och_kontrollera(_underlag(steg))
+    assert {"okant_namn", "okant_ord"} & set(traffar), traffar
+
+
+@pytest.mark.parametrize(
+    "steg",
+    [
+        "Ring 07.01.23.45.67 om det.",
+        "Ring 07/01/23/45/67 om det.",
+        "Ring 07 01 23 45 67 om det.",
+        "Ring 07 - 01 - 23 om det.",
+        "Ring 07o01o23o45o67 om det.",  # en bokstav i taget mellan siffrorna
+        "Kundnumret 44.88.12 syns fel.",
+        "Kundnumret 44/88/12 syns fel.",
+        "Koden 12.34 syns fel.",
+        "Ring noll sju noll ett två tre fyra.",  # siffrorna utskrivna med ord
+        "Ring 07 ab 01 ab 23 ab 45 ab 67 om det.",  # två siffror i taget med ord emellan
+        # Årtal: bara efter ett månadsnamn eller i ett datum.
+        "Kundnumret 2026 syns fel.",
+        "Kunden föddes 1985.",
+        "Utskicket i december 1985 syns fel.",
+        "Ring 07:01:23 om det.",
+    ],
+)
+def test_varje_okand_sifferfoljd_stoppar(steg):
+    _maskat, traffar, _m = _maska_och_kontrollera(_underlag(steg))
+    assert {"tal", "telefonnummer", "nummer", "personnummer", "organisationsnummer"} & set(traffar), traffar
+
+
+@pytest.mark.parametrize(
+    "steg",
+    [
+        "Utskicket i december 2026 kom inte fram.",
+        "Utskicket 2026-12-14 kom inte fram.",
+        "Utskicket 2026-12-14 14:05 kom inte fram.",
+        "Utskicket kl. 14:05 kom inte fram.",
+        "1. Öppna Leads › Kampanjer. 2. Öppna kampanjerna. 3. Tryck Spara.",
+        "Kampanjsidan visar 12 leads.",
+        "Ada ser 40 leads och Kim ser 38, o.s.v.",
+        "1. Öppna Leads. 2. Tryck Spara. 3. Vänta. 4. Fel 500 visas.",
+        "Kontakten [PERSON_1] syns inte, och [BOLAG_2]:s lista är tom.",
+    ],
+)
+def test_appens_ord_datum_och_tider_slapps(steg):
+    _maskat, traffar, _m = _maska_och_kontrollera(_underlag(steg))
+    assert traffar == []
+
+
+def test_ett_namn_slapps_aldrig_genom_bojning_eller_sammansattning():
+    for ord_ in ("svenssons", "tornblads", "storgatans", "kampanjsvensson", "leadsholm", "gunvors"):
+        _maskat, traffar, _m = _maska_och_kontrollera(_underlag(f"Kontakten {ord_} syns inte."))
+        assert {"okant_namn", "okant_ord"} & set(traffar), (ord_, traffar)
+
+
+def test_vokabularen_bar_inget_namn():
+    v = u.vokabular()
+    assert len(v) > 1000
+    assert not {"svensson", "holm", "gunvor", "tornblad", "lisa", "anna"} & v
+
+
 def test_den_strikta_kontrollen_ser_namnet_genom_osynliga_tecken():
     underlag = _underlag("Lind​qvist ringde om listan.")
     assert "kundens_namn" in u.kontrollera(underlag, kundnamn=ORDLISTA.namn(), strikt=True)
@@ -173,6 +265,7 @@ def test_den_strikta_kontrollen_ser_namnet_genom_osynliga_tecken():
 
 def test_utan_strikt_kontroll_ar_dagens_kontroll_oforandrad():
     assert u.kontrollera(_underlag("Leadet för Holm, 347 rader."), kundnamn=[]) == []
+    assert u.kontrollera(_underlag("Leadet för holm, ring 07.01.23 eller blorptiss."), kundnamn=[]) == []
 
 
 # -- Hela vägen: skriv_underlag med ordlistan ----------------------------------------
@@ -186,8 +279,9 @@ RAPPORT = {
 
 
 async def _kopierande(meddelanden):
-    """Den sämsta modellen: kopierar kundens text rakt in i varje fält."""
-    text = re.sub(r"</?untrusted-data-[^>]*>", " ", meddelanden[-1]["content"])
+    """Den sämsta modellen: kopierar kundens text rakt in i varje fält. Avgränsarens egen rad
+    om opålitlig text är vår instruktion, inte kundens text, och följer inte med."""
+    text = re.sub(r"<untrusted-data-[^>]*>\n[^\n]*\n|</untrusted-data-[^>]*>", " ", meddelanden[-1]["content"])
     return json.dumps({"steg": text, "vantat": text, "faktiskt": text, "kategori": "granssnitt"})
 
 

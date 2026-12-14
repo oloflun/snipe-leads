@@ -32,11 +32,23 @@ följer aldrig med underlaget.
 Bara det som är känt maskas. En mejladress, en webbadress eller en domän som ordlistan
 inte känner lämnas orörd, också namnen i den, så att kontrollen ser den som den är och
 stoppar. Nivå två är `kontrollera`, körd efter maskningen och fortfarande den som
-stoppar, nu strikt: ett ensamt namn mitt i en mening som varken står i gränssnittet eller
-bland de kända produktnamnen stoppar (`okant_namn`), liksom ett ord först i en mening som är
-ett vanligt förnamn eller slutar som ett efternamn eller en gata (uppgift 3.6, facit i
-`tests/ka/test_maskning_facit.py`), och ett tal med tre siffror eller fler
-stoppar (`tal`) om det inte står i gränssnittets vitlista (`granssnittets_tal`).
+stoppar, nu strikt (uppgift 3.3, facit i `tests/ka/test_maskning_facit.py`):
+
+- Varje ord ska vara känt, i vilken skiftning det än står: ett vanligt ord (`VANLIGA_ORD`),
+  ett ord ur appens vokabulär (`vokabular.txt`, byggd av `scripts/ka_vokabular.py` ur
+  gränssnittets strängar, funktionsgrafen och hjälpartiklarna) eller ett produktnamn.
+  Platshållarna tas bort före. Ett okänt ord stoppar: `okant_namn` om det står med versal
+  eller ser ut som ett namn, annars `okant_ord`.
+- En annan böjning känns igen bara när ordet och ett känt ord delar stam ur en fast lista
+  med ändelser, och stammen har minst fem bokstäver (`_kant`). En sammansättning känns igen
+  bara av två kända delar med minst fyra bokstäver var. Ett ord som ser ut som ett namn
+  (`_namnlikt`: ett vanligt förnamn, ett efternamns eller en gatas slut) är aldrig känt, hur
+  det än böjs, och tre enstaka bokstäver i följd ("S.v.e.n") stoppar som ett namn.
+- Varje sifferföljd stoppar (`tal`), också med punkt, snedstreck, blanksteg eller enstaka
+  bokstäver emellan, om den inte har högst två siffror, står i gränssnittets vitlista
+  (`granssnittets_tal`), eller är en tid, ett datum eller ett årtal efter ett månadsnamn
+  (`_TID_ELLER_DATUM`). Fyra utskrivna siffror i följd ("noll sju noll ett") stoppar också,
+  liksom fyra småtal med sammanlagt sju siffror tätt intill varandra.
 
 Av (standard): ingen ordlista, ingen maskning, och kontrollen är den som förut.
 """
@@ -105,8 +117,6 @@ _SPANN = re.compile(
     r"|(?P<tal>\+?\d(?:[\d\-  ]*\d)?)",
     re.IGNORECASE,
 )
-#: Tal i den strikta kontrollen: siffror med mellanslag eller bindestreck emellan.
-_TAL = re.compile(r"\d(?:[\d\-  ]*\d)?")
 #: En domän med vilken toppdomän som helst, för den strikta kontrollen (`_DOMAN` känner bara
 #: några). Första ledet har minst två tecken, så att "t.ex." inte räknas som en domän.
 _DOMAN_ALLA = re.compile(r"(?<![\w@.])[a-z0-9][a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-zåäö]{2,}(?![\w-])", re.IGNORECASE)
@@ -128,7 +138,7 @@ PRODUKTNAMN: frozenset[str] = frozenset({
 #: som ett namn när det står här. Namn som också är vanliga ord först i en mening står inte
 #: här (Per, Bo, Hans, Stig, Klara, Liv, Saga, Max, Tom, Bror, Rut, Sten, Maj, Juni, Lova).
 _FORNAMN: frozenset[str] = frozenset("""
-    adam agnes agneta albin alexander alfred alice alma alva alvin amanda anders andreas anette ann anna anneli
+    adam agnes agneta albin alexander alfred alice alma alva alvin amanda anders andreas anette ann anna anneli aron
     annika anton arne arvid astrid august axel benjamin bengt birgitta björn britt camilla carina caroline cecilia
     christer daniel david ebba edvin elias elin elis elisabeth ella ellen elsa elvira emelie emil emma erik erland
     felicia filip frank freja frida fredrik gunilla gunnar gustav göran hampus hanna harry hedda hedvig helena henrik
@@ -141,9 +151,12 @@ _FORNAMN: frozenset[str] = frozenset("""
     tobias tommy tove tuva ulf ulla valter vera viggo viktor vilma vincent viola wilma william ylva yvonne åsa åke
 """.split())
 #: Ett efternamns eller en gatuadress slut, med minst två tecken före (inte "Berg" eller "Vägen").
+#: "-man" först med tre tecken före, så att "human" inte räknas. "-sten" står inte med:
+#: "utkasten" och "kontrasten" är appens egna ord.
 _NAMNSLUT = re.compile(
-    r"^[a-zåäöéü]{2,}(?:sson|qvist|kvist|ström|strom|berg|gren|lund|holm|dahl|stedt|gatan|gränd|torget)$"
-    r"|^[a-zåäöéü]{3,}én$|^[a-zåäöéü]{4,}vägen$"
+    r"^[a-zåäöéü]{2,}(?:sson|qvist|kvist|ström|strom|berg|gren|lund|holm|dahl|stedt|gatan|gränd|torget"
+    r"|blad|blom|strand|borg|fors|bäck|lind|löf)$"
+    r"|^[a-zåäöéü]{3,}(?:én|man)$|^[a-zåäöéü]{4,}vägen$"
 )
 #: HTTP-svarens koder: gränssnittets tal som står i ett felmeddelande.
 _HTTP_KODER = frozenset({
@@ -151,12 +164,88 @@ _HTTP_KODER = frozenset({
     "406", "408", "409", "410", "411", "413", "415", "422", "423", "425", "429", "431", "500", "501", "502", "503",
     "504", "507", "508",
 })
+#: Appens vokabulär (uppgift 3.3): orden kunder och admin ser i appen, ett per rad.
+#: Byggs av `scripts/ka_vokabular.py` och redigeras aldrig för hand.
+VOKABULAR = Path(__file__).resolve().with_name("vokabular.txt")
+#: Vanliga ord som inte behöver stå i gränssnittet för att vara kända: småord, pronomen,
+#: vanliga verb och förkortningar, på svenska och engelska. Inga namn.
+VANLIGA_ORD: frozenset[str] = frozenset("""
+    jag du han hon vi ni de dem den det denna detta dessa man mig dig sig oss er min mitt mina din ditt dina sin
+    sitt sina vår vårt våra ert era hennes deras dess en ett och eller men att som på i av för till från med om
+    utan under över efter före vid hos mot mellan genom inom bland sedan när då nu här där var vad vem hur varför
+    vilken vilket vilka inte ej ingen inget inga alla allt någon något några varje annan annat andra samma själv
+    själva också även bara redan ännu fortfarande igen kvar ut in upp ner fram bort hem hit dit så sådan sådant
+    sådana mycket mer mest lite mindre minst många fler flest få ja nej kanske nog väl ju dock trots eftersom
+    därför medan innan tills är vara varit blir blev bli blivit har hade haft ska skulle kan kunde kunnat vill
+    ville måste får fick fått gör gjorde gjort går gick gått kom kommer kommit ser såg sett står stod stått tar
+    tog tagit säger sa sagt finns fanns funnits verkar hela helt heller ens än
+    måndag tisdag onsdag torsdag fredag lördag söndag idag igår imorgon
+    söka söker sökte sökt leta letar letade letat lägga lägger lade la lagt försvinna försvinner försvann
+    försvunnit ringa ringer ringde ringt skriva skriver skrev skrivit läsa läser läste läst trycka trycker
+    tryckte tryckt klicka klickar klickade klickat välja väljer valde valt byta byter bytte bytt ändra ändrar
+    ändrade ändrat ge ger gav gett ta tro tror trodde trott veta vet visste vetat tänka tänker tänkte tänkt
+    hoppas undra undrar undrade vänta väntar väntade väntat hända händer hände hänt försöka försöker försökte
+    försökt glömma glömmer glömde glömt behöva behöver behövde behövt hjälpa hjälper hjälpte hjälpt fungera
+    fungerar fungerade fungerat saknas saknades syns syntes visas visades sparas sparades hittas hittades
+    kollega kollegan kollegor kollegorna kontor kontoret chef chefen jobbet arbetet dator datorn telefonen
+    mobilen streck strecket bindestreck mellanslag gång gången gånger dag dagen dagar vecka veckan timme
+    timmen minut minuter sekund sekunder morse kväll kvällen förmiddag eftermiddag mall
+    ab hb kb ex bl osv dvs mm etc ca kl nr org st kr resp inkl exkl jfr obs ok tel
+    you he she it we they me him her us them my your his its our their an the and or but of to from with in on
+    at for by as is are was were be been being has have had do does did not no yes this that these those there
+    here what which who when where why how all any some each every more most other same only also just still
+    again out up down can could will would should must may might
+""".split())
+#: Ändelser som gör en annan böjning av ett känt ord (`_kant`). Längst först.
+_ANDELSER: tuple[str, ...] = tuple(sorted({
+    "ernas", "arnas", "ornas", "erna", "arna", "orna", "ande", "ende", "aste", "ades", "ings", "ens", "ets",
+    "ers", "ars", "ors", "nas", "ade", "are", "ast", "ing", "ies", "en", "et", "er", "ar", "or", "na", "ns",
+    "ts", "es", "ad", "at", "de", "te", "da", "ta", "ed", "ly", "s", "n", "t", "a", "e", "d",
+}, key=lambda a: (-len(a), a)))
+#: En stam måste ha så här många bokstäver för att en böjning ska kännas igen, och en del
+#: av en sammansättning så här många (`_kant`).
+_MINSTA_STAM = 5
+_MINSTA_DEL = 4
+#: En bokstavsföljd: ett ord i kontrollen. Siffror, platshållare och skiljetecken delar ord.
+_BOKSTAVER = re.compile(r"[^\W\d_]+")
+#: En sifferföljd: siffror med upp till tre tecken emellan som inte är en radbrytning eller
+#: två bokstäver i följd. "07.01.23", "07/01/23", "07 01 23" och "07o01o23" blir en följd.
+_SIFFERFOLJD = re.compile(r"\d+(?:(?:[^\w\n]|_|[^\W\d_](?![^\W\d_])){1,3}\d+)*")
+#: Tider och datum som appen själv skriver: 14:05, 2026-12-14 och 2026-12-14 14:05.
+_TID_ELLER_DATUM = re.compile(
+    r"(?:20[23]\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d)?"
+    r"|(?:[01]?\d|2[0-3]):[0-5]\d)"
+)
+#: Ett datum i appens form, med eller utan tid, fritt från omgivande siffror och bindestreck.
+_DATUM = re.compile(
+    r"(?<![\d\-–/.])20[23]\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d)?"
+    r"(?![\-–/.:]?\d)"
+)
+#: Ett årtal släpps bara närmast efter ett månadsnamn ("december 2026", "dec. 2026").
+_ARTAL = re.compile(r"20[23]\d")
+_MANADER = frozenset("""
+    januari februari mars april maj juni juli augusti september oktober november december
+    january february march may june july august october
+    jan feb mar apr jun jul aug sep sept okt oct nov dec
+""".split())
+#: Förkortningar med punkt mellan enstaka bokstäver, som inte är ett ord skrivet bokstav för bokstav.
+_PUNKTFORKORTNING = re.compile(
+    r"(?<![^\W\d_])(?:o\.s\.v|d\.v\.s|p\.g\.a|m\.a\.o|t\.o\.m|fr\.o\.m|i\.o\.m|m\.m|m\.fl|bl\.a|t\.ex|s\.k|e\.d|f\.d"
+    r"|e\.g|i\.e)\.?(?![^\W\d_])",
+    re.IGNORECASE,
+)
+#: Siffror skrivna med ord. Fyra i följd stoppar som ett nummer.
+_TALORD = frozenset("""
+    noll ett en två tre fyra fem sex sju åtta nio tio elva tolv
+    zero oh one two three four five six seven eight nine ten
+""".split())
 
 
 def _normalisera(text: str) -> str:
     """Texten i en enda skrivform: fullbreddstecken och liknande som vanliga tecken (NFKC),
-    och utan osynliga formattecken, så att ett namn läses som namnet det är."""
-    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    och utan osynliga formattecken eller lösa kombinerande tecken (de som NFKC inte kunnat
+    slå ihop med sin bokstav), så att ett namn läses som namnet det är."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) not in ("Cf", "Mn"))
 
 
 def _annan_skrift(text: str) -> bool:
@@ -307,9 +396,9 @@ class Maskning:
         return "".join(ut)
 
 
-def _namnlikt_forst(ord_: str) -> bool:
-    """Ett ord först i en mening som ändå ser ut som ett namn: ett vanligt förnamn, ett
-    efternamns slut eller en gatuadress slut, också med genitiv-s (uppgift 3.6)."""
+def _namnlikt(ord_: str) -> bool:
+    """Ett ord som ser ut som ett namn: ett vanligt förnamn, ett efternamns slut eller en
+    gatuadress slut, också med genitiv-s (uppgift 3.6). Gemener in."""
     for del_ in ord_.split("-"):
         for form in {del_, del_[:-1] if del_.endswith("s") else del_}:
             if form in _FORNAMN or _NAMNSLUT.search(form):
@@ -320,26 +409,136 @@ def _namnlikt_forst(ord_: str) -> bool:
 def _okant_namn(text: str, kanda: frozenset[str]) -> bool:
     """Ett ord med versal mitt i en mening som varken står i gränssnittet eller bland
     produktnamnen: ett namn ordlistan inte kände. Först i en mening räknas bara ett ord som
-    ser ut som ett namn (`_namnlikt_forst`)."""
+    ser ut som ett namn (`_namnlikt`)."""
     for m in _VERSALORD.finditer(text):
         fore = text[:m.start()].rstrip(" \t ")
         ord_ = m.group().lower()
         if ord_ in kanda or ord_ in PRODUKTNAMN or all(d in kanda for d in ord_.split("-")):
             continue
         if not fore or fore[-1] in _MENINGSSTART:
-            if _namnlikt_forst(ord_):
+            if _namnlikt(ord_):
                 return True
             continue
         return True
     return False
 
 
+@lru_cache(maxsize=1)
+def vokabular() -> frozenset[str]:
+    """Appens vokabulär (`vokabular.txt`). En fil som saknas ger en tom vokabulär: då stoppar
+    den strikta kontrollen mer, aldrig mindre."""
+    try:
+        rader = VOKABULAR.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return frozenset()
+    return frozenset(r for r in rader if r and not r.startswith("#"))
+
+
+@lru_cache(maxsize=1)
+def _kanda_ord() -> frozenset[str]:
+    """Allt som är känt som det står: vokabulären, de vanliga orden, gränssnittets ord och
+    produktnamnen, utan det som ser ut som ett namn."""
+    alla = vokabular() | VANLIGA_ORD | _MANADER | _granssnittsord() | PRODUKTNAMN
+    return frozenset(o for o in alla if not _namnlikt(o))
+
+
+def _stammar(ord_: str) -> set[str]:
+    """Ordet utan var och en av ändelserna, med minst `_MINSTA_STAM` bokstäver kvar."""
+    return {ord_[:-len(a)] for a in _ANDELSER if ord_.endswith(a) and len(ord_) - len(a) >= _MINSTA_STAM}
+
+
+@lru_cache(maxsize=1)
+def _kanda_stammar() -> frozenset[str]:
+    """De kända orden med minst `_MINSTA_STAM` bokstäver, och deras stammar."""
+    ut: set[str] = set()
+    for o in _kanda_ord():
+        if len(o) >= _MINSTA_STAM:
+            ut.add(o)
+            ut |= _stammar(o)
+    return frozenset(ut)
+
+
+@lru_cache(maxsize=4096)
+def _kant(ord_: str, delar: int = 2) -> bool:
+    """Ett ord (gemener) som är känt: som det står, i en annan böjning av ett känt ord (samma
+    stam ur en fast lista med ändelser, `_stammar`), eller som en sammansättning av två kända
+    delar med minst `_MINSTA_DEL` bokstäver var, med eller utan foge-s. Ett ord som ser ut som
+    ett namn är aldrig känt, och inte heller en sammansättning som slutar som ett namn."""
+    if len(ord_) <= 1:
+        return True
+    if _namnlikt(ord_):
+        return False
+    kanda = _kanda_ord()
+    if ord_ in kanda:
+        return True
+    stammar = _kanda_stammar()
+    if len(ord_) >= _MINSTA_STAM and (ord_ in stammar or _stammar(ord_) & stammar):
+        return True
+    if delar < 2:
+        return False
+    for i in range(_MINSTA_DEL, len(ord_) - _MINSTA_DEL + 1):
+        forst, sist = ord_[:i], ord_[i:]
+        fog = forst.endswith("s") and len(forst) > _MINSTA_DEL and forst[:-1] in kanda
+        if (forst in kanda or fog) and _kant(sist, delar - 1):
+            return True
+    return False
+
+
+def _okanda_ord(text: str) -> list[str]:
+    """Koderna för de okända orden i texten: `okant_namn` för ett ord med versal eller ett
+    som ser ut som ett namn, `okant_ord` för övriga. Tom lista = varje ord är känt.
+
+    Tre enstaka bokstäver i följd ("S.v.e.n" eller "S v e n") är ett ord skrivet bokstav för
+    bokstav och räknas som ett okänt namn. Förkortningar med punkt ("o.s.v.") stryks först."""
+    koder: list[str] = []
+    i_foljd, slut = 0, -1
+    for m in _BOKSTAVER.finditer(_PUNKTFORKORTNING.sub(" ", text)):
+        ord_ = m.group()
+        lag = ord_.lower()
+        if len(ord_) == 1:
+            i_foljd = i_foljd + 1 if 0 <= m.start() - slut <= 2 else 1
+            slut = m.end()
+            if i_foljd >= 3 and "okant_namn" not in koder:
+                koder.append("okant_namn")
+            continue
+        i_foljd = 0
+        if _kant(lag):
+            continue
+        kod = "okant_namn" if ord_ != lag or _namnlikt(lag) else "okant_ord"
+        if kod not in koder:
+            koder.append(kod)
+    return koder
+
+
 def _okant_tal(text: str) -> bool:
-    """Ett tal med tre siffror eller fler som inte står i gränssnittets vitlista."""
+    """En sifferföljd utanför vitlistan: varje följd med tre siffror eller fler, också med
+    punkt, snedstreck, blanksteg eller enstaka bokstäver emellan, som inte står i
+    gränssnittets vitlista och inte är en tid, ett datum eller ett årtal efter ett
+    månadsnamn. Fyra utskrivna siffror i följd räknas också, liksom fyra tal eller fler med
+    sammanlagt minst sju siffror inom 40 tecken (ett nummer delat i småbitar med ord emellan)."""
     vitlista = granssnittets_tal()
-    for m in _TAL.finditer(text):
-        siffror = re.sub(r"\D", "", m.group())
-        if len(siffror) >= 3 and siffror not in vitlista:
+    bitar = list(re.finditer(r"\d+", text))
+    for i, forsta in enumerate(bitar):
+        siffror_i_fonstret = 0
+        for j in range(i, len(bitar)):
+            if bitar[j].end() - forsta.start() > 40:
+                break
+            siffror_i_fonstret += len(bitar[j].group())
+            if j - i >= 3 and siffror_i_fonstret >= 7:
+                return True
+    for m in _SIFFERFOLJD.finditer(text):
+        folj = m.group()
+        siffror = re.sub(r"\D", "", folj)
+        if len(siffror) <= 2 or siffror in vitlista or _TID_ELLER_DATUM.fullmatch(folj):
+            continue
+        fore = _BOKSTAVER.findall(text[max(0, m.start() - 12):m.start()])
+        if _ARTAL.fullmatch(folj) and fore and fore[-1].lower() in _MANADER:
+            continue
+        return True
+    i_foljd = 0
+    for m in _BOKSTAVER.finditer(text):
+        i_foljd = i_foljd + 1 if m.group().lower() in _TALORD else 0
+        if i_foljd >= 4:
             return True
     return False
 
@@ -361,12 +560,15 @@ def _kundnamn(arende: dict[str, Any], extra: list[str] | None = None) -> list[st
 def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str], strikt: bool = False) -> list[str]:
     """Kodens kontroll efter modellsteget (och efter maskningen). Tom lista = inga träffar.
 
-    `strikt` (med maskningen på): platshållarna räknas inte, och ett ensamt okänt namn mitt
-    i en mening eller ett tal utanför gränssnittets vitlista stoppar också."""
+    `strikt` (med maskningen på): platshållarna räknas inte, och varje okänt ord
+    (`_okanda_ord`) och varje sifferföljd utanför vitlistan (`_okant_tal`) stoppar också."""
     text = "\n".join(str(underlag.get(f) or "") for f in TAK)
     if strikt:
         # Platshållarna tas bort utan mellanrum: det som står på var sida läses som en helhet.
         text = _ARENDENUMMER.sub(" ", PLATSHALLARE.sub("", _normalisera(text)))
+        # Ett datum som appen själv skriver (2026-12-14) är inget nummer. Bara helt och fritt
+        # från andra siffror: siffror som hänger ihop med det står kvar och prövas.
+        text = _DATUM.sub(" ", text)
     traffar: list[str] = []
     if _EPOST.search(text) or (strikt and "@" in text):
         traffar.append("mejladress")
@@ -391,8 +593,11 @@ def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str], strikt: bool =
         if forsta.lower() not in kanda and andra.lower() not in kanda:
             traffar.append("namnliknande")
             break
-    if strikt and (_okant_namn(text, kanda) or _annan_skrift(text)):
-        traffar.append("okant_namn")
+    if strikt:
+        okanda = _okanda_ord(text)
+        if (_okant_namn(text, kanda) or _annan_skrift(text)) and "okant_namn" not in okanda:
+            okanda.insert(0, "okant_namn")
+        traffar += okanda
     if strikt and _okant_tal(text):
         traffar.append("tal")
     if _STYRNING.search(text):

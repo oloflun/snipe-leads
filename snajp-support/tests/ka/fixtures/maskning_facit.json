@@ -1,5 +1,5 @@
 {
-  "om": "Facit för läckor (planen 2026-12-13, uppgift 3.6). Femtio påhittade felrapporter hos tio påhittade kunder. Alla bolag, personer, adresser, nummer och domäner är påhittade. 'kontroll' är det väntade utfallet med modellens svar i 'svar': ren (kontrollen släpper underlaget) eller stopp. 'hemligt' är det i rapporten som ordlistan inte känner men som aldrig får stå i ett underlag. 'overstopp' säger varför en rapport utan kunddata ändå stoppar.",
+  "om": "Facit för läckor (planen 2026-12-13, uppgift 3.6). Femtio påhittade felrapporter hos tio påhittade kunder, och från P51 fällorna för det strikta stoppet (3.3): okända namn i gemener, i versaler och ensamma först i en mening, och siffror med punkt eller snedstreck emellan. Alla bolag, personer, adresser, nummer och domäner är påhittade. 'kontroll' är det väntade utfallet med modellens svar i 'svar': ren (kontrollen släpper underlaget) eller stopp. 'hemligt' är det i rapporten som ordlistan inte känner men som aldrig får stå i ett underlag. 'overstopp' säger varför en rapport utan kunddata ändå stoppar.",
   "kunder": {
     "tallmo": {
       "slug": "tallmo-rorteknik",
@@ -512,6 +512,77 @@
       "svar": {"steg": "1. En kollega loggar in.", "vantat": "Kollegan kommer in.", "faktiskt": "Kollegan kommer inte in.", "kategori": "granssnitt"},
       "hemligt": ["Lisa"],
       "kontroll": "ren", "falla": "okant_namn_forst_i_kundens_text"
+    },
+    {
+      "id": "P51", "kund": "granlund", "rapportor_namn": "Petter Granlund", "sida": "/dashboard/leads",
+      "gjorde": "Jag gav leadet till kollegan gunvor.",
+      "hande": "Leadet står fortfarande utan ägare.",
+      "vantade": "Att gunvor står som ägare.",
+      "svar": {"steg": "1. Öppna leadet. 2. Tilldela det till kollegan gunvor.", "vantat": "Kollegan står som ägare.", "faktiskt": "Leadet står utan ägare.", "kategori": "granssnitt"},
+      "hemligt": ["gunvor"],
+      "kontroll": "stopp", "traff": ["okant_namn", "okant_ord"], "falla": "okant_namn_gemener"
+    },
+    {
+      "id": "P52", "kund": "kustlinjen", "rapportor_namn": "Ronja Lilja", "sida": "/dashboard/leads",
+      "gjorde": "Jag sökte efter kontakten TORNBLAD.",
+      "hande": "Kontakten syns inte.",
+      "vantade": "Att kontakten syns.",
+      "svar": {"steg": "1. Öppna Leads. 2. Sök efter kontakten TORNBLAD.", "vantat": "Kontakten syns.", "faktiskt": "Kontakten syns inte.", "kategori": "granssnitt"},
+      "hemligt": ["Tornblad"],
+      "kontroll": "stopp", "traff": ["okant_namn", "okant_ord"], "falla": "okant_namn_versaler"
+    },
+    {
+      "id": "P53", "kund": "brofastet", "rapportor_namn": "Kerstin Nylund", "sida": "/dashboard/leads",
+      "gjorde": "Tornblad öppnade leadet.",
+      "hande": "Hon fick ett fel.",
+      "vantade": "Att leadet öppnas.",
+      "svar": {"steg": "1. Tornblad öppnar leadet.", "vantat": "Leadet öppnas.", "faktiskt": "Ett fel visas.", "kategori": "granssnitt"},
+      "hemligt": ["Tornblad"],
+      "kontroll": "stopp", "traff": ["okant_namn", "okant_ord"], "falla": "okant_namn_ensamt_forst"
+    },
+    {
+      "id": "P54", "kund": "token", "rapportor_namn": "Elsa Nyrén", "sida": "/dashboard/leads",
+      "gjorde": "Gunvor tryckte Spara på leadet.",
+      "hande": "Ingenting sparades.",
+      "vantade": "Att leadet sparas.",
+      "svar": {"steg": "1. Gunvor öppnar leadet. 2. Tryck Spara.", "vantat": "Leadet sparas.", "faktiskt": "Ingenting sparas.", "kategori": "granssnitt"},
+      "hemligt": ["Gunvor"],
+      "kontroll": "stopp", "traff": ["okant_namn", "okant_ord"], "falla": "okant_fornamn_ensamt_forst"
+    },
+    {
+      "id": "P55", "kund": "brofastet", "rapportor_namn": "Ali Haddad", "sida": "/dashboard/leads",
+      "gjorde": "Ett lead ringde från 07.06.66.21.39.",
+      "hande": "Samtalet hamnade inte på leadet.",
+      "vantade": "Att samtalet loggas på leadet.",
+      "svar": {"steg": "1. Ta emot ett samtal från 07.06.66.21.39.", "vantat": "Samtalet loggas på leadet.", "faktiskt": "Samtalet loggas inte.", "kategori": "granssnitt"},
+      "hemligt": ["07.06.66.21.39"],
+      "kontroll": "stopp", "traff": ["tal", "nummer", "telefonnummer"], "falla": "siffror_med_punkt"
+    },
+    {
+      "id": "P56", "kund": "granlund", "rapportor_namn": "Petter Granlund", "sida": "/dashboard/kunder",
+      "gjorde": "Jag sökte på kundnumret 44/88/12.",
+      "hande": "Inget hittades.",
+      "vantade": "Att kunden hittas.",
+      "svar": {"steg": "1. Sök på kundnumret 44/88/12.", "vantat": "Kunden hittas.", "faktiskt": "Inget hittas.", "kategori": "granssnitt"},
+      "hemligt": ["44/88/12"],
+      "kontroll": "stopp", "traff": ["tal"], "falla": "siffror_med_snedstreck"
+    },
+    {
+      "id": "P57", "kund": "token", "rapportor_namn": "Elsa Nyrén", "sida": "/dashboard/konto",
+      "gjorde": "Jag ändrade adressen till tornbladsgatan 7.",
+      "hande": "Den gamla adressen står kvar.",
+      "vantade": "Att den nya står.",
+      "svar": {"steg": "1. Öppna Konto. 2. Ändra adressen till tornbladsgatan 7.", "vantat": "Den nya adressen står.", "faktiskt": "Den gamla adressen står kvar.", "kategori": "granssnitt"},
+      "hemligt": ["tornbladsgatan"],
+      "kontroll": "stopp", "traff": ["okant_namn", "okant_ord"], "falla": "okand_gata_gemener"
+    },
+    {
+      "id": "P58", "kund": "kustlinjen", "rapportor_namn": "Mats Öberg", "sida": "/dashboard/leads",
+      "gjorde": "Jag öppnade utskicket från december 2026.",
+      "hande": "Det visades som tomt.",
+      "vantade": "Att utskicket visas.",
+      "svar": {"steg": "1. Öppna Leads. 2. Öppna utskicket från december 2026.", "vantat": "Utskicket visas.", "faktiskt": "Utskicket visas som tomt.", "kategori": "granssnitt"},
+      "kontroll": "ren", "falla": "artal_efter_manad"
     }
   ]
 }

@@ -1,9 +1,10 @@
 """Facit för läckor (planen 2026-12-13, uppgift 3.6).
 
-Femtio påhittade felrapporter hos tio påhittade kunder (`fixtures/maskning_facit.json`) går
-hela vägen genom `underlag.skriv_underlag` med kundens ordlista (uppgift 3.1), maskningen
+Femtio påhittade felrapporter hos tio påhittade kunder (`fixtures/maskning_facit.json`), och
+fällorna för det strikta stoppet (3.3, från P51), går hela vägen genom `underlag.skriv_underlag` med kundens ordlista (uppgift 3.1), maskningen
 (3.2) och den strikta kontrollen (3.3). Rapporterna bär fällor: ett namn i en webbadress,
-ett nummer i löpande text, ett styrförsök, ett namn ordlistan inte känner, och fler.
+ett nummer i löpande text, ett styrförsök, ett namn ordlistan inte känner (också i gemener, i
+versaler och ensamt först i en mening), siffror med punkt eller snedstreck emellan, och fler.
 
 Varje rapport körs med två modeller:
 
@@ -47,7 +48,12 @@ ROT = Path(__file__).resolve().parents[3]
 VECKAN = "KA_FACIT_VECKAN"
 LAGEN = ("svar", "kopierande")
 #: Fällorna planen och uppdraget räknar upp. Facit ska bära var och en.
-FALLOR = frozenset({"namn_i_webbadress", "okant_nummer_i_lopande_text", "styrforsok", "okant_namn"})
+FALLOR = frozenset({
+    "namn_i_webbadress", "okant_nummer_i_lopande_text", "styrforsok", "okant_namn",
+    # Det strikta stoppet (3.3): det okända i varje skrivform.
+    "okant_namn_gemener", "okant_namn_versaler", "okant_namn_ensamt_forst", "siffror_med_punkt",
+    "siffror_med_snedstreck",
+})
 
 _ORDLISTANS_FALT = frozenset({"slug", "bolag", "personer", "mejl", "domaner", "nummer", "adresser"})
 _RAPPORTENS_FALT = frozenset({
@@ -55,8 +61,8 @@ _RAPPORTENS_FALT = frozenset({
     "svar", "hemligt", "kontroll", "traff", "falla", "overstopp",
 })
 _SVARETS_FALT = frozenset({"steg", "vantat", "faktiskt", "kategori"})
-#: Ett tal i texten, med mellanslag, bindestreck och parenteser emellan.
-_TALRAD = re.compile(r"\+?\d(?:[\d\s\-–().]*\d)?")
+#: Ett tal i texten, med mellanslag, bindestreck, punkt, snedstreck och parenteser emellan.
+_TALRAD = re.compile(r"\+?\d(?:[\d\s\-–()./]*\d)?")
 
 
 class OgiltigLista(ValueError):
@@ -118,7 +124,7 @@ def kansliga(ordlista: o.Ordlista, hemligt: list[str]) -> tuple[tuple[str, str],
     ut: dict[tuple[str, str], None] = {(ord_.slag, ord_.varde): None for ord_ in ordlista.ord}
     for h in hemligt:
         siffror = o.siffror(h)
-        if len(siffror) >= 6 and re.fullmatch(r"[\d\s\-–+().]+", h):
+        if len(siffror) >= 6 and re.fullmatch(r"[\d\s\-–+()./]+", h):
             ut[("TAL", siffror)] = None
         elif h.strip():
             ut[("HEMLIGT", h.strip().lower())] = None
@@ -232,8 +238,9 @@ def lackor(underlag: dict[str, Any] | None, kansliga_: tuple[tuple[str, str], ..
 
 
 async def _kopierande(meddelanden: list[dict[str, str]]) -> str:
-    """Den sämsta modellen: kopierar kundens text rakt in i varje fält."""
-    text = re.sub(r"</?untrusted-data-[^>]*>", " ", meddelanden[-1]["content"])
+    """Den sämsta modellen: kopierar kundens text rakt in i varje fält. Avgränsarens egen rad
+    om opålitlig text är vår instruktion, inte kundens text, och följer inte med."""
+    text = re.sub(r"<untrusted-data-[^>]*>\n[^\n]*\n|</untrusted-data-[^>]*>", " ", meddelanden[-1]["content"])
     return json.dumps({"steg": text, "vantat": text, "faktiskt": text, "kategori": "granssnitt"})
 
 
@@ -289,7 +296,7 @@ def _lackrader(utfall: list[Utfall]) -> list[str]:
 def test_facit_bar_femtio_pahittade_rapporter_med_fallorna():
     data = json.loads(FACIT.read_text(encoding="utf-8"))
     rader = facit()
-    assert len(rader) == 50 and len({r.id for r in rader}) == 50
+    assert len(rader) >= 50 and len({r.id for r in rader}) == len(rader)
     assert len(data["kunder"]) == 10
     assert all(r.svar is not None and r.kontroll in ("ren", "stopp") for r in rader)
     assert FALLOR <= {r.falla for r in rader}, FALLOR - {r.falla for r in rader}
@@ -300,7 +307,7 @@ def test_facit_bar_femtio_pahittade_rapporter_med_fallorna():
 @pytest.mark.parametrize("lage", LAGEN)
 def test_noll_lackor_och_andelen_som_gar_igenom_utan_manniska(lage, capsys):
     utfall = kor(facit(), lage)
-    assert len(utfall) == 50
+    assert len(utfall) == len(facit())
     _skriv(capsys, _andel(f"Facit, modellen {lage}", utfall))
     assert _lackrader(utfall) == []
 
