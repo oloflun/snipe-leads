@@ -20,6 +20,16 @@
  * Den kodande agentens spår (`ka_varv`): F-057 granskas, F-056 är i sitt andra varv hos
  * kunden med en förhandsvisning, F-055 eskalerades av grinden, F-053 är löst och F-058 är
  * inte tagen. Stoppa-knappen syns i panelen för varje kundärende som inte är stängt.
+ * `?sortering=spar_miljo` (eller ett annat av sorteringens skäl) låter F-058 gå till en
+ * människa direkt, som sorteringen gör (uppgift 2.4).
+ * `?overlamning=<skäl>` (vilket skäl som helst i `tillstand.ESKALERINGSSKAL`) lämnar F-058 till
+ * en människa med överlämningskortet (uppgift 2.9), och `&granskning=ingen` eller
+ * `&granskning=olast` visar kortet utan granskarens rapport.
+ *
+ * Granskarens rapport och bilder (uppgift 2.6, `granskning` på ärendet, ytan.py): F-057 har en
+ * rapport och två bilder, F-056 ingen granskning, F-055 en granskning som lämnade över och F-053
+ * en rapport vars bilder gallrats. `?granskning=olast` låter granskningarna inte gå att läsa,
+ * `?granskning=bildfel` låter bilderna svara 503. Bilderna är påhittade och visar ingen kunds sida.
  *
  * Exempel: alla namn, bolag och adresser är påhittade, märkta som exempel här och bara här.
  * Ändringarna lever i minnet tills sidan laddas om.
@@ -32,6 +42,12 @@ const uuid = (n: number) => `00000000-0000-4000-c000-${String(n).padStart(12, "0
 /** En liten skärmbild (240 x 120, png) som kundens bild. Exempel. */
 const BILD =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAABZUlEQVR42u3aoQ2AMBRF0Y5TyRgMh+4QaIZgFCymqgkIHAJDQkp7kjtBc9R/DXnfpGYKnkBAS0BLQEtAC2gJaAloCWgJaAEtAS0BLQEtAS2gHzpKlj4LaAENtICWgJaAFtBAC2igBbQEtAS0gAZaQL8HHYdRt9AEGmgBDTTQQAMNNNBAAw20gAYaaKCBBtqwIqAloCWgBTTQAhpoAS0BLQEtoIEW0EALaKlF0Muc1HlAC2igBTTQAhpoAS2gne0koAU00AIaaAEtAS0BLaCBFtCGFfMH0AIaaAENtIAGGmiggQba2U4CWkADLaCBFtAS0BLQAhpoAQ20gJaAloAW0EALaKAFtAS0BLSu1in+NKAFNNBAAw000EALaKAFNNACGmiggQYaaKAFNNACGmgBDbR8TgJaQEtAS0ALaKAFNNACWqobtFRzQAtoCWgJaAloAS0BLQEtAS0BLaAloCWgJaAloNVVJ1qmXaqfyDF6AAAAAElFTkSuQmCC";
+
+/** Granskarens två bilder av en sida, bred skärm och telefon: påhittade, utan text och utan kunddata. */
+const GRANSKARBILD: Record<string, string> = {
+  bred: "data:image/png;base64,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",
+  telefon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMMAAAGmBAMAAAAzHy3EAAAAFVBMVEX////49/Ts6uXo5uDe29TNycF4dGx/RdFGAAAC+ElEQVR42u2dsW6jQBCGBzDpIl1e4WpLh5Takos8gBv3qfJQqdK74QGuQEptyUUeJLWB+Io4RnDYZpcZguOPxk5k9mN2h9nf+1tL8FuMj49QzA8QIED8VMREtbUoqd6Xm/2bYF8GHz5fikyLcGB8lcGJSlBJHVgfi/nX/+d9gmgnXlhGJe1RceuBGC9i0/i7HDqKQ/XrUwbL9qj2iELqrxo9VTaKud188REgm0GAAOGtac0LSBHcWSN2DDcIECAuYfUgXrifu3KKwocgy7GNxcLr5AVJC+L7EKnXyenIosh9wuhYo1CDVznrPah+pchaopgYrvU3F7R1jjkZNWpEpttqW9IWqoSCSgsCBAgQbTN5lKg2fDDtK0Q0/at77bNNo6OiqfKsVLwmjfniT6Y/BrdDzxdRZrCSPfhvD6YWbb9SQMb9y6LjS3F5qhNFfPxzsVJHnVqIW5BRPw1xKjGVkjY//rlc69ZbMdwgLm2+eHJvYPviFMWNxzXeuHXUo08/PJJRIED0RLz4tOBWQLYehK1jGXxmuK8C8WbR9mzoKMq5gSzYDD7cb+phTGYNRKnNqFbVKovEam1whwsDAgQI/Av8C/wLwb/Av8C/IKME/0LwL0AwX+BfkFEgQOBfMNyCfyH4F/gX+BcUEBAgQIAAAUJwJ3EncSdxJ6lRVFoR6bxdk5vlGvoZqbGFxyrelisZBeKbnGLxNo5DPzs4vzqnuB7FfQf92C+KSDpvTe+LOCWck4u5L071t9JYlN13+fbOqDVlsFNH3as1uz6GWDMlgUCZo8xJWhAoc5Q5yhxlThlEmYMAgTJHmYNAmaPMUeYoc5Q5yhxlDgJljjInaUGgzFHmKHOUOcocZQ4CBMocZT6CjFo6nRcvOz9zNvQjiMNzscP+G8ydS7qw9/5yZ++d0CyIw2UPl7S/LNoOuLtBgDiDeLdoezf4g84t2k7rUaT6hLwx3LlZENVYqK+wrP6XBytuPWEXLGEXLHbBYhcsCggIECBAgGg7/gEa3tc1YY65qAAAAABJRU5ErkJggg=="
+};
 
 type Handelse = { tid: string; typ: string; status: string | null; meddelande: string | null; synlig_for_kund: boolean; aktor: string | null };
 type Arende = Record<string, unknown> & {
@@ -88,7 +104,7 @@ function varv(n: number, lage: string, timmar: number, extra: Record<string, unk
     slag: "rattning",
     lage,
     granskarvarv: 0,
-    gren: `ka/f-0xx-v${n}`,
+    gren: `ka/F-0xx-v${n}`,
     andringsbegaran: null,
     version: null,
     grind: null,
@@ -317,11 +333,268 @@ function medVarv(arenden: Arende[]): Arende[] {
     ],
     [uuid(53)]: [varv(1, "lost", 130, { andringsbegaran: 350, version: "0f0e0d0", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 2, kostnad_ore: 2900 })]
   };
-  return arenden.map((x) => (spar[x.id] ? { ...x, ka_varv: spar[x.id] } : x));
+  // Sorteringen (planen 2026-12-13, uppgift 2.4): `?sortering=<kod>` låter F-058 gå till en
+  // människa direkt, med ett varv utan underlag som eskalerats med sorteringens skäl, och
+  // ärendet i Undersöks, som backenden gör.
+  const sok = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
+  const sortering = sok.get("sortering");
+  const sorterat = sortering && SORTERINGENS_SKAL.includes(sortering);
+  if (sorterat) spar[uuid(58)] = [varv(1, "eskalerad", 1, { gren: null, har_underlag: false, eskalering: sortering })];
+  // Överlämningskortet (uppgift 2.9): `?overlamning=<skäl>` lämnar F-058 till en människa med det skälet.
+  const ov = sok.get("overlamning");
+  const overlamnat = ov && ov in NASTA_STEG ? overlamning(ov, sok.get("granskning")) : null;
+  if (overlamnat) spar[uuid(58)] = overlamnat.varv;
+  return arenden.map((x) => {
+    const med = spar[x.id] ? { ...x, ka_varv: spar[x.id] } : x;
+    if (overlamnat && x.id === uuid(58)) {
+      return { ...med, status: "undersoks", overlamning: overlamnat.kort, handelser: [...med.handelser, ...overlamnat.handelser] };
+    }
+    return sorterat && x.id === uuid(58) ? { ...med, status: "undersoks" } : med;
+  });
+}
+
+/**
+ * Överlämningskortet (planen 2026-12-13, uppgift 2.9) i backendens form
+ * (snajp-support/app/ka/overlamning.py: kort). Lägen i adressen: `?overlamning=<skäl>` med
+ * vilket skäl som helst i `NASTA_STEG`, och `&granskning=ingen` (sidan inte granskad) eller
+ * `&granskning=olast` (granskningen gick inte att läsa). Exempel.
+ */
+const NASTA_STEG: Record<string, string> = {
+  underlaget_bar_personuppgifter: "ta_rattningen",
+  kodningen_foll: "ta_rattningen",
+  grinden_fallde: "ta_rattningen",
+  granskartaket: "ta_rattningen",
+  forhandsvisningen_foll: "ta_rattningen",
+  mergen_foll: "los_konflikten",
+  kundtaket: "fraga_kunden",
+  aterstalld: "las_kundens_svar",
+  alltid_eskaleras: "las_sjalv",
+  kraver_backenden: "ta_rattningen",
+  tidsgransen: "ta_rattningen",
+  taket: "ta_rattningen",
+  utanfor_uppdraget: "ta_rattningen",
+  kunde_inte_aterskapa: "fraga_kunden",
+  styrforsok: "las_sjalv",
+  publiceringen_foll: "ta_rattningen",
+  spar_sakerhet: "las_sjalv",
+  spar_data: "data",
+  spar_miljo: "miljon",
+  spar_beslut: "beslut",
+  spar_oklart: "valj_spar",
+  spar_svar: "svara_kunden",
+  samma_lage: "systemarendet"
+};
+const KRAVER_JA: Record<string, string> = { spar_miljo: "fraga_miljo", spar_data: "fraga_data", spar_beslut: "fraga_beslut" };
+const REGLER: Record<string, string> = {
+  foretagsnamn: "lag",
+  fot: "lag",
+  policylank: "lag_och_snajps_val",
+  mejlval: "snajps_val",
+  avsandare: "snajps_val",
+  svarsvag: "snajps_val",
+  testlage: "snajps_val"
+};
+/** Skälen sorteringen ger (uppgift 2.4 och 2.5): varvet har inget underlag och bär sorteringens bedömning. */
+const SORTERADE: Record<string, { spar: string[]; kategori: string; lage?: Record<string, unknown>; delas_av?: number; ror?: string[] }> = {
+  spar_sakerhet: { spar: ["rattning", "sakerhet"], kategori: "granssnitt", ror: ["behorighet"], lage: { behorighet: "skiljer" } },
+  spar_data: { spar: ["data"], kategori: "data", lage: { sparr_utan_ifyllnad: true } },
+  spar_miljo: { spar: ["rattning", "miljo"], kategori: "miljo", lage: { las: { LEADS_AUTOPILOT: "av" }, konto: "kund" } },
+  spar_beslut: { spar: ["rattning", "beslut"], kategori: "beslut" },
+  spar_oklart: { spar: [], kategori: "oklart" },
+  spar_svar: { spar: ["svar", "kundens_atgard"], kategori: "kundens_atgard", lage: { ko_sparrar: ["policylank", "mejlval"], konto: "kund" } },
+  kraver_backenden: { spar: ["backend"], kategori: "backend" },
+  alltid_eskaleras: { spar: ["rattning"], kategori: "betalning" },
+  samma_lage: { spar: ["rattning", "miljo"], kategori: "granssnitt", lage: { las: { LEADS_AUTOPILOT: "av" }, kunde_inte_lasas: ["tidigare"] }, delas_av: 3 }
+};
+/** Skäl där agenten aldrig hann koda: underlaget stoppade det först. */
+const FORE_KODNINGEN = ["underlaget_bar_personuppgifter", "styrforsok"];
+
+function overlamning(skal: string, granskning: string | null): { varv: Record<string, unknown>[]; kort: Record<string, unknown>; handelser: Handelse[] } {
+  const sorterad = SORTERADE[skal];
+  const bedomning = sorterad
+    ? {
+        spar: sorterad.spar,
+        skal: skal === "samma_lage" ? null : skal,
+        manniska: true,
+        arende_till_snajp: (sorterad.delas_av ?? 1) >= 2 || skal === "spar_beslut",
+        arendeslag: skal === "spar_svar" ? "mejlen_gar_inte" : null,
+        las_forst: skal === "spar_svar" ? ["ko_sparrar", "godkanda", "mejlval", "las", "testlage"] : [],
+        delas_av: sorterad.delas_av ?? 1,
+        systemarende: skal === "samma_lage" ? "F-099" : null,
+        lage: sorterad.lage ?? {}
+      }
+    : null;
+  // Varven: ett sorterat ärende har ett varv utan underlag; agentens skäl har körningar bakom sig.
+  let varven: Record<string, unknown>[];
+  let rad: { kodningar: number; grind: string | null; granskare: string | null; skal: string[]; granskarvarv: number; bilder: number; hos_kunden: number; varv: number };
+  if (sorterad || FORE_KODNINGEN.includes(skal)) {
+    varven = [varv(1, "eskalerad", 1, { gren: null, har_underlag: false, eskalering: skal })];
+    rad = { kodningar: 0, grind: null, granskare: null, skal: [], granskarvarv: 0, bilder: 0, hos_kunden: 0, varv: 1 };
+  } else if (skal === "kundtaket") {
+    varven = [
+      varv(1, "nytt_varv", 50, { andringsbegaran: 420, version: "aa11bb2", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, kostnad_ore: 4100 }),
+      varv(2, "nytt_varv", 26, { andringsbegaran: 424, version: "cc33dd4", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, kostnad_ore: 3900 }),
+      varv(3, "eskalerad", 1, { andringsbegaran: 431, version: "ee55ff6", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, eskalering: skal, kostnad_ore: 3600 })
+    ];
+    rad = { kodningar: 3, grind: "godkand", granskare: "ja", skal: [], granskarvarv: 0, bilder: 12, hos_kunden: 3, varv: 3 };
+  } else if (skal === "aterstalld") {
+    varven = [
+      varv(1, "aterstalls", 30, { andringsbegaran: 433, version: "1122aab", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, kostnad_ore: 4400 }),
+      varv(2, "aterstalld", 1, { slag: "aterstallning", gren: null, har_underlag: false, eskalering: skal })
+    ];
+    rad = { kodningar: 1, grind: "godkand", granskare: "ja", skal: [], granskarvarv: 0, bilder: 4, hos_kunden: 1, varv: 1 };
+  } else {
+    const nej = skal === "granskartaket";
+    const grind = skal === "grinden_fallde" ? { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }] } : skal === "kodningen_foll" || skal === "tidsgransen" || skal === "taket" ? null : GRIND_OK;
+    varven = [
+      varv(1, "eskalerad", 1, {
+        andringsbegaran: skal === "mergen_foll" ? 440 : null,
+        grind,
+        granskare: nej ? { beslut: "nej", skal: ["fel_lage"] } : grind?.godkand && skal !== "utanfor_uppdraget" && skal !== "kunde_inte_aterskapa" ? { beslut: "ja", skal: [] } : null,
+        granskarvarv: nej ? 2 : 0,
+        bilder: nej ? 3 : grind?.godkand ? 2 : 0,
+        forsok: skal === "kodningen_foll" ? 1 : 0,
+        eskalering: skal,
+        kostnad_ore: skal === "taket" ? 15000 : 2600
+      })
+    ];
+    const granskaren = varven[0].granskare as { beslut: string; skal: string[] } | null;
+    rad = {
+      kodningar: skal === "kodningen_foll" ? 2 : 1,
+      grind: grind ? (grind.godkand ? "godkand" : "fallen") : null,
+      granskare: granskaren?.beslut ?? null,
+      skal: granskaren?.skal ?? [],
+      granskarvarv: nej ? 2 : 0,
+      bilder: Number(varven[0].bilder),
+      hos_kunden: 0,
+      varv: 1
+    };
+  }
+  const handelser: Handelse[] = [];
+  // "Fortfarande": en tidigare rättning nådde main, och kunden ser felet igen.
+  if (skal === "kunde_inte_aterskapa") handelser.push({ tid: iso(2.5), typ: "status", status: "i_main", meddelande: "Rättningen är ute i Snajp.", synlig_for_kund: true, aktor: "plattformsadmin" });
+  handelser.push({ tid: iso(1), typ: "status", status: "undersoks", meddelande: `Den kodande agenten eskalerade (${skal}).`, synlig_for_kund: false, aktor: "system" });
+  const sorteradKategori = sorterad?.kategori ?? (skal === "kraver_backenden" ? "backend" : "granssnitt");
+  const rapport =
+    granskning === "ingen" || granskning === "olast"
+      ? null
+      : skal === "spar_oklart"
+        ? { utfall: "overlamning", skal: "fel_form", bilder: ["bred", "telefon"], konsolfel: 0, sidfel: 0, created_at: iso(1.2), kategori: null, slag: null, visshet: null, stammer_med_kunden: null, besked_utan_nasta_steg: null, ror: [], granskaren_sag: null }
+        : {
+            utfall: "rapport",
+            skal: null,
+            bilder: ["bred", "telefon"],
+            konsolfel: skal === "kodningen_foll" ? 2 : 0,
+            sidfel: 0,
+            created_at: iso(1.2),
+            kategori: sorteradKategori,
+            slag: skal === "spar_beslut" ? "onskemal" : "fel",
+            visshet: skal === "alltid_eskaleras" ? "lag" : "hog",
+            stammer_med_kunden: skal === "kunde_inte_aterskapa" ? "nej" : "ja",
+            besked_utan_nasta_steg: skal === "spar_svar",
+            ror: sorterad?.ror ?? (skal === "alltid_eskaleras" ? ["betalning"] : []),
+            granskaren_sag:
+              skal === "spar_svar"
+                ? "Panelen visar utkastet med raden ”Kan inte skickas”. Raden säger inte vad som saknas. Inkorgskortet under Mejl visar att policylänken saknas."
+                : skal === "kunde_inte_aterskapa"
+                  ? "Panelen öppnas och utkastet syns direkt på båda bilderna. Inga konsolfel och inga anrop som föll."
+                  : "Panelen öppnas, men utkastets ruta är tom på båda bilderna. Anropet till utkasten svarar 200 med en tom lista."
+          };
+  const sparrar = ((bedomning?.lage as { ko_sparrar?: string[] } | undefined)?.ko_sparrar ?? []).filter((k) => k in REGLER);
+  const kort = {
+    varv: Number(varven[varven.length - 1].varv),
+    skal,
+    steg: NASTA_STEG[skal],
+    fraga: KRAVER_JA[skal] ?? null,
+    rapport,
+    rapport_kunde_inte_lasas: granskning === "olast",
+    bedomning,
+    provat: {
+      varv: rad.varv,
+      kodningar: rad.kodningar,
+      grind: rad.grind,
+      granskare: rad.granskare,
+      granskarens_skal: rad.skal,
+      granskarvarv: rad.granskarvarv,
+      bilder: rad.bilder,
+      hos_kunden: rad.hos_kunden,
+      granskning: granskning === "olast" ? null : granskning === "ingen" ? null : rapport ? rapport.utfall : null
+    },
+    lagen: {
+      byggt_i_development: skal === "kundtaket" || skal === "kunde_inte_aterskapa",
+      slappt_i_main: skal === "kunde_inte_aterskapa",
+      sett_i_kundens_vy: false
+    },
+    regler: sparrar.map((krav) => ({ krav, grund: REGLER[krav] })),
+    systemarende: bedomning?.systemarende ?? null
+  };
+  return { varv: varven, kort, handelser };
+}
+
+/** Sorteringens skäl (`granskare/spar.py:SKAL`), och klassens (`granskare/klass.py`, `samma_lage`),
+ * lägena för `?sortering=`. */
+const SORTERINGENS_SKAL = [
+  "spar_sakerhet", "spar_data", "spar_miljo", "spar_beslut", "spar_oklart", "spar_svar", "kraver_backenden", "alltid_eskaleras",
+  "samma_lage"
+];
+
+/**
+ * Granskarens senaste granskning på exemplen (planen 2026-12-13, uppgift 2.6) i backendens form
+ * (snajp-support/app/granskare/ytan.py: granskningsvy): kortets rapport, granskningens id och om
+ * bilderna gallrats. Aldrig kundens ord, aldrig bilderna själva. Exempel.
+ */
+const gid = (n: number) => `00000000-0000-4000-f000-${String(n).padStart(12, "0")}`;
+function granskningen(nr: number, timmar: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: gid(nr),
+    utfall: "rapport",
+    skal: null,
+    bilder: ["bred", "telefon"],
+    bilder_gallrade: false,
+    konsolfel: 0,
+    sidfel: 0,
+    created_at: iso(timmar),
+    kategori: "granssnitt",
+    slag: "fel",
+    visshet: "hog",
+    stammer_med_kunden: "ja",
+    besked_utan_nasta_steg: false,
+    ror: [],
+    granskaren_sag: null,
+    ...extra
+  };
+}
+
+function medGranskning(arenden: Arende[]): Arende[] {
+  const sok = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
+  const lage = sok.get("granskning");
+  const exempel: Record<string, Record<string, unknown>> = {
+    [uuid(57)]: granskningen(57, 19, {
+      konsolfel: 1,
+      stammer_med_kunden: "ja",
+      granskaren_sag: "Sökfältet står överst i listan. En sökning på ett namn som finns i listan ger rutan ”Inga träffar”, på bred skärm och på telefon. Anropet till sökningen svarar 200 med en tom lista."
+    }),
+    [uuid(55)]: granskningen(55, 81, { utfall: "overlamning", skal: "fangsten_foll", bilder: [], kategori: null, slag: null, visshet: null, stammer_med_kunden: null, besked_utan_nasta_steg: null }),
+    [uuid(53)]: granskningen(53, 140, {
+      bilder: [],
+      bilder_gallrade: true,
+      stammer_med_kunden: "ja",
+      granskaren_sag: "Två rubriker på översikten står kvar på svenska när språket är engelska."
+    })
+  };
+  return arenden.map((x) => {
+    if (x.kalla !== "kund") return x;
+    // Granskningarna gick inte att läsa: det gäller hela listan, som i backenden.
+    if (lage === "olast") return { ...x, granskning: null, granskning_kunde_inte_lasas: true };
+    const ov = x.overlamning as { rapport?: Record<string, unknown> | null } | undefined;
+    // F-058 lämnad till en människa: samma granskning som kortet visar, nu under Rapporten.
+    const fran = x.id === uuid(58) && ov?.rapport && lage !== "ingen" ? { ...ov.rapport, id: gid(58), bilder_gallrade: false } : exempel[x.id];
+    return { ...x, granskning: fran ?? null, granskning_kunde_inte_lasas: false };
+  });
 }
 
 let ARENDEN: Arende[] | null = null;
-const lista = () => (ARENDEN ??= medVarv(startlista()));
+const lista = () => (ARENDEN ??= medGranskning(medVarv(startlista())));
 
 /**
  * Den kodande agentens paus, spärr och månadskostnad (`GET /api/admin/ka/lage`, planen
@@ -414,6 +687,19 @@ export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Re
     const x = lista().find((a) => a.id === decodeURIComponent(bild[1]));
     if (!x || !x.har_bild) return vanta(() => json({ detail: "Ärendet har ingen bild." }, 404));
     return vanta(() => json({ bild: BILD }), 500);
+  }
+
+  // Granskarens bilder (uppgift 2.6): en i taget, bara för ärendets egen granskning och en vy som finns kvar.
+  const gbild = vag.match(/^\/api\/admin\/plattformsarenden\/([^/]+)\/granskningar\/([^/]+)\/bilder\/([^/]+)$/);
+  if (gbild && metod === "GET") {
+    if (sok.get("granskning") === "bildfel") return vanta(() => json(NYCKEL_SAKNAS, 503), 600);
+    const x = lista().find((a) => a.id === decodeURIComponent(gbild[1]));
+    const g = x?.granskning as { id?: string; bilder?: string[] } | null | undefined;
+    const vy = decodeURIComponent(gbild[3]);
+    if (!g || g.id !== decodeURIComponent(gbild[2]) || !g.bilder?.includes(vy) || !GRANSKARBILD[vy]) {
+      return vanta(() => json({ detail: "Bilden finns inte, eller är gallrad." }, 404));
+    }
+    return vanta(() => json({ bild: GRANSKARBILD[vy] }), 600);
   }
 
   const status = vag.match(/^\/api\/admin\/plattformsarenden\/([^/]+)\/status$/);

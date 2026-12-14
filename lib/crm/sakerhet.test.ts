@@ -118,3 +118,29 @@ test("kundens åtkomstlogg visar ingen sökväg, och kortet upprepar inte tiden"
   assert.doesNotMatch(kalla, /r\.resurs/);
   assert.doesNotMatch(kalla, /sparatText/);
 });
+
+// Den autonoma supportagenten (planen 2026-12-13, uppgift 2.6): granskarens besök står som
+// en rad per ärende, med ärendets nummer och vad besöket fick göra, aldrig vem hos Snajp.
+test("granskarens besök: supportagenten tittade på sidan för ärendet, bara läsning", () => {
+  const besok: Atkomstrad = { nar: null, kanal: "granskare", atgard: "granska", resurs: "arende:F-7KMN", aktor: "agent" };
+  assert.deepEqual(aktorText(besok), { sv: "Snajps supportagent", en: "Snajp's support agent" });
+  assert.deepEqual(vadText(besok), {
+    sv: "Tittade på er sida för ärende F-7KMN",
+    en: "Looked at your page for ticket F-7KMN"
+  });
+  assert.deepEqual(kanalText(besok), { sv: "Bara läsning", en: "Read only" });
+  // Ett nummer i annan form skrivs aldrig ut: raden säger då bara ert ärende.
+  assert.deepEqual(vadText({ ...besok, resurs: "arende" }), { sv: "Tittade på er sida för ert ärende", en: "Looked at your page for your ticket" });
+  assert.deepEqual(vadText({ ...besok, resurs: "arende:<b>x</b>" }), { sv: "Tittade på er sida för ert ärende", en: "Looked at your page for your ticket" });
+});
+
+test("adminens blick på granskarens bilder står som ert supportärende", () => {
+  const rad: Atkomstrad = {
+    nar: null,
+    kanal: "master",
+    atgard: "las",
+    resurs: "/api/admin/plattformsarenden/{arende_id}/granskningar/{granskning_id}/bilder/{vy}",
+    aktor: "support"
+  };
+  assert.deepEqual(vadText(rad), { sv: "Läste: Ert supportärende", en: "Read: Your support ticket" });
+});

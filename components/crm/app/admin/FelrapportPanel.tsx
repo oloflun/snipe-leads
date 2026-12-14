@@ -14,10 +14,16 @@
  *
  * Kundens text visas här utan kundbesök, som i dagens: rapporten är skickad till Snajp
  * av kunden själv (Hjälprutan), och plattformsadmin läser den för att rätta felet.
+ *
+ * Granskarens rapport (planen 2026-12-13, uppgift 2.6) står under Rapporten, efter kundens
+ * tre fält, som Granskaren såg: kundens ord och det granskaren själv såg hålls isär men står
+ * tillsammans. Granskarens två bilder står bredvid kundens bild och hämtas som den, en i taget
+ * på adminens begäran. Med brytaren GRANSKARE_PA av har inget ärende en granskning, och panelen
+ * ser ut som förut.
  */
 
 import { useEffect, useState } from "react";
-import { Clock, ExternalLink, FileText, Hash, Image as Bildikon, LayoutPanelLeft, Link2, UserRound, Users } from "lucide-react";
+import { ArrowRight, Clock, ExternalLink, Eye, FileText, Flag, Hash, Image as Bildikon, LayoutPanelLeft, Link2, ListChecks, Route, Scale, UserRound, Users } from "lucide-react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -46,13 +52,17 @@ import {
   type Valideringsfel
 } from "@/lib/admin/plattformsarenden";
 import { lageston } from "@/lib/crm/adminfelrapporter";
-import { bytAgentpaus, bytLage, hamtaBild, lasAgentlaget, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
+import { bytAgentpaus, bytLage, hamtaBild, hamtaGranskningsbild, lasAgentlaget, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
+import { arGranskning, bildvyer, granskningslage, type Granskning, type Granskningsbildvy } from "@/lib/crm/granskning";
 import { agentstatus, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
+import { OV_LAGEN, arOverlamning, klickvag, type Overlamning } from "@/lib/crm/overlamning";
 import { CrmFel } from "@/lib/crm/api";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
 const ETIKETT_BRED = { position: "start" as const, width: 150 };
 const ETIKETT_SMAL = { position: "start" as const, width: 128 };
+/** Överlämningskortet på smal skärm: raderna bär löpande text, så etiketten står över värdet. */
+const ETIKETT_OVAN = { position: "top" as const };
 
 /** Ett internt värde (läge, vy, roll, händelsetyp, aktör) med adminytans ord. Ett okänt värde visas som det kom. */
 function dataetikett(prefix: "frStatus_" | "frVy_" | "frRoll_" | "frTyp_" | "frAktor_", varde: string, locale: Locale): string {
@@ -97,6 +107,13 @@ export function FelrapportPanel({
   // Ett stoppat utskick (P4) är systemets anmälan: ingen kund läser ett meddelande på det och ingen rättning ska göras i kod.
   const stoppat = arende?.stoppat_utskick === true;
   const utanKund = demo || stoppat;
+  // Överlämningskortet (uppgift 2.9): bara när backenden skickar det, alltså när ärendet lämnats
+  // till en människa och GRANSKARE_PA är på. Utan det ser panelen ut som förut.
+  const ov = !utanKund && arOverlamning(arende?.overlamning) ? arende!.overlamning! : null;
+  // Granskarens rapport (uppgift 2.6): under Rapporten när den finns eller inte gick att läsa.
+  // Då visar överlämningskortet den inte en gång till.
+  const gl = !utanKund && arende ? granskningslage(arende) : null;
+  const granskning = gl && arGranskning(arende?.granskning) ? arende!.granskning! : null;
   const ikon = (i: typeof Clock) => <Icon icon={i} size="sm" color="inherit" />;
   const tid = (v: string) => <Timestamp value={v} format="relative" />;
 
@@ -182,6 +199,17 @@ export function FelrapportPanel({
                   </p>
                 ) : (
                   <div className="flex flex-col gap-6">
+                    {/* Frågan står ensam och först när ärendet kräver ett ja (uppgift 2.9). */}
+                    {ov?.fraga ? (
+                      <section aria-labelledby={`fr-fraga-${arende.id}`} className="flex flex-col gap-1.5">
+                        <h3 id={`fr-fraga-${arende.id}`} className="flex items-center gap-2 text-[0.875rem] font-semibold text-ink">
+                          <Prick ton="ockra" />
+                          {a("frOvFragaRubrik", locale)}
+                        </h3>
+                        <p className="text-[0.9375rem] leading-snug text-ink">{kaText("frOvFraga_", ov.fraga, locale)}</p>
+                      </section>
+                    ) : null}
+
                     <MetadataList title={demo ? text({ sv: "Förfrågan", en: "Request" }) : text({ sv: "Rapporten", en: "The report" })} label={ETIKETT}>
                       <MetadataListItem label={a("frGjorde", locale)} icon={ikon(FileText)}>
                         <span className="whitespace-pre-wrap break-words text-ink">{arende.gjorde}</span>
@@ -194,9 +222,16 @@ export function FelrapportPanel({
                           <span className="whitespace-pre-wrap break-words text-ink">{arende.vantade}</span>
                         </MetadataListItem>
                       ) : null}
+                      {gl ? (
+                        <MetadataListItem label={a("frOvRapport", locale)} icon={ikon(Eye)}>
+                          <Granskarensrapport r={granskning} olast={gl === "olast"} />
+                        </MetadataListItem>
+                      ) : null}
                     </MetadataList>
 
-                    {arende.har_bild ? <Bild key={arende.id} arendeId={arende.id} /> : null}
+                    <Bilder key={arende.id} arende={arende} granskning={granskning} />
+
+                    {ov ? <Overlamningen arende={arende} ov={ov} etikett={smal ? ETIKETT_OVAN : ETIKETT} rapportOvan={gl !== null} /> : null}
 
                     <MetadataList title={text({ sv: "Var och av vem", en: "Where and by whom" })} label={ETIKETT}>
                       <MetadataListItem label={a("frRapportor", locale)} icon={ikon(UserRound)}>
@@ -233,7 +268,7 @@ export function FelrapportPanel({
                       </div>
                     ) : null}
 
-                    {utanKund ? null : <KodandeAgenten key={arende.id} arende={arende} uppdatera={uppdatera} />}
+                    {utanKund ? null : <KodandeAgenten key={arende.id} arende={arende} uppdatera={uppdatera} overlamningensVarv={ov?.varv ?? null} />}
 
                     <Handelser arende={arende} />
 
@@ -331,44 +366,156 @@ export function FelrapportPanel({
 
 type Bildlage = { lage: "dold" } | { lage: "hamtar" } | { lage: "fel"; meddelande: Localized } | { lage: "klar"; url: string };
 
-/** Kundens bild, på begäran och en gång per öppning, som i dagens. Listan bär bara att den finns. */
-function Bild({ arendeId }: Readonly<{ arendeId: string }>) {
-  const { text, locale } = useLocale();
-  const [bild, setBild] = useState<Bildlage>({ lage: "dold" });
-  async function hamta() {
-    setBild({ lage: "hamtar" });
-    try {
-      setBild({ lage: "klar", url: await hamtaBild(arendeId) });
-    } catch (e) {
-      setBild({ lage: "fel", meddelande: e instanceof CrmFel && e.status === 415 ? ADMIN.frBildFormat : ADMIN.frBildKundeInteHamta });
-    }
-  }
+/**
+ * Ärendets bilder: kundens egen och granskarens två (uppgift 2.6). Var och en på begäran och en
+ * gång per öppning, som kundens i dag. Listan bär bara att de finns. Har ärendet bara kundens
+ * bild ser avsnittet ut som förut.
+ */
+function Bilder({ arende, granskning }: Readonly<{ arende: AdminArende; granskning: Granskning | null }>) {
+  const { locale } = useLocale();
+  const vyer = granskning ? bildvyer(granskning) : [];
+  const gallrade = granskning?.bilder_gallrade === true && vyer.length === 0;
+  const granskarens = vyer.length > 0 || gallrade;
+  if (!arende.har_bild && !granskarens) return null;
+  const id = `fr-bild-${arende.id}`;
   return (
-    <section aria-labelledby={`fr-bild-${arendeId}`} className="flex flex-col gap-2">
-      <h3 id={`fr-bild-${arendeId}`} className="flex items-center gap-2 text-[0.875rem] font-semibold text-ink">
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <h3 id={id} className="flex items-center gap-2 text-[0.875rem] font-semibold text-ink">
         <Icon icon={Bildikon} size="sm" color="secondary" />
-        {a("frBild", locale)}
+        {a(granskarens ? "frBilder" : "frBild", locale)}
       </h3>
-      {bild.lage === "klar" ? (
-        // <img> och inte next/image: en data-URL ur backenden, inget att optimera.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={bild.url} alt={a("frBildAlt", locale)} className="max-h-80 max-w-full rounded-[10px] border border-ink/12" />
-      ) : bild.lage === "fel" ? (
-        <div className="flex flex-wrap items-center gap-3" role="alert">
-          <p className="text-[0.875rem] text-danger">{text(bild.meddelande)}</p>
-          <Button size="sm" variant="secondary" label={a("frForsokIgen", locale)} onClick={() => void hamta()} />
-        </div>
+      {granskarens ? (
+        <ul className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]">
+          {arende.har_bild ? (
+            <li className="py-2.5">
+              <Bild etikett={a("frBildKunden", locale)} alt={a("frBildAlt", locale)} hamta={() => hamtaBild(arende.id)} />
+            </li>
+          ) : null}
+          {granskning
+            ? vyer.map((vy: Granskningsbildvy) => (
+                <li key={vy} className="py-2.5">
+                  <Bild
+                    etikett={a(`frBildGranskare_${vy}`, locale)}
+                    alt={a(`frBildGranskareAlt_${vy}`, locale)}
+                    hamta={() => hamtaGranskningsbild(arende.id, granskning.id, vy)}
+                  />
+                </li>
+              ))
+            : null}
+          {gallrade ? <li className="py-2.5 text-[0.8125rem] text-ink-muted">{a("frBildGallrad", locale)}</li> : null}
+        </ul>
       ) : (
-        <div>
-          <Button size="sm" variant="secondary" label={a("frVisaBild", locale)} isLoading={bild.lage === "hamtar"} onClick={() => void hamta()} />
-        </div>
+        <Bild alt={a("frBildAlt", locale)} hamta={() => hamtaBild(arende.id)} />
       )}
     </section>
   );
 }
 
-/** Ett varvläge eller en eskaleringskod med adminytans ord. En okänd kod visas som den kom. */
-function kaText(prefix: "frKaLage_" | "frKaEsk_", varde: string, locale: Locale): string {
+/** En bild på begäran: knappen, bilden när den kommit, eller felet med ett nytt försök. */
+function Bild({ etikett, alt, hamta: las }: Readonly<{ etikett?: string; alt: string; hamta: () => Promise<string> }>) {
+  const { text, locale } = useLocale();
+  const [bild, setBild] = useState<Bildlage>({ lage: "dold" });
+  async function hamta() {
+    setBild({ lage: "hamtar" });
+    try {
+      setBild({ lage: "klar", url: await las() });
+    } catch (e) {
+      setBild({ lage: "fel", meddelande: e instanceof CrmFel && e.status === 415 ? ADMIN.frBildFormat : ADMIN.frBildKundeInteHamta });
+    }
+  }
+  const knapp =
+    bild.lage === "fel" ? (
+      <Button size="sm" variant="secondary" label={a("frForsokIgen", locale)} onClick={() => void hamta()} />
+    ) : bild.lage !== "klar" ? (
+      <Button size="sm" variant="secondary" label={a("frVisaBild", locale)} isLoading={bild.lage === "hamtar"} onClick={() => void hamta()} />
+    ) : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {etikett ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <span className="text-[0.875rem] text-ink">{etikett}</span>
+          {knapp}
+        </div>
+      ) : null}
+      {bild.lage === "klar" ? (
+        // <img> och inte next/image: en data-URL ur backenden, inget att optimera.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={bild.url} alt={alt} className="max-h-80 max-w-full self-start rounded-[10px] border border-ink/12" />
+      ) : bild.lage === "fel" ? (
+        <div className="flex flex-wrap items-center gap-3" role="alert">
+          <p className="text-[0.875rem] text-danger">{text(bild.meddelande)}</p>
+          {etikett ? null : knapp}
+        </div>
+      ) : etikett ? null : (
+        <div>{knapp}</div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Granskarens rapport i ord: det granskaren själv såg, slag, kategori och visshet, om det stämmer
+ * med kundens ord, ett besked utan nästa steg, vad felet rör och när sidan granskades. Aldrig
+ * kundens ord. En granskning som lämnade över säger varför; en som saknas eller inte gick att
+ * läsa säger det.
+ */
+function Granskarensrapport({ r, olast }: Readonly<{ r: Granskning | Overlamning["rapport"]; olast: boolean }>) {
+  const { text, locale } = useLocale();
+  const dampad = "text-[0.8125rem] text-ink-muted";
+  if (!r) return <span className={dampad}>{a(olast ? "frOvGranskningOlast" : "frOvIngenGranskning", locale)}</span>;
+  if (r.utfall === "overlamning") {
+    return (
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="break-words text-ink">
+          {a("frOvGranskningLamnade", locale)}
+          {r.skal ? `: ${kaText("frOvGrSkal_", r.skal, locale)}` : ""}.
+        </span>
+        {r.created_at ? (
+          <span className={dampad}>
+            <Timestamp value={r.created_at} format="relative" />
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+  const fel = [
+    r.konsolfel ? text({ sv: `${r.konsolfel} fel i konsolen`, en: `${r.konsolfel} console ${r.konsolfel === 1 ? "error" : "errors"}` }) : null,
+    r.sidfel ? text({ sv: `${r.sidfel} sidfel`, en: `${r.sidfel} page ${r.sidfel === 1 ? "error" : "errors"}` }) : null
+  ].filter(Boolean);
+  // "Fel som rör gränssnittet." Slaget och kategorin som en mening, inte som tre lösa ord.
+  const slag = r.slag ? kaText("frOvSlag_", r.slag, locale) : null;
+  const kategori = r.kategori && r.kategori !== "oklart" ? kaText("frOvKat_", r.kategori, locale) : null;
+  const slagOchKategori = slag
+    ? kategori
+      ? text({ sv: `${slag} som rör ${kategori}.`, en: `${slag} concerning ${kategori}.` })
+      : text({ sv: `${slag}, oklart vad det rör.`, en: `${slag}, unclear what it concerns.` })
+    : null;
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      {r.granskaren_sag ? <span className="whitespace-pre-wrap break-words text-ink">{r.granskaren_sag}</span> : null}
+      {slagOchKategori || r.visshet ? (
+        <span className={dampad}>{[slagOchKategori, r.visshet ? kaText("frOvVisshet_", r.visshet, locale) : null].filter(Boolean).join(" ")}</span>
+      ) : null}
+      {r.stammer_med_kunden ? <span className={dampad}>{kaText("frOvStammer_", r.stammer_med_kunden, locale)}</span> : null}
+      {r.besked_utan_nasta_steg ? <span className={dampad}>{a("frOvBesked", locale)}</span> : null}
+      {r.ror.length ? (
+        <span className={dampad}>
+          {text({ sv: "Rör", en: "Concerns" })}: {r.ror.map((x) => kaText("frOvKat_", x, locale)).join(", ")}
+        </span>
+      ) : null}
+      {fel.length || r.created_at ? (
+        <span className={dampad}>
+          {fel.join(" · ")}
+          {fel.length && r.created_at ? " · " : ""}
+          {r.created_at ? <Timestamp value={r.created_at} format="relative" /> : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Ett varvläge, en eskaleringskod eller en av överlämningskortets koder med adminytans ord. En okänd kod visas som den kom. */
+function kaText(prefix: "frKaLage_" | "frKaEsk_" | `frOv${string}_`, varde: string, locale: Locale): string {
   const nyckel = `${prefix}${varde}`;
   return nyckel in ADMIN ? a(nyckel, locale) : varde;
 }
@@ -387,7 +534,11 @@ function kaTon(lage: KaVarv["lage"]): Parameters<typeof Prick>[0]["ton"] {
  * uppgift 1.9). Pausen och månadens kostnad läses ur backenden, så de står kvar efter en
  * omladdning. Inga kunders ord: underlaget visas inte, bara att det finns.
  */
-function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; uppdatera: (nytt: AdminArende) => void }>) {
+function KodandeAgenten({
+  arende,
+  uppdatera,
+  overlamningensVarv
+}: Readonly<{ arende: AdminArende; uppdatera: (nytt: AdminArende) => void; /** Varvet överlämningskortet visar: dess skäl står där, inte två gånger. */ overlamningensVarv: number | null }>) {
   const { locale } = useLocale();
   const [stoppar, setStoppar] = useState(false);
   const [fel, setFel] = useState(false);
@@ -474,7 +625,7 @@ function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; u
                     .join(" · ")}
                 </span>
               ) : null}
-              {v.eskalering ? (
+              {v.eskalering && v.varv !== overlamningensVarv ? (
                 <span className="text-[0.8125rem] text-ink">
                   {a("frKaEskalering", locale)}: {kaText("frKaEsk_", v.eskalering, locale)}
                 </span>
@@ -539,6 +690,133 @@ function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; u
         </p>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Överlämningskortet (planen 2026-12-13, uppgift 2.9): det en människa får när ärendet lämnats
+ * över. Skälet, granskarens bild, agentens bedömning, vad som provats, hur långt det nått, en
+ * ärlig bedömning av kravet när ärendet gäller en spärr, och nästa steg med hela klickvägen ur
+ * navigationens register (lib/crm/overlamning.ts). Frågan står inte här: den står ensam överst
+ * i panelen. Kundens ord står inte heller här: de står i Rapporten ovanför.
+ */
+function Overlamningen({
+  arende,
+  ov,
+  etikett,
+  rapportOvan
+}: Readonly<{ arende: AdminArende; ov: Overlamning; etikett: typeof ETIKETT_BRED | typeof ETIKETT_OVAN; /** Rapporten står under Rapporten (uppgift 2.6): den står inte två gånger. */ rapportOvan: boolean }>) {
+  const { text, locale } = useLocale();
+  const ikon = (i: typeof Clock) => <Icon icon={i} size="sm" color="inherit" />;
+  const dampad = "text-[0.8125rem] text-ink-muted";
+  const r = ov.rapport;
+  const b = ov.bedomning;
+  const p = ov.provat;
+  const vag = klickvag(ov.steg, { nummer: arende.nummer, slug: arende.kund_tenant_slug, systemarende: ov.systemarende });
+  const olasta = Array.isArray(b?.lage?.kunde_inte_lasas) ? (b!.lage.kunde_inte_lasas as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  // Varvet ensamt är inget prov: sorteringen kan lämna över i varv 1 innan agenten börjat.
+  const gjort = [
+    p.kodningar ? text({ sv: `${p.kodningar} ${p.kodningar === 1 ? "körning" : "körningar"} av agenten`, en: `${p.kodningar} ${p.kodningar === 1 ? "run" : "runs"} by the agent` }) : null,
+    p.grind ? a(p.grind === "godkand" ? "frKaGrindOk" : "frKaGrindNej", locale) : null,
+    p.granskare
+      ? text({ sv: `kodgranskaren sa ${p.granskare}`, en: `the code reviewer said ${p.granskare === "ja" ? "yes" : "no"}` }) +
+        (p.granskarens_skal.length ? ` (${p.granskarens_skal.map((s) => kaText("frOvKodNej_", s, locale)).join(", ")})` : "")
+      : null,
+    p.bilder ? `${a("frKaBilder", locale).toLocaleLowerCase(locale)}: ${p.bilder}` : null,
+    p.hos_kunden ? text({ sv: `hos kunden ${p.hos_kunden} ${p.hos_kunden === 1 ? "gång" : "gånger"}`, en: `with the customer ${p.hos_kunden} ${p.hos_kunden === 1 ? "time" : "times"}` }) : null
+  ].filter((x): x is string => Boolean(x));
+  const provat = gjort.length && p.varv ? [text({ sv: `${p.varv} varv`, en: `${p.varv} ${p.varv === 1 ? "round" : "rounds"}` }), ...gjort] : gjort;
+  const bedomt = b ? b.spar.length > 0 || b.arende_till_snajp || b.delas_av >= 2 || olasta.length > 0 : false;
+  return (
+    <MetadataList title={a("frOv", locale)} label={etikett}>
+      <MetadataListItem label={a("frOvSkal", locale)} icon={ikon(Flag)}>
+        <span className="break-words text-ink">{ov.skal ? kaText("frKaEsk_", ov.skal, locale) : "–"}</span>
+      </MetadataListItem>
+
+      {rapportOvan ? null : (
+        <MetadataListItem label={a("frOvRapport", locale)} icon={ikon(Eye)}>
+          <Granskarensrapport r={r} olast={ov.rapport_kunde_inte_lasas} />
+        </MetadataListItem>
+      )}
+
+      <MetadataListItem label={a("frOvBedomning", locale)} icon={ikon(Scale)}>
+        {!b ? (
+          <span className={dampad}>{a("frOvIngenBedomning", locale)}</span>
+        ) : !bedomt ? (
+          <span className={dampad}>{a("frOvIngetSpar", locale)}</span>
+        ) : (
+          <span className="flex min-w-0 flex-col gap-1.5">
+            {b.spar.length ? (
+              <span className="flex flex-wrap gap-1.5">
+                {b.spar.map((s) => (
+                  <Badge key={s} variant="neutral" label={kaText("frOvSpar_", s, locale)} />
+                ))}
+              </span>
+            ) : null}
+            {b.arende_till_snajp ? <span className="text-[0.8125rem] text-ink">{a("frOvTillSnajp", locale)}</span> : null}
+            {b.delas_av >= 2 ? (
+              <span className="text-[0.8125rem] text-ink tabular-nums">{text({ sv: `Samma läge hos ${b.delas_av} kunder.`, en: `The same state for ${b.delas_av} customers.` })}</span>
+            ) : null}
+            {olasta.length ? (
+              <span className={dampad}>
+                {a("frOvOlast", locale)}: {olasta.map((x) => kaText("frOvOlast_", x, locale)).join(", ")}.
+              </span>
+            ) : null}
+          </span>
+        )}
+      </MetadataListItem>
+
+      <MetadataListItem label={a("frOvProvat", locale)} icon={ikon(ListChecks)}>
+        <span className={provat.length ? "break-words text-ink" : dampad}>{provat.length ? provat.join(" · ") : a("frOvIngetProvat", locale)}</span>
+      </MetadataListItem>
+
+      <MetadataListItem label={a("frOvLagen", locale)} icon={ikon(Route)}>
+        <span className="flex min-w-0 flex-col gap-1">
+          {OV_LAGEN.map((l) => (
+            <span key={l} className="flex items-center gap-2 text-[0.875rem] text-ink">
+              <Prick ton={ov.lagen[l] ? "mossa" : "mineral"} />
+              <span className="min-w-0">
+                {a(`frOvLage_${l}`, locale)}: <span className={ov.lagen[l] ? "text-ink" : "text-ink-muted"}>{a(ov.lagen[l] ? "frOvJa" : "frOvInteAn", locale)}</span>
+              </span>
+            </span>
+          ))}
+        </span>
+      </MetadataListItem>
+
+      {ov.regler.length ? (
+        <MetadataListItem label={a("frOvRegel", locale)} icon={ikon(Scale)}>
+          <span className="flex min-w-0 flex-col gap-2.5">
+            {ov.regler.map((regel) => (
+              <span key={regel.krav} className="flex min-w-0 flex-col gap-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-[0.875rem] font-semibold text-ink">{kaText("frOvKrav_", regel.krav, locale)}</span>
+                  <Badge variant={regel.grund === "snajps_val" ? "neutral" : "blue"} label={kaText("frOvGrund_", regel.grund, locale)} />
+                </span>
+                <span className="break-words text-[0.8125rem] leading-[1.5] text-ink2">{kaText("frOvRegelText_", regel.krav, locale)}</span>
+              </span>
+            ))}
+          </span>
+        </MetadataListItem>
+      ) : null}
+
+      <MetadataListItem label={a("frOvNasta", locale)} icon={ikon(ArrowRight)}>
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="break-words text-ink">{kaText("frOvSteg_", ov.steg, locale)}</span>
+          <ol aria-label={a("frOvKlickvag", locale)} className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.8125rem]">
+            {vag.map((del, i) => (
+              <li key={`${i}-${del.sv}`} className="flex items-center gap-1.5">
+                {i > 0 ? (
+                  <span aria-hidden className="text-ink-muted">
+                    ›
+                  </span>
+                ) : null}
+                <span className="font-semibold text-ink">{text(del)}</span>
+              </li>
+            ))}
+          </ol>
+        </span>
+      </MetadataListItem>
+    </MetadataList>
   );
 }
 

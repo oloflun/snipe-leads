@@ -8,6 +8,10 @@
  * - `GET /api/sakerhet/supportatkomst` → `{ kravs, aktiv, tillaten_till, satt_at }`
  * - `PUT /api/sakerhet/supportatkomst` `{ dagar: 0 | 1 | 7 | 30 }` → samma
  * - `GET /api/sakerhet/atkomstlogg?limit=` → `{ rader: [{ nar, kanal, atgard, resurs, aktor }] }`
+ *
+ * Granskarens besök (den autonoma supportagenten, planen 2026-12-13, uppgift 2.6, migration
+ * 216) står som en rad per ärende: kanalen `granskare`, åtgärden `granska`, aktören `agent` och
+ * resursen `arende:<nummer>`.
  */
 
 export type Text = { sv: string; en: string };
@@ -25,14 +29,15 @@ export type Atkomstrad = {
   nar: string | null;
   /**
    * `kundbesok`: någon hos Snajp i arbetsytan. `master`: adminytan, med masternyckeln.
-   * `kund`: kundens egen fråga mot den skyddade listan.
+   * `kund`: kundens egen fråga mot den skyddade listan. `granskare`: supportagentens besök
+   * för ett ärende, bara läsning (uppgift 2.6).
    */
   kanal: string | null;
-  /** `oppna`, `las`, `andra` eller `fraga`. */
+  /** `oppna`, `las`, `andra`, `fraga` eller `granska`. */
   atgard: string | null;
   /** Ruttens mall, aldrig ett id eller en frågesträng (lib/snajp/ruttmall.ts). */
   resurs: string | null;
-  /** `support`, `system` eller `kund`. Aldrig vem. */
+  /** `support`, `system`, `kund` eller `agent`. Aldrig vem. */
   aktor: string | null;
 };
 
@@ -104,8 +109,17 @@ export function tidText(iso: string | null | undefined, sprak: "sv" | "en", nu =
   });
 }
 
+/** Ärendets nummer ur granskarens rad (`arende:F-7KMN`). Ett nummer i annan form skrivs aldrig ut. */
+const ARENDE = /^arende:([A-Z]{1,3}-[0-9A-Z]{1,12})$/;
+
 /** Vad raden gjorde, i en mening: "Läste: Leads". Öppnandet står för sig självt. */
 export function vadText(r: Atkomstrad): Text {
+  if (r.atgard === "granska") {
+    const nummer = ARENDE.exec(r.resurs ?? "")?.[1];
+    return nummer
+      ? { sv: `Tittade på er sida för ärende ${nummer}`, en: `Looked at your page for ticket ${nummer}` }
+      : { sv: "Tittade på er sida för ert ärende", en: "Looked at your page for your ticket" };
+  }
   const a = atgardText(r);
   if (r.atgard === "oppna" || r.atgard === "fraga") return a;
   const o = omradeText(r);
@@ -172,6 +186,7 @@ export function atgardText(r: Atkomstrad): Text {
 
 export function aktorText(r: Atkomstrad): Text {
   if (r.aktor === "kund") return { sv: "Ert konto", en: "Your account" };
+  if (r.aktor === "agent") return { sv: "Snajps supportagent", en: "Snajp's support agent" };
   if (r.aktor === "support") return { sv: "Snajp support", en: "Snajp support" };
   // Ett kundbesök öppnas alltid av en person hos Snajp. Saknar raden personen (en
   // admin som inte längre står i platform_admins) är det ändå Snajp, inte systemet.
@@ -181,6 +196,8 @@ export function aktorText(r: Atkomstrad): Text {
 
 export function kanalText(r: Atkomstrad): Text {
   if (r.kanal === "kund") return { sv: "Med er inloggning", en: "With your login" };
+  // Granskarens biljett gäller ett ärende i tio minuter och släpper bara igenom läsningar (migration 213).
+  if (r.kanal === "granskare") return { sv: "Bara läsning", en: "Read only" };
   return r.kanal === "kundbesok" ? { sv: "I arbetsytan", en: "In the workspace" } : { sv: "Genom adminytan", en: "Through the admin area" };
 }
 
@@ -193,6 +210,8 @@ const OMRADEN: [RegExp, Text][] = [
   [/^\/api\/admin\/.*\/kb-prov$/, { sv: "Kunskapsbasen", en: "Knowledge base" }],
   [/^\/api\/admin\/(runs|tenants\/[^/]+\/runs)/, { sv: "Agentens körningar", en: "Agent runs" }],
   [/^\/api\/admin\/.*\/insyn$/, { sv: "Agentens inställningar och kunskap", en: "The agent's settings and knowledge" }],
+  // Granskarens bilder av kundens sida, på adminens begäran (uppgift 2.6).
+  [/^\/api\/admin\/plattformsarenden\//, { sv: "Ert supportärende", en: "Your support ticket" }],
   [/^\/agentsajt\//, { sv: "Agentsajten", en: "Agent site" }],
   [/^\/api\/leads\/(listor|import|uteslutning)/, { sv: "Listor", en: "Lists" }],
   [/^\/api\/leads\/(queue|drafts|korningar\/[^/]+\/utkast)/, { sv: "Utkast", en: "Drafts" }],
