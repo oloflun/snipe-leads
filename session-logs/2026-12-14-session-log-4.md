@@ -35,9 +35,15 @@ Arbetet gjordes i tillfälliga arbetsträd, eftersom huvudmappen låg över 1 00
 - Första versionen sedd på dator och mobil. Slutversionen sedd på utvecklingssajten på dator, på svenska och engelska, och dess typsnitt, storlek och färg uppmätta lika med brödtextens. Slutversionen är inte sedd på mobil.
 - Verify är grön på PR 147:s senaste commit (`d693ced7`), som bär citaten.
 
+## Tillägg: hela Vårt team på engelska (`8ba0bb0c`)
+- Sebbe bad om översättningen efter avslutet och godkände texterna före pushen.
+- Innehållet flyttade till `components/marketing/VartTeam.tsx`, och `app/vart-team/page.tsx` behåller metadatan. `components/marketing/TillStartsidan.tsx` bär länken hem i sidhuvudet, också på /faq och /boka-demo. Titlarna i `lib/team.ts` är tvåspråkiga ("Founder & CEO", "Founder & CTO").
+- INV-COPY-001 läser nu `app/vart-team` och `lib/team.ts`.
+- Kontrollerat: typkontroll, 24 invarianttester och 151 nodtester. Den engelska sidan sedd på dator och mobil.
+
 ## Open Threads
 - PR 147 väntar på Antons granskning och merge. Anton behöver läsa citatet som står i Antons namn innan dess.
-- **/vart-team är bara delvis översatt.** I engelskt läge byter citaten språk, men rubriker, titlar, ingress och "Så arbetar vi" står kvar på svenska. Sidan var svensk redan före sessionen, men blandningen syns tydligare nu. Språktestet fångar det inte, eftersom `app/vart-team` saknas i listan `YTOR` i `tests/invariants/test_inv_copy_001.py`. Nästa steg: översätt sidan och lägg till mappen i listan.
+- /faq och /boka-demo har svensk rubrik och ingress i engelskt läge, och språktestet läser inte `app/faq` och `app/boka-demo`. Nästa steg: översätt dem på samma sätt som /vart-team och lägg mapparna i `YTOR` i `tests/invariants/test_inv_copy_001.py`.
 - Huvudmappens `development` ligger över 1 000 commits efter, med köade filändringar i `marknad/video` och `docs/BESLUT.md`. Nästa steg: Sebbe avgör om de ska sparas innan mappen uppdateras.
 
 ## Cross-Project Handoffs
@@ -48,13 +54,15 @@ Arbetet gjordes i tillfälliga arbetsträd, eftersom huvudmappen låg över 1 00
 - `conclude-finalize.py` finns inte på datorn. Stegen gjordes för hand, se avslutets rapport i konversationen.
 
 ## Current State After This Session
-Citaten är klara och ligger i PR 147. Det enda som återstår i den här delen är att översätta resten av Vårt team.
+Citaten och den engelska versionen av Vårt team är klara och ligger i PR 147. Samma språkfel finns kvar på /faq och /boka-demo.
 
 <!-- session-state
 date: 2026-12-14
 type: marknadstext
 files_created:
   - components/marketing/TeamCitat.tsx
+  - components/marketing/VartTeam.tsx
+  - components/marketing/TillStartsidan.tsx
   - session-logs/2026-12-14-session-log-4.md
 files_modified:
   - lib/team.ts
@@ -68,5 +76,5 @@ handoffs_pending: []
 priority_changes: false
 status_updated: true
 goals_updated: "skipped -- två texter på teamsidan, målbilden orörd"
-next_session_focus: "Översätt resten av /vart-team till engelska och lägg sidan i språktestets lista"
+next_session_focus: "Översätt rubrik och ingress på /faq och /boka-demo och lägg dem i språktestets lista"
 session-state -->

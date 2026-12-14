@@ -435,7 +435,7 @@ Iris svar och uppföljningar går genom ett gemensamt tonfilter, `snajp-support/
 
 Startsidans Iris-exempel (`components/marketing/ProduktBilder.tsx`) visar nu kundens produkt, bolaget Iris hittade och mejlet dit (`502a8696`). Det ligger i release-PR 147, som väntar på Anton. Logg: `session-logs/2026-12-14-session-log-2.md`.
 
-Vårt team har citat från båda grundarna (`lib/team.ts`, `components/marketing/TeamCitat.tsx`), också i PR 147. Resten av sidan är inte översatt till engelska. Logg: `session-logs/2026-12-14-session-log-4.md`.
+Vårt team har citat från båda grundarna (`lib/team.ts`, `components/marketing/TeamCitat.tsx`), också i PR 147. Hela sidan finns på engelska (`components/marketing/VartTeam.tsx`). Logg: `session-logs/2026-12-14-session-log-4.md`.
 
 ## Current status (2026-12-13)
 
