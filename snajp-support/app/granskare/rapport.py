@@ -57,7 +57,7 @@ from urllib.parse import urlsplit
 from ..config import get_settings
 from ..ka.underlag import KATEGORIER
 from .miljolage import vyns_antal
-from .session import GranskareAv, granskare_pa
+from .session import EGNA_SPARRAR, GranskareAv, granskare_pa
 from .vyn import instruktionsrad
 
 #: Underlagets kategorier, och det sorteringen (2.4) behöver utöver dem: en behörighet,
@@ -221,7 +221,8 @@ def _fallna(fangst: Fangst) -> list[dict[str, Any]]:
 
 def _granskarens_skrivskydd(svar: dict[str, Any]) -> bool:
     """Nekades anropet av granskarens eget skrivskydd (403 `granskare_las`, i proxyn, webbens
-    API-proxy eller backenden)? Det är inget fel hos kunden (`vyn.py`) och räknas inte som
+    API-proxy eller backenden) eller av spärren mot CRM-API:ts adminomfång (403
+    `granskare_admin`)? Det är inget fel hos kunden (`vyn.py`) och räknas inte som
     ett svarsfel. Bara kroppen avgör: en 403 utan läsbar kod räknas som förut."""
     if _status(svar) != 403 or not isinstance(svar.get("kropp"), str):
         return False
@@ -230,7 +231,7 @@ def _granskarens_skrivskydd(svar: dict[str, Any]) -> bool:
     except ValueError:
         return False
     detalj = data.get("detail") if isinstance(data, dict) else None
-    return isinstance(detalj, dict) and detalj.get("code") == "granskare_las"
+    return isinstance(detalj, dict) and detalj.get("code") in EGNA_SPARRAR
 
 
 def _kroppar(fangst: Fangst) -> list[str]:

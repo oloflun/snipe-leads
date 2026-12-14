@@ -90,6 +90,18 @@ NEKAD_SKRIVNING = {
     "meddelande": "Granskarens session får bara läsa.",
 }
 
+#: Felkoden när en granskarsession når CRM-API:ts adminomfång (`crm:admin`: webhooks och
+#: deras hemliga adresser, anslutningarna). Granskaren får det aldrig, vilken roll
+#: rapportören än har, och rapporten räknar det inte som kundens fel (`rapport.py`).
+NEKAD_ADMIN = {
+    "code": "granskare_admin",
+    "message": "The reviewer session cannot open admin data.",
+    "meddelande": "Granskarens session får inte öppna adminens uppgifter.",
+}
+
+#: Felkoderna som är granskarens egna spärrar och aldrig ett fel hos kunden.
+EGNA_SPARRAR = frozenset({NEKAD_SKRIVNING["code"], NEKAD_ADMIN["code"]})
+
 #: Samma svar för varje biljett eller session som inte gäller, oavsett varför.
 GALLER_INTE = {
     "code": "biljetten_galler_inte",
