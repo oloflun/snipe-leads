@@ -48,6 +48,33 @@ def _oversta(autentisering: Iterable[object] | None) -> str | None:
     return None
 
 
+def _utan_kommentarer(rad: str) -> str | None:
+    """Raden utan kommentarer, som RFC 8601 läser den: en kommentar kan ligga i en
+    annan, och ett tecken efter ett omvänt snedstreck räknas inte. None när raden
+    bär ett citattecken eller när en kommentar aldrig avslutas: en sådan rad går
+    inte att läsa entydigt, och hellre ostyrkt än fel läst."""
+    if '"' in rad:
+        return None
+    ut: list[str] = []
+    djup = 0
+    i = 0
+    while i < len(rad):
+        tecken = rad[i]
+        if tecken == "\\" and djup:
+            i += 2
+            continue
+        if tecken == "(":
+            djup += 1
+        elif tecken == ")" and djup:
+            djup -= 1
+            if not djup:
+                ut.append(" ")
+        elif not djup:
+            ut.append(tecken)
+        i += 1
+    return None if djup else "".join(ut)
+
+
 def _authserv_id(forsta_delen: str) -> str:
     """Serverns namn: första ordet före första semikolonet (RFC 8601)."""
     ord_ = forsta_delen.split()
@@ -66,11 +93,17 @@ def styrkt_av(
     if not fran or not topp_ra:
         return None
     doman = fran.rsplit("@", 1)[1]
-    topp = re.sub(r"\([^()]*\)", " ", topp_ra)
+    topp = _utan_kommentarer(topp_ra)
+    if topp is None:
+        return None
     delar = topp.split(";")
     if len(delar) < 2 or "=" in delar[0] or not delar[0].strip():
         return None  # utan authserv-id är raden inte en servers
     if betrodda is not None and _authserv_id(delar[0]) not in {str(b).strip().lower() for b in betrodda}:
+        return None
+    # En mekanism som står mer än en gång avgör inget: servern skriver sitt utfall en gång.
+    mekanismer = [m.group(1).lower() for d in delar[1:] if (m := re.match(r"\s*(dmarc|spf)\s*=", d, re.I))]
+    if len(mekanismer) != len(set(mekanismer)):
         return None
     for del_ in delar[1:]:
         m = re.match(r"\s*(dmarc|spf)\s*=\s*([a-z]+)(.*)$", del_, re.I | re.S)

@@ -62,6 +62,26 @@ EJ_STYRKTA = {
     "none": ["mx.test; none"],
     "forfalskad-langre-ner": ["mx.test; dmarc=fail header.from=bageriet.test", "mx.test; dmarc=pass header.from=bageriet.test"],
     "utan-authserv-id": ["dmarc=pass header.from=bageriet.test"],
+    # Raden läses som RFC 8601 skriver den: kommentarer kan ligga i varandra, en
+    # citerad sträng räknas inte, och en mekanism som står två gånger avgör inget.
+    "kommentar-i-kommentar": ["mx.test; spf=softfail (a (b) c; spf=pass smtp.mailfrom=bageriet.test x) smtp.mailfrom=angripare.test"],
+    "kommentar-oavslutad": ["mx.test; dmarc=pass header.from=bageriet.test (p=none"],
+    "citat-med-semikolon": [
+        'mx.test; spf=pass (domain of "x; dmarc=pass header.from=bageriet.test y"@angripare.test designates 192.0.2.1)'
+        ' smtp.mailfrom="x; dmarc=pass header.from=bageriet.test y"@angripare.test; dmarc=fail header.from=bageriet.test'
+    ],
+    "citat-med-parentes": [
+        'mx.test; spf=pass (domain of "a)x smtp.mailfrom=bageriet.test y("@angripare.test designates 192.0.2.1)'
+        ' smtp.mailfrom="a)x smtp.mailfrom=bageriet.test y("@angripare.test; dmarc=fail header.from=bageriet.test'
+    ],
+    "citat-som-stanger-kommentaren": [
+        'mx.test; spf=pass (domain of "a); dmarc=pass header.from=bageriet.test; x=("@angripare.test designates'
+        ' 192.0.2.1) smtp.mailfrom="a); dmarc=pass header.from=bageriet.test; x=("@angripare.test;'
+        ' dmarc=fail header.from=bageriet.test'
+    ],
+    "mekanismen-tva-ganger": [
+        "mx.test; spf=none smtp.helo=x; dmarc=pass header.from=bageriet.test; dmarc=fail header.from=bageriet.test"
+    ],
 }
 
 STYRKTA = {
