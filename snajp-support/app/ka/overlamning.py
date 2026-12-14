@@ -238,7 +238,9 @@ def _provat(varv: list[dict[str, Any]], granskningar: list[dict[str, Any]] | Non
         "granskarens_skal": _koder(granskare.get("skal")) if granskare else [],
         "granskarvarv": max((_heltal(v.get("granskarvarv")) for v in ordnade), default=0),
         "bilder": sum(len(v.get("bilder") or []) if isinstance(v.get("bilder"), list) else 0 for v in ordnade),
-        "hos_kunden": sum(1 for v in rattningar if v.get("lage") in _EFTER_MERGE),
+        # Kundtaket nås från hos_kunden: det varvet har också varit hos kunden.
+        "hos_kunden": sum(1 for v in rattningar if v.get("lage") in _EFTER_MERGE
+                          or (v.get("lage") == "eskalerad" and v.get("eskalering") == "kundtaket")),
         "granskning": (granskningar[0].get("utfall") if granskningar and
                        granskningar[0].get("utfall") in ("rapport", "overlamning") else None),
     }

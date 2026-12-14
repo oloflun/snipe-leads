@@ -184,6 +184,16 @@ def test_vad_som_provats_raknas_ur_varven():
     assert kort["varv"] == 2
 
 
+def test_kundtaket_raknar_varvet_som_eskalerades_hos_kunden():
+    # Kundtaket nås från hos_kunden i det tredje varvet: alla tre har varit hos kunden.
+    varven = [varv("nytt_varv", 1), varv("nytt_varv", 2), varv("eskalerad", 3, eskalering="kundtaket")]
+    kort = o.kort(arende(), varven, [], settings=PA)
+    assert kort["provat"]["hos_kunden"] == tillstand.KUNDTAK == 3
+    # Ett varv som eskalerades före kunden räknas inte.
+    kort = o.kort(arende(), [varv("nytt_varv", 1), varv("eskalerad", 2, eskalering="granskartaket")], [], settings=PA)
+    assert kort["provat"]["hos_kunden"] == 1
+
+
 def test_ett_arende_som_sorterats_till_en_manniska_har_inte_provats_av_agenten():
     kort = o.kort(arende(), [varv("eskalerad", eskalering="spar_data")], [], settings=PA)
     assert kort["provat"] == {"varv": 1, "kodningar": 0, "grind": None, "granskare": None, "granskarens_skal": [],
