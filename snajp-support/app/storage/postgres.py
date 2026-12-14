@@ -8888,11 +8888,12 @@ class PostgresStorage:
         return _avkoda_jsonb(_row(rad), *KA_VARV_JSONB) if rad is not None else None
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
-        kontrollera_ka_varv_falt({"lage": lage})
+        kontrollera_ka_varv_falt({"lage": lage, "bedomning": bedomning})
         if slag not in ("rattning", "aterstallning"):
             raise ValueError(f"Okänt slag för ett varv: {slag!r}")
         try:
@@ -8902,8 +8903,9 @@ class PostgresStorage:
         async with self.pool.acquire() as conn:
             rad = await conn.fetchrow(
                 f"""
-                insert into ka_varv (arende_id, varv, slag, lage, skugga)
-                select a.id, $2::int, $3::text, $4::text, $5::boolean from plattformsarenden a where a.id = $1::uuid
+                insert into ka_varv (arende_id, varv, slag, lage, skugga, bedomning)
+                select a.id, $2::int, $3::text, $4::text, $5::boolean, $6::jsonb
+                  from plattformsarenden a where a.id = $1::uuid
                 on conflict (arende_id, varv) do nothing
                 returning {self._KA_VARV_KOLUMNER}
                 """,
@@ -8912,13 +8914,14 @@ class PostgresStorage:
                 slag,
                 lage,
                 skugga is True,
+                json.dumps(bedomning) if bedomning is not None else None,
             )
         return self._ka_varv_ut(rad)
 
     async def andra_ka_varv(
         self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
     ) -> dict[str, Any] | None:
-        from .base import KA_VARV_FALT, KA_VARV_JSONB, kontrollera_ka_varv_falt
+        from .base import KA_VARV_FALT, KA_VARV_JSONB, BedomningenArLast, kontrollera_ka_varv_falt
 
         kontrollera_ka_varv_falt(falt)
         try:
@@ -8934,15 +8937,21 @@ class PostgresStorage:
             typ = "::jsonb" if namn in KA_VARV_JSONB else ""
             satt.append(f"{namn} = ${len(varden)}{typ}")
         satt.append("updated_at = now()")
-        async with self.pool.acquire() as conn:
-            rad = await conn.fetchrow(
-                f"""
-                update ka_varv set {", ".join(satt)}
-                 where id = $1::uuid and ($2::text[] is null or lage = any($2::text[]))
-                returning {self._KA_VARV_KOLUMNER}
-                """,
-                *varden,
-            )
+        try:
+            async with self.pool.acquire() as conn:
+                rad = await conn.fetchrow(
+                    f"""
+                    update ka_varv set {", ".join(satt)}
+                     where id = $1::uuid and ($2::text[] is null or lage = any($2::text[]))
+                    returning {self._KA_VARV_KOLUMNER}
+                    """,
+                    *varden,
+                )
+        except asyncpg.exceptions.RestrictViolationError as fel:
+            # Den låsta bedömningen (uppgift 6.2): utlösaren i migration 224 nekade skrivningen.
+            if getattr(fel, "constraint_name", None) == "ka_varv_bedomning_last":
+                raise BedomningenArLast("Varvet bär redan agentens första bedömning, och den skrivs aldrig om.") from fel
+            raise
         return self._ka_varv_ut(rad)
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:

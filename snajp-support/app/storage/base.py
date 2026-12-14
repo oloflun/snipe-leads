@@ -3425,12 +3425,14 @@ class Storage(Protocol):
     # ur `aktor`: bara ett ärende som kunden skapade kan tas av dirigenten.
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Ett nytt varv för ärendet. None när ärendet saknas eller varvet redan finns
         (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma.
         `skugga` (migration 223, uppgift 6.1): varvet går i skuggläget. Sätts bara här och
-        ändras aldrig: `andra_ka_varv` kan inte skriva det."""
+        ändras aldrig: `andra_ka_varv` kan inte skriva det. `bedomning` (uppgift 6.2): agentens
+        första bedömning, sparad i samma skrivning som skapar varvet och låst därefter."""
         ...
 
     async def andra_ka_varv(
@@ -3440,7 +3442,9 @@ class Storage(Protocol):
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore,
         eskalering, och från migration 211 bas, kodkorning, granskorning, andring_sha256,
         forsok och main_andringsbegaran) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
-        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller.
+        `bedomning` skrivs bara på ett varv som saknar en (uppgift 6.2): annars nekas hela
+        skrivningen med `BedomningenArLast`, och ingenting av den når varvet."""
         ...
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
@@ -3946,6 +3950,12 @@ def kontrollera_ka_kunskap(kunskap: dict[str, Any] | None) -> None:
         raise ValueError(f"Okända fält i kunskapsfilen: {sorted(okanda)}")
 
 
+class BedomningenArLast(ValueError):
+    """Varvet bär redan en bedömning (uppgift 6.2): agentens första bedömning skrivs aldrig om,
+    inte heller till null eller till samma värde igen. Databasen nekar detsamma (migration 224,
+    utlösaren `ka_varv_bedomning_last`), så låset håller också för en skrivning förbi lagringen."""
+
+
 def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
     from ..ka.tillstand import LAGEN
 
@@ -3956,6 +3966,8 @@ def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
         raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
     if "skuggans_utfall" in falt:
         kontrollera_skuggans_utfall(falt["skuggans_utfall"])
+    if falt.get("bedomning") is not None and not isinstance(falt["bedomning"], dict):
+        raise ValueError("Bedömningen på ett varv är ett objekt eller null.")
 
 
 #: Fälten i dirigentens inställningar som `andra_ka_installningar` får skriva (migration 212).

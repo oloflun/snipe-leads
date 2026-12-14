@@ -3,7 +3,7 @@ dirigentens inställningar (migration 211, 212, 215, 219, 220 och 223).
 
 * Varvets nya fält (211: bas, körningarna, kontrollsumman, försöken, ändringsbegäran
   mot main och läget publiceras) och sorteringens bedömning (215) skrivs och läses
-  tillbaka, också när bedömningen sätts till null.
+  tillbaka. Ett försök att skriva om bedömningen nekas (224, uppgift 6.2).
 * Dirigentens inställningar: pausens fält som `dirigent.pausens_falt` skriver dem,
   spärren som tas bort med ett fält satt till null, och raden som skapas när den saknas.
 * Postgres och minnet svarar lika på samma följd av anrop.
@@ -23,6 +23,8 @@ from urllib.parse import urlsplit
 
 import asyncpg
 import pytest
+
+from app.storage.base import BedomningenArLast
 
 DSN = os.environ.get("GALLRING_TEST_DSN", "")
 APP_DSN = os.environ.get("GALLRING_TEST_APP_DSN", "")
@@ -119,8 +121,14 @@ async def _varvfoljd(lager, ett: str, tva: str) -> list:
     logg.append(_varv(skrivet, ider))
     # Fel läge: villkoret håller inte, ingenting skrivs.
     logg.append(await lager.andra_ka_varv(forsta["id"], falt={"forsok": 9}, kraver_lage=("kodar",)))
-    # Bedömningen sätts till null, försöken räknas upp.
-    nollad = await lager.andra_ka_varv(forsta["id"], falt={"bedomning": None, "forsok": 3})
+    # Bedömningen är låst (6.2, migration 224): ett försök att nolla den nekas, och försöken bredvid
+    # skrivs inte. Utan bedömningen i skrivningen räknas försöken upp.
+    try:
+        await lager.andra_ka_varv(forsta["id"], falt={"bedomning": None, "forsok": 9})
+        logg.append("släpptes")
+    except BedomningenArLast:
+        logg.append("bedömningen är låst")
+    nollad = await lager.andra_ka_varv(forsta["id"], falt={"forsok": 3})
     logg.append(_varv(nollad, ider))
     logg.append(await lager.andra_ka_varv(str(uuid.uuid4()), falt={"forsok": 1}))
     logg.append(await lager.andra_ka_varv("inte-ett-uuid", falt={"forsok": 1}))
@@ -139,7 +147,9 @@ async def _varvfoljd(lager, ett: str, tva: str) -> list:
     logg.append(await lager.list_ka_varv(arende_ids=["inte-ett-uuid"]))
     sedan = datetime.now(timezone.utc) - timedelta(minutes=5)
     egna = [v for v in await lager.list_ka_varv_sedan(sedan=sedan) if str(v["arende_id"]) in ider]
-    logg.append(sorted(str(_varv(v, ider)) for v in egna))
+    # Ordnade på ärende och nummer, inte på texten: jsonb ordnar den låsta bedömningens nycklar
+    # på sitt eget sätt, och objekten jämförs som objekt.
+    logg.append(sorted((_varv(v, ider) for v in egna), key=lambda v: (v["arende_id"], v["varv"])))
     framtid = datetime.now(timezone.utc) + timedelta(hours=1)
     logg.append([v for v in await lager.list_ka_varv_sedan(sedan=framtid) if str(v["arende_id"]) in ider])
     return logg
@@ -159,13 +169,16 @@ async def test_varvets_nya_falt_och_bedomningen_och_lagren_svarar_lika():
             ider.append((await lager.skapa_plattformsarende(_falt("kund-test")))["id"])
         pg = await _varvfoljd(lager, ider[0], ider[1])
 
-        # Bedömningen är null i databasen, inte jsonb-värdet null, efter att den nollats.
+        # Den låsta bedömningen står kvar i databasen efter det nekade försöket att nolla den.
         assert await agare.fetchval(
-            "select bedomning is null from ka_varv where arende_id = $1::uuid and varv = 1", ider[0]
-        )
-        # Det andra ärendets varv bär ingen bedömning; ett jsonb-objekt skrivs som ett objekt.
+            "select (bedomning->>'delas_av')::int from ka_varv where arende_id = $1::uuid and varv = 1", ider[0]
+        ) == 3
+        # Det andra ärendets varv bär ingen bedömning: null skrivs utan att något låses, och sedan
+        # skrivs ett jsonb-objekt som ett objekt.
         async with pool.acquire() as conn:
             varv_id = await conn.fetchval("select id from ka_varv where arende_id = $1::uuid", ider[1])
+        await lager.andra_ka_varv(str(varv_id), falt={"bedomning": None})
+        assert await agare.fetchval("select bedomning is null from ka_varv where id = $1", varv_id)
         await lager.andra_ka_varv(str(varv_id), falt={"bedomning": {"spar": "svar", "delas_av": 1}})
         assert await agare.fetchval(
             "select jsonb_typeof(bedomning) from ka_varv where id = $1", varv_id
@@ -180,7 +193,8 @@ async def test_varvets_nya_falt_och_bedomningen_och_lagren_svarar_lika():
         skrivet = pg[6]
         assert skrivet["bedomning"]["delas_av"] == 3 and skrivet["lage"] == "publiceras"
         assert skrivet["bas"] == "a" * 40 and skrivet["main_andringsbegaran"] == 4711
-        assert pg[8]["bedomning"] is None and pg[8]["forsok"] == 3
+        assert pg[8] == "bedömningen är låst"
+        assert pg[9]["bedomning"]["delas_av"] == 3 and pg[9]["forsok"] == 3
     finally:
         await pool.close()
         for arende_id in ider:

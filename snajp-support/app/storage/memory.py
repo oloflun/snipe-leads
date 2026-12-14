@@ -6423,11 +6423,12 @@ class MemoryStorage:
         return self.__dict__.setdefault("ka_varv_lager", {})
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
-        kontrollera_ka_varv_falt({"lage": lage})
+        kontrollera_ka_varv_falt({"lage": lage, "bedomning": bedomning})
         if slag not in ("rattning", "aterstallning"):
             raise ValueError(f"Okänt slag för ett varv: {slag!r}")
         if str(arende_id) not in self._plattformsarenden():
@@ -6440,7 +6441,9 @@ class MemoryStorage:
             "granskarvarv": 0, "gren": None, "andringsbegaran": None, "version": None, "underlag": None,
             "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
             "kostnad_ore": 0, "eskalering": None, "bas": None, "kodkorning": None, "granskorning": None,
-            "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None, "bedomning": None,
+            "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None,
+            # Som jsonb i Postgres (uppgift 6.2): en kopia, så att anroparens objekt aldrig rör varvet.
+            "bedomning": json.loads(json.dumps(bedomning, default=str)) if bedomning is not None else None,
             "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None,
             "skugga": skugga is True, "skuggans_utfall": None, "created_at": nu, "updated_at": nu,
         }
@@ -6450,12 +6453,15 @@ class MemoryStorage:
     async def andra_ka_varv(
         self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
     ) -> dict[str, Any] | None:
-        from .base import kontrollera_ka_varv_falt
+        from .base import BedomningenArLast, kontrollera_ka_varv_falt
 
         kontrollera_ka_varv_falt(falt)
         rad = self._ka_varv().get(str(varv_id))
         if rad is None or (kraver_lage is not None and rad["lage"] not in kraver_lage):
             return None
+        if "bedomning" in falt and rad.get("bedomning") is not None:
+            # Den låsta bedömningen (uppgift 6.2), som utlösaren i migration 224: hela skrivningen nekas.
+            raise BedomningenArLast("Varvet bär redan agentens första bedömning, och den skrivs aldrig om.")
         rad.update(copy.deepcopy(falt))
         rad["updated_at"] = _now()
         return copy.deepcopy(rad)

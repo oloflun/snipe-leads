@@ -457,6 +457,8 @@ class Dirigent:
         self.oppna: list[dict[str, Any]] | None = None
         #: Miljöns läge per ärende i rundan: klassen läser andra kunders läge en gång.
         self._lagen: dict[str, dict[str, Any]] = {}
+        #: Sorteringens bedömning per ärende i rundan, för varvet `_ta` skapar (uppgift 6.2).
+        self._forsta_bedomning: dict[str, dict[str, Any]] = {}
         self.logg: list[str] = []
 
     # -- Övergången ---------------------------------------------------------------
@@ -606,12 +608,15 @@ class Dirigent:
             return
         if self.granskare and not await self._sortera(arende):
             return
+        # Agentens första bedömning (uppgift 6.2): sorteringens utslag när den gav ärendet till den
+        # kodande agenten. Sparas i samma skrivning som skapar varvet och är låst därefter.
+        bed = self._forsta_bedomning.pop(str(arende.get("id")), None)
         kund = str(arende.get("kund_workspace_id"))
         # Skuggläget (uppgift 6.1) räknas inte mot kundens tak: taket gäller rättningar kunden får.
         if not self.skugga and tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
             self.logg.append(f"{arende['nummer']}: kundens tak för dygnet är nått")
             return
-        if await self.s.skapa_ka_varv(arende["id"], varv=1, skugga=self.skugga):
+        if await self.s.skapa_ka_varv(arende["id"], varv=1, skugga=self.skugga, bedomning=bed):
             if not self.skugga:
                 tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
             self.logg.append(f"{arende['nummer']} v1: tagen" + (" i skuggläget" if self.skugga else ""))
@@ -652,6 +657,9 @@ class Dirigent:
         s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None, lage,
                          backend_pa=underlag.backend_pa(self.settings))
         self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
+        # Bedömningen när sorteringen ger ärendet till den kodande agenten: `_ta` sparar den på
+        # varvet (uppgift 6.2). Överlämningarna nedan sparar sin egen, med systemärendets nummer.
+        self._forsta_bedomning[str(arende.get("id"))] = overlamning.bedomning(s, lage)
         besked: dict[str, Any] | None = None
         if self.skugga:
             # Skuggläget (uppgift 6.1): inget systemärende, ingen händelse till kunden och ingen
