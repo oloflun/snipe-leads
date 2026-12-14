@@ -31,6 +31,17 @@ trettio. Finns ett öppet ärende för felet får det en intern händelse i
 stället, högst en per `_FONSTER_SEKUNDER`. Först när ärendet stängts ger
 samma fel ett nytt.
 
+## Kraschens spår (uppgift 2.7)
+
+Med `GRANSKARE_PA` på bär ärendet också kraschens spår: en rad per ram,
+innerst först, `fil:rad[:kolumn] funktion`. Backendens spår läses ur
+undantagets traceback (`spar_ur_undantag`), webbens kommer färdigt från
+`lib/felrapport.ts:sparUrFel`. Båda tvättas rad för rad (`ren_spar`): bara
+filnamn, radnummer och funktionsnamn, aldrig felmeddelandet eller
+källkodsraden. Spåret ingår inte i signaturen: samma krasch hos trettio kunder
+är fortfarande ett ärende. Brytaren är av som standard, och då är ärendet som
+förut.
+
 Rapporteringen får aldrig fälla något och kastar aldrig. Av med
 `FELRAPPORTER=0`.
 """
@@ -42,6 +53,7 @@ import logging
 import os
 import re
 import time
+import traceback
 import uuid
 from typing import Any
 
@@ -89,6 +101,65 @@ _METODER = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 def pa() -> bool:
     return os.environ.get("FELRAPPORTER", "1").strip() != "0"
+
+
+def granskare_pa() -> bool:
+    """Brytaren för kraschens spår (`GRANSKARE_PA`), av som standard. Samma
+    läsning som webbens `granskarePa`."""
+    return os.environ.get("GRANSKARE_PA", "").strip().lower() in ("1", "true", "ja", "on", "yes")
+
+
+#: Så många ramar av spåret följer med, innerst först. Samma tal som webbens `SPARRADER`.
+SPARRADER = 8
+
+#: Ett filnamn i spåret: en kodfils ändelse, aldrig `..`, en rotad sökväg eller
+#: en värd. Backendens egna filer bär sin väg inom appen (`app/leads/korning.py`).
+_SPARFIL = re.compile(r"(?!.*\.\.)(?!.*//)[A-Za-z0-9_][A-Za-z0-9_.\-/]{0,79}\.(?:py|js|mjs|cjs|jsx|ts|tsx)")
+#: Ett funktionsnamn som `kor` eller `<module>`, eller `?` när ramen saknar namn.
+_SPARFUNKTION = re.compile(r"\?|[A-Za-z_$<][A-Za-z0-9_$.<>]{0,99}")
+_SPARRAD = re.compile(r"([^\s:]+):(\d{1,7})(?::(\d{1,7}))? (\S+)")
+_APPMAPP = os.path.dirname(os.path.abspath(__file__))
+
+
+def ren_spar(text: str | None) -> str | None:
+    """Spåret i fast form, eller None när ingen rad håller. Varje rad prövas
+    för sig, och en rad som inte håller stryks hel: text ur ett felmeddelande
+    ska aldrig kunna smita med. Samma regel som webbens `renSpar`."""
+    rader: list[str] = []
+    for rad in (text or "").split("\n"):
+        m = _SPARRAD.fullmatch(rad.strip())
+        if not m or not _SPARFIL.fullmatch(m[1]) or not _SPARFUNKTION.fullmatch(m[4]):
+            continue
+        rader.append(f"{m[1]}:{int(m[2])}{f':{int(m[3])}' if m[3] else ''} {m[4]}")
+        if len(rader) >= SPARRADER:
+            break
+    return "\n".join(rader) or None
+
+
+def _sparfil(sokvag: str) -> str:
+    """Appens egna filer med sin väg inom appen, allt annat (bibliotek,
+    Python själv) med bara filnamnet: ingen sökväg på maskinen följer med."""
+    absolut = os.path.abspath(sokvag)
+    try:
+        if os.path.commonpath([absolut, _APPMAPP]) == _APPMAPP:
+            return "app/" + os.path.relpath(absolut, _APPMAPP).replace(os.sep, "/")
+    except ValueError:  # en annan enhet på Windows: inte appens fil
+        pass
+    return os.path.basename(absolut)
+
+
+def spar_ur_undantag(fel: BaseException | None) -> str | None:
+    """Kraschens spår ur ett undantag: filnamn, radnummer och funktionsnamn,
+    innerst först. Bara ramarnas namn och tal läses, aldrig meddelandet eller
+    källkodsraden. None utan traceback. Kastar aldrig."""
+    try:
+        if fel is None or fel.__traceback__ is None:
+            return None
+        ramar = traceback.extract_tb(fel.__traceback__)
+        rader = [f"{_sparfil(ram.filename)}:{ram.lineno or 0} {ram.name}" for ram in reversed(ramar)]
+        return ren_spar("\n".join(rader))
+    except Exception:  # noqa: BLE001 — spåret får aldrig fälla rapporten
+        return None
 
 
 def ren_vag(vag: str | None) -> str:
@@ -140,7 +211,7 @@ async def _mejla(nummer: str, arende_id: str, gjorde: str) -> None:
 
 
 def _hande(*, kalla: str, kod: int | None, metod: str | None, vag: str, referens: str | None,
-           feltyp: str | None, kund: str | None) -> str:
+           feltyp: str | None, kund: str | None, spar: str | None = None) -> str:
     rader = [
         f"Källa: {kalla}",
         f"Felkod: {kod if kod else 'ingen (felet uppstod innan ett svar fanns)'}",
@@ -152,6 +223,9 @@ def _hande(*, kalla: str, kod: int | None, metod: str | None, vag: str, referens
         rader.append(f"Referens (sök på den i loggen): {referens}")
     if kund:
         rader.append(f"Först hos kund: {kund}")
+    if spar:
+        rader.append("Spår (innerst först):")
+        rader.extend(f"  {rad}" for rad in spar.split("\n"))
     rader.append("Användaren har fått beskedet att felet är skickat till supporten.")
     return "\n".join(rader)
 
@@ -166,11 +240,17 @@ async def rapportera(
     referens: str | None = None,
     feltyp: str | None = None,
     kund: str | None = None,
+    spar: str | None = None,
+    undantag: BaseException | None = None,
 ) -> str | None:
     """Gör felet till ett plattformsärende, eller till en händelse på det
     öppna ärendet för samma fel. Ger ärendets nummer, eller None när inget
     skrevs (avstängt, inom fönstret utan känt nummer, taket nått, eller ett
-    fel här). Kastar aldrig."""
+    fel här). Kastar aldrig.
+
+    `spar` är webbens färdiga spår, `undantag` backendens eget fel; spåret
+    läses ur det (`spar_ur_undantag`). Båda används bara med `GRANSKARE_PA`
+    på, och ingår aldrig i signaturen."""
     try:
         if not pa() or storage is None or kalla not in KALLOR:
             return None
@@ -182,6 +262,10 @@ async def rapportera(
         referens = (referens or "").strip()[:64] or None
         feltyp = re.sub(r"[^A-Za-z0-9_.-]", "", (feltyp or ""))[:60] or None
         kund = kund if kund and _SLUG.fullmatch(kund) else None
+        if granskare_pa():
+            spar = ren_spar(spar) if spar else spar_ur_undantag(undantag)
+        else:
+            spar = None
         gjorde = signatur(kalla, kod, metod, vag)
 
         nu = time.monotonic()
@@ -222,7 +306,8 @@ async def rapportera(
             rapportor_user_id=FELRAPPORTOR, rapportor_namn=FELRAPPORTOR_NAMN,
             kund_workspace_id=PLATTFORMENS_ARBETSYTA, kund_tenant_slug=PLATTFORMENS_SLUG,
             vy="system", roll="system", besok_av_admin=False, sida=vag, gjorde=gjorde,
-            hande=_hande(kalla=kalla, kod=kod, metod=metod, vag=vag, referens=referens, feltyp=feltyp, kund=kund),
+            hande=_hande(kalla=kalla, kod=kod, metod=metod, vag=vag, referens=referens, feltyp=feltyp, kund=kund,
+                         spar=spar),
             vantade="Att sidan eller anropet fungerade.",
         ).model_dump()
         arende = await storage.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)

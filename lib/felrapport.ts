@@ -73,10 +73,110 @@ export type Felrapport = {
    * F-REMR och F-ET9N (2026-12-08) inte att följa upp.
    */
   felnamn?: string | null;
+  /**
+   * Kraschens spår i fast form (`sparUrFel`): en rad per ram, innerst först,
+   * `fil:rad[:kolumn] funktion`. Tvättas med `renSpar`.
+   */
+  spar?: string | null;
 };
 
 /** En felklass är ett namn som `TypeError`: bokstäver, siffror och understreck. */
 const FELNAMN = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/**
+ * Så många ramar av spåret följer med, innerst först. Platsen där felet
+ * uppstod och vägen dit räcker för att hitta det; resten är ramverket.
+ */
+export const SPARRADER = 8;
+
+/**
+ * Ett filnamn i spåret: vår egen kods fil, med en kodfils ändelse. Aldrig en
+ * värd (en kunds egen domän), aldrig `..` eller en rotad sökväg. En backendram
+ * får bära sin väg inom appen (`app/leads/korning.py`), webbens bara namnet.
+ */
+const SPARFIL = /^(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9_][A-Za-z0-9_.\-/]{0,79}\.(?:py|js|mjs|cjs|jsx|ts|tsx)$/;
+/** Ett funktionsnamn som `Object.ladda` eller `<module>`, eller `?` när ramen saknar namn. */
+const SPARFUNKTION = /^(?:\?|[A-Za-z_$<][A-Za-z0-9_$.<>]{0,99})$/;
+const SPARRAD = /^([^\s:]+):(\d{1,7})(?::(\d{1,7}))? (\S+)$/;
+
+/**
+ * Spåret i fast form, eller null när inget av det håller. Varje rad prövas för
+ * sig: filnamn, rad, kanske kolumn, och funktionsnamn. En rad som inte håller
+ * stryks hel, så att text ur ett felmeddelande aldrig kan smita med.
+ * Samma regel som backendens `felrapport.ren_spar`.
+ */
+export function renSpar(text: string | null | undefined): string | null {
+  const rader: string[] = [];
+  for (const rad of String(text ?? "").split("\n")) {
+    const m = rad.trim().match(SPARRAD);
+    if (!m || !SPARFIL.test(m[1]) || !SPARFUNKTION.test(m[4])) continue;
+    rader.push(`${m[1]}:${Number(m[2])}${m[3] ? `:${Number(m[3])}` : ""} ${m[4]}`);
+    if (rader.length >= SPARRADER) break;
+  }
+  return rader.length ? rader.join("\n") : null;
+}
+
+/** `adress:rad[:kolumn]` till filnamnet (utan värd, mapp, frågesträng och fragment), rad och kolumn. */
+function plats(text: string): string | null {
+  const m = text.trim().match(/^(.*?):(\d{1,7})(?::(\d{1,7}))?$/);
+  if (!m) return null;
+  const fil = m[1].split("?")[0].split("#")[0].split(/[\\/]/).pop() ?? "";
+  if (!SPARFIL.test(fil)) return null;
+  return `${fil}:${Number(m[2])}${m[3] ? `:${Number(m[3])}` : ""}`;
+}
+
+/** Ett funktionsnamn ur en ram, eller `?`: `async`, `new` och `[as x]` tas bort. */
+function funktion(text: string): string {
+  const namn = text.replace(/^(?:async\s+)?(?:new\s+)?/, "").replace(/\s*\[as [^\]]*\]$/, "").trim();
+  return namn && SPARFUNKTION.test(namn) ? namn : "?";
+}
+
+/**
+ * Kraschens spår ur ett fel: filnamn, funktionsnamn och rader, innerst först,
+ * aldrig felmeddelandets text. Meddelandet tas bort ur `stack` innan raderna
+ * läses, och varje rad måste sedan se ut som en ram (Chromiums `at f (adress)`
+ * eller Firefox och Safaris `f@adress`). Filnamnet är bara namnet: adressens
+ * värd kan vara en kunds egen domän. Kastar aldrig.
+ */
+export function sparUrFel(fel: unknown): string | null {
+  try {
+    if (typeof fel !== "object" || fel === null) return null;
+    const { stack, message } = fel as { stack?: unknown; message?: unknown };
+    if (typeof stack !== "string" || !stack) return null;
+    let text = stack;
+    if (typeof message === "string" && message) text = text.split(message).join(" ");
+    const rader: string[] = [];
+    for (const rad of text.split("\n")) {
+      const r = rad.trim();
+      let ram: string | null = null;
+      if (r.startsWith("at ")) {
+        const resten = r.slice(3);
+        const m = resten.match(/^(.*?) \((.*)\)$/);
+        const p = plats(m ? m[2] : resten);
+        if (p) ram = `${p} ${m ? funktion(m[1]) : "?"}`;
+      } else if (r.includes("@")) {
+        const vid = r.indexOf("@");
+        const p = plats(r.slice(vid + 1));
+        if (p) ram = `${p} ${funktion(r.slice(0, vid))}`;
+      }
+      if (ram) rader.push(ram);
+      if (rader.length >= SPARRADER) break;
+    }
+    return renSpar(rader.join("\n"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Brytaren för kraschens spår (`GRANSKARE_PA`, av som standard). Läses på
+ * servern: webbläsaren skickar spåret, och `/api/felrapport` och
+ * `instrumentation.ts` släpper det vidare till backenden bara när den är på.
+ */
+export function granskarePa(miljo?: Record<string, string | undefined>): boolean {
+  const env = miljo ?? (typeof process !== "undefined" ? process.env : {});
+  return ["1", "true", "ja", "on", "yes"].includes(String(env.GRANSKARE_PA ?? "").trim().toLowerCase());
+}
 
 /** Rapportens kropp som `/api/felrapport` tar emot, eller null om den inte ska skickas. */
 export function rapportkropp(f: Felrapport): Record<string, string | number> | null {
@@ -91,6 +191,8 @@ export function rapportkropp(f: Felrapport): Record<string, string | number> | n
   if (referens) kropp.referens = referens;
   const felnamn = String(f.felnamn ?? "");
   if (f.feltyp === "felgrans" && FELNAMN.test(felnamn) && felnamn !== "Error") kropp.felnamn = felnamn;
+  const spar = renSpar(f.spar);
+  if (spar) kropp.spar = spar;
   return kropp;
 }
 
