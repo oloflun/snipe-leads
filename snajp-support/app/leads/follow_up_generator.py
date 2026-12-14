@@ -452,6 +452,9 @@ async def skriv_om_uppfoljning(
     return rad
 
 
+#: Gemen först efter hälsningsraden.
+_GEMEN_FORST = re.compile(r"\A(Hej\b[^\n]*\n+)([a-zåäö])")
+
 #: "Hon" först i en mening (stilkontroll: iris_hon).
 _HON_FORST = re.compile(r"((?:^|[.!?]\s+))Hon\b", re.MULTILINE)
 
@@ -498,6 +501,10 @@ def _tonfynd(text: str, sekvens: int, max_uppfoljningar: int, underlag: str | No
     angett (uppstart på en kvart, exempel från en påhittad ort, godkännande
     "i efterhand")."""
     fynd = svarston.granska(text, _krav(sekvens, max_uppfoljningar))
+    if svarston.brodtext(text).startswith("Med "):
+        fynd.append(svarston.Fynd(
+            "ingången börjar med \"Med …\" (\"Med nio anställda kan Iris …\"): säg rakt ut vem som gör vad", False
+        ))
     if underlag is not None:
         fynd += svarston.loften_utan_stod(text, underlag) + svarston.namn_utan_stod(text, underlag)
     return fynd
@@ -694,6 +701,8 @@ async def _en_uppfoljning(
     subject = strip_markdown(basta.get("subject") or "").strip()
     body = sign_off(strip_markdown(basta.get("body") or "").strip(), tenant_name)
     body = ratta_tilltal(body, mottagare, prospect_email)
+    # "Hej Johan,\n\nni har jour": ny rad efter hälsningen börjar med versal.
+    body = _GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), body)
     subject, body = ett_bolagsnamn(amne_utan_namn(subject, company_name), body, company_name)
     if stil.produktslag(produktnamn):
         # Snajps agenter är aldrig "hon" (Snajps instruktion): humanizern förde

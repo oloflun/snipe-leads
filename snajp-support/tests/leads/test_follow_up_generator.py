@@ -484,3 +484,14 @@ async def test_uppfoljningen_far_kundens_avslutning_och_aldrig_webbsignalerna():
     assert "Vi söker tre säljare." in sedda[0] and "mobilanpassning" not in sedda[0]
     utkast = await storage.get_pending_outreach_message(TENANT, thread_id)
     assert "Vänliga hälsningar" not in utkast["body"]
+
+
+def test_ingangen_borjar_rakt_pa():
+    """Provet 2026-12-14: "Med nio anställda i Göteborg kan Iris …" och "Hej Johan,\\n\\nni har jour"."""
+    from app.leads import follow_up_generator as fug
+
+    med = fug._tonfynd("Hej,\n\nMed er jour kan Iris hitta kunder. Vill ni se hur?", 2, 2, None)
+    assert [f.hart for f in med if "Med …" in f.text] == [False]
+    rakt = fug._tonfynd("Hej,\n\nNi har jour. Vill ni se hur Iris hittar kunder?", 2, 2, None)
+    assert not [f for f in rakt if "Med …" in f.text]
+    assert fug._GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), "Hej Johan,\n\nni har jour.") == "Hej Johan,\n\nNi har jour."

@@ -22,6 +22,7 @@ en påminnelse ur ett system.
   avsnitt "Erbjudandet i uppföljningen": produkten med sitt namn, villkorens
   siffror oförändrade, och handlingen som frågan. Ett äldre erbjudande ur
   tidigare mejl nämns inte.
+- **Börja rakt på.** Säg vem som gör vad. Aldrig "Med er … kan …".
 - Vanliga ord och löpande text. Inga listor, inga tankstreck, inget smicker.
 - Ämnesraden: två till fem ord om det nya i mejlet. Aldrig bolagets namn,
   aldrig vår produkt och aldrig en påminnelsefras. Har kunden en lista med
