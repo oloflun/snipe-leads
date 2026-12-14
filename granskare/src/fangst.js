@@ -14,13 +14,15 @@
 //    en proxy som inte finns (också för loopback) och WebRTC får bara gå
 //    genom proxyn, så varken UDP eller TCP når ut.
 //
-// Biljetten läggs bara på anrop till värden, i rubriken BILJETTRUBRIK.
+// Biljetten löses in EN gång, av Node och före webbläsaren, mot värdens
+// inlösning (K2, src/inlosning.js). Sessionskakan som kommer tillbaka läggs i
+// båda vyernas kontext, och kontexten skickar den bara till värden. Biljetten
+// går aldrig med på sidans anrop.
 // Ingenting sparas på disk av den här koden: bilderna tas som buffertar och
 // tillståndet mellan vyerna hålls i minnet. Ingenting ur sidan loggas.
 import { chromium as standardChromium } from 'playwright-core';
 
 import {
-  BILJETTRUBRIK,
   FangstFel,
   arLasmetod,
   kontrolleraAdress,
@@ -29,6 +31,7 @@ import {
   samma,
   ursprungFor,
 } from './grans.js';
+import { losaIn as standardLosaIn } from './inlosning.js';
 
 export const VYER = Object.freeze([
   Object.freeze({ vy: 'bred', bredd: 1440, hojd: 900, mobil: false }),
@@ -92,7 +95,7 @@ function neka(insamling, post) {
   if (insamling.nekade.length < TAK.nekade) insamling.nekade.push(post);
 }
 
-async function hanteraAnrop(route, { ursprung, biljett, vy, insamling }) {
+async function hanteraAnrop(route, { ursprung, vy, insamling }) {
   const anrop = route.request();
   const url = anrop.url();
   const metod = anrop.method();
@@ -111,8 +114,9 @@ async function hanteraAnrop(route, { ursprung, biljett, vy, insamling }) {
 
   // Webbläsaren får aldrig följa en omdirigering själv: Playwright låter
   // omdirigeringens nästa anrop gå förbi route. Varje steg hämtas därför här,
-  // med maxRedirects 0, och prövas mot värden innan nästa steg tas.
-  const rubrikerUt = { ...anrop.headers(), [BILJETTRUBRIK]: biljett };
+  // med maxRedirects 0, och prövas mot värden innan nästa steg tas. Kakorna,
+  // sessionskakan med, följer med ur kontextens kakburk.
+  const rubrikerUt = { ...anrop.headers() };
   const huvudsida = anrop.isNavigationRequest() && anrop.frame() === insamling.huvudram;
   let aktuell = url;
   for (let steg = 0; ; steg += 1) {
@@ -179,7 +183,7 @@ function spara(insamling, post) {
   if (insamling.svar.length < TAK.svar) insamling.svar.push(post);
 }
 
-async function fangaVy(webblasare, vyn, { adress, ursprung, biljett, insamling, tillstand }) {
+async function fangaVy(webblasare, vyn, { adress, ursprung, kaka, insamling, tillstand }) {
   const kontext = await webblasare.newContext({
     viewport: { width: vyn.bredd, height: vyn.hojd },
     deviceScaleFactor: 1,
@@ -193,8 +197,10 @@ async function fangaVy(webblasare, vyn, { adress, ursprung, biljett, insamling, 
     ...(tillstand ? { storageState: tillstand } : {}),
   });
   try {
+    // Sessionskakan i båda vyerna: bunden till värden, httpOnly och SameSite=Strict.
+    await kontext.addCookies([kaka]);
     await kontext.route('**/*', (route) =>
-      hanteraAnrop(route, { ursprung, biljett, vy: vyn.vy, insamling }),
+      hanteraAnrop(route, { ursprung, vy: vyn.vy, insamling }),
     );
     // Webbsocketar behövs inte för att se en sida, och nekas alltid.
     await kontext.routeWebSocket(() => true, (ws) => {
@@ -267,10 +273,14 @@ export async function fanga({
   vard,
   chromium = standardChromium,
   tidsgrans = TIDSGRANS_TOTAL,
+  losaIn = standardLosaIn,
 }) {
   const ursprung = kontrolleraVard(vard);
   kontrolleraBiljett(biljett);
   kontrolleraAdress(adress, ursprung, biljett);
+
+  // En gång, före webbläsaren: en biljett som värden nekar startar ingen Chromium.
+  const kaka = await losaIn({ ursprung, biljett });
 
   const webblasare = await chromium.launch({ headless: true, args: startargument(ursprung) });
   let timer;
@@ -283,7 +293,7 @@ export async function fanga({
       const vyer = {};
       let tillstand = null;
       for (const vyn of VYER) {
-        vyer[vyn.vy] = await fangaVy(webblasare, vyn, { adress, ursprung, biljett, insamling, tillstand });
+        vyer[vyn.vy] = await fangaVy(webblasare, vyn, { adress, ursprung, kaka, insamling, tillstand });
         tillstand = vyer[vyn.vy].tillstand;
       }
       return {

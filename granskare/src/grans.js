@@ -3,7 +3,8 @@
 // funktioner, så att samma regel prövas före webbläsaren och i varje anrop
 // webbläsaren gör.
 
-// Rubriken biljetten går i, både in till tjänsten och vidare till värden.
+// Rubriken biljetten går i in till tjänsten. Till värden går den bara en gång,
+// som Bearer i inlösningen (K2, src/inlosning.js), aldrig på sidans anrop.
 // Biljetten (uppgift 2.1) är ogenomskinlig här: den läses aldrig, skickas bara
 // vidare, och står aldrig i en adress, ett utfall eller en logg.
 export const BILJETTRUBRIK = 'x-granskare-biljett';

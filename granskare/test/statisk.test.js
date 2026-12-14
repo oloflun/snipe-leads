@@ -11,7 +11,21 @@ const filer = readdirSync(SRC).filter((namn) => namn.endsWith('.js'));
 const kalla = Object.fromEntries(filer.map((namn) => [namn, readFileSync(join(SRC, namn), 'utf8')]));
 
 test('källan finns', () => {
-  assert.deepEqual(filer.sort(), ['fangst.js', 'grans.js', 'installningar.js', 'server.js']);
+  assert.deepEqual(filer.sort(), ['fangst.js', 'grans.js', 'inlosning.js', 'installningar.js', 'server.js']);
+});
+
+test('biljetten går bara till inlösningen, en gång, och aldrig som rubrik på sidans anrop (K2)', () => {
+  const fangst = kalla['fangst.js'];
+  const inlosning = kalla['inlosning.js'];
+  assert.doesNotMatch(fangst, /BILJETTRUBRIK/, 'fångsten lägger inte biljetten på anropen till värden');
+  assert.match(fangst, /await losaIn\(\{ ursprung, biljett \}\)/);
+  assert.match(fangst, /addCookies\(\[kaka\]\)/, 'kakan läggs i kontexten');
+  // Inlösningen startas före webbläsaren: en nekad biljett startar ingen Chromium.
+  assert.ok(fangst.indexOf('await losaIn(') < fangst.indexOf('chromium.launch('));
+  assert.match(inlosning, /method: 'POST'/);
+  assert.match(inlosning, /redirect: 'manual'/);
+  assert.match(inlosning, /authorization: `Bearer \$\{biljett\}`/);
+  assert.doesNotMatch(inlosning, /FangstFel\([^)]*(biljett|kaka|varde)\b[^)]*\)/, 'ett fel bär aldrig biljetten eller kakan');
 });
 
 test('ingen fil använder filsystemet', () => {

@@ -21,7 +21,8 @@ Svaret är `{"adress", "bilder": {"bred", "telefon"}, "text", "status", "konsolf
 Varje bild är `{"bredd", "hojd", "kapad", "png"}` med PNG:en som base64. Ett fel är `{"fel": "<kod>"}`:
 `avstangd`, `vard_saknas`, `nyckel_saknas` (503), `nyckel` (401), `adress_saknas`, `fel_vard`,
 `biljett_saknas`, `biljett_ogiltig`, `biljett_i_adressen`, `trasig_kropp` (400), `for_stor` (413),
-`upptagen` (429), `navigering_nekad` (422), `tidsgrans` (504) och `internt` (500).
+`upptagen` (429), `biljett_nekad` och `navigering_nekad` (422), `inlosning_misslyckad` och
+`inlosning_natfel` (502), `tidsgrans` (504) och `internt` (500).
 
 `GET /halsa` svarar `{"ok": true, "pa": <brytaren>}`.
 
@@ -32,9 +33,13 @@ Varje bild är `{"bredd", "hojd", "kapad", "png"}` med PNG:en som base64. Ett fe
   nekas alltid, och Chromium kan inte slå upp något annat namn än värdens. WebRTC, som inte syns för
   route, har ingen väg ut: Chromium går via en proxy som inte finns och WebRTC får bara gå genom den.
 - Bara läsningar: allt utom GET och HEAD nekas och står bland `nekade`.
-- Biljetten går bara i rubriken `x-granskare-biljett`, på varje anrop till värden under en fångst (båda
-  vyerna), aldrig i en adress. En adress som bär biljetten vägras. Kakor som värden sätter i den breda vyn
-  följer med till telefonvyn i minnet.
+- Biljetten löses in EN gång per fångst, av Node och före webbläsaren, mot värdens
+  `POST /api/granskare/session` med biljetten som `Authorization: Bearer` (`src/inlosning.js`). Värden
+  svarar med sessionskakan `snajp.granskare`, som läggs i båda vyernas kontext, bunden till värden. Sidans
+  anrop bär bara kakan, aldrig biljetten, och en omdirigering från inlösningen följs inte. En biljett som
+  värden nekar ger `biljett_nekad` och startar ingen Chromium. Biljetten och kakan står aldrig i en
+  adress, ett fel, ett utfall eller en logg. En adress som bär biljetten vägras. Kakor som värden sätter i
+  den breda vyn följer med till telefonvyn i minnet.
 - Ingenting sparas på disk av tjänstens kod, och loggen bär bara metod, väg, status, tid och antal.
 - En fångst åt gången.
 
