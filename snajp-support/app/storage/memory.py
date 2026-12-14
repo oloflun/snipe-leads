@@ -837,6 +837,30 @@ class MemoryStorage:
             if tid == tenant_id and typ == "email"
         )
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # Samma rader som list_notismottagare (tester sätter `workspace_id` i
+        # raden). En träff per (kund, användare); fler än en ger None.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        traffar: dict[tuple[str, str], dict[str, Any]] = {}
+        for tenant_id, rader in self.notismottagare.items():
+            for r in rader:
+                if str(r.get("email") or "").strip().lower() == text:
+                    traffar[(tenant_id, str(r.get("user_id")))] = {
+                        "user_id": str(r.get("user_id")),
+                        "workspace_id": r.get("workspace_id"),
+                        "tenant_id": tenant_id,
+                        "email": r.get("email"),
+                        "roll": r.get("roll"),
+                        "locale": r.get("locale"),
+                    }
+        if len(traffar) != 1:
+            return None
+        return copy.deepcopy(next(iter(traffar.values())))
+
     # -- Samtalsläge (migration 066) ----------------------------------------
 
     async def get_chat_state(self, tenant_id: str, customer_id: str) -> dict[str, Any]:

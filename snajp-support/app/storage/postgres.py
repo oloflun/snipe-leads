@@ -1171,6 +1171,37 @@ class PostgresStorage:
             )
         return [r["email"] for r in records]
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # OSKOPAD, som list_notismottagare: profiles och auth.users läses bara
+        # utan tenant-kontext (074), och frågan ställs innan kunden är känd.
+        # Exakt jämförelse (aldrig like), och alla träffar hämtas, även de
+        # utan kund, så att mer än en träff ger None: hellre inget än fel kund.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(
+                """
+                select p.id::text as user_id,
+                       p.workspace_id::text as workspace_id,
+                       w.ss_tenant_id::text as tenant_id,
+                       u.email,
+                       p.role as roll,
+                       w.locale
+                from auth.users u
+                join profiles p on p.id = u.id
+                join workspaces w on w.id = p.workspace_id
+                where lower(btrim(u.email)) = $1
+                limit 2
+                """,
+                text,
+            )
+        if len(records) != 1 or not records[0]["tenant_id"]:
+            return None
+        return dict(records[0])
+
     # -- Samtalsläge (migration 066) ----------------------------------------
 
     async def get_chat_state(self, tenant_id: str, customer_id: str) -> dict[str, Any]:

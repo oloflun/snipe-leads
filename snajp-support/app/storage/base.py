@@ -477,6 +477,20 @@ class Storage(Protocol):
         """
         ...
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        """Den registrerade användaren bakom en mejladress (planen, uppgift
+        4.2): `user_id`, `workspace_id`, `tenant_id`, `email` (som den står i
+        registret, inte som mejlet skrev den), `roll` och `locale`. Eller None.
+
+        Jämförelsen är exakt, utan skillnad på stora och små bokstäver och på
+        mellanslag runt adressen (`anvandaradress`). En adress som bara liknar
+        en registrerad ger None, och så gör en adress som hör till mer än en
+        användare eller kund, eller till en arbetsyta utan kund: hellre inget
+        än fel kund. Läses OSKOPAT, som list_notismottagare: frågan ställs
+        innan kunden är känd. Svaret säger bara vem adressen tillhör, inte att
+        mejlet kommer från den personen; det avgör äktheten (4.1)."""
+        ...
+
     # -- Samtalsläge (migration 066) ----------------------------------------
     #
     # En rad per (tenant, kund). Saknas raden gäller standardläget — läsaren
@@ -4057,6 +4071,20 @@ def _adress(varde: object, falt: str) -> str:
 def _avsandaradress(falt: dict[str, Any]) -> str:
     """Adressen som pekar ut raden i `spara_avsandare`, prövad."""
     return _adress(falt.get("adress"), "adress")
+
+
+def anvandaradress(varde: object) -> str | None:
+    """Adressen i den form `anvandare_for_adress` jämför i (utan mellanslag
+    runt, små bokstäver), eller None när det inte är en ensam mejladress.
+    Ett namn med adressen inom hakar, en lista eller en halv adress ger None:
+    den som frågar läser ut adressen först."""
+    try:
+        text = _adress(varde, "adress")
+    except ValueError:
+        return None
+    if any(tecken in text for tecken in "<>,;\"'()[]\\") or any(t.isspace() for t in text):
+        return None
+    return text
 
 
 def _ar_uuid(varde: object) -> bool:
