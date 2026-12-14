@@ -49,6 +49,14 @@ eller hoppas över. Kundens ord prövas som i gränssnittet.
 källistor. Filernas syntaxträd före och efter jämförs: ingen ny sats, inget anrop, ingen
 import och inget uttryck släpps. Kundens ord prövas som i rättningen.
 
+## En ny spärr fylls i bakåt (planen 2026-12-13, uppgift 5.6)
+
+I båda profilerna: en ändring som lägger ett nytt krav i utskickens grind (`SPARR_KRAV` i
+beredskapens modul), eller ger ett befintligt krav ett annat krav eller fält, fälls om den inte i
+samma ändring bär en ny migration som fyller i kravet bakåt för kunderna som redan finns. Registret
+läses i sitt syntaxträd före och efter; går det inte att läsa, eller skapas ett krav utanför det,
+fälls ändringen.
+
 Användning (CI eller lokalt):
 
     python scripts/ka_grind.py --diff andring.diff --arende arende.txt \
@@ -1152,6 +1160,189 @@ def _bar_arendet(text: str, foljder: set[tuple[str, ...]], enskilda: set[str]) -
     return bool(foljder & _foljder(_normalisera(text)))
 
 
+# -- En ny spärr fylls i bakåt (planen 2026-12-13, uppgift 5.6) -----------------------------------
+#
+# En spärr på utskicken som införs efter att kunder kommit igång stoppar dem som redan finns, tills
+# någon fyllt i det spärren kräver (som policylänken, när den blev ett krav). Varje spärr som beror på
+# kundens uppgifter står i registret `SPARR_KRAV` i beredskapens modul, parad med kravet och fältet
+# som åtgärdar den (INV-SPARR-001 fäller en spärr som saknar rad). En ändring som lägger till ett
+# par där, eller ger ett befintligt par ett annat krav eller fält, ska i samma ändring bära sin
+# ifyllnad bakåt: en ny migration som skriver (UPDATE eller INSERT) och nämner kravet eller fältet.
+# Kontrollen är grindens egen och hänger inte på granskaren, som prövar samma sak med koden
+# `sparr_utan_ifyllnad`. Grinden spärrar migrationerna för den kodande agenten, så en ny spärr når
+# alltid en människa; regeln säger då vad som saknas.
+
+#: Registret över spärrarna, dess namn och kravets klass med fälten i positionernas ordning.
+SPARRENS_REGISTER = "snajp-support/app/leads/beredskap.py"
+SPARRENS_NAMN = "SPARR_KRAV"
+SPARRENS_KLASS = "Sparrkrav"
+_SPARRENS_FALT: tuple[str, ...] = ("regel", "orsak", "krav", "falt")
+SPARR_UTAN_IFYLLNAD = "spärr utan ifyllnad"
+#: En ifyllnad är en ny migration. En som redan finns har redan körts.
+_IFYLLNADENS_FIL = re.compile(r"^db/migrations/[\w.-]+\.sql$")
+_SQL_FYLLER_I = re.compile(r"\b(?:update\s+(?:only\s+)?[\w.\"]+(?:\s+(?:as\s+)?\w+)?\s+set|insert\s+into)\b", re.IGNORECASE)
+_SQL_KOMMENTAR = re.compile(r"/\*.*?\*/|--[^\n]*", re.DOTALL)
+
+
+def _textkonstant(nod: ast.AST | None) -> tuple[bool, str | None]:
+    """(sant, värdet) för en textkonstant eller None, annars (falskt, None)."""
+    if isinstance(nod, ast.Constant) and (nod.value is None or isinstance(nod.value, str)):
+        return True, nod.value
+    return False, None
+
+
+def _sparrkravet(nod: ast.AST) -> tuple[str | None, ...] | None:
+    """Ett `Sparrkrav(...)` med text eller None i varje fält, som (regel, orsak, krav, falt).
+    None när något fält inte går att läsa ut ur texten."""
+    if not (isinstance(nod, ast.Call) and isinstance(nod.func, ast.Name) and nod.func.id == SPARRENS_KLASS):
+        return None
+    if len(nod.args) > len(_SPARRENS_FALT) or any(isinstance(a, ast.Starred) for a in nod.args):
+        return None
+    varden: dict[str, str | None] = {}
+    for namn, arg in zip(_SPARRENS_FALT, nod.args):
+        ok, varde = _textkonstant(arg)
+        if not ok:
+            return None
+        varden[namn] = varde
+    for nyckel in nod.keywords:
+        ok, varde = _textkonstant(nyckel.value)
+        if nyckel.arg not in _SPARRENS_FALT or nyckel.arg in varden or not ok:
+            return None
+        varden[nyckel.arg] = varde
+    if set(varden) != set(_SPARRENS_FALT):
+        return None
+    return tuple(varden[f] for f in _SPARRENS_FALT)
+
+
+def _binder_registret(nod: ast.AST) -> bool:
+    """Binder eller tar noden bort registrets namn (tilldelning, import, global, definition)?"""
+    if isinstance(nod, ast.Name):
+        return nod.id == SPARRENS_NAMN and isinstance(nod.ctx, (ast.Store, ast.Del))
+    if isinstance(nod, ast.Attribute):
+        return nod.attr == SPARRENS_NAMN and isinstance(nod.ctx, (ast.Store, ast.Del))
+    if isinstance(nod, (ast.Global, ast.Nonlocal)):
+        return SPARRENS_NAMN in nod.names
+    if isinstance(nod, ast.alias):
+        return SPARRENS_NAMN in (nod.asname, nod.name.split(".")[-1])
+    if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return nod.name == SPARRENS_NAMN
+    if isinstance(nod, ast.arg):
+        return nod.arg == SPARRENS_NAMN
+    return False
+
+
+def sparrkraven(text: str) -> dict[tuple[str | None, ...], int] | str:
+    """Registrets par som (regel, orsak, krav, falt) och raden de står på, eller skälet till att
+    registret inte går att läsa. Registret ska bindas en enda gång, på modulnivå, till en uppräkning
+    av `Sparrkrav(...)` med text i varje fält, och inget krav får skapas någon annanstans i modulen."""
+    try:
+        trad = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return "beredskapens modul går inte att läsa som Python"
+    klasser = [n for n in ast.walk(trad) if isinstance(n, ast.ClassDef) and n.name == SPARRENS_KLASS]
+    if len(klasser) != 1:
+        return "kravets klass finns inte, eller finns mer än en gång"
+    falt = tuple(s.target.id for s in klasser[0].body if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name))
+    if falt != _SPARRENS_FALT:
+        return "kravets fält är andra än registret läses med"
+    bindningar = [n for n in ast.walk(trad) if _binder_registret(n)]
+    satser = [
+        s for s in trad.body
+        if (isinstance(s, ast.Assign) and len(s.targets) == 1 and s.targets[0] in bindningar)
+        or (isinstance(s, ast.AnnAssign) and s.value is not None and s.target in bindningar)
+    ]
+    if len(bindningar) != 1 or len(satser) != 1:
+        return "registret binds mer än en gång eller utanför modulens översta nivå"
+    varde = satser[0].value
+    if not isinstance(varde, (ast.Tuple, ast.List)):
+        return "registret är inte en uppräkning av krav"
+    par: dict[tuple[str | None, ...], int] = {}
+    for element in varde.elts:
+        krav = _sparrkravet(element)
+        if krav is None:
+            return f"ett krav på rad {getattr(element, 'lineno', '?')} går inte att läsa ut ur texten"
+        par.setdefault(krav, element.lineno)
+    anrop = [n for n in ast.walk(trad) if isinstance(n, ast.Call)
+             and ((isinstance(n.func, ast.Name) and n.func.id == SPARRENS_KLASS)
+                  or (isinstance(n.func, ast.Attribute) and n.func.attr == SPARRENS_KLASS))]
+    if len(anrop) != len(varde.elts):
+        return "ett krav skapas utanför registret"
+    return par
+
+
+def _fyller_i(migration: str, namn: list[str]) -> bool:
+    """Skriver migrationen (utanför kommentarerna), och nämner den kravet eller fältet?"""
+    if not _SQL_FYLLER_I.search(_SQL_KOMMENTAR.sub(" ", migration)):
+        return False
+    return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", migration, re.IGNORECASE) for n in namn)
+
+
+def _krav_utanfor_registret(fil: Fil, bas_filer: Mapping[str, str] | None) -> list[Brist]:
+    """En Python-fil i appen, utanför registret, som skapar ett krav eller binder om registret på
+    en tillagd rad. En fil som inte går att läsa hel prövas inte här: profilernas regler fäller den."""
+    hel = _hela_filen(fil, bas_filer)
+    if isinstance(hel, Brist):
+        return []
+    text, tillagda = hel
+    try:
+        trad = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    ut: list[Brist] = []
+    for nod in ast.walk(trad):
+        start = getattr(nod, "lineno", None)
+        if start is None or not tillagda.intersection(range(start, (getattr(nod, "end_lineno", None) or start) + 1)):
+            continue
+        skapar = isinstance(nod, ast.Call) and (
+            (isinstance(nod.func, ast.Name) and nod.func.id == SPARRENS_KLASS)
+            or (isinstance(nod.func, ast.Attribute) and nod.func.attr == SPARRENS_KLASS))
+        namnger = isinstance(nod, ast.Constant) and nod.value == SPARRENS_NAMN
+        if skapar or namnger or _binder_registret(nod):
+            ut.append(Brist(SPARR_UTAN_IFYLLNAD, f"{fil.sokvag}:{start}",
+                            "ett krav på utskicken skapas, eller registret ändras, utanför registret"))
+    return ut
+
+
+def _sparrar_utan_ifyllnad(filer: list[Fil], bas_filer: Mapping[str, str] | None) -> list[Brist]:
+    """Nya krav i utskickens grind utan en ifyllnad bakåt i samma ändring (uppgift 5.6)."""
+    brister: list[Brist] = []
+    for fil in filer:
+        if (fil.sokvag.startswith("snajp-support/app/") and fil.sokvag.endswith(".py")
+                and SPARRENS_REGISTER not in (fil.sokvag, fil.gammal_sokvag) and not fil.borttagen):
+            brister.extend(_krav_utanfor_registret(fil, bas_filer))
+    ifyllnader = ["\n".join(r for _, r in f.tillagda) for f in filer
+                  if f.ny and not f.gammal_sokvag and _IFYLLNADENS_FIL.fullmatch(f.sokvag)]
+    for fil in filer:
+        if SPARRENS_REGISTER not in (fil.sokvag, fil.gammal_sokvag):
+            continue
+        if fil.borttagen or fil.sokvag != SPARRENS_REGISTER or fil.gammal_sokvag not in (None, SPARRENS_REGISTER):
+            brister.append(Brist(SPARR_UTAN_IFYLLNAD, SPARRENS_REGISTER, "registret över spärrarna flyttas eller tas bort"))
+            continue
+        fore: dict[tuple[str | None, ...], int] | str = {}
+        if not fil.ny:
+            bas = (bas_filer or {}).get(SPARRENS_REGISTER)
+            fore = "registret på bas finns inte att läsa" if bas is None else sparrkraven(bas)
+            if isinstance(fore, str):
+                brister.append(Brist(SPARR_UTAN_IFYLLNAD, SPARRENS_REGISTER, f"{fore}, så det går inte att se vad som är nytt"))
+                continue
+        hel = _hela_filen(fil, bas_filer)
+        efter = sparrkraven(hel[0]) if not isinstance(hel, Brist) else hel.vad
+        if isinstance(efter, str):
+            brister.append(Brist(SPARR_UTAN_IFYLLNAD, SPARRENS_REGISTER, f"registret efter ändringen: {efter}"))
+            continue
+        for krav, rad in sorted(efter.items(), key=lambda x: x[1]):
+            if krav in fore:
+                continue
+            namn = [n for n in (krav[2], krav[3]) if n]
+            if not any(_fyller_i(m, namn) for m in ifyllnader):
+                brister.append(Brist(
+                    SPARR_UTAN_IFYLLNAD, f"{SPARRENS_REGISTER}:{rad}",
+                    f"nytt krav i utskickens grind ({krav[2]}) utan ifyllnad bakåt: en ny migration i samma "
+                    "ändring ska fylla i kravet för kunderna som redan finns",
+                ))
+    return brister
+
+
 def prova(
     diff: str,
     arende: str,
@@ -1236,6 +1427,9 @@ def prova(
                 paket = _paketnamn(spec)
                 if paket and paket not in beroenden:
                     brister.append(Brist("nytt beroende", f"{fil.sokvag}:{radnr}", f"{paket} står inte i package.json"))
+
+    # En ny spärr på utskicken fylls i bakåt i samma ändring (uppgift 5.6), i båda profilerna.
+    brister.extend(_sparrar_utan_ifyllnad(filer, bas_filer))
 
     foljder, enskilda = _arendets_spar(arende)
     for fil in filer:

@@ -1058,3 +1058,225 @@ def test_rodlag_andringen_bar_ett_filhuvud_for_varje_fil():
     assert "trasig diff" not in regler(kg.prova(REN, ARENDE, beroenden=BEROENDEN))
     assert "trasig diff" in regler(kg.prova(utan + REN, ARENDE, beroenden=BEROENDEN))
     assert "trasig diff" in regler(kg.prova(REN + utan, ARENDE, beroenden=BEROENDEN))
+
+
+# --- En ny spärr fylls i bakåt (planen 2026-12-13, uppgift 5.6) ----------------------------------
+#
+# En ändring som lägger ett nytt krav i utskickens grind (`SPARR_KRAV` i beredskapens modul) utan
+# en ifyllnad bakåt i samma ändring fälls, oberoende av granskaren och av profilen.
+
+REGISTRET = "snajp-support/app/leads/beredskap.py"
+SPARR = "spärr utan ifyllnad"
+REGISTRETS_BAS = (
+    "from dataclasses import dataclass\n"
+    "\n"
+    "\n"
+    "@dataclass(frozen=True)\n"
+    "class Sparrkrav:\n"
+    "    regel: str\n"
+    "    orsak: str | None\n"
+    "    krav: str\n"
+    "    falt: str | None\n"
+    "\n"
+    "\n"
+    "SPARR_KRAV: tuple[Sparrkrav, ...] = (\n"
+    '    Sparrkrav("2_avregistrering", "policylank", "policylank", "policy_url"),\n'
+    '    Sparrkrav("testlage", None, "testlage", None),\n'
+    ")\n"
+    "\n"
+    "\n"
+    "def krav_for(regel, orsak):\n"
+    "    return next((p for p in SPARR_KRAV if (p.regel, p.orsak) == (regel, orsak)), None)\n"
+)
+NY_SPARR = '    Sparrkrav("orgnr", "saknas", "orgnummer", "org_nummer"),\n'
+MED_NY_SPARR = REGISTRETS_BAS.replace('    Sparrkrav("testlage"', NY_SPARR + '    Sparrkrav("testlage"')
+MIGRATION = "db/migrations/20261215090000_223_orgnummer_bakat.sql"
+IFYLLNAD = (
+    "-- Kravet orgnummer: fylls i bakåt för kunderna som redan finns.\n"
+    "UPDATE ss_tenants SET org_nummer = r.orgnr FROM registret r\n"
+    " WHERE r.tenant_id = ss_tenants.id AND ss_tenants.org_nummer IS NULL;\n"
+)
+
+
+def ny_fil(sokvag: str, text: str) -> str:
+    rader = text.splitlines()
+    kropp = "".join(f"+{r}\n" for r in rader)
+    return (f"diff --git a/{sokvag} b/{sokvag}\nnew file mode 100644\nindex 0000000..1111111\n"
+            f"--- /dev/null\n+++ b/{sokvag}\n@@ -0,0 +1,{len(rader)} @@\n{kropp}")
+
+
+def sparrar(diff_: str, *, profil: str = "backend", bas: dict[str, str] | None = None) -> list:
+    """Bara grindens brister för nya spärrar."""
+    filer = {REGISTRET: REGISTRETS_BAS} if bas is None else bas
+    brister = kg.prova(diff_, ARENDE, profil=profil, bas_filer=filer, beroenden=BEROENDEN, py_beroenden=PY_BEROENDEN)
+    return [b for b in brister if b.regel == SPARR]
+
+
+@pytest.mark.parametrize("profil", ["backend", "granssnitt"])
+def test_rodlag_en_ny_sparr_utan_ifyllnad_falls(profil):
+    fynd = sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR), profil=profil)
+    assert len(fynd) == 1, fynd
+    # Raden är det nya kravets rad i registret, och skälet nämner kravet, aldrig något ur ärendet.
+    rad = MED_NY_SPARR.splitlines().index(NY_SPARR.rstrip("\n")) + 1
+    assert fynd[0].var == f"{REGISTRET}:{rad}"
+    assert "orgnummer" in fynd[0].vad and "ifyllnad" in fynd[0].vad
+
+
+def test_en_ny_sparr_med_ifyllnad_i_samma_andring_falls_inte_for_sparren():
+    andring = py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR) + ny_fil(MIGRATION, IFYLLNAD)
+    assert sparrar(andring) == []
+    # Migrationen är spärrad för den kodande agenten: en ny spärr når alltid en människa.
+    alla = kg.prova(andring, ARENDE, profil="backend", bas_filer={REGISTRET: REGISTRETS_BAS},
+                    beroenden=BEROENDEN, py_beroenden=PY_BEROENDEN)
+    assert ("spärrad fil", MIGRATION) in {(b.regel, b.var) for b in alla}
+    # Fältet räcker lika väl som kravets nyckel, och en INSERT är också en ifyllnad.
+    falt = "INSERT INTO ss_tenant_falt (tenant_id, org_nummer) SELECT id, NULL FROM ss_tenants;\n"
+    assert sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR) + ny_fil(MIGRATION, falt)) == []
+
+
+@pytest.mark.parametrize(
+    "migration",
+    [
+        # Nämner kravet men skriver ingenting.
+        "-- orgnummer fylls i av kunden själv.\nSELECT 1;\n",
+        # Skrivningen står bara i en kommentar.
+        "-- UPDATE ss_tenants SET org_nummer = '' (orgnummer)\nSELECT 1;\n",
+        "/* UPDATE ss_tenants SET org_nummer = '' */\nSELECT 1; -- orgnummer\n",
+        # Skriver, men ett annat fält.
+        "UPDATE ss_tenants SET policy_url = 'https://exempel.test/policy';\n",
+        # Bara en gräns för kolumnen: inget fylls i.
+        "ALTER TABLE ss_tenants ADD COLUMN IF NOT EXISTS org_nummer text;\n",
+    ],
+    ids=["skriver_inte", "kommentar", "blockkommentar", "annat_falt", "bara_kolumnen"],
+)
+def test_rodlag_en_migration_som_inte_fyller_i_kravet_ar_ingen_ifyllnad(migration):
+    andring = py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR) + ny_fil(MIGRATION, migration)
+    assert len(sparrar(andring)) == 1
+
+
+def test_rodlag_ifyllnaden_ska_vara_en_ny_migration():
+    # En ändrad migration har redan körts: den fyller ingenting i hos kunderna som finns.
+    gammal = "db/migrations/20261116090000_117_kb_kalla_och_giltighet.sql"
+    andrad = (f"diff --git a/{gammal} b/{gammal}\n--- a/{gammal}\n+++ b/{gammal}\n@@ -1,1 +1,4 @@\n SELECT 1;\n"
+              + "".join(f"+{r}\n" for r in IFYLLNAD.splitlines()))
+    assert len(sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR) + andrad)) == 1
+    # En SQL-fil utanför migrationerna körs aldrig.
+    utanfor = ny_fil("snajp-support/app/leads/ifyllnad.sql", IFYLLNAD)
+    assert len(sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR) + utanfor)) == 1
+
+
+@pytest.mark.parametrize(
+    ("fore", "efter"),
+    [
+        # Ett befintligt par får ett annat krav eller ett annat fält: kunderna har inte det nya.
+        ('Sparrkrav("testlage", None, "testlage", None)', 'Sparrkrav("testlage", None, "orgnummer", None)'),
+        ('"policylank", "policy_url")', '"policylank", "org_nummer")'),
+        # Nyckelord i stället för positioner läses lika.
+        ('Sparrkrav("testlage", None, "testlage", None)',
+         'Sparrkrav("testlage", None, "testlage", None),\n'
+         '    Sparrkrav(regel="orgnr", krav="orgnummer", orsak="saknas", falt="org_nummer")'),
+    ],
+    ids=["annat_krav", "annat_falt", "nyckelord"],
+)
+def test_rodlag_ett_andrat_eller_nytt_par_kraver_ifyllnad(fore, efter):
+    assert len(sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, REGISTRETS_BAS.replace(fore, efter, 1)))) == 1
+
+
+@pytest.mark.parametrize(
+    ("fore", "efter"),
+    [
+        # Ett krav som tas bort stoppar ingen.
+        ('    Sparrkrav("testlage", None, "testlage", None),\n', ""),
+        # Annat i modulen än registret.
+        ("    return next(", "    return None or next("),
+        # Ordningen ändras, inget par är nytt.
+        ('    Sparrkrav("2_avregistrering", "policylank", "policylank", "policy_url"),\n'
+         '    Sparrkrav("testlage", None, "testlage", None),\n',
+         '    Sparrkrav("testlage", None, "testlage", None),\n'
+         '    Sparrkrav("2_avregistrering", "policylank", "policylank", "policy_url"),\n'),
+    ],
+    ids=["borttaget", "annat_i_modulen", "ny_ordning"],
+)
+def test_en_andring_utan_nytt_krav_falls_inte_for_sparren(fore, efter):
+    assert sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, REGISTRETS_BAS.replace(fore, efter, 1))) == []
+
+
+@pytest.mark.parametrize(
+    "efter",
+    [
+        # Ett krav som inte går att läsa ut ur texten.
+        REGISTRETS_BAS.replace('"testlage", None)', 'KRAVET, None)'),
+        REGISTRETS_BAS.replace('"testlage", None)', '"test" + "lage", None)'),
+        REGISTRETS_BAS.replace('    Sparrkrav("testlage"', '    *EXTRA,\n    Sparrkrav("testlage"'),
+        # Registret binds en gång till, eller utökas efteråt.
+        REGISTRETS_BAS + "\nSPARR_KRAV = SPARR_KRAV + (Sparrkrav(\"orgnr\", None, \"orgnummer\", None),)\n",
+        REGISTRETS_BAS + "\nSPARR_KRAV += (Sparrkrav(\"orgnr\", None, \"orgnummer\", None),)\n",
+        REGISTRETS_BAS + "\n\ndef fyll():\n    global SPARR_KRAV\n    SPARR_KRAV = ()\n",
+        REGISTRETS_BAS + "\nfrom app.leads.andra import SPARR_KRAV\n",
+        # Ett krav skapas utanför registret i samma modul.
+        REGISTRETS_BAS + "\n\ndef extra():\n    return Sparrkrav(\"orgnr\", None, \"orgnummer\", None)\n",
+        # Kravets form ändras, så att positionerna betyder något annat.
+        REGISTRETS_BAS.replace("    regel: str\n", "    sort: str\n    regel: str\n"),
+    ],
+    ids=["namn", "hopfogat", "stjarna", "binds_om", "utokas", "global", "importeras", "utanfor", "formen"],
+)
+def test_rodlag_ett_register_som_inte_gar_att_lasa_falls(efter):
+    assert len(sparrar(py_andrad(REGISTRET, REGISTRETS_BAS, efter))) >= 1
+
+
+def test_rodlag_registret_utan_bas_flyttat_eller_borttaget_falls():
+    andring = py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR)
+    # Utan filen på bas går det inte att säga vad som är nytt.
+    assert len(sparrar(andring, bas={})) == 1
+    flyttad = (f"diff --git a/{REGISTRET} b/snajp-support/app/leads/krav.py\nsimilarity index 100%\n"
+               f"rename from {REGISTRET}\nrename to snajp-support/app/leads/krav.py\n")
+    assert len(sparrar(flyttad)) == 1
+    borta = (f"diff --git a/{REGISTRET} b/{REGISTRET}\ndeleted file mode 100644\nindex 1111111..0000000\n"
+             f"--- a/{REGISTRET}\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-from dataclasses import dataclass\n")
+    assert len(sparrar(borta)) == 1
+
+
+@pytest.mark.parametrize(
+    "rad",
+    [
+        'EXTRA = Sparrkrav("orgnr", None, "orgnummer", None)',
+        "beredskap.SPARR_KRAV = beredskap.SPARR_KRAV + EXTRA",
+        "SPARR_KRAV: tuple = ()",
+        'setattr(beredskap, "SPARR_KRAV", ())',
+    ],
+)
+def test_rodlag_ett_krav_utanfor_registret_i_appen_falls(rad):
+    andring = py_ny("snajp-support/app/leads/fler_krav.py", f"from app.leads import beredskap\n{rad}\n")
+    assert len(sparrar(andring)) == 1
+    # Ett prov får bygga ett krav för att pröva något: det når aldrig utskicken.
+    prov = py_ny("snajp-support/tests/leads/test_fler_krav.py",
+                 f"from app.leads.beredskap import Sparrkrav\n\n\ndef test_x():\n    {rad.replace('beredskap.', '')}\n")
+    assert sparrar(prov) == []
+
+
+def test_det_riktiga_registret_gar_att_lasa_och_en_ny_sparr_dar_falls():
+    riktig = (ROOT / REGISTRET).read_text(encoding="utf-8")
+    par = kg.sparrkraven(riktig)
+    assert isinstance(par, dict) and len(par) >= 8, par
+    assert ("2_avregistrering", "policylank", "policylank", "policy_url") in par
+    efter = riktig.replace('    Sparrkrav("testlage", None, "testlage", None),\n',
+                           '    Sparrkrav("testlage", None, "testlage", None),\n' + NY_SPARR, 1)
+    assert efter != riktig
+    andring = py_andrad(REGISTRET, riktig, efter)
+    assert len(sparrar(andring, bas={REGISTRET: riktig})) == 1
+    assert sparrar(andring + ny_fil(MIGRATION, IFYLLNAD), bas={REGISTRET: riktig}) == []
+
+
+def test_kommandoraden_laser_registret_pa_bas_i_utcheckningen(tmp_path):
+    bas = tmp_path / "bas"
+    (bas / "snajp-support" / "app" / "leads").mkdir(parents=True)
+    (bas / REGISTRET).write_bytes(REGISTRETS_BAS.encode("utf-8"))
+    (tmp_path / "andring.diff").write_bytes(py_andrad(REGISTRET, REGISTRETS_BAS, MED_NY_SPARR).encode("utf-8"))
+    (tmp_path / "arende.txt").write_bytes(b"Knappen gick inte att trycka pa.")
+    ut = subprocess.run(
+        [sys.executable, str(SKRIPT), "--diff", str(tmp_path / "andring.diff"), "--arende", str(tmp_path / "arende.txt"),
+         "--profil", "backend", "--rot", str(bas), "--json"],
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    assert ut.returncode == 1, ut.stderr
+    assert SPARR in {b["regel"] for b in json.loads(ut.stdout)["brister"]}
