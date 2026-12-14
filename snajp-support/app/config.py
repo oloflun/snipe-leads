@@ -663,6 +663,12 @@ class Settings(BaseSettings):
     # når den kodande agenten med profilen `backend`, och grinden prövar ändringen med
     # backendprofilen (scripts/ka_grind.py). Env: KA_BACKEND_PA.
     ka_backend_pa: bool = False
+    # Kunskapsfilen (den autonoma supportagenten, uppgift 5.5, app/ka/kunskap.py). AV som standard
+    # i varje miljö. Av: en kunskapsfil bredvid rättningen prövas inte och publiceras aldrig;
+    # rättningen går som förut. På: dirigenten prövar den i kunskapsfilens grind
+    # (scripts/ka_grind.py:prova_kunskap) och publicerar den efter granskarens ja som en egen
+    # ändringsbegäran som alltid väntar på en människa. Env: KA_KUNSKAP_PA.
+    ka_kunskap_pa: bool = False
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
     # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
@@ -702,7 +708,8 @@ class Settings(BaseSettings):
     # tillbaka på en annan avsändare. Env: SNAJP_SUPPORTADRESS.
     snajp_supportadress: str = ""
 
-    @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", mode="before")
+    @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
+                     mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

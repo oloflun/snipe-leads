@@ -42,6 +42,13 @@ modul eller klass, privata fält utanför sin klass, absoluta adresser (också h
 av delar) och nya beroenden. Ett befintligt prov får bara läggas till, aldrig ändras
 eller hoppas över. Kundens ord prövas som i gränssnittet.
 
+## Kunskapsfilen (planen 2026-12-13, uppgift 5.5)
+
+`prova_kunskap` prövar kunskapsfilen (`kunskap.patch`) för sig: bara filerna i
+`KUNSKAPENS_FILER`, och i dem bara ändrad text och nya poster i hjälpartiklarna och deras
+källistor. Filernas syntaxträd före och efter jämförs: ingen ny sats, inget anrop, ingen
+import och inget uttryck släpps. Kundens ord prövas som i rättningen.
+
 Användning (CI eller lokalt):
 
     python scripts/ka_grind.py --diff andring.diff --arende arende.txt \
@@ -56,6 +63,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import json
 import re
 import sys
@@ -1226,6 +1234,279 @@ def prova(
     return list({(b.regel, b.var, b.vad): b for b in brister}.values())
 
 
+# -- Kunskapsfilen (planen 2026-12-13, uppgift 5.5) -----------------------------------------------
+#
+# Kunskapsfilen (`kunskap.patch`) är den kodande agentens ändring i hjälpartiklarna, deras
+# källistor och facit, bredvid rättningen. Den prövas och publiceras för sig och slås ihop av en
+# människa. Grinden läser varje fils syntaxträd före och efter ändringen: bara ändrad text och
+# nya poster i de namngivna listorna släpps. Allt annat i filen ska vara samma syntaxträd som på
+# bas: ingen ny sats, inget anrop, ingen import, inget uttryck. Kundens ord prövas som i
+# rättningen, mot ärendet och underlaget.
+
+#: Kunskapsfilens filer (körar-repots kontrakt, `kunskap.filer`) och, per fil, namnen på
+#: modulnivå vars värde kunskapsfilen får ändra. `scripts/hjalp_sokprov.py` står i kontraktet som
+#: facit men bär inga frågor själv: den läser dem ur snajp-support/tests/sokfragor.py. Där finns
+#: alltså inget som får ändras, och varje ändring i filens kod fälls.
+KUNSKAPENS_FILER: dict[str, tuple[str, ...]] = {
+    "scripts/hjalp_sokprov.py": (),
+    "snajp-support/app/tenants/snajp_hjalp.py": ("PRODUKTHJALP",),
+    "snajp-support/app/tenants/snajp_hjalp_crm.py": ("PRODUKTHJALP_CRM",),
+}
+#: En källista pekar bara på gränssnittets filer: testet för etiketterna läser filerna.
+_KALLANS_PREFIX: tuple[str, ...] = ("components/", "lib/", "app/")
+_KALLANS_NYCKEL = "kallor"
+
+KOD_UTANFOR = "ändrar något utanför artiklarna, källistorna och facit: en sats, ett anrop eller en import"
+KOD_I_POST = "en artikel eller post bär annat än text: ett anrop, ett namn eller ett uttryck"
+TAR_BORT = "tar bort eller flyttar en artikel eller post: bara ändrad text och nya poster släpps"
+NY_NYCKEL = "en nyckel som ingen artikel bär"
+KALLA_UTANFOR = "källistan pekar utanför gränssnittets filer"
+
+
+def _textvarde(nod: ast.AST, namn: Mapping[str, str]) -> str | None:
+    """Texten noden står för när den bara är text: en strängkonstant, ett namn på modulnivå som är
+    en text, eller en f-sträng av sådana namn utan omvandling och format. Annars None."""
+    if isinstance(nod, ast.Constant):
+        return nod.value if isinstance(nod.value, str) else None
+    if isinstance(nod, ast.Name):
+        return namn.get(nod.id)
+    if isinstance(nod, ast.JoinedStr):
+        delar: list[str] = []
+        for d in nod.values:
+            if isinstance(d, ast.Constant) and isinstance(d.value, str):
+                delar.append(d.value)
+            elif (isinstance(d, ast.FormattedValue) and d.conversion == -1 and d.format_spec is None
+                  and isinstance(d.value, ast.Name) and d.value.id in namn):
+                delar.append(namn[d.value.id])
+            else:
+                return None
+        return "".join(delar)
+    return None
+
+
+def _modulens_texter(trad: ast.Module) -> dict[str, str]:
+    """Namnen på modulnivå som binds en enda gång, till en text (`_textvarde`)."""
+    bindningar: dict[str, int] = {}
+    for sats in trad.body:
+        for n in _toppnamn(sats):
+            bindningar[n] = bindningar.get(n, 0) + 1
+    ut: dict[str, str] = {}
+    for sats in trad.body:
+        if isinstance(sats, ast.Assign) and len(sats.targets) == 1 and isinstance(sats.targets[0], ast.Name):
+            mal, varde = sats.targets[0].id, sats.value
+        elif isinstance(sats, ast.AnnAssign) and isinstance(sats.target, ast.Name) and sats.value is not None:
+            mal, varde = sats.target.id, sats.value
+        else:
+            continue
+        text = _textvarde(varde, ut)
+        if text is not None and bindningar.get(mal) == 1:
+            ut[mal] = text
+    return ut
+
+
+def _kallan_haller(text: str) -> bool:
+    return (_sokvagens_brist(text) is None and text.startswith(_KALLANS_PREFIX)
+            and not re.search(r"(^|/)\.env", text))
+
+
+class _Kunskapsjamforelse:
+    """Jämför en av de namngivna listorna före och efter ändringen. `fel` får (rad, skäl)."""
+
+    def __init__(self, namn: Mapping[str, str], nycklar: set[str]) -> None:
+        self.namn = namn
+        self.nycklar = nycklar
+        self.fel: list[tuple[int, str]] = []
+
+    def _fall(self, nod: ast.AST, vad: str) -> None:
+        self.fel.append((getattr(nod, "lineno", 0), vad))
+
+    def _text(self, nod: ast.AST, nyckel: str | None) -> bool:
+        text = _textvarde(nod, self.namn)
+        if text is None:
+            return False
+        if nyckel == _KALLANS_NYCKEL and not _kallan_haller(text):
+            self._fall(nod, KALLA_UTANFOR)
+        return True
+
+    def ny_post(self, nod: ast.AST, nyckel: str | None = None) -> None:
+        """En ny post: text, sant eller falskt, eller en tupel, lista eller ordbok av sådana."""
+        if self._text(nod, nyckel) or (isinstance(nod, ast.Constant) and isinstance(nod.value, bool)):
+            return
+        if isinstance(nod, (ast.Tuple, ast.List)):
+            for e in nod.elts:
+                self.ny_post(e, nyckel)
+            return
+        if isinstance(nod, ast.Dict):
+            nycklar = self._ordbokens_nycklar(nod)
+            if nycklar is None:
+                return
+            for k, v in zip(nycklar, nod.values):
+                if k not in self.nycklar:
+                    self._fall(nod, NY_NYCKEL)
+                self.ny_post(v, k)
+            return
+        self._fall(nod, KOD_I_POST)
+
+    def _ordbokens_nycklar(self, nod: ast.Dict) -> list[str] | None:
+        """Nycklarna som text, en gång var. None (och ett fel) för en uppackning (`**`), en nyckel
+        som inte är text eller samma nyckel två gånger."""
+        nycklar = [k.value if isinstance(k, ast.Constant) and isinstance(k.value, str) else None for k in nod.keys]
+        if any(k is None for k in nycklar) or len(set(nycklar)) != len(nycklar):
+            self._fall(nod, KOD_I_POST)
+            return None
+        return nycklar  # type: ignore[return-value]
+
+    def jamfor(self, bas: ast.AST, ny: ast.AST, nyckel: str | None = None) -> None:
+        if ast.dump(bas) == ast.dump(ny):
+            return
+        if _textvarde(bas, self.namn) is not None and self._text(ny, nyckel):
+            return  # ändrad text
+        if isinstance(bas, (ast.Tuple, ast.List)) and type(ny) is type(bas):
+            if len(ny.elts) < len(bas.elts):  # type: ignore[attr-defined]
+                self._fall(ny, TAR_BORT)
+                return
+            for b, n in zip(bas.elts, ny.elts):  # type: ignore[attr-defined]
+                self.jamfor(b, n, nyckel)
+            for n in ny.elts[len(bas.elts):]:  # type: ignore[attr-defined]
+                self.ny_post(n, nyckel)
+            return
+        if isinstance(bas, ast.Dict) and isinstance(ny, ast.Dict):
+            fore = self._ordbokens_nycklar(bas)
+            efter = self._ordbokens_nycklar(ny)
+            if fore is None or efter is None:
+                return
+            if not set(fore) <= set(efter):
+                self._fall(ny, TAR_BORT)
+                return
+            varden = dict(zip(efter, ny.values))
+            for k, v in zip(fore, bas.values):
+                self.jamfor(v, varden[k], k)
+            for k in efter:
+                if k not in fore:
+                    if k not in self.nycklar:
+                        self._fall(ny, NY_NYCKEL)
+                    self.ny_post(varden[k], k)
+            return
+        self._fall(ny, KOD_I_POST)
+
+
+def _satsens_namn(sats: ast.stmt) -> str | None:
+    if isinstance(sats, ast.Assign) and len(sats.targets) == 1 and isinstance(sats.targets[0], ast.Name):
+        return sats.targets[0].id
+    if isinstance(sats, ast.AnnAssign) and isinstance(sats.target, ast.Name):
+        return sats.target.id
+    return None
+
+
+def _utan_varde(sats: ast.stmt) -> str:
+    """Satsen utan sitt värde: målet, typen och formen, som ska vara desamma före och efter."""
+    kopia = copy.copy(sats)
+    kopia.value = ast.Constant(None)  # type: ignore[attr-defined]
+    return ast.dump(kopia)
+
+
+def _prova_kunskapsfil(fil: Fil, bas_filer: Mapping[str, str] | None) -> list[Brist]:
+    """En kunskapsfils syntaxträd före och efter: bara de namngivna listorna får skilja sig, och
+    där bara med ändrad text och nya poster."""
+    if fil.ny or fil.borttagen or fil.gammal_sokvag or fil.lagen:
+        return [Brist("ändrar kod", fil.sokvag, "kunskapsfilen får bara ändra en befintlig fil, inte skapa, "
+                      "flytta eller ta bort den")]
+    hel = _hela_filen(fil, bas_filer)
+    if isinstance(hel, Brist):
+        return [hel]
+    text, _tillagda = hel
+    bas = (bas_filer or {})[fil.sokvag]
+    brister: list[Brist] = []
+    for radnr, rad in enumerate(text.split("\n")[:2], start=1):
+        m = _KODNINGSRAD.match(rad)
+        if m and m.group(1).lower().replace("_", "-") not in ("utf-8", "utf8"):
+            brister.append(Brist("förbjuden konstruktion", f"{fil.sokvag}:{radnr}", KODNING))
+    if "\r" in text or "\x00" in text:
+        return [*brister, Brist("förbjuden konstruktion", fil.sokvag, RADBRYTNING)]
+    try:
+        fore = ast.parse(bas, filename=fil.sokvag)
+        efter = ast.parse(text, filename=fil.sokvag)
+    except (SyntaxError, ValueError) as fel:
+        return [*brister, Brist("trasig kod", f"{fil.sokvag}:{getattr(fel, 'lineno', None) or 0}",
+                                "koden går inte att läsa som Python")]
+    if len(fore.body) != len(efter.body):
+        return [*brister, Brist("ändrar kod", fil.sokvag, KOD_UTANFOR)]
+    tillatna = KUNSKAPENS_FILER.get(fil.sokvag, ())
+    namn = _modulens_texter(fore)
+    for b, n in zip(fore.body, efter.body):
+        if ast.dump(b) == ast.dump(n):
+            continue
+        satsnamn = _satsens_namn(b)
+        if (satsnamn not in tillatna or _satsens_namn(n) != satsnamn or type(b) is not type(n)
+                or getattr(b, "value", None) is None or getattr(n, "value", None) is None
+                or _utan_varde(b) != _utan_varde(n)):
+            brister.append(Brist("ändrar kod", f"{fil.sokvag}:{n.lineno}", KOD_UTANFOR))
+            continue
+        nycklar = {k.value for d in ast.walk(b.value) if isinstance(d, ast.Dict)  # type: ignore[attr-defined]
+                   for k in d.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+        jamforelse = _Kunskapsjamforelse(namn, nycklar)
+        jamforelse.jamfor(b.value, n.value)  # type: ignore[attr-defined]
+        brister += [Brist("ändrar kod", f"{fil.sokvag}:{rad}", vad) for rad, vad in jamforelse.fel]
+    return brister
+
+
+def prova_kunskap(
+    diff: str,
+    arende: str,
+    *,
+    bas_filer: Mapping[str, str] | None,
+    commits: str = "",
+    text: str = "",
+) -> list[Brist]:
+    """Alla brister i kunskapsfilen. Tom lista = godkänd av grinden.
+
+    `bas_filer` är filernas text på bas, per sökväg: utan den kan en fil inte läsas hel, och
+    kunskapsfilen fälls. `arende` är ärendets råa text och underlagets: fyra ord i följd ur dem
+    fäller filen, i raderna, i commitraden och i ändringsbegärans text."""
+    filer = tolka_diff(diff)
+    if not filer:
+        return [Brist("tom", "-", "kunskapsfilen innehåller inga filer")]
+    brister: list[Brist] = []
+    rader = sum(len(f.tillagda) + f.borttagna for f in filer)
+    if rader > MAX_RADER:
+        brister.append(Brist("storlek", "-", f"{rader} ändrade rader, taket är {MAX_RADER}"))
+    sedda: set[str] = set()
+    for fil in filer:
+        sokvagar = [s for s in (fil.sokvag, fil.gammal_sokvag) if s]
+        if any(s in sedda for s in sokvagar):
+            brister.append(Brist("otillåten sökväg", "-", "samma fil står mer än en gång i kunskapsfilen"))
+        sedda.update(sokvagar)
+        fel = next((f for f in map(_sokvagens_brist, sokvagar) if f), None)
+        if fel:
+            brister.append(Brist("otillåten sökväg", "-", fel))
+            continue
+        if any(s not in KUNSKAPENS_FILER for s in sokvagar):
+            brister.append(Brist("otillåten fil", fil.sokvag, "kunskapsfilen får bara röra hjälpartiklarna, deras "
+                                                              "källistor och facit"))
+            continue
+        if fil.binar:
+            brister.append(Brist("binär", fil.sokvag, "bilder och binärer tas aldrig"))
+            continue
+        for radnr, rad in fil.tillagda:
+            if "\r" in rad:
+                brister.append(Brist("förbjuden konstruktion", f"{fil.sokvag}:{radnr}", RADBRYTNING))
+        brister.extend(_prova_kunskapsfil(fil, bas_filer))
+
+    foljder, enskilda = _arendets_spar(arende)
+    for fil in filer:
+        for radnr, rad in fil.tillagda:
+            if _bar_arendet(rad, foljder, enskilda):
+                brister.append(Brist("kundens ord", f"{fil.sokvag}:{radnr}", "raden bär text ur ärendet"))
+    hela = "\n".join(r for f in filer for _, r in f.tillagda)
+    if foljder & _foljder(_normalisera(hela)) and not any(b.regel == "kundens ord" for b in brister):
+        brister.append(Brist("kundens ord", "-", "kunskapsfilen bär text ur ärendet över flera rader"))
+    if _bar_arendet(commits, foljder, enskilda):
+        brister.append(Brist("kundens ord", "commitraderna", "en commitrad bär text ur ärendet"))
+    if _bar_arendet(text, foljder, enskilda):
+        brister.append(Brist("kundens ord", "ändringsbegäran", "texten bär text ur ärendet"))
+    return list({(b.regel, b.var, b.vad): b for b in brister}.values())
+
+
 def bas_filer_att_lasa(diff: str) -> list[str]:
     """De Python-filer i backenden som ändringen ändrar (inte skapar eller tar bort), i den
     sökväg de har på bas. Det backendprofilen behöver läsa hela. Bara sökvägar som håller."""
@@ -1250,6 +1531,17 @@ def bas_ur_utcheckning(diff: str, rot: Path) -> dict[str, str]:
     return ut
 
 
+def kunskapen_ur_utcheckning(rot: Path) -> dict[str, str]:
+    """Kunskapsfilens filer (`KUNSKAPENS_FILER`) i en utcheckning av bas. En fil som saknas lämnas ute."""
+    rot = rot.resolve()
+    ut: dict[str, str] = {}
+    for sokvag in KUNSKAPENS_FILER:
+        fil = (rot / sokvag).resolve()
+        if fil.is_relative_to(rot) and fil.is_file():
+            ut[sokvag] = fil.read_bytes().decode("utf-8", errors="replace")
+    return ut
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--diff", type=Path, required=True)
@@ -1258,6 +1550,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--text", type=Path)
     parser.add_argument("--profil", choices=PROFILER, default="granssnitt")
     parser.add_argument("--rot", type=Path, help="en utcheckning av bas: backendprofilen läser de ändrade filerna där")
+    parser.add_argument("--kunskap", action="store_true",
+                        help="pröva diffen som kunskapsfilen (uppgift 5.5); filerna läses på bas i --rot")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     for strom in (sys.stdout, sys.stderr):
@@ -1269,8 +1563,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         diff = las(args.diff)
-        brister = prova(diff, las(args.arende), commits=las(args.commits), text=las(args.text), profil=args.profil,
-                        bas_filer=bas_ur_utcheckning(diff, args.rot) if args.rot else None)
+        if args.kunskap:
+            brister = prova_kunskap(diff, las(args.arende), commits=las(args.commits), text=las(args.text),
+                                    bas_filer=kunskapen_ur_utcheckning(args.rot) if args.rot else None)
+        else:
+            brister = prova(diff, las(args.arende), commits=las(args.commits), text=las(args.text),
+                            profil=args.profil, bas_filer=bas_ur_utcheckning(diff, args.rot) if args.rot else None)
     except OSError as fel:
         print(f"Kunde inte läsa indata: {fel.__class__.__name__}", file=sys.stderr)
         return 2

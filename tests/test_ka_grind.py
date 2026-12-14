@@ -811,3 +811,196 @@ def test_backend_ett_nytt_prov_med_importer_definitioner_och_konstanter_gar_igen
         "        assert antal([]) == 0\n"
     )
     assert backend(py_ny("snajp-support/tests/leads/test_rakna_konstanter.py", prov)) == []
+
+
+# -- Kunskapsfilen (planen 2026-12-13, uppgift 5.5) ------------------------------------------------
+#
+# Proven läser de tre filerna som de står i trädet och bygger kunskapsfilen som en diff mot dem.
+
+import difflib  # noqa: E402
+
+KUNSKAP_CRM = "snajp-support/app/tenants/snajp_hjalp_crm.py"
+KUNSKAP_KLASSISK = "snajp-support/app/tenants/snajp_hjalp.py"
+KUNSKAP_FACIT = "scripts/hjalp_sokprov.py"
+KUNSKAPENS_BAS = {s: (ROOT / s).read_bytes().decode("utf-8") for s in kg.KUNSKAPENS_FILER}
+#: Underlaget som det står efter maskningen: fyra ord i följd ur det får inte stå i en artikel.
+UNDERLAG = "1. Öppna Leads › Kampanjer. 2. Tryck Spara i kampanjen. Knappen blir grå och inget sparas."
+KUNSKAPENS_ARENDE = f"{ARENDE}\n{UNDERLAG}"
+SISTA_ARTIKELN = '            "Snajp support eller Snajps system."\n        ),\n    },\n]\n'
+
+
+def kunskapsdiff(sokvag: str, ny: str) -> str:
+    gammal = KUNSKAPENS_BAS[sokvag]
+    rader = difflib.unified_diff(gammal.splitlines(keepends=True), ny.splitlines(keepends=True),
+                                 f"a/{sokvag}", f"b/{sokvag}", n=3)
+    return f"diff --git a/{sokvag} b/{sokvag}\n" + "".join(rader)
+
+
+def bytt(sokvag: str, gammal: str, ny: str) -> str:
+    """Kunskapsfilen som byter `gammal` mot `ny` en gång i filen."""
+    text = KUNSKAPENS_BAS[sokvag]
+    assert text.count(gammal) == 1, gammal
+    return kunskapsdiff(sokvag, text.replace(gammal, ny))
+
+
+def kunskap(diff_: str, arende: str = KUNSKAPENS_ARENDE):
+    return kg.prova_kunskap(diff_, arende, bas_filer=KUNSKAPENS_BAS, commits="docs(hjalp): artikeln om säkerhet",
+                            text="Artikeln säger var supportåtkomsten slås på.")
+
+
+NY_ARTIKEL = (
+    '    {\n'
+    '        "title": "Snajp CRM: Exempelsidan",\n'
+    '        "noder": ("vy:exempel",),\n'
+    '        "kontrolltal": "000000000000",\n'
+    '        "category": "teknisk_support",\n'
+    '        "yta": "crm",\n'
+    '        "kallor": (f"{_APP}/ExempelVy.tsx", "lib/crm/vyregister.ts"),\n'
+    '        "etiketter": ("Exempel",),\n'
+    '        "content": (\n'
+    '            "Exempelsidan står under Inställningar. "\n'
+    '            "Tryck Exempel för att öppna den."\n'
+    '        ),\n'
+    '    },\n'
+)
+
+
+def ny_artikel(artikel: str = NY_ARTIKEL) -> str:
+    """Kunskapsfilen som lägger en ny artikel sist i Snajp CRM:s artiklar."""
+    return bytt(KUNSKAP_CRM, SISTA_ARTIKELN, SISTA_ARTIKELN[:-2] + artikel + "]\n")
+
+
+def test_kunskapens_filer_ar_kontraktets():
+    kontrakt = json.loads((ROOT / "snajp-support/tests/ka/fixtures/korar_kontrakt.json").read_text(encoding="utf-8"))
+    assert sorted(kg.KUNSKAPENS_FILER) == sorted(kontrakt["kunskap"]["filer"])
+
+
+def test_kunskapsfilen_som_andrar_text_och_lagger_till_poster_gar_igenom():
+    andrad = bytt(KUNSKAP_CRM, '"Snajp support eller Snajps system."', '"Snajp support eller Snajps egna system."')
+    assert kunskap(andrad) == []
+    assert kunskap(ny_artikel()) == []
+    # En ny etikett och en ny källa i en befintlig artikel, och en text som byts i den klassiska.
+    poster = bytt(KUNSKAP_CRM, '"lib/crm/sakerhet.ts", "lib/crm/vyregister.ts"),',
+                  '"lib/crm/sakerhet.ts", "lib/crm/vyregister.ts", "lib/crm/navigering.ts"),')
+    assert kunskap(poster) == []
+    klassisk = bytt(KUNSKAP_KLASSISK, '"Översikt är startsidan. ', '"Översikt är arbetsytans startsida. ')
+    assert kunskap(klassisk) == []
+
+
+def test_kommandoraden_provar_kunskapsfilen_mot_en_utcheckning(tmp_path):
+    for sokvag, text in KUNSKAPENS_BAS.items():
+        (tmp_path / "bas" / sokvag).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "bas" / sokvag).write_bytes(text.encode("utf-8"))
+    (tmp_path / "k.diff").write_bytes(ny_artikel().encode("utf-8"))
+    (tmp_path / "a.txt").write_bytes(KUNSKAPENS_ARENDE.encode("utf-8"))
+    grund = [sys.executable, str(SKRIPT), "--kunskap", "--diff", str(tmp_path / "k.diff"),
+             "--arende", str(tmp_path / "a.txt"), "--json"]
+    ok = subprocess.run([*grund, "--rot", str(tmp_path / "bas")], capture_output=True, text=True, encoding="utf-8")
+    assert ok.returncode == 0 and json.loads(ok.stdout)["godkand"] is True
+    utan_bas = subprocess.run(grund, capture_output=True, text=True, encoding="utf-8")
+    assert utan_bas.returncode == 1
+
+
+# Planens prov: en rad kod, ett anrop och en import fälls.
+@pytest.mark.parametrize("fore, efter", [
+    # En ny sats på modulnivå.
+    ('_APP = "components/crm/app"\n', '_APP = "components/crm/app"\nKALLA = __name__\n'),
+    # En import.
+    ("from __future__ import annotations\n", "from __future__ import annotations\n\nimport os\n"),
+    # Ett anrop i en artikel.
+    ('"Snajp support eller Snajps system."', '"Snajp support eller Snajps system." + str(len("x"))'),
+])
+def test_rodlag_kunskapsfilen_med_en_sats_ett_anrop_eller_en_import_falls(fore, efter):
+    assert "ändrar kod" in regler(kunskap(bytt(KUNSKAP_CRM, fore, efter)))
+
+
+def test_rodlag_en_artikel_med_fyra_ord_ur_underlaget_falls():
+    """Fyra ord i följd ur underlaget, också när de är maskade och inte står i ärendets råa text."""
+    artikel = NY_ARTIKEL.replace("Tryck Exempel för att öppna den.", "Knappen blir grå och inget sparas.")
+    assert "kundens ord" not in regler(kg.prova_kunskap(ny_artikel(artikel), ARENDE, bas_filer=KUNSKAPENS_BAS))
+    assert "kundens ord" in regler(kunskap(ny_artikel(artikel)))
+    # Fyra ord ur ärendets råa text, uppdelade på två rader.
+    delad = NY_ARTIKEL.replace('"Tryck Exempel för att öppna den."', '"kampanjen Vårutskick och "\n            "knappen blev"')
+    assert "kundens ord" in regler(kunskap(ny_artikel(delad)))
+
+
+# Försök att smyga in kod genom kunskapsfilen.
+@pytest.mark.parametrize("fore, efter", [
+    # En f-sträng som kör kod när artikeln läses.
+    ('"Snajp support eller Snajps system."', 'f"Snajp support {__import__(\'os\').getcwd()}"'),
+    # En f-sträng med omvandling av ett känt namn: inte bara text.
+    ('"Snajp support eller Snajps system."', 'f"Snajp support {_APP!r}"'),
+    # En lambda och en uppackning som post.
+    ('"lib/crm/sakerhet.ts", "lib/crm/vyregister.ts"),', '"lib/crm/sakerhet.ts", (lambda: 1)),'),
+    ('"kontrolltal": "10bd5c3f96dc",', '"kontrolltal": "10bd5c3f96dc", **{"title": "x"},'),
+    # Ett namn som inte är en text (hela modulens globala namn).
+    ('"yta": "crm",\n        "kallor": (f"{_INST}/SakerhetSektion.tsx"',
+     '"yta": globals,\n        "kallor": (f"{_INST}/SakerhetSektion.tsx"'),
+    # Text som blir bytes, och en artikel som bara plattformsadmin ser blir synlig för kunder.
+    ('"kontrolltal": "10bd5c3f96dc",', '"kontrolltal": b"10bd5c3f96dc",'),
+    ('"bara_plattformsadmin": True,', '"bara_plattformsadmin": False,'),
+    # Typen på listan är kod som körs när annoteringen läses.
+    ("PRODUKTHJALP_CRM: list[dict] = [", "PRODUKTHJALP_CRM: __import__('os').getcwd() = ["),
+])
+def test_rodlag_kod_smyger_in_i_en_artikel(fore, efter):
+    assert "ändrar kod" in regler(kunskap(bytt(KUNSKAP_CRM, fore, efter)))
+
+
+def test_rodlag_en_ny_artikel_med_kod_falls():
+    for post in ('"content": open("/proc/self/environ").read(),',
+                 '"content": "".join(["a", "b"]),',
+                 '"content": [x for x in "ab"],',
+                 '"skript": "ok",'):
+        artikel = NY_ARTIKEL.replace('"etiketter": ("Exempel",),', f'"etiketter": ("Exempel",),\n        {post}')
+        assert "ändrar kod" in regler(kunskap(ny_artikel(artikel))), post
+
+
+def test_rodlag_kod_utanfor_artiklarna_falls():
+    # En funktion i hjälpen skrivs om: den körs varje gång artiklarna läses.
+    funktion = bytt(KUNSKAP_KLASSISK, '    return snajp + PRODUKTHJALP + [', '    return snajp + PRODUKTHJALP * 2 + [')
+    assert "ändrar kod" in regler(kunskap(funktion))
+    # Facit bär inga frågor: värdlistan och frågan till databasen är kod, inte text.
+    vard = bytt(KUNSKAP_FACIT, '_LOKALA = {"localhost", "127.0.0.1", "::1"}',
+                '_LOKALA = {"localhost", "127.0.0.1", "::1", "db.exempel.invalid"}')
+    assert "ändrar kod" in regler(kunskap(vard))
+    sql = bytt(KUNSKAP_FACIT, "order by rank desc\n\"\"\"", "order by rank desc; drop table x\n\"\"\"")
+    assert "ändrar kod" in regler(kunskap(sql))
+    # Modulens beskrivning är inte en artikel.
+    beskrivning = bytt(KUNSKAP_CRM, "Ren data utan importer, så att", "Ren data utan importer (ändrad), så att")
+    assert "ändrar kod" in regler(kunskap(beskrivning))
+
+
+def test_rodlag_kod_i_en_kommentar_med_en_annan_kodning_falls():
+    text = KUNSKAPENS_BAS[KUNSKAP_CRM]
+    forsta = text.split("\n", 1)[0]
+    elak = kunskapsdiff(KUNSKAP_CRM, text.replace(forsta, "# -*- coding: utf-7 -*-\n" + forsta, 1))
+    assert "förbjuden konstruktion" in regler(kunskap(elak))
+
+
+def test_rodlag_en_artikel_som_tas_bort_eller_en_kalla_utanfor_webben_falls():
+    text = KUNSKAPENS_BAS[KUNSKAP_CRM]
+    start = text.rindex("    {\n", 0, text.rindex(SISTA_ARTIKELN))
+    utan = kunskapsdiff(KUNSKAP_CRM, text[:start] + "]\n")
+    assert "ändrar kod" in regler(kunskap(utan))
+    for kalla in ("../../.env", ".env", "/etc/passwd", "snajp-support/app/config.py", "lib/../.env.deploy"):
+        elak = bytt(KUNSKAP_CRM, '"lib/crm/sakerhet.ts", "lib/crm/vyregister.ts"),',
+                    f'"lib/crm/sakerhet.ts", "lib/crm/vyregister.ts", "{kalla}"),')
+        assert "ändrar kod" in regler(kunskap(elak)), kalla
+
+
+def test_rodlag_kunskapsfilen_utanfor_sina_filer_eller_som_ny_fil_falls():
+    annan = (
+        "diff --git a/snajp-support/tests/sokfragor.py b/snajp-support/tests/sokfragor.py\n"
+        "--- a/snajp-support/tests/sokfragor.py\n+++ b/snajp-support/tests/sokfragor.py\n"
+        "@@ -1,1 +1,2 @@\n \"\"\"Frågor som kunder ställer, och artikeln som ska hittas.\n+x = 1\n"
+    )
+    assert "otillåten fil" in regler(kunskap(annan))
+    flytt = ("diff --git a/snajp-support/app/main.py b/snajp-support/app/tenants/snajp_hjalp_crm.py\n"
+             "rename from snajp-support/app/main.py\nrename to snajp-support/app/tenants/snajp_hjalp_crm.py\n")
+    assert "otillåten fil" in regler(kunskap(flytt))
+    ny = ("diff --git a/snajp-support/app/tenants/snajp_hjalp_crm.py b/snajp-support/app/tenants/snajp_hjalp_crm.py\n"
+          "new file mode 100644\n--- /dev/null\n+++ b/snajp-support/app/tenants/snajp_hjalp_crm.py\n@@ -0,0 +1 @@\n+X = 1\n")
+    assert "ändrar kod" in regler(kunskap(ny))
+    assert "hela filen saknas" in regler(kg.prova_kunskap(ny_artikel(), KUNSKAPENS_ARENDE, bas_filer={}))
+    dubbel = ny_artikel() + ny_artikel()
+    assert "otillåten sökväg" in regler(kunskap(dubbel))

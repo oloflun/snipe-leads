@@ -6441,7 +6441,7 @@ class MemoryStorage:
             "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
             "kostnad_ore": 0, "eskalering": None, "bas": None, "kodkorning": None, "granskorning": None,
             "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None, "bedomning": None,
-            "ihopslagen_version": None, "ihopslagen_at": None, "created_at": nu, "updated_at": nu,
+            "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None, "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
         return copy.deepcopy(rad)
@@ -6470,6 +6470,28 @@ class MemoryStorage:
         grans = _tid(sedan)
         rader = [copy.deepcopy(v) for v in self._ka_varv().values()
                  if grans is None or (_tid(v["updated_at"]) or grans) >= grans]
+        forst = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
+
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_kunskap
+
+        kontrollera_ka_kunskap(kunskap)
+        rad = self._ka_varv().get(str(varv_id))
+        if rad is None:
+            return None
+        if kraver is not None and (rad.get("kunskap") or {}).get("lage") not in kraver:
+            return None
+        # Som jsonb i Postgres: tider blir text.
+        rad["kunskap"] = json.loads(json.dumps(kunskap, default=str)) if kunskap is not None else None
+        return copy.deepcopy(rad)
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        rader = [copy.deepcopy(v) for v in self._ka_varv().values() if (v.get("kunskap") or {}).get("lage") in lagen]
         forst = datetime.min.replace(tzinfo=timezone.utc)
         return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
 

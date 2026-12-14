@@ -52,6 +52,21 @@ def publiceringens_namn(arendenummer: str, varv: int) -> str:
     return f"ka/{arendenummer}-v{int(varv)}"
 
 
+#: Kunskapsfilens tillägg till publiceringens namn och gren (kontraktets `namntillagg`, uppgift 5.5).
+KUNSKAPENS_TILLAGG = "-kunskap"
+#: Kunskapsfilens filer (kontraktets `kunskap.filer`): hjälpartiklarna, deras källistor och facit.
+#: Grinden (`scripts/ka_grind.py:KUNSKAPENS_FILER`) och publiceringen godtar inga andra.
+KUNSKAPENS_FILER: tuple[str, ...] = (
+    "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py",
+    "snajp-support/app/tenants/snajp_hjalp_crm.py",
+)
+
+
+def kunskapens_namn(arendenummer: str, varv: int) -> str:
+    """Kunskapsfilens publicering heter som dess gren, `ka/<ärende>-v<varv>-kunskap` (kontraktet)."""
+    return publiceringens_namn(arendenummer, varv) + KUNSKAPENS_TILLAGG
+
+
 def ihopslagningens_namn(nummer: int, version: str) -> str:
     """Ihopslagningens körning heter `slaihop-<nummer>-<version>` (kontraktet)."""
     return f"slaihop-{int(nummer)}-{version}"
@@ -92,6 +107,10 @@ class Andringspaket:
     #: Räknas av köraren ur diffens filer med `vyer_for_filer`, aldrig av agenten.
     vyer: tuple[str, ...]
     sha256: str
+    #: Kunskapsfilen (`kunskap.patch`, uppgift 5.5) och dess kontrollsumma, när agenten lämnade en:
+    #: hjälpartiklarna, deras källistor och facit. Prövas och publiceras för sig.
+    kunskap: str | None = None
+    kunskap_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -149,7 +168,9 @@ class GitHub(Protocol):
 
     `publicera` lägger ändringsfilen från körningen `kodkorning` på `bas` (med `omvand` baklänges,
     på toppen av development), pushar grenen `ka/<ärende>-v<varv>` och öppnar en ändringsbegäran
-    mot development. Arbetsflödet prövar kontrollsumman själv och kör ingen kod ur ändringen.
+    mot development. Med `kunskap` publiceras i stället samma kodnings kunskapsfil (uppgift 5.5) på
+    grenen `ka/<ärende>-v<varv>-kunskap`, som en egen ändringsbegäran som ingen slår ihop åt en
+    människa; `publiceringens_lage` med `kunskap` läser den körningen. Arbetsflödet prövar kontrollsumman själv och kör ingen kod ur ändringen.
     Samma anrop två gånger ger en gren och en ändringsbegäran. `sla_ihop` slår ihop
     ändringsbegäran bara om grenens senaste commit är `version` och varje kontroll är grön, och ger
     falskt när ändringsbegäran inte längre är den publicerade.
@@ -162,8 +183,9 @@ class GitHub(Protocol):
     async def grenens_topp(self, gren: str) -> str: ...
 
     async def filens_innehall(self, sokvag: str, *, ref: str) -> str | None:
-        """En Python-fils text i backenden på commiten `ref`, None när filen inte finns där.
-        Grindens backendprofil läser den ändrade filen hel (uppgift 5.1)."""
+        """En Python-fils text i backenden (eller en av kunskapsfilens filer) på commiten `ref`,
+        None när filen inte finns där. Grindens backendprofil läser den ändrade filen hel (uppgift
+        5.1), och kunskapsfilens prövning läser artiklarna hela (5.5)."""
         ...
 
     async def oppen_andring_for_gren(self, gren: str) -> int | None: ...
@@ -171,9 +193,10 @@ class GitHub(Protocol):
     async def andring(self, nummer: int) -> Andring: ...
 
     async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
-                        rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None: ...
+                        rubrik: str, text: str, commitrad: str, omvand: bool = False, kunskap: bool = False,
+                        kunskap_sha256: str | None = None) -> None: ...
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets: ...
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets: ...
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool: ...
 
@@ -469,8 +492,9 @@ class GitHubHttp:
         """Filens text på en commit ("Get repository content" i rå form, `ref` i frågan). Bara en
         Python-fil i backenden och en commits hash godtas: inget annat behöver läsas här. 404
         ger None (filen finns inte på den commiten)."""
-        if not re.fullmatch(r"[0-9a-f]{40}", ref or "") or not BACKENDENS_PYTHON.fullmatch(sokvag or ""):
-            raise ValueError("Bara en Python-fil i backenden, på en commits hash.")
+        if not re.fullmatch(r"[0-9a-f]{40}", ref or "") or not (
+                BACKENDENS_PYTHON.fullmatch(sokvag or "") or sokvag in KUNSKAPENS_FILER):
+            raise ValueError("Bara en Python-fil i backenden eller en av kunskapsfilens filer, på en commits hash.")
         try:
             svar = await self._anrop("GET", f"/repos/{self.repo}/contents/{sokvag}",
                                      accept="application/vnd.github.raw+json", params={"ref": ref})
@@ -555,17 +579,28 @@ class GitHubHttp:
         return "saknas"
 
     async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
-                        rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None:
+                        rubrik: str, text: str, commitrad: str, omvand: bool = False, kunskap: bool = False,
+                        kunskap_sha256: str | None = None) -> None:
         """Startar `publicera.yml` med kontraktets indata. Bara ärendenumret, id:n,
-        kontrollsumman och de tre texterna som grinden prövat följer med: aldrig kundens text."""
-        await self._starta_arbetsflode(PUBLICERA, publiceringens_namn(arendenummer, varv), {
+        kontrollsumman och de tre texterna som grinden prövat följer med: aldrig kundens text.
+        Med `kunskap` (uppgift 5.5) också `kunskap` och kunskapsfilens kontrollsumma: körningen heter
+        då `kunskapens_namn`, och den läggs aldrig på baklänges."""
+        indata: dict[str, str | bool] = {
             "arende": arendenummer, "varv": str(int(varv)), "bas": bas, "kodkorning": kodkorning,
             "andring_sha256": andring_sha256, "rubrik": rubrik, "text": text, "commitrad": commitrad,
             "omvand": bool(omvand),
-        })
+        }
+        namn = publiceringens_namn(arendenummer, varv)
+        if kunskap:
+            if omvand or not re.fullmatch(r"[0-9a-f]{64}", kunskap_sha256 or ""):
+                raise ValueError("Kunskapsfilen publiceras bara framlänges och med sin kontrollsumma.")
+            indata.update({"kunskap": True, "kunskap_sha256": str(kunskap_sha256)})
+            namn = kunskapens_namn(arendenummer, varv)
+        await self._starta_arbetsflode(PUBLICERA, namn, indata)
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets:
-        return await self._korningens_lage(PUBLICERA, publiceringens_namn(arendenummer, varv))
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets:
+        namn = (kunskapens_namn if kunskap else publiceringens_namn)(arendenummer, varv)
+        return await self._korningens_lage(PUBLICERA, namn)
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
         """Startar `slaihop.yml` för exakt `version`, bara när ändringsbegäran är öppen mot

@@ -8879,7 +8879,7 @@ class PostgresStorage:
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
         bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
-        ihopslagen_version, ihopslagen_at, created_at, updated_at
+        ihopslagen_version, ihopslagen_at, kunskap, created_at, updated_at
     """
 
     def _ka_varv_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
@@ -8967,6 +8967,40 @@ class PostgresStorage:
                 f"select {self._KA_VARV_KOLUMNER} from ka_varv where updated_at >= $1::timestamptz "
                 "order by updated_at, id",
                 sedan,
+            )
+        return [self._ka_varv_ut(r) for r in rader]
+
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_kunskap
+
+        kontrollera_ka_kunskap(kunskap)
+        try:
+            uuid.UUID(str(varv_id))
+        except ValueError:
+            return None
+        # Inget läge skrivs som tom text i villkoret: ingen kunskapsfil.
+        kravs = [k or "" for k in kraver] if kraver is not None else None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                update ka_varv set kunskap = $2::jsonb
+                 where id = $1::uuid and ($3::text[] is null or coalesce(kunskap->>'lage', '') = any($3::text[]))
+                returning {self._KA_VARV_KOLUMNER}
+                """,
+                str(varv_id),
+                json.dumps(kunskap, default=str) if kunskap is not None else None,
+                kravs,
+            )
+        return self._ka_varv_ut(rad)
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_VARV_KOLUMNER} from ka_varv "
+                "where kunskap is not null and kunskap->>'lage' = any($1::text[]) order by updated_at, id",
+                list(lagen),
             )
         return [self._ka_varv_ut(r) for r in rader]
 

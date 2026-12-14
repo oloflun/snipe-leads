@@ -21,6 +21,7 @@ from .motparter import (
     KorningSaknas,
     Motparter,
     ihopslagningens_namn,
+    kunskapens_namn,
     publiceringens_namn,
 )
 
@@ -126,10 +127,12 @@ class PahittadGitHub:
             self.fall_nasta_publicering = False
             raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
         self.anrop.append(("publicera", kw))
-        self.publiceringar.setdefault(publiceringens_namn(kw["arendenummer"], kw["varv"]), "pagar")
+        namn = (kunskapens_namn if kw.get("kunskap") else publiceringens_namn)(kw["arendenummer"], kw["varv"])
+        self.publiceringar.setdefault(namn, "pagar")
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets:
-        return self.publiceringar.get(publiceringens_namn(arendenummer, varv), "saknas")
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets:
+        namn = (kunskapens_namn if kunskap else publiceringens_namn)(arendenummer, varv)
+        return self.publiceringar.get(namn, "saknas")
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
         if self.fall_nasta_ihopslagning:

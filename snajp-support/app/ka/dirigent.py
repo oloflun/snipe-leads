@@ -23,6 +23,11 @@ människa ihop den går varvet vidare som efter en vanlig ihopslagning; stänger
 människa ärendet med överlämningskortet. Grinden sparar profilen den prövade med, så att en
 backendändring väntar också om brytaren slås av mitt i varvet.
 
+Kunskapsfilen (uppgift 5.5, `kunskap.py`). Med `KA_KUNSKAP_PA` på prövas en kunskapsfil bredvid
+rättningen i sin egen grind när rättningen gått igenom sin, och publiceras efter granskarens ja
+som en egen ändringsbegäran som alltid väntar på en människa. Dess läge står för sig på varvet,
+så att rättningen aldrig väntar på den, och den läses varje runda, också när ärendet stängts.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -106,7 +111,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, spar
-from . import ordlista, overlamning, tillstand, underlag
+from . import kunskap, ordlista, overlamning, tillstand, underlag
 from .motparter import (
     BACKENDENS_PYTHON,
     Andringspaket,
@@ -241,9 +246,8 @@ def ny_korning() -> str:
     return uuid.uuid4().hex
 
 
-def las_grind() -> Grind | None:
-    """`prova` ur scripts/ka_grind.py, samma regler som i CI. None när skriptet saknas
-    (en miljö utan repots rot): då fäller grinden varje ändring."""
+def _grindens_modul() -> Any:
+    """scripts/ka_grind.py som modul, eller None när skriptet saknas (en miljö utan repots rot)."""
     fil = Path(__file__).resolve().parents[3] / "scripts" / "ka_grind.py"
     if not fil.exists():
         return None
@@ -254,7 +258,21 @@ def las_grind() -> Grind | None:
     # Dataklasserna i skriptet slår upp sin modul: den måste finnas under namnet.
     sys.modules["ka_grind"] = modul
     spec.loader.exec_module(modul)
-    return modul.prova
+    return modul
+
+
+def las_grind() -> Grind | None:
+    """`prova` ur scripts/ka_grind.py, samma regler som i CI. None när skriptet saknas
+    (en miljö utan repots rot): då fäller grinden varje ändring."""
+    modul = _grindens_modul()
+    return modul.prova if modul is not None else None
+
+
+def las_kunskapens_grind() -> Grind | None:
+    """`prova_kunskap` ur scripts/ka_grind.py (uppgift 5.5). None när skriptet saknas: då fälls
+    varje kunskapsfil."""
+    modul = _grindens_modul()
+    return getattr(modul, "prova_kunskap", None) if modul is not None else None
 
 
 def _arendetext(arende: dict[str, Any]) -> str:
@@ -286,12 +304,20 @@ async def _avisera_vantar(arende: dict[str, Any], kod: str) -> None:
     from ..config import get_settings
     from ..notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
 
+    if kod == kunskap.VANTAR:
+        # Kunskapsfilen (uppgift 5.5): hjälpartiklarna väntar alltid på en människa.
+        vad = f"Felrapport {arende['nummer']} har en ändring i hjälpartiklarna som väntar på att en människa slår ihop den."
+        varfor = ("Hjälpartiklarna slås aldrig ihop av agenten. Läs artikeln mot rättningen och slå ihop "
+                  "ändringsbegäran med tillägget (hjälpartikeln), eller stäng den. Rättningen går sin egen väg.")
+    else:
+        vad = f"Felrapport {arende['nummer']} har en ändring i backenden som väntar på att en människa slår ihop den."
+        varfor = ("Ändringar i backenden slås aldrig ihop av agenten. Slå ihop ändringsbegäran när den är granskad, "
+                  "eller stäng den, så tar en människa över ärendet. Länken står i panelen Kodande agenten.")
     await skicka_prioriterat(
         "Den kodande agenten väntar på dig",
         tenant_id="",
-        vad=f"Felrapport {arende['nummer']} har en ändring i backenden som väntar på att en människa slår ihop den.",
-        varfor="Ändringar i backenden slås aldrig ihop av agenten. Slå ihop ändringsbegäran när den är granskad, "
-               "eller stäng den, så tar en människa över ärendet. Länken står i panelen Kodande agenten.",
+        vad=vad,
+        varfor=varfor,
         lank=felrapportlank(get_settings().publik_bas_url, arende["id"]),
         nyckel=f"ka-vantar:{arende['id']}:{kod}",
     )
@@ -372,6 +398,7 @@ class Dirigent:
         granskningsmodell: Any = None,
         avisera_sortering: Avisera | None = None,
         avisera_vantar: Avisera | None = None,
+        kunskapens_grind: Grind | None = None,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -382,6 +409,8 @@ class Dirigent:
         #: Aviseringen när en ändring väntar på en människas merge (uppgift 5.3). Utan egen: `avisera`.
         self.avisera_vantar = avisera_vantar or avisera
         self.grind = grind
+        #: Kunskapsfilens grind (uppgift 5.5, `scripts/ka_grind.py:prova_kunskap`). None fäller varje.
+        self.kunskapens_grind = kunskapens_grind
         self.modell = modell
         #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.
         self.pausad = pausad
@@ -462,7 +491,11 @@ class Dirigent:
     # -- Ett ärende ---------------------------------------------------------------
 
     async def ett_arende(self, arende: dict[str, Any], varven: list[dict[str, Any]], tagna_idag: dict[str, int]) -> None:
-        if tillstand.ar_stoppat(varven):
+        stoppat = tillstand.ar_stoppat(varven)
+        # Kunskapsfilerna först, och för sig (uppgift 5.5): de rör aldrig varvets läge.
+        for x in varven:
+            await self._kunskapen(arende, x, far_starta=not stoppat)
+        if stoppat:
             return
         v = tillstand.aktuellt(varven)
         if v is None:
@@ -484,6 +517,17 @@ class Dirigent:
             return
         hanterare = getattr(self, f"_i_{v['lage']}")
         await hanterare(arende, v, varven)
+
+    async def _kunskapen(self, arende: dict[str, Any], v: dict[str, Any], *, far_starta: bool) -> None:
+        """Ett steg för varvets kunskapsfil, om den väntar (uppgift 5.5). Med pausen startas ingen
+        publicering. Ett fel här fäller aldrig rättningen."""
+        if not kunskap.kunskap_pa(self.settings) or (v.get("kunskap") or {}).get("lage") not in kunskap.VANTANDE:
+            return
+        try:
+            await kunskap.driv(self, arende, v, far_starta=far_starta and not self.pausad)
+        except Exception:  # noqa: BLE001 - kunskapsfilen får aldrig fälla rättningen
+            log.warning("Dirigenten: kunskapsfilen för %s kunde inte drivas vidare.", arende.get("nummer"),
+                        exc_info=True)
 
     def _pausen_hoppade_over_starten(self, v: dict[str, Any]) -> bool:
         """Hoppade pausen över varvets start? I `underlag` går ingen körning: underlaget
@@ -819,6 +863,11 @@ class Dirigent:
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
             return
+        # Kunskapsfilen prövas i sin egen grind (uppgift 5.5). Dess utfall flyttar aldrig varvet.
+        try:
+            await kunskap.vid_grinden(self, arende, v, paket)
+        except Exception:  # noqa: BLE001 - kunskapsfilen får aldrig fälla rättningen
+            log.warning("Dirigenten: kunskapsfilen för %s kunde inte prövas.", arende.get("nummer"), exc_info=True)
         nytt = await self.overga(arende, v, "grind_godkand", falt={"grind_utslag": utslag, "granskorning": ny_korning()})
         if nytt:
             await self._skicka_granskning(nytt)
@@ -865,6 +914,8 @@ class Dirigent:
             nytt = await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)})
             if nytt:
                 await self._publicera(arende, nytt, varven)
+                # Kunskapsfilen publiceras bredvid, som en egen ändringsbegäran (uppgift 5.5).
+                await self._kunskapen(arende, nytt, far_starta=True)
             return
         utslag["skal"] = list(skal)
         falt: dict[str, Any] = {"granskare_utslag": utslag}
@@ -1070,6 +1121,7 @@ async def kor(
     granskningsmodell: Any = None,
     avisera_sortering: Avisera | None = None,
     avisera_vantar: Avisera | None = None,
+    kunskapens_grind: Grind | None = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
@@ -1104,9 +1156,13 @@ async def kor(
         if a.get("kalla") == "kund" and a.get("ingang") in KUNDINGANGAR
         and far_lamnas_till_agent(a) and a.get("status") != "stangd"
     ]
-    if not arenden:
+    # Kunskapsfiler som väntar i ärenden utanför listan (stängda): de läses ändå (uppgift 5.5).
+    oppna_id = {a["id"] for a in arenden}
+    kunskaper = [v for v in await storage.list_ka_varv_med_kunskap(lagen=kunskap.VANTANDE)
+                 if v["arende_id"] not in oppna_id] if kunskap.kunskap_pa(settings) else []
+    if not arenden and not kunskaper:
         return []
-    alla = await storage.list_ka_varv(arende_ids=[a["id"] for a in arenden])
+    alla = await storage.list_ka_varv(arende_ids=[a["id"] for a in arenden]) if arenden else []
     per_arende: dict[str, list[dict[str, Any]]] = {}
     for varv in alla:
         per_arende.setdefault(varv["arende_id"], []).append(varv)
@@ -1128,6 +1184,7 @@ async def kor(
         granskningsmodell=granskningsmodell,
         avisera_sortering=avisera_sortering or (avisera if avisera else _avisera_sortering),
         avisera_vantar=avisera_vantar or (avisera if avisera else _avisera_vantar),
+        kunskapens_grind=kunskapens_grind if kunskapens_grind is not None else las_kunskapens_grind(),
     )
     dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
@@ -1137,6 +1194,15 @@ async def kor(
             log.warning("Dirigenten: ogiltig övergång för %s.", a.get("nummer"), exc_info=True)
         except Exception:  # noqa: BLE001 - ett ärende får aldrig fälla rundan
             log.warning("Dirigenten: %s kunde inte drivas vidare.", a.get("nummer"), exc_info=True)
+    for v in kunskaper:
+        try:
+            arende = await storage.hamta_plattformsarende(v["arende_id"])
+            if arende is None:
+                continue
+            stoppat = tillstand.ar_stoppat(await storage.list_ka_varv(arende_ids=[v["arende_id"]]))
+            await dirigent._kunskapen(arende, v, far_starta=not stoppat)
+        except Exception:  # noqa: BLE001 - en kunskapsfil får aldrig fälla rundan
+            log.warning("Dirigenten: en kunskapsfil kunde inte drivas vidare.", exc_info=True)
     return dirigent.logg
 
 

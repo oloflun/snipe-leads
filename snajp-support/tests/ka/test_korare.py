@@ -327,19 +327,43 @@ async def test_agentens_kod_foljer_med_utan_andring(kod):
     assert await _korare(natet).kodningens_lage(korning=KORNING) == Kodning("fel", kostnad_ore=3740, kod=kod)
 
 
-async def test_en_kunskapsfil_star_inte_i_kontraktet_och_las_aldrig():
-    """Kontraktets artefakt bär inte `kunskap.patch` (den läggs till i båda repona med uppgift
-    5.5). Ett resultat som uppger en kunskapsfil ligger utanför kontraktet, och filen läses inte
-    även om den ligger i artefakten."""
-    kunskap = "diff --git a/docs/hjalp/a.md b/docs/hjalp/a.md\n"
-    summa = hashlib.sha256(kunskap.encode("utf-8")).hexdigest()
-    natet = _natet_med_artefakt({**_kodning_filer(_resultat(kunskap_sha256=summa)), "kunskap.patch": kunskap})
-    korare = _korare(natet)
-    assert await korare.kodningens_lage(korning=KORNING) == Kodning("fel")
-    natet = _natet_med_artefakt({**_kodning_filer(_resultat()), "kunskap.patch": kunskap})
+KUNSKAP = ("diff --git a/snajp-support/app/tenants/snajp_hjalp_crm.py b/snajp-support/app/tenants/snajp_hjalp_crm.py\n"
+           "--- a/snajp-support/app/tenants/snajp_hjalp_crm.py\n+++ b/snajp-support/app/tenants/snajp_hjalp_crm.py\n"
+           "@@ -1 +1 @@\n-a\n+b\n")
+KUNSKAPENS_SUMMA = hashlib.sha256(KUNSKAP.encode("utf-8")).hexdigest()
+
+
+async def test_kunskapsfilen_las_med_sin_kontrollsumma_bredvid_andringen():
+    """Kontraktets version 3 (uppgift 5.5): `kunskap.patch` med `kunskap_sha256` i resultatet. Filen
+    följer med ändringen till dirigenten, som prövar och publicerar den för sig."""
+    natet = _natet_med_artefakt({**_kodning_filer(_resultat(kunskap_sha256=KUNSKAPENS_SUMMA)), "kunskap.patch": KUNSKAP})
     korare = _korare(natet)
     assert (await korare.kodningens_lage(korning=KORNING)).lage == "klar"
-    assert set(korare._artefakter[KORNING]) == {"resultat.json", "andring.patch"}
+    paket = await korare.andringen(korning=KORNING)
+    assert (paket.kunskap, paket.kunskap_sha256) == (KUNSKAP, KUNSKAPENS_SUMMA)
+    assert paket.diff == DIFF and paket.sha256 == SUMMA
+    # Utan summa i resultatet läses ingen kunskapsfil, också när en fil ligger i artefakten.
+    natet = _natet_med_artefakt({**_kodning_filer(_resultat()), "kunskap.patch": KUNSKAP})
+    paket = await _korare(natet).andringen(korning=KORNING)
+    assert (paket.kunskap, paket.kunskap_sha256) == (None, None)
+
+
+@pytest.mark.parametrize("filer", [
+    _kodning_filer(_resultat(kunskap_sha256=KUNSKAPENS_SUMMA)),                                   # filen saknas
+    {**_kodning_filer(_resultat(kunskap_sha256="e" * 64)), "kunskap.patch": KUNSKAP},             # summan stämmer inte
+    {**_kodning_filer(_resultat(kunskap_sha256=KUNSKAPENS_SUMMA)), "kunskap.patch": KUNSKAP + "+mer\n"},
+    {**_kodning_filer(_resultat(kunskap_sha256=hashlib.sha256(b"\xff").hexdigest())), "kunskap.patch": b"\xff"},
+    {**_kodning_filer(_resultat(kunskap_sha256=hashlib.sha256(b"").hexdigest())), "kunskap.patch": b""},
+    # En kunskapsfil utan ändring: den följer alltid en rättning.
+    {**_kodning_filer(_resultat(utfall="ingen_andring", kod="avbojde", andring_sha256=None,
+                                kunskap_sha256=KUNSKAPENS_SUMMA, prov=PROV_EJ_KORDA), diff=None),
+     "kunskap.patch": KUNSKAP},
+])
+async def test_en_kunskapsfil_utanfor_kontraktet_ger_fel(filer):
+    korare = _korare(_natet_med_artefakt(filer))
+    assert (await korare.kodningens_lage(korning=KORNING)).lage == "fel"
+    with pytest.raises(KorningSaknas):
+        await korare.andringen(korning=KORNING)
 
 
 # -- Proven i resultatet (planens kontrakt: noll körda räknas som fallet) ---------------------

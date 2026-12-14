@@ -67,6 +67,27 @@ def backendens_ihopslagningar(
     return {"ihopslagna": ihopslagna, "utan_andring": utan_andring}
 
 
+def kunskapens_ihopslagningar(
+    varv: Iterable[dict[str, Any]], *, sedan: datetime, till: datetime | None = None
+) -> dict[str, int]:
+    """Samma räknare för kunskapsfilen (uppgift 5.5, `ka_varv.kunskap`): `{"ihopslagna": n,
+    "utan_andring": k}`, kunskapsfiler som en människa slagit ihop i perioden, och hur många av dem
+    ingen människa ändrat (ändringsbegärans sista commit vid ihopslagningen var den publicerade).
+    Planen låter kunskapsfilen vänta på en människa tills tio gått igenom orörda."""
+    fran, slut = _tid(sedan), _tid(till)
+    ihopslagna = utan_andring = 0
+    for v in varv:
+        k = v.get("kunskap")
+        if not isinstance(k, dict) or k.get("lage") != "ihopslagen" or not k.get("ihopslagen_version"):
+            continue
+        nar = _tid(k.get("ihopslagen_at"))
+        if nar is None or (fran is not None and nar < fran) or (slut is not None and nar > slut):
+            continue
+        ihopslagna += 1
+        utan_andring += bool(k.get("version")) and k.get("ihopslagen_version") == k.get("version")
+    return {"ihopslagna": ihopslagna, "utan_andring": utan_andring}
+
+
 def lagesradens_backend(varv: Iterable[dict[str, Any]], *, settings: Any, nu: datetime) -> dict[str, int] | None:
     """Talet för adminens lägesrad: den svenska kalendermånaden fram till `nu`, som kostnaden
     bredvid. None när backendspåret är av: då står ingen rad där."""

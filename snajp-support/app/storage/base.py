@@ -3450,6 +3450,20 @@ class Storage(Protocol):
         dirigentens tak och säkring (planen 2026-12-13, uppgift 1.9). Ordnade på updated_at."""
         ...
 
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        """Skriver varvets kunskapsfil (`kunskap`, migration 222, uppgift 5.5) och inget annat. Rör
+        inte varvets updated_at: varvets tidsgränser och säkringen gäller rättningen. `kraver` är
+        kunskapsfilens läge före skrivningen (None: varvet har ingen), prövat i samma skrivning.
+        Ett okänt läge eller fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        ...
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        """Alla ärendens varv vars kunskapsfil står i ett av `lagen`, också stängda ärendens.
+        Ordnade på updated_at."""
+        ...
+
     # -- Dirigentens inställningar (migration 212, planen 2026-12-13 uppgift 1.9) ---
     #
     # En enda rad som plattformsadmin ändrar utan driftsättning: pausen, och spärren som
@@ -3868,8 +3882,30 @@ KA_VARV_FALT: tuple[str, ...] = (
     "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
     "bedomning", "ihopslagen_version", "ihopslagen_at",
 )
-#: jsonb-kolumnerna bland dem.
-KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning")
+#: jsonb-kolumnerna bland dem, och kunskapsfilen, som bara `andra_ka_kunskap` skriver (migration 222).
+KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning", "kunskap")
+#: Kunskapsfilens lägen (migration 222, uppgift 5.5): fälld eller godkänd av grinden, under
+#: publicering, öppen och väntande på en människa, ihopslagen eller stängd av henne, en publicering
+#: som föll, och avbruten (varvet slutade innan kunskapsfilen publicerades).
+KA_KUNSKAPSLAGEN: tuple[str, ...] = (
+    "falld", "godkand", "publiceras", "vantar_manniska", "ihopslagen", "stangd", "publicering_fel", "avbruten",
+)
+#: Kunskapsfilens fält: bara koder, nummer, versioner och tider, aldrig kundens text.
+KA_KUNSKAPENS_FALT: tuple[str, ...] = (
+    "lage", "sha256", "brister", "arende", "varv", "gren", "andringsbegaran", "version", "ihopslagen_version",
+    "ihopslagen_at",
+)
+
+
+def kontrollera_ka_kunskap(kunskap: dict[str, Any] | None) -> None:
+    """Kunskapsfilens form (migration 222): None, eller ett objekt med ett känt läge och bara kända fält."""
+    if kunskap is None:
+        return
+    if not isinstance(kunskap, dict) or kunskap.get("lage") not in KA_KUNSKAPSLAGEN:
+        raise ValueError("Kunskapsfilen saknar ett känt läge.")
+    okanda = set(kunskap) - set(KA_KUNSKAPENS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i kunskapsfilen: {sorted(okanda)}")
 
 
 def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:

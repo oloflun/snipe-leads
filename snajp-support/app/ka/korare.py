@@ -28,7 +28,8 @@ körningsnamn, artefaktnamn eller fil här som inte står i den. Arbetsflödenas
     namn. Samtidighetsgruppen är ``korning``, och arbetsflödet avslutar direkt om en artefakt
     för id:t redan finns: en omstart ger aldrig två ändringar.
   * Kodningens artefakt heter ``kodning-<korning>`` och bär ``resultat.json`` och ``andring.patch``
-    (och uppdraget och bilderna, som inte läses här). Granskningens heter ``granskning-<korning>``
+    och, med kontraktets version 3, ``kunskap.patch`` när resultatet uppger ``kunskap_sha256``
+    (uppgift 5.5; uppdraget och bilderna läses inte här). Granskningens heter ``granskning-<korning>``
     och bär ``utslag.json``. Artefakterna sparas i 90 dagar.
 
 Körningen letas på sitt namn i listan över arbetsflödets körningar, högst `STORSTA_SIDOR` sidor.
@@ -88,7 +89,7 @@ GRANSKA = "granska.yml"
 #: oläst, även en fil som råkar ligga där.
 KODNINGENS_ARTEFAKT = "kodning-{korning}"
 GRANSKNINGENS_ARTEFAKT = "granskning-{korning}"
-KODNINGENS_FILER: tuple[str, ...] = ("resultat.json", "andring.patch")
+KODNINGENS_FILER: tuple[str, ...] = ("resultat.json", "andring.patch", "kunskap.patch")
 GRANSKNINGENS_FILER: tuple[str, ...] = ("utslag.json",)
 #: Så länge artefakterna sparas (kontraktets `artefakternas_dagar`, arbetsflödenas retention-days).
 ARTEFAKTERNAS_DAGAR = 90
@@ -203,11 +204,18 @@ def tolka_resultat(filer: dict[str, bytes], *, korning: str, ore_per_usd: int) -
     for namn in ("andring_sha256", "kunskap_sha256"):
         if data[namn] is not None and not (isinstance(data[namn], str) and _SHA256.fullmatch(data[namn])):
             return fel
-    # Kontraktets artefakt bär ingen kunskapsfil (den läggs till i båda repona med uppgift 5.5).
-    # Ett resultat som uppger en ligger utanför kontraktet.
-    if data["kunskap_sha256"] is not None:
-        return fel
     andring = utfall == "andring"
+    # Kunskapsfilen (kontraktets version 3, uppgift 5.5): bara bredvid en ändring, och bara när
+    # resultatet uppger dess kontrollsumma. Filen ska då finnas, vara utf-8, inte vara tom och stämma
+    # med summan. Utan summa läses ingen kunskapsfil, också om en fil ligger i artefakten.
+    if data["kunskap_sha256"] is not None:
+        kunskap = filer.get("kunskap.patch")
+        if not andring or not kunskap or _summa(kunskap) != data["kunskap_sha256"]:
+            return fel
+        try:
+            kunskap.decode("utf-8")
+        except UnicodeDecodeError:
+            return fel
     if not (_text(data["rubrik"], 200, kravs=andring) and _text(data["commitrad"], 200, kravs=andring)
             and _text(data["text"], 20_000, kravs=andring)):
         return fel
@@ -473,9 +481,12 @@ class ActionsKorare:
         if lage != "klar" or filer is None or resultat is None:
             raise KorningSaknas(korning)
         diff = filer["andring.patch"].decode("utf-8")
+        kunskap_sha256 = resultat["kunskap_sha256"]
         return Andringspaket(
             diff=diff, commitrad=resultat["commitrad"], rubrik=resultat["rubrik"], text=resultat["text"],
             vyer=vyer_for_filer(filer_i_diff(diff)), sha256=resultat["andring_sha256"],
+            kunskap=filer["kunskap.patch"].decode("utf-8") if kunskap_sha256 else None,
+            kunskap_sha256=kunskap_sha256,
         )
 
     async def starta_granskning(self, *, korning: str, bas: str, kodkorning: str, andring_sha256: str) -> None:

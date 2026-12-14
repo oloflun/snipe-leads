@@ -409,3 +409,15 @@ async def test_filens_innehall_ar_filen_pa_bas_i_ra_form_och_bara_en_pythonfil_i
         with pytest.raises(ValueError):
             await _github(natet).filens_innehall(fel_sokvag, ref=ref)
     assert len(natet.anrop) == 2  # de felaktiga frågades aldrig
+
+
+async def test_filens_innehall_laser_kunskapsfilens_filer_men_inget_annat_utanfor_backenden():
+    """Kunskapsfilens prövning (uppgift 5.5) läser artiklarna och facit hela på bas."""
+    facit = "scripts/hjalp_sokprov.py"
+    natet = Natet({("GET", "api.github.com", f"/repos/exempel/snajp/contents/{facit}"):
+                   lambda r: httpx.Response(200, content=b"X = 1\n")})
+    assert await _github(natet).filens_innehall(facit, ref=SHA) == "X = 1\n"
+    for fel_sokvag in ("scripts/ka_grind.py", "scripts/hjalp_sokprov.py/../x.py", "scripts/hjalp_sokprov.pyc"):
+        with pytest.raises(ValueError):
+            await _github(natet).filens_innehall(fel_sokvag, ref=SHA)
+    assert len(natet.anrop) == 1

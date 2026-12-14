@@ -202,6 +202,44 @@ async def test_publiceringen_startas_i_kontraktets_flode_med_kontraktets_indata(
     assert start["inputs"]["omvand"] is omvand
 
 
+async def test_kunskapsfilen_publiceras_i_kontraktets_flode_med_kontraktets_indata_och_namn():
+    """Uppgift 5.5: samma arbetsflöde, med `kunskap` och kunskapsfilens kontrollsumma. Körningen heter
+    som publiceringens med kontraktets tillägg, och dirigenten skickar inga egna tillägg till
+    rubriken eller texten: dem lägger arbetsflödet till (`kunskapens_tillagg`)."""
+    natet = Natet()
+    summa = "b" * 64
+    await _github(natet).publicera(arendenummer="F-0046", varv=2, bas=BAS, kodkorning=KORNING, andring_sha256=SUMMA,
+                                   rubrik="F-0046: villkoret", text="Teknisk text.", commitrad="fix(crm): villkoret",
+                                   kunskap=True, kunskap_sha256=summa)
+    [(vag, start)] = natet.starter
+    assert vag == f"{KORAR}/actions/workflows/{FLODEN['publicera']['fil']}/dispatches"
+    _prova_indata("publicera", start["inputs"])
+    assert (start["inputs"]["kunskap"], start["inputs"]["kunskap_sha256"]) == (True, summa)
+    tillagg = FLODEN["publicera"]["kunskapens_tillagg"]
+    assert tillagg["indata"] == "kunskap" and tillagg["rubrik"] not in start["inputs"]["rubrik"]
+    assert tillagg["text"] not in start["inputs"]["text"]
+    namn = _namn(FLODEN["publicera"]["run_name"], arende="F-0046", varv=2) + FLODEN["publicera"]["namntillagg"]["text"]
+    assert motparter.kunskapens_namn("F-0046", 2) == namn
+    assert FLODEN["publicera"]["namntillagg"]["indata"] == "kunskap"
+    assert sorted(motparter.KUNSKAPENS_FILER) == sorted(K["kunskap"]["filer"])
+    assert (K["kunskap"]["fil"], K["kunskap"]["summa"]) == ("kunskap.patch", "kunskap_sha256")
+    assert K["kunskap"]["fil"] in FLODEN["koda"]["artefakt"]["filer"] and "kunskap.patch" in korarmodul.KODNINGENS_FILER
+    # En kunskapsfil läggs aldrig på baklänges, och aldrig utan sin summa.
+    for fel in ({"omvand": True, "kunskap_sha256": summa}, {"kunskap_sha256": None}):
+        with pytest.raises(ValueError):
+            await _github(Natet()).publicera(arendenummer="F-0046", varv=2, bas=BAS, kodkorning=KORNING,
+                                             andring_sha256=SUMMA, rubrik="r", text="t", commitrad="c", kunskap=True,
+                                             **fel)
+
+
+async def test_kunskapens_publicering_las_pa_kontraktets_namn():
+    namn = motparter.kunskapens_namn("F-0046", 2)
+    natet = Natet(korningar=[_korning(namn, slutsats="failure")])
+    gh = _github(natet)
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=2, kunskap=True) == "fel"
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=2) == "saknas"
+
+
 async def test_ihopslagningen_startas_i_kontraktets_flode_med_kontraktets_indata():
     natet = Natet()
     assert await _github(natet).sla_ihop(12, version=BAS) is True
