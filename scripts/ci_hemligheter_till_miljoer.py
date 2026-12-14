@@ -6,8 +6,8 @@
     python scripts/ci_hemligheter_till_miljoer.py --ta-bort-repohemligheter            # vad som skulle tas bort
     python scripts/ci_hemligheter_till_miljoer.py --ta-bort-repohemligheter --apply    # efter ihopslagningen
 
-En repohemlighet lämnas till varje körning som når den, oavsett gren. En miljöhemlighet lämnas bara
-till ett jobb som anger miljön, och miljön tar bara emot grenen i sin grenregel:
+En miljöhemlighet lämnas bara till ett jobb som anger miljön, och miljön tar bara emot grenen i sin
+grenregel:
 
   drift-development   grenen development   migrera.yml (kör, releasens migrationer)
   drift-main          grenen main          migrera.yml (kör), synk.yml
