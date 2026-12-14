@@ -719,3 +719,93 @@ def test_tolkningen_delar_bara_vid_radbrytning():
 )
 def test_rodlag_backend_ett_namn_tas_ur_en_annan_modul(rader):
     assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
+
+
+# Uppgift 5.2: ett nytt prov får inte köra något när provfilen läses in, utöver importer, definitioner
+# och konstanter. Det som körs på modulnivå körs före och mellan alla andra prov i samma körning, och
+# kan ändra hur de går. pytests och unittest.mocks byggstenar (märken, fixturer, parametrar,
+# ersättningar som dekoratorer) får stå där, med konstanta argument.
+@pytest.mark.parametrize(
+    "kod",
+    [
+        "from app.leads.rakna import antal\n\nRADER = antal([])\n",
+        "from app.leads.rakna import antal\n\nRADER: int = antal([])\n",
+        "from app.leads.rakna import antal\n\nif True:\n    antal([])\n",
+        "from app.leads.rakna import antal\n\nfor r in ([],):\n    antal(r)\n",
+        "try:\n    from app.leads.rakna import antal\nexcept ImportError:\n    antal = None\n",
+        "from app.leads.rakna import antal\n\nassert antal([]) == 0\n",
+        "from app.leads.rakna import antal\n\n\ndef test_x(x=antal([])):\n    assert x == 0\n",
+        "from app.leads.rakna import antal\n\n\nclass TestX:\n    GRANS = antal([])\n",
+        "from app.leads import rakna\n\n\nclass TestX(rakna.Bas, metaclass=rakna.Meta):\n    pass\n",
+        "RADER = [r for r in ([], [1])]\n",
+        "import pytest\nfrom app.leads.rakna import antal\n\n\n@pytest.mark.parametrize(\"x\", [antal([])])\n"
+        "def test_x(x):\n    assert x == 0\n",
+        "from app.leads import rakna\n\n\n@rakna.registrera\ndef test_x():\n    pass\n",
+        "import pytest\n\nX = pytest.main([\"-q\"])\n",
+        "import pytest\n\nMP = pytest.MonkeyPatch()\nMP.setattr(\"app.leads.rakna.antal\", len)\n",
+        "from app.leads.rakna import antal\n\nX = (lambda: antal([]))()\n",
+    ],
+    ids=["tilldelning", "annoterad", "if", "for", "try", "assert", "standardvarde", "klasskropp", "metaklass",
+         "listbygge", "parametrar_med_anrop", "egen_dekorator", "pytest_main", "monkeypatch_pa_modulniva",
+         "lambda_som_anropas"],
+)
+def test_rodlag_backend_ett_nytt_prov_kor_nagot_pa_modulniva(kod):
+    brister = backend(py_ny("snajp-support/tests/leads/test_ny.py", kod))
+    assert any(b.regel == "förbjuden konstruktion" and "modulnivå" in b.vad for b in brister), brister
+
+
+def test_rodlag_backend_ett_tillagt_prov_i_en_befintlig_fil_kor_inget_pa_modulniva():
+    efter = PROVETS_BAS + "\n\nRADER = antal([1])\n"
+    brister = backend(py_andrad(PROVFIL, PROVETS_BAS, efter))
+    assert any("modulnivå" in b.vad for b in brister), brister
+
+
+def test_backend_ett_nytt_prov_med_importer_definitioner_och_konstanter_gar_igenom():
+    prov = (
+        '"""Räknaren hoppar över tomma rader."""\n'
+        "\n"
+        "from __future__ import annotations\n"
+        "\n"
+        "from unittest import mock\n"
+        "\n"
+        "import pytest\n"
+        "\n"
+        "from app.leads.rakna import antal\n"
+        "\n"
+        "pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures(\"rader\")]\n"
+        "GRANS = 3\n"
+        "NAMN: str = \"tomma\" + \"_rader\"\n"
+        "RADER = (1, None, -2)\n"
+        "FORVANTAT = {\"alla\": [1, 2], **{}}\n"
+        "Rader = list[int | None]\n"
+        "TOM = lambda: []  # noqa: E731\n"
+        "\n"
+        "\n"
+        "@pytest.fixture(autouse=True)\n"
+        "def rader() -> Rader:\n"
+        "    return [antal([])]\n"
+        "\n"
+        "\n"
+        "@pytest.mark.parametrize(\"x, y\", [(1, 1), pytest.param(2, 2, id=\"tva\")])\n"
+        "def test_par(x: int, y: int = GRANS) -> None:\n"
+        "    assert x == y or y == GRANS\n"
+        "\n"
+        "\n"
+        "@mock.patch(\"app.leads.rakna.antal\", len)\n"
+        "def test_utbytt(*args, **kw):\n"
+        "    assert antal(list(RADER)) == 3\n"
+        "\n"
+        "\n"
+        "class TestRakna:\n"
+        "    \"\"\"Klassens prov.\"\"\"\n"
+        "\n"
+        "    GRANS = 3\n"
+        "\n"
+        "    @staticmethod\n"
+        "    def hjalp() -> int:\n"
+        "        return antal([])\n"
+        "\n"
+        "    async def test_tom(self):\n"
+        "        assert antal([]) == 0\n"
+    )
+    assert backend(py_ny("snajp-support/tests/leads/test_rakna_konstanter.py", prov)) == []

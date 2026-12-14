@@ -1,6 +1,10 @@
 {
-  "version": 1,
+  "version": 3,
+  "bildkrav": {
+    "utan_bilder": { "profil": "backend", "bara_under": ["snajp-support/"] }
+  },
   "artefakternas_dagar": 90,
+  "interna_artefakternas_dagar": 7,
   "arbetsfloden": {
     "koda": {
       "fil": "koda.yml",
@@ -12,7 +16,7 @@
       },
       "artefakt": {
         "namn": "kodning-{korning}",
-        "filer": ["uppdrag.json", "resultat.json", "andring.patch", "bilder/"]
+        "filer": ["uppdrag.json", "resultat.json", "andring.patch", "kunskap.patch", "bilder/"]
       },
       "interna_artefakter": [],
       "hamtar": []
@@ -43,6 +47,12 @@
       "fil": "publicera.yml",
       "run_name": "ka/{arende}-v{varv}",
       "samtidighet": "ka/{arende}-v{varv}",
+      "namntillagg": { "indata": "kunskap", "text": "-kunskap" },
+      "kunskapens_tillagg": {
+        "indata": "kunskap",
+        "rubrik": " (hjälpartikeln)",
+        "text": "Ändringsbegäran ändrar bara hjälpartikeln: artiklarna, deras källistor och facit. Rättningen för samma ärende är en egen ändringsbegäran."
+      },
       "indata": {
         "arende": { "typ": "string", "kravs": true, "monster": "^F-[A-Z0-9]{4,8}$" },
         "varv": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,3}$" },
@@ -52,7 +62,9 @@
         "rubrik": { "typ": "string", "kravs": true },
         "text": { "typ": "string", "kravs": true },
         "commitrad": { "typ": "string", "kravs": true },
-        "omvand": { "typ": "boolean", "kravs": false, "standard": false }
+        "omvand": { "typ": "boolean", "kravs": false, "standard": false },
+        "kunskap": { "typ": "boolean", "kravs": false, "standard": false },
+        "kunskap_sha256": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{64}$" }
       },
       "artefakt": null,
       "interna_artefakter": [],
@@ -73,7 +85,9 @@
   },
   "uppdrag": {
     "fil": "uppdrag.json",
-    "falt": ["korning", "arende", "varv", "bas", "underlag", "svarspaket", "granskarens_skal", "tak"],
+    "falt": ["korning", "arende", "varv", "bas", "underlag", "svarspaket", "granskarens_skal", "tak", "profil"],
+    "valfria": { "profil": "granssnitt" },
+    "profiler": ["granssnitt", "backend"],
     "tak": ["steg", "kostnad_usd"]
   },
   "resultat": {
@@ -94,13 +108,22 @@
     },
     "provutfall": ["ok", "fel", "ej_kort"]
   },
+  "kunskap": {
+    "fil": "kunskap.patch",
+    "summa": "kunskap_sha256",
+    "filer": [
+      "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py", "snajp-support/app/tenants/snajp_hjalp_crm.py"
+    ]
+  },
   "utslag": {
     "fil": "utslag.json",
-    "falt": ["beslut", "andring_sha256", "bilder", "vyer", "skal"],
+    "falt": ["beslut", "andring_sha256", "bilder", "vyer", "skal", "prov_forst"],
     "beslut": ["ja", "nej"],
+    "prov_forst": ["faller_forst", "faller_inte_forst", "gar_inte_efter", "inga_nya_prov", "ej_kort"],
     "skal": [
       "test_rott", "bild_visar_fel", "konsolfel", "spill_i_sidled", "fel_vy", "oklar_andring", "tillganglighet",
-      "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage"
+      "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage",
+      "prov_faller_inte_forst", "kunskap_saknas", "sparr_utan_ifyllnad"
     ]
   }
 }

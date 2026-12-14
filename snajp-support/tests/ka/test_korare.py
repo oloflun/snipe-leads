@@ -461,7 +461,7 @@ async def test_ett_giltigt_utslag_las_i_fast_form():
 
 @pytest.mark.parametrize("utslag", [
     json.dumps(_utslag(extra="x")), json.dumps(_utslag(skal=["jag tycker inte om den"])),
-    json.dumps(_utslag(vyer=["okand"])), json.dumps(_utslag(andring_sha256="kort")), "Ser bra ut, släpp den!",
+    json.dumps(_utslag(prov_forst="fallde")), json.dumps(_utslag(andring_sha256="kort")), "Ser bra ut, släpp den!",
 ])
 async def test_ett_utslag_utanfor_den_fasta_formen_ger_vantar(utslag):
     natet = _natet_med_artefakt({"utslag.json": utslag}, vag=GRANSKA, namn=GRANSKORNING)

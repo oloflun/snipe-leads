@@ -175,6 +175,7 @@ HOPPAR = "hoppar över ett prov"
 PROVRAM = "ändrar provramen"
 AVSLUTAR = "avslutar processen eller provkörningen"
 UTBYTT = "byter ut något för resten av provkörningen"
+MODULNIVA = "kör något på modulnivå när provfilen läses in: bara importer, definitioner och konstanter"
 RADBRYTNING = "en radbrytning som läsarna av koden tolkar olika"
 KODNING = "en kodning för källkoden som inte är utf-8"
 
@@ -268,6 +269,18 @@ _FORMATFALT = re.compile(r"\{([^{}]*)\}")
 #: Ett läge för open som skriver.
 _SKRIVLAGE = re.compile(r"^[rwxabtU+]*[wax+][rwxabtU+]*$")
 _HOPPA_ATTR = frozenset({"skip", "skipif", "xfail", "importorskip"})
+#: Det ett nytt prov får anropa på modulnivå (uppgift 5.2), och bara med konstanta argument: pytests
+#: märken, fixturer och parametrar, och unittest.mocks ersättningar (som dekoratorer gäller de först
+#: när provet körs).
+_PROVETS_BYGGSTENAR = ("pytest.mark.", "unittest.mock.")
+_PROVETS_BYGGSTENAR_EXAKT = frozenset({"pytest.fixture", "pytest.param", "pytest.approx"})
+#: Inbyggda dekoratorer som bara bygger definitionen.
+_INBYGGDA_DEKORATORER = frozenset({"staticmethod", "classmethod", "property"})
+#: Uttryck som är konstanter: värden, namn och deras delar, och sammansättningar av dem. Ett anrop
+#: är bara en konstant när det är en av provets byggstenar (`_PROVETS_BYGGSTENAR`).
+_KONSTANTA_NODER = (ast.Constant, ast.Name, ast.Attribute, ast.Subscript, ast.Slice, ast.Tuple, ast.List, ast.Set,
+                    ast.Dict, ast.UnaryOp, ast.BinOp, ast.JoinedStr, ast.FormattedValue, ast.Starred,
+                    ast.expr_context, ast.operator, ast.unaryop)
 #: Prov får tala med appen genom de här adresserna, som inte är någon värd.
 _PROVENS_ADRESS = re.compile(r"^https?://(test|testserver)(/|$)")
 _SQL_SOM_SKRIVER = re.compile(
@@ -934,9 +947,10 @@ class _Pygranskning:
                 orörda_importer.update(self._importens_namn(nod))
             elif rader <= self.tillagda:
                 nya.append((nod, namn))
-                if isinstance(nod, ast.Expr) and isinstance(nod.value, ast.Call):
-                    # Ett anrop på toppnivå körs när pytest läser in filen, före och mellan alla prov.
-                    self._brist(nod, UTBYTT)
+                if not self._laddas_stilla(nod):
+                    # Det som står på modulnivå körs när pytest läser in filen, före och mellan alla
+                    # prov, och kan ändra hur de går (uppgift 5.2).
+                    self._brist(nod, MODULNIVA)
                 if not self.ny and (namn & _HELA_FILENS_NAMN or any(
                         "fixture" in ast.unparse(d) for d in getattr(nod, "decorator_list", []))):
                     # En fixtur eller ett märke för hela filen ändrar de prov som redan står där.
@@ -949,6 +963,60 @@ class _Pygranskning:
             samma = {n for n, kalla in self._importens_namn(nod).items() if orörda_importer.get(n) == kalla}
             if (namn - samma) & orörda:
                 self._brist(nod, "ett nytt prov tar ett namn från det befintliga", regel="ändrat prov")
+
+    def _laddas_stilla(self, nod: ast.stmt) -> bool:
+        """Kör satsen ingenting när filen läses in? Bara importer, definitioner, konstanter och
+        en dokumentsträng. En definitions dekoratorer, standardvärden, annoteringar och basklasser
+        körs vid inläsningen och ska också vara konstanter; kroppen körs först när provet körs.
+        En klasskropp körs vid inläsningen och prövas sats för sats."""
+        if isinstance(nod, (ast.Import, ast.ImportFrom, ast.Pass)):
+            return True
+        if isinstance(nod, ast.Expr):
+            return isinstance(nod.value, ast.Constant)
+        if isinstance(nod, ast.Assign):
+            return all(self._namnmal(m) for m in nod.targets) and self._konstant(nod.value)
+        if isinstance(nod, ast.AnnAssign):
+            return isinstance(nod.target, ast.Name) and self._konstant(nod.annotation) and self._konstant(nod.value)
+        if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = nod.args
+            argument = [*a.posonlyargs, *a.args, *a.kwonlyargs, *(x for x in (a.vararg, a.kwarg) if x)]
+            return (all(self._dekorator(d) for d in nod.decorator_list)
+                    and all(self._konstant(x) for x in [*a.defaults, *a.kw_defaults])
+                    and all(self._konstant(x.annotation) for x in argument) and self._konstant(nod.returns))
+        if isinstance(nod, ast.ClassDef):
+            return (not nod.keywords and all(self._dekorator(d) for d in nod.decorator_list)
+                    and all(self._konstant(b) for b in nod.bases) and all(self._laddas_stilla(s) for s in nod.body))
+        return False
+
+    @staticmethod
+    def _namnmal(mal: ast.AST) -> bool:
+        if isinstance(mal, (ast.Tuple, ast.List)):
+            return all(_Pygranskning._namnmal(m) for m in mal.elts)
+        return isinstance(mal, ast.Name)
+
+    def _byggsten(self, nod: ast.AST) -> bool:
+        kval = self._kval(nod) or ""
+        return kval.startswith(_PROVETS_BYGGSTENAR) or kval in _PROVETS_BYGGSTENAR_EXAKT
+
+    def _konstant(self, nod: ast.AST | None) -> bool:
+        """Är uttrycket en konstant (se `_KONSTANTA_NODER`)? Ett anrop bara till en av provets
+        byggstenar, med konstanta argument. En lambda körs inte förrän den anropas."""
+        if nod is None:
+            return True
+        if isinstance(nod, ast.Lambda):
+            return all(self._konstant(x) for x in [*nod.args.defaults, *nod.args.kw_defaults])
+        if isinstance(nod, ast.Call):
+            argument = [*nod.args, *(k.value for k in nod.keywords)]
+            return self._byggsten(nod.func) and all(self._konstant(x) for x in argument)
+        return isinstance(nod, _KONSTANTA_NODER) and all(self._konstant(b) for b in ast.iter_child_nodes(nod))
+
+    def _dekorator(self, nod: ast.expr) -> bool:
+        """En dekorator anropas när filen läses in: bara provets byggstenar och de inbyggda."""
+        if isinstance(nod, ast.Call):
+            return self._konstant(nod)
+        if isinstance(nod, ast.Name) and nod.id in _INBYGGDA_DEKORATORER and nod.id not in self.namn:
+            return True
+        return self._byggsten(nod)
 
     def _importens_namn(self, nod: ast.stmt) -> dict[str, str]:
         """Namnen en import på toppnivå binder, och vad de pekar på."""

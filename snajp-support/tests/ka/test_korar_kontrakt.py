@@ -164,15 +164,22 @@ def test_kopian_bar_inget_reponamn_och_ingen_adress():
 # -- Indata till de fyra arbetsflödena -------------------------------------------------------
 
 
-async def test_kodningen_startas_i_kontraktets_flode_med_kontraktets_indata_och_uppdrag():
+@pytest.mark.parametrize("profil", ["granssnitt", "backend"])
+async def test_kodningen_startas_i_kontraktets_flode_med_kontraktets_indata_och_uppdrag(profil):
     natet = Natet()
     await _korare(natet).starta_kodning(korning=KORNING, arendenummer="F-0046", varv=2, bas=BAS,
-                                        underlag={"sidnamn": "Kalender"}, granskarens_skal=("konsolfel",))
+                                        underlag={"sidnamn": "Kalender"}, granskarens_skal=("konsolfel",),
+                                        profil=profil)
     [(vag, start)] = natet.starter
     assert vag == f"{KORAR}/actions/workflows/{FLODEN['koda']['fil']}/dispatches" and start["ref"] == "main"
     _prova_indata("koda", start["inputs"])
     uppdrag = json.loads(start["inputs"]["uppdrag"])
-    assert list(uppdrag) == K["uppdrag"]["falt"] and list(uppdrag["tak"]) == K["uppdrag"]["tak"]
+    # Ett valfritt fält (profilen) skrivs bara när det inte har kontraktets standardvärde.
+    valfria = K["uppdrag"]["valfria"]
+    assert profil in K["uppdrag"]["profiler"]
+    vantade = [f for f in K["uppdrag"]["falt"] if f not in valfria or valfria[f] != profil]
+    assert list(uppdrag) == vantade and list(uppdrag["tak"]) == K["uppdrag"]["tak"]
+    assert uppdrag.get("profil", valfria["profil"]) == profil
 
 
 async def test_granskningen_startas_i_kontraktets_flode_med_kontraktets_indata():
@@ -254,10 +261,13 @@ async def test_kodningens_artefakt_hamtas_pa_kontraktets_namn_och_bara_dess_file
 
 
 async def test_granskningens_artefakt_hamtas_pa_kontraktets_namn_och_bara_dess_filer_las():
-    utslag = {"beslut": "ja", "andring_sha256": SUMMA, "bilder": ["b"], "vyer": ["kalender"], "skal": []}
+    utslag = {"beslut": "ja", "andring_sha256": SUMMA, "bilder": ["b"], "vyer": ["kalender"], "skal": [],
+              "prov_forst": "faller_forst"}
+    assert list(utslag) == K["utslag"]["falt"]
     natet = Natet(korningar=[_korning(GRANSKORNING)], artefakt=_zip({"utslag.json": json.dumps(utslag)}))
     korare = _korare(natet)
-    assert (await korare.granskningens_utslag(korning=GRANSKORNING)).beslut == "ja"
+    g = await korare.granskningens_utslag(korning=GRANSKORNING)
+    assert (g.beslut, g.prov_forst) == ("ja", "faller_forst")
     assert natet.artefaktnamn() == [_namn(FLODEN["granska"]["artefakt"]["namn"], korning=GRANSKORNING)]
     assert set(korare._artefakter[GRANSKORNING]) <= set(FLODEN["granska"]["artefakt"]["filer"])
     assert set(korarmodul.GRANSKNINGENS_FILER) <= set(FLODEN["granska"]["artefakt"]["filer"])
@@ -284,8 +294,17 @@ def test_resultatets_och_utslagets_form_ar_kontraktets():
     u = K["utslag"]
     assert motparter.UTSLAGETS_FALT == frozenset(u["falt"])
     assert motparter.GRANSKARENS_SKAL == frozenset(u["skal"])
+    assert motparter.PROV_FORST == tuple(u["prov_forst"])
     assert (r["fil"], u["fil"]) == ("resultat.json", "utslag.json")
     assert {"resultat.json", "andring.patch"} <= set(FLODEN["koda"]["artefakt"]["filer"])
+
+
+def test_bildkravet_ar_kontraktets():
+    """Kontraktets version 3: en ändring i backendens profil som bara rör `bara_under` kräver inga
+    bilder. Dirigenten läser samma regel (`motparter.utan_bilder`)."""
+    assert K["version"] == 3
+    assert {"profil": motparter.UTAN_BILDER_PROFIL, "bara_under": list(motparter.UTAN_BILDER_UNDER)}         == K["bildkrav"]["utan_bilder"]
+    assert motparter.UTAN_BILDER_PROFIL in K["uppdrag"]["profiler"]
 
 
 def test_arendenumren_passar_kontraktets_monster():

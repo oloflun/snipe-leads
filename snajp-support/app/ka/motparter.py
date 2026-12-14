@@ -106,6 +106,9 @@ class Granskning:
     vyer: tuple[str, ...] = ()
     #: Fasta koder för vad som fällde, aldrig fri text.
     skal: tuple[str, ...] = ()
+    #: Om ändringens nya prov föll mot basen och gick mot ändringen (uppgift 5.2), ett av
+    #: `PROV_FORST`. None när utslaget inte bär fältet: då släpps ingen backendändring.
+    prov_forst: str | None = None
 
 
 @dataclass(frozen=True)
@@ -255,7 +258,14 @@ _PER_SIDA = 100
 STORSTA_ANTAL_INDATA = 25
 STORSTA_INDATA_TECKEN = 65_535
 #: Fälten i `utslag.json` (kontraktet).
-UTSLAGETS_FALT = frozenset({"beslut", "andring_sha256", "bilder", "vyer", "skal"})
+UTSLAGETS_FALT = frozenset({"beslut", "andring_sha256", "bilder", "vyer", "skal", "prov_forst"})
+#: Utfallen för ändringens nya prov (`utslag.prov_forst` i kontraktet, uppgift 5.2): bara
+#: `faller_forst` betyder att ett nytt prov föll mot basen och att alla gick mot ändringen.
+PROV_FORST: tuple[str, ...] = ("faller_forst", "faller_inte_forst", "gar_inte_efter", "inga_nya_prov", "ej_kort")
+#: Kontraktets bildkrav (`bildkrav.utan_bilder`, version 3): en ändring i den här profilen som bara
+#: rör filer under de här mapparna kräver inga bilder. Allt annat kräver bilder som förut.
+UTAN_BILDER_PROFIL = "backend"
+UTAN_BILDER_UNDER: tuple[str, ...] = ("snajp-support/",)
 
 
 def _nu() -> datetime:
@@ -298,10 +308,12 @@ def korningarnas_lage(korningar: list[dict[str, Any]]) -> Literal["pagar", "klar
 #: Fasta koder granskaren får ange som skäl. Fri text läses aldrig.
 #: `text_ovanpa_felvag` och `fel_lage` underkänner på supportskillens arbetssätt (planen 2026-12-13,
 #: uppgift 1.8): en text som förklarar bort felet i stället för att rätta vägen, och en rättning
-#: ritad i fel läge (kontots sort eller läget underlaget anger).
+#: ritad i fel läge (kontots sort eller läget underlaget anger). Fas 5 (kontraktets version 2):
+#: `prov_faller_inte_forst` (uppgift 5.2), `kunskap_saknas` (5.5) och `sparr_utan_ifyllnad` (5.6).
 GRANSKARENS_SKAL = frozenset({
     "test_rott", "bild_visar_fel", "konsolfel", "spill_i_sidled", "fel_vy", "oklar_andring", "tillganglighet",
     "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage",
+    "prov_faller_inte_forst", "kunskap_saknas", "sparr_utan_ifyllnad",
 })
 #: Fast tabell från fil till vy (vyregistrets nycklar). En fil utanför tabellen ger vyn "okand",
 #: som ingen granskning kan täcka: då eskaleras ärendet i stället för att släppas.
@@ -342,6 +354,21 @@ def vyer_for_filer(filer: list[str]) -> tuple[str, ...]:
     return tuple(ut)
 
 
+def utan_bilder(filer: list[str], *, profil: str) -> bool:
+    """Kräver ändringen inga bilder (kontraktets `bildkrav.utan_bilder`)? Bara i den profilen, och
+    bara när varje fil ligger under en av mapparna. En ändring utan filer, eller en sökväg som är
+    absolut, bär bakstreck eller en tom del, "." eller "..", kräver bilder."""
+    if profil != UTAN_BILDER_PROFIL or not filer:
+        return False
+    for fil in filer:
+        if not isinstance(fil, str) or fil.startswith("/") or "\\" in fil \
+                or any(d in ("", ".", "..") for d in fil.split("/")):
+            return False
+        if not any(fil.startswith(mapp) for mapp in UTAN_BILDER_UNDER):
+            return False
+    return True
+
+
 _DIFFHUVUD = re.compile(r"^diff --git a/(.+?) b/(.+)$")
 #: En Python-fil i backenden, i den form grindens backendprofil godtar (inga "..", inga
 #: ovanliga tecken). Bara sådana filer läses på bas (`GitHub.filens_innehall`).
@@ -372,9 +399,12 @@ def kontrollsumma(diff: str) -> str:
 
 def las_utslag(data: Any) -> Granskning:
     """Granskarens utslag i fast form (`utslag.json`, planen 2026-12-13):
-    `{"beslut", "andring_sha256", "bilder", "vyer", "skal"}`. Varje fält utanför formen, en
-    kontrollsumma som inte är 64 hexadecimala tecken, ett okänt skäl eller vyn "okand" ger
-    "vantar": ingenting släpps på en tvetydighet."""
+    `{"beslut", "andring_sha256", "bilder", "vyer", "skal", "prov_forst"}`. Varje fält utanför
+    formen, en kontrollsumma som inte är 64 hexadecimala tecken, ett okänt skäl eller ett
+    `prov_forst` utanför `PROV_FORST` ger "vantar": ingenting släpps på en tvetydighet. Ett utslag
+    utan `prov_forst` (den äldre formen) läses utan utfall, och då släpper dirigenten ingen
+    backendändring. Vyn "okand" läses som den står (uppgift 5.2, en backendändring har den):
+    dirigenten räknar bildkravet själv, och vyn "okand" täcker aldrig någon vy grinden räknat."""
     if not isinstance(data, dict) or set(data) - UTSLAGETS_FALT:
         return Granskning("vantar")
     beslut, summa = data.get("beslut"), data.get("andring_sha256")
@@ -383,10 +413,13 @@ def las_utslag(data: Any) -> Granskning:
         return Granskning("vantar")
     if not all(isinstance(x, list) and all(isinstance(y, str) and len(y) <= 200 for y in x) for x in listor):
         return Granskning("vantar")
-    bilder, vyer, skal = (tuple(x[:50]) for x in listor)
-    if "okand" in vyer or any(s not in GRANSKARENS_SKAL for s in skal):
+    prov_forst = data.get("prov_forst")
+    if "prov_forst" in data and prov_forst not in PROV_FORST:
         return Granskning("vantar")
-    return Granskning(beslut, andring_sha256=summa, bilder=bilder, vyer=vyer, skal=skal)
+    bilder, vyer, skal = (tuple(x[:50]) for x in listor)
+    if any(s not in GRANSKARENS_SKAL for s in skal):
+        return Granskning("vantar")
+    return Granskning(beslut, andring_sha256=summa, bilder=bilder, vyer=vyer, skal=skal, prov_forst=prov_forst)
 
 
 @dataclass

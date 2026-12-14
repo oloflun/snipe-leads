@@ -67,12 +67,14 @@ def test_granskarens_utslag_las_bara_i_fast_form():
     g = las_utslag(ja)
     assert g.beslut == "ja" and g.andring_sha256 == "c" * 64 and g.vyer == ("kalender",)
     assert las_utslag(["ja"]).beslut == "vantar"
-    # Fri text, okända fält, okända skäl, vyn "okand" och en summa i fel form ger "vantar".
+    # Fri text, okända fält, okända skäl, ett okänt utfall för provet och en summa i fel form ger
+    # "vantar". Vyn "okand" läses (uppgift 5.2): dirigenten räknar bildkravet själv.
+    assert las_utslag({**ja, "vyer": ["okand"]}).vyer == ("okand",)
     for utslag in (
         "Ser bra ut, släpp den!",
         {**ja, "extra": "x"},
         {**ja, "beslut": "nej", "skal": ["jag tycker inte om den"]},
-        {**ja, "vyer": ["okand"]},
+        {**ja, "prov_forst": "fallde"},
         {**ja, "andring_sha256": "kort"},
         {**ja, "andring_sha256": SHA},
         {**ja, "version": SHA},

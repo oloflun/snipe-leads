@@ -109,6 +109,7 @@ from .motparter import (
     filer_i_diff,
     kontrollsumma,
     publiceringens_namn,
+    utan_bilder,
     vyer_for_filer,
 )
 
@@ -774,12 +775,16 @@ class Dirigent:
             return  # filen har inte nått fram; lägets tidsgräns tar över om den aldrig gör det
         summa = v.get("andring_sha256")
         # Vyerna räknas här, ur filens egna filer: aldrig ur körarens eller agentens uppgift.
-        vyer = vyer_for_filer(filer_i_diff(paket.diff))
+        filer = filer_i_diff(paket.diff)
+        vyer = vyer_for_filer(filer)
         if not self._summan_stammer(paket, summa):
             brister = [{"regel": "kontrollsumman", "var": "-"}]
         else:
             brister = await self._prova(arende, v, paket)
-        utslag = {"godkand": not brister, "andring_sha256": summa, "vyer": list(vyer), "brister": brister[:50]}
+        # Bildkravet (kontraktets bildkrav.utan_bilder, uppgift 5.2), räknat ur samma filer och
+        # varvets profil. Granskningen läser det tillsammans med profilen när utslaget kommer.
+        utslag = {"godkand": not brister, "andring_sha256": summa, "vyer": list(vyer), "brister": brister[:50],
+                  "utan_bilder": utan_bilder(filer, profil=self._profil(v))}
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
             return
@@ -802,16 +807,28 @@ class Dirigent:
         if g.beslut == "vantar":
             return
         grind = v.get("grind_utslag") or {}
-        utslag = {"beslut": g.beslut, "andring_sha256": g.andring_sha256, "vyer": list(g.vyer), "skal": list(g.skal)}
+        utslag = {"beslut": g.beslut, "andring_sha256": g.andring_sha256, "vyer": list(g.vyer), "skal": list(g.skal),
+                  "prov_forst": g.prov_forst}
         skal: tuple[str, ...] = g.skal
         godkand = g.beslut == "ja"
+        backend = self._profil(v) == "backend"
         # Godkännandet gäller exakt den ändringsfil grinden prövade.
         if not v.get("andring_sha256") or g.andring_sha256 != v.get("andring_sha256") \
                 or grind.get("andring_sha256") != v.get("andring_sha256"):
             godkand, skal = False, (*skal, "ny_version")
+        # Provet som fäller först (uppgift 5.2): en backendändring går vidare bara när ett nytt prov
+        # föll mot basen och alla gick mot ändringen. Dirigenten läser utfallet själv, också när
+        # granskningen sagt ja, och ett utslag utan utfallet släpper ingenting.
+        if backend and g.prov_forst != "faller_forst":
+            godkand = False
+            if "prov_faller_inte_forst" not in skal:
+                skal = (*skal, "prov_faller_inte_forst")
         # Granskaren ska ha sett ändringen: bilder som täcker varje vy som grinden räknade ur filen.
-        # Vyn "okand" (en fil utanför tabellen) kan ingen granskning täcka.
-        if godkand and (not g.bilder or not set(grind.get("vyer") or ()) <= set(g.vyer) - {"okand"}):
+        # Vyn "okand" (en fil utanför tabellen) kan ingen granskning täcka. Undantaget är
+        # kontraktets bildkrav: en backendändring som bara rör snajp-support/ kräver inga bilder.
+        bildfri = backend and grind.get("utan_bilder") is True
+        tackta = set(g.vyer) - {"okand"}
+        if godkand and not bildfri and (not g.bilder or not set(grind.get("vyer") or ()) <= tackta):
             godkand, skal = False, (*skal, "bilder_saknas")
         if godkand:
             nytt = await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)})
