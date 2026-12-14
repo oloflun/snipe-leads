@@ -3499,6 +3499,15 @@ class Storage(Protocol):
         annars None. Ett id i fel form ger None utan att fråga."""
         ...
 
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        """Ärendets rapportör för granskarens omfång (resten av K2): `anvandare`
+        (rapportor_user_id), `besok_av_admin`, `roll` (profiles.role, lagrat värde) och
+        `insyn` (raden i medlemsinsyn: `produkter`, `bara_tilldelade`, `far_kora_iris`, eller
+        None utan rad). `roll` och `insyn` är None när rapportören inte står i ärendets
+        arbetsyta, eller när arbetsytan inte hör till kunden. None när ärendet saknas eller
+        ett id har fel form. Postgres läser genom `granskarens_rapportor` (migration 217)."""
+        ...
+
     # -- Granskarens rapporter och bilder (migration 214, uppgift 2.3, app/granskare/rapport.py) ---
     #
     # Samma radskydd som varven: oskopat, bara backendens roll. Bilderna lämnar aldrig

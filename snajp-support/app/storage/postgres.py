@@ -9096,6 +9096,29 @@ class PostgresStorage:
             return None
         return {"name": rad["name"], "products": list(rad["products"] or []), "addons": list(rad["addons"] or [])}
 
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        # Oskopad, genom funktionen i migration 217: snajp_app läser profiles (074) men inte
+        # medlemsinsyn, och funktionen lämnar bara ärendets rapportör i ärendets arbetsyta hos
+        # kunden, aldrig en annan medlems rad.
+        try:
+            arende, kund = uuid.UUID(str(arende_id)), uuid.UUID(str(tenant_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow("select * from public.granskarens_rapportor($1, $2)", arende, kund)
+        if rad is None:
+            return None
+        return {
+            "anvandare": str(rad["anvandare"]),
+            "besok_av_admin": bool(rad["besok_av_admin"]),
+            "roll": rad["roll"],
+            "insyn": {
+                "produkter": None if rad["produkter"] is None else [str(p) for p in rad["produkter"]],
+                "bara_tilldelade": bool(rad["bara_tilldelade"]),
+                "far_kora_iris": bool(rad["far_kora_iris"]),
+            } if rad["har_insyn"] else None,
+        }
+
     # -- Granskarens rapporter och bilder (migration 214) -------------------------
     #
     # Samma radskydd som varven. Bilderna står inte bland kolumnerna som returneras med

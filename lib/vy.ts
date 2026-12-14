@@ -10,7 +10,8 @@ import {
   granskarlageUr,
   type Granskarlage
 } from "@/lib/snajp/granskare";
-import { arServeratgard, granskarensArbetsytaUr, type GranskarArbetsyta } from "@/lib/snajp/granskarvy";
+import { arServeratgard, granskarensArbetsytaUr, granskarensRapportorUr, type GranskarArbetsyta } from "@/lib/snajp/granskarvy";
+import type { Omfang } from "@/lib/snajp/omfangsrubriker";
 
 /**
  * Vilken av plattformsadminens två ytor som är aktiv.
@@ -137,7 +138,7 @@ export async function granskarLage(): Promise<Granskarlage | null> {
  * kaka i sessionens form, med en inloggning, under en serveråtgärd och för varje svar som
  * inte går att läsa.
  */
-export async function granskarensArbetsyta(): Promise<{ lage: Granskarlage; arbetsyta: GranskarArbetsyta } | null> {
+export async function granskarensArbetsyta(): Promise<{ lage: Granskarlage; arbetsyta: GranskarArbetsyta; rapportor: Omfang } | null> {
   if (!granskarePa()) return null;
   const nyckel = (await cookies()).get(GRANSKARE_COOKIE)?.value ?? "";
   if (!arSessionsnyckel(nyckel)) return null;
@@ -145,7 +146,9 @@ export async function granskarensArbetsyta(): Promise<{ lage: Granskarlage; arbe
   const svar = await hamtaGranskarsessionen(nyckel);
   const lage = granskarlageUr(svar);
   const arbetsyta = granskarensArbetsytaUr(svar);
-  return lage && arbetsyta ? { lage, arbetsyta } : null;
+  // Rapportörens roll och insyn (resten av K2), som backenden läst ur ärendet och registret.
+  const rapportor = granskarensRapportorUr(svar);
+  return lage && arbetsyta && rapportor ? { lage, arbetsyta, rapportor } : null;
 }
 
 /** Sessionsnyckeln ur kakan, för proxyn. Samma prövning som `granskarLage`. */
@@ -167,8 +170,12 @@ async function inteGranskaren(): Promise<boolean> {
   return Boolean(session?.user?.id);
 }
 
+/** Sessionen med rapportörens omfång, eller null när någon del saknas: utan omfång ingen session. */
 async function slaUppGranskarsession(nyckel: string): Promise<Granskarlage | null> {
-  return granskarlageUr(await hamtaGranskarsessionen(nyckel));
+  const svar = await hamtaGranskarsessionen(nyckel);
+  const lage = granskarlageUr(svar);
+  const omfang = granskarensRapportorUr(svar);
+  return lage && omfang ? { ...lage, omfang } : null;
 }
 
 /** Backendens svar för sessionsnyckeln, eller null. Nyckeln går i ett huvud, aldrig i adressen. */

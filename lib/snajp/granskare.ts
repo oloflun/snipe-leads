@@ -21,6 +21,7 @@
  * Modulen är ren (inga Next-anrop), så att `lib/snajp/granskare.test.ts` prövar den
  * med `node --test`.
  */
+import type { Omfang } from "./omfangsrubriker.ts";
 
 /** Kakan med sessionsnyckeln. httpOnly: ingen klientkod läser den. */
 export const GRANSKARE_COOKIE = "snajp.granskare";
@@ -64,6 +65,12 @@ export type Granskarlage = {
   workspaceId: string;
   slug: string;
   giltigTill: string;
+  /**
+   * Rapportörens roll och insyn (resten av K2), ur samma svar (`granskarensRapportorUr` i
+   * lib/snajp/granskarvy.ts). Sätts av sessionens uppslag i lib/vy.ts, aldrig av
+   * `granskarlageUr`: inlösningens svar bär den inte.
+   */
+  omfang?: Omfang;
 };
 
 const UUID_FORM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

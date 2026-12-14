@@ -6568,6 +6568,45 @@ class MemoryStorage:
             "addons": list(rad.get("addons") or []),
         }
 
+    def _profiler(self) -> dict[str, dict[str, Any]]:
+        """Webbens `profiles`, som minnet annars bara har som medlemmar per kund. Prov lägger
+        in rader nycklade på användarens id med `workspace_id` och `role`."""
+        return self.__dict__.setdefault("profiler_lager", {})
+
+    def _medlemsinsyn(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """Webbens `medlemsinsyn` (migration 196), nycklad på (arbetsyta, användare), med
+        `produkter`, `bara_tilldelade` och `far_kora_iris`."""
+        return self.__dict__.setdefault("medlemsinsyn_lager", {})
+
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        try:
+            arende_nyckel, kund = str(uuid.UUID(str(arende_id))), str(uuid.UUID(str(tenant_id)))
+        except ValueError:
+            return None
+        arende = self._plattformsarenden().get(arende_nyckel)
+        if arende is None:
+            return None
+        anvandare, yta = str(arende["rapportor_user_id"]), str(arende["kund_workspace_id"])
+        ut: dict[str, Any] = {
+            "anvandare": anvandare, "besok_av_admin": bool(arende.get("besok_av_admin")), "roll": None, "insyn": None,
+        }
+        arbetsyta = self._arbetsytor().get(yta)
+        profil = self._profiler().get(anvandare)
+        if not arbetsyta or str(arbetsyta.get("ss_tenant_id") or "") != kund:
+            return ut
+        if not profil or str(profil.get("workspace_id") or "") != yta:
+            return ut
+        ut["roll"] = profil.get("role")
+        insyn = self._medlemsinsyn().get((yta, anvandare))
+        if insyn is not None:
+            produkter = insyn.get("produkter")
+            ut["insyn"] = {
+                "produkter": None if produkter is None else [str(p) for p in produkter],
+                "bara_tilldelade": bool(insyn.get("bara_tilldelade")),
+                "far_kora_iris": bool(insyn.get("far_kora_iris")),
+            }
+        return ut
+
     # -- Granskarens rapporter och bilder (migration 214) -------------------------
 
     def _granskningar(self) -> list[dict[str, Any]]:

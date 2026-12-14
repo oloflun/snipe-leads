@@ -1591,8 +1591,10 @@ falsk. Testet skickar en giltig session till varje skrivande väg i den riktiga 
 har nyckelprövningen i sitt beroendeträd, också vägar som läggs till senare. I webben
 frågar proxyn (`app/api/snajp-support/_auth.ts`) `granskarNekar` (`lib/snajp/granskare.ts`)
 före läsrollens spärr, kundbesökets märkning och loggen, och granskarens tenant har
-läsarens roll och sessionsnyckeln i stället för kundens nyckel. Brytaren `GRANSKARE_PA`
-är av: då godtas ingen session alls.
+sessionsnyckeln i stället för kundens nyckel. Rollen och insynen är rapportörens, lästa i
+backenden ur ärendet och registret (`session.rapportoren`, migration 217), och spärren
+hänger inte på dem: också en rapportör med rollen ägare ger ingen skrivning. Brytaren
+`GRANSKARE_PA` är av: då godtas ingen session alls.
 Varför: granskaren ska se felet i kundens vy utan att kunna ändra något hos kunden, och
 skyddet får inte hänga på att en ny väg kommer ihåg det. Två lås som håller var för sig:
 webben nekar, och backenden nekar samma skrivning med nyckeln hur den än kommer dit.
@@ -1629,9 +1631,11 @@ Varför: en adress hamnar i åtkomstloggar, historik och Referer, och en logg l�
 fler än den som borde ha nyckeln. Granskaren är aldrig en adminsession, och dagens
 grind stoppar den eftersom den saknar inloggning.
 Kundens sidor ritas för sessionen bara genom `lib/snajp/granskarvy.ts` (K2): proxyn
-släpper igenom läsningar av kundens vyer ur navigationens register, aldrig adminytan,
-Plattform eller en vy för plattformsadmin, och nekar varje skrivning, serveråtgärder med.
-Layouten bygger arbetsytan ur backendens svar vid varje sida, och läget finns aldrig för
+släpper igenom läsningar av kundens vyer ur navigationens register, svarar 404 för
+adminytan, Plattform, en vy för plattformsadmin och allt annat, också när rapportören är
+plattformsadmin, och nekar varje skrivning, serveråtgärder med. Ett ärende från en
+plattformsadmins kundbesök får ingen biljett. Layouten bygger arbetsytan och
+rapportörens omfång ur backendens svar vid varje sida, och läget finns aldrig för
 en inloggad användare eller under en serveråtgärd (`lib/vy.ts`). Fångsten löser in
 biljetten en gång, från Node, och sidans anrop bär bara kakan (`granskare/src/inlosning.js`).
 Provet över registret står i `lib/snajp/granskarvy.test.ts`.

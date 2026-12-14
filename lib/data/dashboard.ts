@@ -224,11 +224,12 @@ async function tillstandUtanIdentitet(): Promise<DashboardState> {
 
   const context = await getWorkspaceContext();
   if (!context) {
-    // Granskarens session (K2): kundens arbetsyta ur sessionen, prövad mot backenden vid
-    // varje sida. Brytaren av, en inloggning eller ingen giltig session: som förut.
+    // Granskarens session (K2): kundens arbetsyta och rapportörens roll och insyn ur
+    // sessionen, prövade mot backenden vid varje sida. Brytaren av, en inloggning eller
+    // ingen giltig session: som förut.
     const granskare = await granskarensArbetsyta();
     if (!granskare) return ANONYMOUS;
-    return granskarTillstand(granskare.lage, granskare.arbetsyta, await scopeFranCookie(granskare.arbetsyta.produkter));
+    return granskarTillstand(granskare.lage, granskare.arbetsyta, granskare.rapportor, await scopeFranCookie(granskare.arbetsyta.produkter));
   }
 
   // Fail-CLOSED. Tidigare föll en tom eller okänd produktlista tillbaka på

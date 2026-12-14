@@ -134,7 +134,7 @@ test("proxyn nekar granskarens skrivning före allt annat", () => {
   }
 });
 
-test("granskarens tenant tas bara utan inloggning, med sessionsnyckeln och läsarens roll", () => {
+test("granskarens tenant tas bara utan inloggning, med sessionsnyckeln och rapportörens omfång ur backenden", () => {
   const k = kod("lib/snajp/tenant.ts");
   const start = k.indexOf("export async function requireSnajpTenant");
   const utan = k.indexOf("if (!context) {", start);
@@ -144,8 +144,12 @@ test("granskarens tenant tas bara utan inloggning, med sessionsnyckeln och läsa
   assert.match(gren, /granskarLage\(\)/);
   assert.match(gren, /apiKey: nyckel/);
   assert.match(gren, /impersonerar: false/);
-  assert.match(gren, /roll: "viewer"/);
-  assert.match(gren, /omfang: \{ roll: "lasare", insyn: STANDARDINSYN \}/);
+  // Rapportörens roll och insyn, som backenden svarade för sessionen (lib/vy.ts:
+  // granskarLage), aldrig läsarens fasta omfång och aldrig något ur kakan.
+  assert.match(gren, /if \(granskare && nyckel && granskare\.omfang\) \{/);
+  assert.match(gren, /roll: LAGRAT_FOR\[granskare\.omfang\.roll\]/);
+  assert.match(gren, /omfang: granskare\.omfang/);
+  assert.doesNotMatch(gren, /STANDARDINSYN/);
   assert.match(gren, /granskare: \{/);
   // Ingen annan gren sätter granskare: en inloggad kan aldrig få läget.
   assert.equal(k.split("granskare: {").length - 1, 1);

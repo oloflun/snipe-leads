@@ -94,6 +94,11 @@ async def _granskartenant(request: Request, nyckel: str) -> dict:
         raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
     if not granskarsession.far_anvandas(request.method):
         raise HTTPException(status_code=403, detail=dict(granskarsession.NEKAD_SKRIVNING))
+    # Rapportörens roll och insyn (resten av K2), ur ärendet och registret. Ett ärende
+    # från en plattformsadmins kundbesök har ingen kundanvändares vy: samma 401.
+    rapportor = await granskarsession.rapportoren(request.app.state.storage, rad)
+    if rapportor is None:
+        raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
     # Märket för läsningar som annars skriver: `ar_kundbesok` (och därmed
     # `neka_kundbesok`) och GET /api/leads/produkter, som då inte flyttar kundens lista.
     request.state.granskare = True
@@ -112,7 +117,10 @@ async def _granskartenant(request: Request, nyckel: str) -> dict:
             "kund_workspace_id": rad["kund_workspace_id"],
             "kund_tenant_slug": rad["kund_tenant_slug"],
             "giltig_till": rad["giltig_till"],
+            "rapportor": rapportor.ut(),
         },
+        # Omfånget `_satt_anvandaromfang` sätter i stället för rubrikernas.
+        "granskarens_omfang": rapportor.omfang,
     }
 
 
@@ -147,8 +155,15 @@ async def _satt_anvandaromfang(request: Request, tenant: dict) -> None:
     """Användarens roll och insyn ur rubrikerna, för en nyckel med fullt
     omfång. Nyckeln finns bara på servern (webbens proxy): rubrikerna kan bara
     begränsa det den ger. Utan rubriker (schemaläggaren, en integration med
-    egen nyckel) gäller hela kunden, som före P11."""
-    anvandaromfang = omfang_modul.ur_rubriker(request.headers)
+    egen nyckel) gäller hela kunden, som före P11.
+
+    Granskarens session (resten av K2) får rapportörens omfång ur registret
+    (`_granskartenant`), och rubrikerna läses inte alls: webben bygger dem åt en
+    webbläsare utan inloggning, och granskaren ska se exakt det rapportören ser."""
+    if tenant.get("granskare"):
+        anvandaromfang = tenant["granskarens_omfang"]
+    else:
+        anvandaromfang = omfang_modul.ur_rubriker(request.headers)
     omfang_modul.satt(anvandaromfang)
     if anvandaromfang is not None:
         tenant["anvandaromfang"] = anvandaromfang

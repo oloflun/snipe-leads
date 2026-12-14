@@ -6,8 +6,10 @@
  *     Provet går igenom navigationens register (NAVDATA och SEKTIONSDATA) och adminytans
  *     sidor på disken, och fäller om en adminvy eller något under Plattform blir nåbar.
  *  2. Proxyns beslut: med brytaren av, med en inloggning eller utan en kaka i rätt form gör
- *     proxyn som förut. Varje skrivning, serveråtgärder med, nekas.
- *  3. Arbetsytan layouten bygger ur backendens svar: skrivskyddad, läsarens omfång.
+ *     proxyn som förut. Varje skrivning, serveråtgärder med, nekas, och en sida granskaren
+ *     inte får öppna svarar 404.
+ *  3. Arbetsytan och rapportörens omfång layouten bygger ur backendens svar: rapportörens
+ *     roll och insyn, skrivskyddat i alla lager oavsett roll.
  *  4. En grind över källan: proxy.ts, layouten, dashboard.ts och vy.ts går den vägen, och
  *     ändringen i proxyn och layouten är liten.
  */
@@ -19,13 +21,15 @@ import { fileURLToPath } from "node:url";
 
 import { ADMINROT, APPENS_BAS, adress } from "../crm/adress.ts";
 import { NAVDATA, SEKTIONSALIAS, SEKTIONSDATA } from "../crm/vyregister.ts";
-import { STANDARDINSYN } from "./omfangsrubriker.ts";
+import { INGEN_INSYN, STANDARDINSYN } from "./omfangsrubriker.ts";
 import {
   arServeratgard,
   granskarProxybeslut,
   granskarTillstand,
   granskarenFarOppna,
-  granskarensArbetsytaUr
+  granskarensArbetsytaUr,
+  granskarensRapportorUr,
+  granskarensSidaFinnsInte
 } from "./granskarvy.ts";
 
 const ROT = fileURLToPath(new URL("../../", import.meta.url));
@@ -152,13 +156,24 @@ test("en inloggad användare får aldrig granskarens läge, och utan en kaka i r
   }
 });
 
-test("en läsning av en kundvy släpps igenom, en adminvy och nödbromsen gör som förut", () => {
+test("en läsning av en kundvy släpps igenom, en sida granskaren inte får öppna svarar 404, nödbromsen gör som förut", () => {
   assert.equal(granskarProxybeslut(GRUND), "slapp");
   assert.equal(granskarProxybeslut({ ...GRUND, metod: "HEAD" }), "slapp");
-  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/admin" }), null);
-  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/admin/kunder" }), null);
-  assert.equal(granskarProxybeslut({ ...GRUND, pathname: "/dashboard/installningar/plattformen/tvasteg" }), null);
+  // Ingen inloggningssida i granskarens bilder: adminytan, Plattform och allt annat utanför
+  // kundens vyer svarar 404, som adminproxyn för den som inte är admin.
+  for (const pathname of ["/admin", "/admin/kunder", "/dashboard/installningar/plattformen/tvasteg", "/dashboard/kvitton",
+    "/settings", "/onboarding", "/dashboard/okand-vy"]) {
+    for (const metod of ["GET", "HEAD"]) {
+      const nej = granskarProxybeslut({ ...GRUND, metod, pathname });
+      assert.ok(nej && nej !== "slapp", `${metod} ${pathname}`);
+      assert.equal(nej.status, 404, `${metod} ${pathname}`);
+      assert.equal(nej.kropp.detail.code, "finns_inte");
+      assert.ok(nej.kropp.detail.message && nej.kropp.detail.meddelande, "på båda språken");
+    }
+  }
+  assert.deepEqual(granskarensSidaFinnsInte(), granskarProxybeslut({ ...GRUND, pathname: "/admin" }));
   assert.equal(granskarProxybeslut({ ...GRUND, broms: true }), null, "dagens app bakom nödbromsen ritas aldrig");
+  assert.equal(granskarProxybeslut({ ...GRUND, broms: true, pathname: "/admin" }), null);
 });
 
 test("varje skrivning nekas, serveråtgärder med: 403 granskare_las, eller 404 på en adminväg", () => {
@@ -211,24 +226,83 @@ test("arbetsytan ur backendens svar: kända produkter utan de vilande, kända ti
   }
 });
 
-test("granskarens tillstånd är skrivskyddat och bär läsarens omfång med hela insynen", () => {
-  const arbetsyta = { namn: "Exempel AB", produkter: ["leads", "support"] as const, tillagg: ["crm"] as const };
-  const t = granskarTillstand(LAGE, { ...arbetsyta, produkter: [...arbetsyta.produkter], tillagg: [...arbetsyta.tillagg] }, "both");
+test("rapportörens roll och insyn ur backendens svar, strikt: okänt är ingen session", () => {
+  assert.deepEqual(granskarensRapportorUr({ rapportor: { roll: "agare", insyn: null } }), { roll: "agare", insyn: null });
+  // Ägaren och adminen ser allt: en insyn i svaret räknas inte för dem.
+  assert.deepEqual(granskarensRapportorUr({ rapportor: { roll: "admin", insyn: { produkter: [] } } }), { roll: "admin", insyn: null });
+  assert.deepEqual(
+    granskarensRapportorUr({ rapportor: { roll: "saljare", insyn: { produkter: [ID], tilldelade: true, kor_iris: true } } }),
+    { roll: "saljare", insyn: { produkter: [ID], tilldelade: true, korIris: true } }
+  );
+  assert.deepEqual(
+    granskarensRapportorUr({ rapportor: { roll: "lasare", insyn: { produkter: null, tilldelade: false, kor_iris: false } } }),
+    { roll: "lasare", insyn: STANDARDINSYN }
+  );
+  // Säljaren och läsaren utan läsbar insyn: ingenting, aldrig allt.
+  for (const insyn of [null, undefined, {}, { produkter: "alla" }, { produkter: [1] }]) {
+    assert.deepEqual(granskarensRapportorUr({ rapportor: { roll: "saljare", insyn } }), { roll: "saljare", insyn: INGEN_INSYN }, JSON.stringify(insyn));
+  }
+  for (const fel of [null, {}, { rapportor: null }, { rapportor: { roll: "plattformsadmin" } }, { rapportor: { roll: "owner" } },
+    { rapportor: { insyn: null } }]) {
+    assert.equal(granskarensRapportorUr(fel), null, JSON.stringify(fel));
+  }
+});
+
+const ARBETSYTA = { namn: "Exempel AB", produkter: ["leads", "support"], tillagg: ["crm"] } as const;
+const yta = () => ({ namn: ARBETSYTA.namn, produkter: [...ARBETSYTA.produkter], tillagg: [...ARBETSYTA.tillagg] });
+
+test("granskarens tillstånd är rapportörens: samma roll, samma insyn, ingen remsa om läsbehörighet för en ägare", () => {
+  const t = granskarTillstand(LAGE, yta(), { roll: "agare", insyn: null }, "both");
   assert.deepEqual(t.products, ["leads", "support"]);
   assert.deepEqual(t.addons, ["crm"]);
   assert.equal(t.workspaceName, "Exempel AB");
-  assert.equal(t.arLasare, true, "läsrollen stänger varje skrivande knapp (useSkrivratt)");
-  assert.equal(t.roll, "lasare");
-  assert.deepEqual(t.insyn, STANDARDINSYN);
-  assert.equal(t.signedIn, false, "ingen inloggning: hjälpen och notiserna ritas inte");
+  assert.equal(t.roll, "agare");
+  assert.equal(t.arLasare, false, "ingen remsa om läsbehörighet och samma knappar som hos ägaren");
+  assert.equal(t.arAgare, true);
+  assert.equal(t.insyn, null, "ägaren ser allt, som i dashboard.ts");
+  assert.equal(t.signedIn, false, "ingen inloggning: hjälpen och notiserna ritas inte (app/granskare/vyn.py)");
   assert.equal(t.isPlatformAdmin, false);
   assert.equal(t.impersonation, null);
   assert.equal(t.userEmail, null);
+  assert.equal(t.isDemo, false);
   assert.equal(t.vy, "admin", "samma värde som för varje användare som inte är plattformsadmin");
   assert.deepEqual(t.granskare, { arendeId: LAGE.arendeId, giltigTill: LAGE.giltigTill });
   assert.equal(t.initialScope, "both");
+
+  const saljare = granskarTillstand(LAGE, yta(), { roll: "saljare", insyn: { produkter: [ID], tilldelade: true, korIris: false } }, "leads");
+  assert.equal(saljare.roll, "saljare");
+  assert.equal(saljare.arLasare, false);
+  assert.equal(saljare.arAgare, false);
+  assert.deepEqual(saljare.insyn, { produkter: [ID], tilldelade: true, korIris: false });
+  assert.equal(saljare.initialScope, "leads");
+
+  // Rapportören är läsare: då har granskaren läsarens remsa, som rapportören.
+  const lasare = granskarTillstand(LAGE, yta(), { roll: "lasare", insyn: STANDARDINSYN }, "both");
+  assert.equal(lasare.arLasare, true);
+  assert.deepEqual(lasare.insyn, STANDARDINSYN);
+
   // Utan namn står kundens slug, aldrig ett annat bolags namn.
-  assert.equal(granskarTillstand(LAGE, { namn: null, produkter: [], tillagg: [] }, "both").workspaceName, "exempel-ab");
+  assert.equal(granskarTillstand(LAGE, { namn: null, produkter: [], tillagg: [] }, { roll: "agare", insyn: null }, "both").workspaceName, "exempel-ab");
+});
+
+test("en rapportör med rollen ägare ger granskaren ingen skrivning och ingen adminvy", () => {
+  // Proxyns beslut tar ingen roll: varje skrivning nekas lika för varje rapportör.
+  const t = granskarTillstand(LAGE, yta(), { roll: "agare", insyn: null }, "both");
+  assert.ok(t.granskare, "tillståndet bär granskarens läge, som serveråtgärderna och proxyn läser bort");
+  assert.equal(t.isPlatformAdmin, false, "också när rapportören är plattformsadmin");
+  for (const metod of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+    for (const pathname of ["/dashboard/bolag", "/dashboard/installningar/team", "/dashboard/leads/alla"]) {
+      const nej = granskarProxybeslut({ ...GRUND, metod, pathname });
+      assert.ok(nej && nej !== "slapp" && nej.status === 403, `${metod} ${pathname}`);
+    }
+  }
+  const k = kod("lib/snajp/granskarvy.ts");
+  const beslut = k.slice(k.indexOf("export function granskarProxybeslut"), k.indexOf("export function arServeratgard"));
+  assert.doesNotMatch(beslut, /roll|insyn|arLasare|arAgare/, "proxyns beslut hänger inte på rollen");
+  // Webbens API-proxy nekar granskarens skrivning före läsrollens spärr, oavsett roll.
+  const auth = kod("app/api/snajp-support/_auth.ts");
+  assert.match(auth, /if \(tenant\.granskare\) \{\s*const nej = granskarNekar\(metod, backendPath\);/);
+  assert.doesNotMatch(auth.slice(auth.indexOf("if (tenant.granskare) {"), auth.indexOf("granskarNekar(metod, backendPath)")), /roll/);
 });
 
 // -- 4. Grinden över källan ----------------------------------------------------------------
@@ -277,7 +351,7 @@ test("layouten hoppar bara över onboardinggrinden för granskarens tillstånd, 
   assert.ok(utan > 0, "granskargrenen ligger i if (!context)");
   const gren = d.slice(utan, slut);
   assert.match(gren, /await granskarensArbetsyta\(\)/);
-  assert.match(gren, /granskarTillstand\(/);
+  assert.match(gren, /granskarTillstand\(granskare\.lage, granskare\.arbetsyta, granskare\.rapportor,/, "med rapportörens omfång ur backenden");
   assert.equal(d.split("granskarensArbetsyta(").length - 1, 1, "ingen inloggad gren frågar granskaren");
   // Ingen annan än byggaren sätter granskarens fält.
   assert.doesNotMatch(d, /granskare: \{/);
@@ -299,6 +373,20 @@ test("arbetsytan prövas mot backenden varje gång, aldrig bara ur kakan, och al
   const vakt = k.slice(k.indexOf("async function inteGranskaren"), k.indexOf("async function hamtaGranskarsessionen"));
   assert.match(vakt, /arServeratgard\(await headers\(\)\)/);
   assert.match(vakt, /session\?\.user\?\.id/);
+});
+
+test("rapportörens omfång kommer ur backendens svar, aldrig ur kakan eller en rubrik", () => {
+  const k = kod("lib/vy.ts");
+  const f = k.slice(k.indexOf("export async function granskarensArbetsyta"), k.indexOf("export async function granskarNyckel"));
+  assert.match(f, /granskarensRapportorUr\(svar\)/);
+  const upp = k.slice(k.indexOf("async function slaUppGranskarsession"), k.indexOf("async function hamtaGranskarsessionen"));
+  assert.match(upp, /granskarensRapportorUr\(svar\)/);
+  assert.doesNotMatch(upp + f, /cookies\(\)\.get\(GRANSKARE_COOKIE\)\?\.value[^;]*rapport/);
+  // Proxyns tenant för granskaren bär samma omfång, och nyckeln är aldrig kundens.
+  const t = kod("lib/snajp/tenant.ts");
+  const gren = t.slice(t.indexOf("const granskare = await granskarLage();"), t.indexOf('throw new SnajpTenantError(401, "Du måste vara inloggad."'));
+  assert.match(gren, /omfang: granskare\.omfang/);
+  assert.match(gren, /roll: LAGRAT_FOR\[granskare\.omfang\.roll\]/);
 });
 
 test("ingen serveråtgärd läser granskarens kaka eller läge själv", () => {

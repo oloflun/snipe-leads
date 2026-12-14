@@ -3,8 +3,8 @@ import { sqlAsUser } from "@/lib/db";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { getTenant } from "@/lib/tenants";
 import { DEMO_TENANT_SLUG, aktivVy, granskarLage, granskarNyckel } from "@/lib/vy";
-import { rollUr } from "@/lib/auth/roller";
-import { AGARENS_OMFANG, STANDARDINSYN, insynUr, type Omfang } from "@/lib/snajp/omfangsrubriker";
+import { LAGRAT_FOR, rollUr } from "@/lib/auth/roller";
+import { AGARENS_OMFANG, insynUr, type Omfang } from "@/lib/snajp/omfangsrubriker";
 import { SUPPORTATKOMST_SAKNAS } from "@/lib/snajp/supportatkomst";
 import { kundbesokFarOppnas } from "@/lib/snajp/supportatkomstDb";
 
@@ -260,14 +260,16 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
      * adminsidornas grind (INV-GRANSK-003).
      *
      * Nyckeln är granskarens egen sessionsnyckel, aldrig kundens: backenden avgör
-     * kunden ur den och nekar varje skrivning (INV-GRANSK-001). Rollen är läsarens, så
-     * att läsrollens spärrar i webben och backenden också gäller, och insynen är alla
-     * produkter, så att granskaren ser det kunden ser. Inget kundbesök: raden i kundens
-     * åtkomstlogg skrivs per ärende (uppgift 2.6), inte per anrop.
+     * kunden ur den och nekar varje skrivning (INV-GRANSK-001). Rollen och insynen är
+     * rapportörens (resten av K2), som backenden läst ur ärendet och registret och svarat
+     * med för sessionen, så att granskaren ser det rapportören ser. Backenden läser dem
+     * själv och bryr sig inte om rubrikerna härifrån. Skrivskyddet hänger inte på rollen:
+     * proxyn nekar granskarens skrivning före läsrollens spärr. Inget kundbesök: raden i
+     * kundens åtkomstlogg skrivs per ärende (uppgift 2.6), inte per anrop.
      */
     const granskare = await granskarLage();
     const nyckel = granskare ? await granskarNyckel() : null;
-    if (granskare && nyckel) {
+    if (granskare && nyckel && granskare.omfang) {
       return {
         workspaceId: granskare.workspaceId,
         slug: granskare.slug,
@@ -275,8 +277,8 @@ export async function requireSnajpTenant(): Promise<SnajpTenant> {
         userId: granskare.biljettId,
         isDemo: false,
         impersonerar: false,
-        roll: "viewer",
-        omfang: { roll: "lasare", insyn: STANDARDINSYN },
+        roll: LAGRAT_FOR[granskare.omfang.roll],
+        omfang: granskare.omfang,
         granskare: { arendeId: granskare.arendeId, giltigTill: granskare.giltigTill }
       };
     }

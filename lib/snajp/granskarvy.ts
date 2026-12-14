@@ -14,10 +14,11 @@
  *     inloggning och bara med en kaka i sessionens form. Varje skrivning nekas, också en
  *     serveråtgärd, som är en POST till sidans adress. Kakan är klientdata: proxyn prövar
  *     bara formen, och layouten prövar sessionen mot backenden.
- *  3. Arbetsytan (`granskarensArbetsytaUr`, `granskarTillstand`): kundens namn, produkter
- *     och tillägg ur backendens svar på `GET /api/granskare/session`, som layouten frågar
- *     vid varje sida (`lib/vy.ts: granskarensArbetsyta`). Skrivskyddad: läsarens roll och
- *     omfånget 2.1 valde (läsare med hela insynen, som `requireSnajpTenant`).
+ *  3. Arbetsytan (`granskarensArbetsytaUr`, `granskarensRapportorUr`, `granskarTillstand`):
+ *     kundens namn, produkter och tillägg och rapportörens roll och insyn ur backendens
+ *     svar på `GET /api/granskare/session`, som layouten frågar vid varje sida (`lib/vy.ts:
+ *     granskarensArbetsyta`). Granskaren ser det rapportören ser; skrivskyddet sitter i
+ *     proxyn, webbens API-proxy, backenden och lagret och hänger inte på rollen.
  *
  * Modulen är ren (inga Next-anrop), så att `lib/snajp/granskarvy.test.ts` prövar den med
  * `node --test`.
@@ -27,8 +28,9 @@ import { NAVDATA, SEKTIONSALIAS, SEKTIONSDATA, type Navdata, type Sektionsdata }
 import { isAddonKey, type AddonKey } from "../addons.ts";
 import { arVilande, isProductKey, type ProductKey, type Scope } from "../routes.ts";
 import type { DashboardState } from "../data/dashboard.ts";
+import { ROLLER, type Roll } from "../auth/roller.ts";
 import { arSessionsnyckel, granskarNekar, type GranskarNej, type Granskarlage } from "./granskare.ts";
-import { STANDARDINSYN } from "./omfangsrubriker.ts";
+import { INGEN_INSYN, type Insyn, type Omfang } from "./omfangsrubriker.ts";
 
 // ---------------------------------------------------------------------------
 // 1. Vägarna
@@ -119,11 +121,13 @@ export type GranskarProxyfall = {
  * Vad proxyn gör med en begäran utan inloggning på en skyddad väg.
  *
  * - `null`: som förut (inloggningens omdirigering). Alltid med brytaren av, med en
- *   inloggning, utan en kaka i sessionens form, med nödbromsen och för varje väg
- *   granskaren inte får öppna.
+ *   inloggning, utan en kaka i sessionens form och med nödbromsen.
  * - `"slapp"`: en läsning av en av kundens sidor; layouten prövar sessionen.
  * - ett svar: varje skrivning, serveråtgärder med, nekas med 403 `granskare_las`
- *   (en adminväg 404), som i webbens API-proxy och i backenden.
+ *   (en adminväg 404), som i webbens API-proxy och i backenden. En läsning av en sida
+ *   granskaren inte får öppna svarar 404 `finns_inte`.
+ *
+ * Beslutet tar ingen roll: skrivskyddet gäller lika för varje rapportör, ägaren med.
  */
 export function granskarProxybeslut(fall: GranskarProxyfall): "slapp" | GranskarNej | null {
   if (!fall.pa || fall.inloggad || !arSessionsnyckel(fall.kaka)) return null;
@@ -133,7 +137,17 @@ export function granskarProxybeslut(fall: GranskarProxyfall): "slapp" | Granskar
     return granskarNekar(metod === "OPTIONS" ? "POST" : metod, fall.pathname);
   }
   if (fall.broms) return null;
-  return granskarenFarOppna(fall.pathname) ? "slapp" : null;
+  // En sida granskaren inte får öppna (adminytan, Plattform, allt utanför kundens vyer)
+  // svarar 404 i stället för inloggningens omdirigering: ingen inloggningssida i bilderna.
+  return granskarenFarOppna(fall.pathname) ? "slapp" : granskarensSidaFinnsInte();
+}
+
+/** Svaret på en sida granskaren inte får öppna: 404, som adminproxyn för den som inte är admin. */
+export function granskarensSidaFinnsInte(): GranskarNej {
+  return {
+    status: 404,
+    kropp: { detail: { code: "finns_inte", message: "Not found.", meddelande: "Finns inte." } }
+  };
 }
 
 /**
@@ -181,13 +195,48 @@ export function granskarensArbetsytaUr(svar: unknown): GranskarArbetsyta | null 
 }
 
 /**
- * Tillståndet layouten ger granskarens session: kundens arbetsyta, skrivskyddad.
- *
- * Läsarens roll stänger varje skrivande knapp (`useSkrivratt`), och `signedIn` är falskt
- * så att hjälpen, notiserna och testläget inte ritas: de hör till en inloggad användare.
- * Spärren som räknas sitter ändå i proxyn, webbens API-proxy och backenden.
+ * Rapportörens roll och insyn ur backendens svar (`rapportor` i `GET /api/granskare/session`),
+ * som backenden läst ur ärendet och registret (`snajp-support/app/granskare/session.py:
+ * rapportoren`). Null när rollen saknas eller är okänd: då finns ingen session att rita.
+ * Ägaren och adminen har ingen insyn (de ser allt, som i `lib/data/dashboard.ts`), och en
+ * säljare eller läsare utan läsbar insyn ser ingenting (`INGEN_INSYN`), aldrig allt.
  */
-export function granskarTillstand(lage: Granskarlage, arbetsyta: GranskarArbetsyta, initialScope: Scope): DashboardState {
+export function granskarensRapportorUr(svar: unknown): Omfang | null {
+  if (!svar || typeof svar !== "object") return null;
+  const r = (svar as Record<string, unknown>).rapportor;
+  if (!r || typeof r !== "object") return null;
+  const { roll, insyn } = r as Record<string, unknown>;
+  if (typeof roll !== "string" || !(ROLLER as readonly string[]).includes(roll)) return null;
+  const tabellroll = roll as Roll;
+  if (tabellroll === "agare" || tabellroll === "admin") return { roll: tabellroll, insyn: null };
+  return { roll: tabellroll, insyn: insynUrSvar(insyn) };
+}
+
+function insynUrSvar(insyn: unknown): Insyn {
+  if (!insyn || typeof insyn !== "object") return INGEN_INSYN;
+  const { produkter, tilldelade, kor_iris } = insyn as Record<string, unknown>;
+  if (produkter === null) return { produkter: null, tilldelade: tilldelade === true, korIris: kor_iris === true };
+  if (!Array.isArray(produkter) || produkter.some((p) => typeof p !== "string")) return INGEN_INSYN;
+  return { produkter: produkter as string[], tilldelade: tilldelade === true, korIris: kor_iris === true };
+}
+
+/**
+ * Tillståndet layouten ger granskarens session: kundens arbetsyta som rapportören ser den,
+ * med rapportörens roll och insyn (resten av K2). Samma knappar och samma rader som hos
+ * rapportören, och läsbehörighetens remsa bara när rapportören själv är läsare.
+ *
+ * Skrivskyddet hänger inte på rollen: proxyn nekar allt utom GET och HEAD, serveråtgärderna
+ * ser aldrig granskaren (`lib/vy.ts`), webbens API-proxy och backenden nekar varje skrivning
+ * och lagret vägrar skriva. `signedIn` är falskt, så att hjälpen, notiserna och testläget
+ * inte ritas, och `isPlatformAdmin` alltid falskt, också när rapportören är plattformsadmin.
+ * Det vyn därmed saknar står i `snajp-support/app/granskare/vyn.py`.
+ */
+export function granskarTillstand(
+  lage: Granskarlage,
+  arbetsyta: GranskarArbetsyta,
+  rapportor: Omfang,
+  initialScope: Scope
+): DashboardState {
   return {
     products: arbetsyta.produkter,
     addons: arbetsyta.tillagg,
@@ -198,10 +247,10 @@ export function granskarTillstand(lage: Granskarlage, arbetsyta: GranskarArbetsy
     isPlatformAdmin: false,
     vy: "admin",
     impersonation: null,
-    arLasare: true,
-    arAgare: false,
-    roll: "lasare",
-    insyn: STANDARDINSYN,
+    arLasare: rapportor.roll === "lasare",
+    arAgare: rapportor.roll === "agare",
+    roll: rapportor.roll,
+    insyn: rapportor.roll === "saljare" || rapportor.roll === "lasare" ? (rapportor.insyn ?? INGEN_INSYN) : null,
     arTestkund: lage.slug === "testkund" || lage.slug.startsWith("testkund-"),
     initialScope,
     granskare: { arendeId: lage.arendeId, giltigTill: lage.giltigTill }

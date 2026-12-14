@@ -25,6 +25,17 @@ text. Granskarens läsningar med sessionen ger inga fler rader. Kunden ser en ra
 ärende, den senaste (`kundens_atkomstlogg`), och varje besök finns kvar internt. Går raden
 inte att skriva blir det inget besök: inlösningen svarar som för en biljett som inte gäller.
 
+## Rapportörens vy (resten av K2)
+
+Granskaren ska fotografera det kunden såg, och jämförelsen mellan databasen och appen
+(2.5) kräver samma rader. Sessionens läsningar får därför rapportörens roll och insyn
+(`rapportoren`), lästa ur ärendet och registret vid varje läsning, aldrig ur rubrikerna
+webben skickar och aldrig ur något fångsten skickar (`deps._satt_anvandaromfang`).
+Skrivskyddet hänger inte på rollen: `deps._granskartenant` nekar varje skrivning före
+vägen, och lagret vägrar skriva med märket satt. Ett ärende som anmäldes under en
+plattformsadmins kundbesök får ingen biljett: det adminen såg finns inte hos någon av
+kundens användare. Det granskarens vy ändå saknar står i `vyn.py`.
+
 ## Hemligheterna
 
 Biljetten och sessionsnyckeln skrivs aldrig i en adress, en logg eller ett felmeddelande,
@@ -42,13 +53,17 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import json
 import re
 import secrets
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..config import get_settings
+from ..omfang import RUBRIK_ANVANDARE, RUBRIK_INSYN, RUBRIK_ROLL, Omfang, ur_rubriker
+from ..roller import roll_ur
 
 #: Hur länge en biljett och sessionen den ger gäller, räknat från utfärdandet.
 GILTIGHET = timedelta(minutes=10)
@@ -163,6 +178,10 @@ async def utfarda_biljett(
         raise BiljettNekad("annan_arbetsyta")
     if arende.get("status") == "stangd":
         raise BiljettNekad("arendet_stangt")
+    if arende.get("besok_av_admin"):
+        # Anmält under en plattformsadmins kundbesök: det adminen såg kan kundens egna
+        # användare inte se, och granskaren lånar bara en kundanvändares vy (K2).
+        raise BiljettNekad("besok_av_admin")
     slug = str(arende.get("kund_tenant_slug") or "")
     if slug == str(getattr(settings or get_settings(), "hjalp_tenant_slug", "") or ""):
         # Hjälpens gemensamma kund delas av alla kunder och är aldrig ett ärendes kund.
@@ -220,6 +239,9 @@ async def logga_besoket(storage: Any, rad: dict[str, Any]) -> None:
     """Besökets rad i kundens åtkomstlogg: kunden ur biljetten, ärendet som `entity_id` och
     ärendets nummer som resurs. Kastar när raden inte gick att skriva."""
     arende = await storage.hamta_plattformsarende(str(rad["arende_id"]))
+    if (arende or {}).get("besok_av_admin"):
+        # En biljett för ett kundbesöks ärende utfärdas aldrig; finns en ändå blir det inget besök.
+        raise BiljettNekad("besok_av_admin")
     nummer = str((arende or {}).get("nummer") or "")
     await storage.logga_adminatkomst(
         kanal="granskare",
@@ -246,6 +268,70 @@ async def arbetsyta(storage: Any, sessionen: dict[str, Any]) -> dict[str, Any]:
         "produkter": [str(p) for p in rad.get("products") or []],
         "tillagg": [str(t) for t in rad.get("addons") or []],
     }
+
+
+@dataclass(frozen=True)
+class Rapportor:
+    """Den som anmälde ärendet, som granskaren lånar vyn av (resten av K2): rolltabellens
+    roll och insynen i ärendets arbetsyta, lästa ur registret vid varje läsning."""
+
+    anvandare: str
+    roll: str
+    #: Säljarens och läsarens insyn som i webbens `Insyn`; None för ägare och admin.
+    insyn: dict[str, Any] | None
+
+    @property
+    def omfang(self) -> Omfang:
+        """Begärans omfång, byggt som `omfang.ur_rubriker` bygger det ur webbens rubriker,
+        så att granskaren och rapportören filtreras av samma regel."""
+        rubriker = {RUBRIK_ANVANDARE: self.anvandare, RUBRIK_ROLL: self.roll}
+        if self.insyn is not None:
+            rubriker[RUBRIK_INSYN] = json.dumps(
+                {"produkter": self.insyn["produkter"], "tilldelade": self.insyn["tilldelade"],
+                 "kor_iris": self.insyn["kor_iris"]}
+            )
+        # Utan användare (kan inte hända: rapportören är ärendets kolumn) läsaren utan insyn.
+        return ur_rubriker(rubriker) or Omfang(anvandare="granskare", roll="lasare", produkter=frozenset())
+
+    def ut(self) -> dict[str, Any]:
+        """Det webbens tillstånd får: rollen och insynen, aldrig användarens id."""
+        return {"roll": self.roll, "insyn": dict(self.insyn) if self.insyn is not None else None}
+
+
+#: Insynen utan rad i `medlemsinsyn`: ingenting, som i webben (`INGEN_INSYN`) och i backenden.
+_INGEN_INSYN = {"produkter": [], "tilldelade": False, "kor_iris": False}
+
+
+async def rapportoren(storage: Any, sessionen: dict[str, Any]) -> Rapportor | None:
+    """Ärendets rapportör i sessionens kund, ur ärendet och registret, aldrig ur anropet.
+
+    - None när ärendet anmäldes under en plattformsadmins kundbesök: det finns ingen
+      kundanvändares vy att låna, och sessionen gäller inte (biljetten utfärdas aldrig).
+    - Står rapportören inte i ärendets arbetsyta hos sessionens kund (lämnat, flyttad, en
+      annan kunds yta): läsarens roll utan insyn. Granskaren ser mindre, aldrig mer.
+    - Annars rollen ur `profiles.role` och, för säljaren och läsaren, insynen ur
+      `medlemsinsyn` (ingen rad: ingenting)."""
+    rad = await storage.hamta_granskarens_rapportor(
+        arende_id=str(sessionen["arende_id"]), tenant_id=str(sessionen["tenant_id"])
+    )
+    if rad is None or rad.get("besok_av_admin"):
+        return None
+    if rad.get("roll") is None:
+        return Rapportor(anvandare=str(rad["anvandare"]), roll="lasare", insyn=dict(_INGEN_INSYN))
+    roll = roll_ur(rad["roll"])
+    if roll in ("agare", "admin"):
+        return Rapportor(anvandare=str(rad["anvandare"]), roll=roll, insyn=None)
+    rad_insyn = rad.get("insyn")
+    if not isinstance(rad_insyn, dict):
+        insyn = dict(_INGEN_INSYN)
+    else:
+        produkter = rad_insyn.get("produkter")
+        insyn = {
+            "produkter": None if produkter is None else [str(p) for p in produkter],
+            "tilldelade": rad_insyn.get("bara_tilldelade") is True,
+            "kor_iris": rad_insyn.get("far_kora_iris") is True,
+        }
+    return Rapportor(anvandare=str(rad["anvandare"]), roll=roll, insyn=insyn)
 
 
 async def las_session(
