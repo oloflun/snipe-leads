@@ -7,6 +7,18 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — FAQ och Boka demo finns helt på engelska (Sebbe)
+
+**Beslutet:** rubrik, ingress och avslut på /faq och /boka-demo följer besökarens språkval, liksom
+demoformulärets felmeddelanden. Den svenska texten är oförändrad.
+
+**Resonemanget:** samma fel som på Vårt team: frågorna och formuläret var tvåspråkiga, men sidorna runt
+dem var på svenska, så de blandade språk i engelskt läge.
+
+**I koden:** `components/marketing/FaqInnehall.tsx`, `components/marketing/BokaDemoInnehall.tsx`,
+`lib/actions/demo.ts` (`fel` bär båda språken, eftersom servern inte vet besökarens språkval).
+INV-COPY-001 läser nu `app/faq` och `app/boka-demo`.
+
 ## 2026-12-14 — Vårt team finns helt på engelska (Sebbe)
 
 **Beslutet:** /vart-team följer besökarens språkval i sin helhet. Titlarna på engelska är "Founder &
