@@ -509,3 +509,25 @@ def test_molnrutinernas_installningar_ar_borta():
     assert not hasattr(motparter, "ClaudeRutiner")
     # Planens enda dirigentnyckel är KA_KORAR_NYCKEL: den andra GitHub-nyckeln är borta.
     assert "ka_github_nyckel" not in Settings.model_fields
+
+
+async def test_backendens_profil_star_i_uppdraget_bara_nar_den_ar_backend():
+    """Kontraktets version 3 (uppgift 5.1): ett uppdrag utan profil är gränssnitt hos köraren."""
+    satt: list[dict] = []
+
+    def starta(request: httpx.Request) -> httpx.Response:
+        satt.append(json.loads(request.content))
+        return httpx.Response(200, json={"workflow_run_id": 77, "run_url": "https://api.github.com/x",
+                                         "html_url": "https://github.com/x"})
+
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): starta})
+    for profil in ("granssnitt", "backend"):
+        await _korare(natet).starta_kodning(korning=f"{KORNING[:-1]}{len(satt)}", arendenummer="F-0046", varv=1,
+                                            bas=BAS, underlag={"kategori": "backend"}, profil=profil)
+    granssnitt, backend = (json.loads(s["inputs"]["uppdrag"]) for s in satt)
+    assert "profil" not in granssnitt and backend["profil"] == "backend"
+    assert list(backend)[-1] == "profil"
+    with pytest.raises(ValueError):
+        await _korare(natet).starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={},
+                                            profil="allt")

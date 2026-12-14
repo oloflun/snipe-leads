@@ -34,8 +34,9 @@ utredningen (arbetssättets steg 5 och 8).
 ## Vem som tar ärendet
 
 Miljö, data, beslut och säkerhet går alltid till en människa. Det gör också allt som
-`underlag.ESKALERAS_ALLTID` bär (säkerhet, behörighet, betalning, data, en annan kund,
-backend och oklart): backend stryks därifrån först i uppgift 5.1. Ett oklart ärende, en
+`underlag.eskaleras_alltid` bär (säkerhet, behörighet, betalning, data, en annan kund och
+oklart, och backend så länge backendspåret `KA_BACKEND_PA` är av). Med backendspåret på
+(uppgift 5.1) når spåret backend den kodande agenten, med profilen `backend`. Ett oklart ärende, en
 överlämning från granskaren, ett svar utanför formen och låg visshet går till en människa
 med `spar_oklart`. Bara en rättning i gränssnittet som inget av det gäller når den kodande
 agenten. Svaret och kundens åtgärd tas av den interna agenten i fas 7; tills den finns går
@@ -60,7 +61,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..ka.underlag import ESKALERAS_ALLTID
+from ..ka.underlag import eskaleras_alltid as underlag_eskaleras_alltid
 from .rapport import RAPPORTKATEGORIER, ROR, SLAG, STAMMER, VISSHET
 
 #: De åtta spåren, i den ordning de räknas upp i planen.
@@ -275,10 +276,15 @@ def _arendeslag(rapport: Mapping[str, Any], lage: dict[str, Any]) -> str | None:
     return None
 
 
-def sortera(rapport: Any, lage: Any = None) -> Sortering:
+def sortera(rapport: Any, lage: Any = None, *, backend_pa: bool = False) -> Sortering:
     """Ärendets spår och vem som tar det, ur granskarens rapport och läget. Ren kod: samma
     in ger samma ut. En rapport utanför formen (eller en överlämning, None) är oklar och
-    går till en människa. Läget i fel form läses som tomt."""
+    går till en människa. Läget i fel form läses som tomt.
+
+    `backend_pa` (uppgift 5.1, `KA_BACKEND_PA`): spåret backend når den kodande agenten när
+    inget annat skickar ärendet till en människa. Av (förvalet): backend går till en människa
+    med `kraver_backenden`, som förut."""
+    eskaleras_alltid = underlag_eskaleras_alltid(backend_pa)
     if not _ar_rapport(rapport):
         return _oklar()
     kategori, slag = rapport["kategori"], rapport["slag"]
@@ -312,10 +318,10 @@ def sortera(rapport: Any, lage: Any = None) -> Sortering:
 
     skal: str | None = None
     manniskans = [s for s in TILL_MANNISKA if s in spar]
-    eskaleras = ESKALERAS_ALLTID & ({kategori} if not fraga else set()) | (ESKALERAS_ALLTID & set(ror))
+    eskaleras = eskaleras_alltid & ({kategori} if not fraga else set()) | (eskaleras_alltid & set(ror))
     if manniskans:
         skal = f"spar_{manniskans[0]}"
-    elif "backend" in spar and "backend" in ESKALERAS_ALLTID:
+    elif "backend" in spar and "backend" in eskaleras_alltid:
         skal = "kraver_backenden"
     elif eskaleras:
         skal = "alltid_eskaleras"
@@ -328,7 +334,7 @@ def sortera(rapport: Any, lage: Any = None) -> Sortering:
         spar=ordnade,
         manniska=skal is not None,
         skal=skal,
-        kodande_agent=skal is None and "rattning" in spar,
+        kodande_agent=skal is None and ("rattning" in spar or (backend_pa and "backend" in spar)),
         intern_agent=any(s in spar for s in FORST),
         arende_till_snajp=bool(rapport["besked_utan_nasta_steg"]) or delas_av >= 2,
         kontrollfraga=fragan if fragan and rapport["stammer_med_kunden"] in STAMMER_INTE else None,

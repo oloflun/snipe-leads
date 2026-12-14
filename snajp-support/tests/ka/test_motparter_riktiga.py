@@ -389,3 +389,21 @@ def test_standardinstallningarna_ger_inga_motparter_och_uppstarten_kopplar_in_de
     main = (Path(__file__).resolve().parents[2] / "app" / "main.py").read_text(encoding="utf-8")
     assert "riktiga_motparter" not in main and "ka.dirigent" not in main
     assert "starta_ka_dirigent(app.state, settings)" in main
+
+
+async def test_filens_innehall_ar_filen_pa_bas_i_ra_form_och_bara_en_pythonfil_i_backenden():
+    """Grindens backendprofil läser den ändrade filen hel på bas (planen 2026-12-13, uppgift 5.1)."""
+    sokvag = "snajp-support/app/leads/rakna.py"
+    natet = Natet({
+        ("GET", "api.github.com", f"/repos/exempel/snajp/contents/{sokvag}"): lambda r: httpx.Response(
+            200, content="def antal(rader):\n    return len(rader)\n".encode("utf-8"))
+        if r.url.params["ref"] == SHA else httpx.Response(404, json={"message": "Not Found"}),
+    })
+    assert await _github(natet).filens_innehall(sokvag, ref=SHA) == "def antal(rader):\n    return len(rader)\n"
+    assert await _github(natet).filens_innehall(sokvag, ref=ANNAN_SHA) is None
+    assert natet.anrop[0].headers["accept"] == "application/vnd.github.raw+json"
+    for fel_sokvag, ref in ((sokvag, "main"), ("snajp-support/app/../app/config.py", SHA), ("lib/auth.ts", SHA),
+                            (".env", SHA), ("snajp-support/app/x.txt", SHA)):
+        with pytest.raises(ValueError):
+            await _github(natet).filens_innehall(fel_sokvag, ref=ref)
+    assert len(natet.anrop) == 2  # de felaktiga frågades aldrig

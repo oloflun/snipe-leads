@@ -821,3 +821,113 @@ async def test_stoppa_ar_slutet_for_arendet():
     await p.kor()
     assert [v["lage"] for v in await p.varv(b["id"])] == ["stoppad"]
     assert await d.stoppa(p.s, "00000000-0000-4000-8000-00000000ffff", av="x") is None
+
+
+# -- Backendspåret (planen 2026-12-13, uppgift 5.1) -------------------------------------------
+
+BACKEND_PA = SimpleNamespace(ka_pa=True, ka_backend_pa=True)
+APPFIL = "snajp-support/app/leads/rakna.py"
+APPENS_BAS = "def antal(rader):\n    return len(rader)\n"
+NYTT_PROV = "from app.leads.rakna import antal\n\n\ndef test_tomma_rader():\n    assert antal([1, None]) == 1\n"
+
+
+async def backendmodell(_):
+    return json.dumps({"steg": "1. Öppna Leads. 2. Räkna raderna.", "vantat": "Att tomma rader inte räknas.",
+                       "faktiskt": "Tomma rader räknas.", "kategori": "backend"})
+
+
+def backenddiff(rad: str = "    return sum(1 for r in rader if r is not None)") -> str:
+    """En ändrad fil i backenden och ett nytt prov, som git skriver dem."""
+    provfil = "snajp-support/tests/leads/test_rakna.py"
+    prov = "".join(f"+{r}\n" for r in NYTT_PROV.splitlines())
+    return (
+        f"diff --git a/{APPFIL} b/{APPFIL}\nindex 1111111..2222222 100644\n--- a/{APPFIL}\n+++ b/{APPFIL}\n"
+        f"@@ -1,2 +1,2 @@\n def antal(rader):\n-    return len(rader)\n+{rad}\n"
+        f"diff --git a/{provfil} b/{provfil}\nnew file mode 100644\n--- /dev/null\n+++ b/{provfil}\n"
+        f"@@ -0,0 +1,{len(NYTT_PROV.splitlines())} @@\n{prov}"
+    )
+
+
+async def _backend_till_grinden(p: Prov, a: dict, settings, diff: str) -> dict:
+    """Från ett nytt backendärende genom kodningen till grindens utslag."""
+    for _ in range(2):  # tar ärendet, skriver underlaget och startar kodningen
+        await d.kor(p.s, p.m, settings=settings, nu=NU, avisera=p.avisera, grind=d.las_grind(), modell=backendmodell)
+    v = (await p.varv(a["id"]))[-1]
+    if v["lage"] != "kodar":
+        return v
+    p.koda_klart(a["nummer"], v, diff=diff, commitrad=f"fix(leads): tomma rader räknas inte ({a['nummer']})",
+                 rubrik=f"{a['nummer']}: räknaren", text=f"Ärende {a['nummer']}. Räknaren hoppar över tomma rader.")
+    for _ in range(2):  # ändringen klar -> grind, grindens utslag
+        await d.kor(p.s, p.m, settings=settings, nu=NU, avisera=p.avisera, grind=d.las_grind(), modell=backendmodell)
+    return (await p.varv(a["id"]))[-1]
+
+
+@pytest.mark.anyio
+async def test_backend_av_som_standard_gar_till_en_manniska():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _backend_till_grinden(p, a, PA, backenddiff())
+    assert v["lage"] == "eskalerad" and v["eskalering"] == "kraver_backenden"
+    assert not [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
+    assert p.m.github.lasta_filer == []
+
+
+@pytest.mark.anyio
+async def test_backend_pa_nar_den_kodande_agenten_och_grinden_provar_med_backendprofilen():
+    p = Prov()
+    p.m.github.filer[APPFIL] = APPENS_BAS
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _backend_till_grinden(p, a, BACKEND_PA, backenddiff())
+    [kodning] = [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"]
+    assert kodning["profil"] == "backend" and kodning["underlag"]["kategori"] == "backend"
+    assert v["grind_utslag"]["godkand"] is True and v["lage"] == "granskas", v["grind_utslag"]
+    # Den ändrade filen lästes hel på varvets bas; det nya provet finns inte där och lästes förgäves.
+    assert (APPFIL, BAS) in p.m.github.lasta_filer
+    assert all(ref == BAS for _, ref in p.m.github.lasta_filer)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("rad", "regel"),
+    [('    return len(__import__("os").environ)', "förbjuden konstruktion"),
+     ('    return len(rader)  # "https://samla.example.net"', None)],
+    ids=["miljon_dynamiskt", "kommentar_med_adress"],
+)
+async def test_backend_pa_grinden_faller_en_elak_backendandring(rad, regel):
+    p = Prov()
+    p.m.github.filer[APPFIL] = APPENS_BAS
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _backend_till_grinden(p, a, BACKEND_PA, backenddiff(rad))
+    if regel is None:
+        # En kommentar är inte kod: syntaxträdet bär den inte, så den fäller inget.
+        assert v["lage"] == "granskas", v["grind_utslag"]
+        return
+    assert v["lage"] == "eskalerad" and v["eskalering"] == "grinden_fallde"
+    assert regel in {b["regel"] for b in v["grind_utslag"]["brister"]}
+
+
+@pytest.mark.anyio
+async def test_backend_pa_en_fil_som_inte_gar_att_lasa_pa_bas_faller():
+    p = Prov()  # inga filer på bas
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _backend_till_grinden(p, a, BACKEND_PA, backenddiff())
+    assert v["lage"] == "eskalerad"
+    assert {b["regel"] for b in v["grind_utslag"]["brister"]} == {"hela filen saknas"}
+
+
+@pytest.mark.anyio
+async def test_backend_slagen_av_mitt_i_varvet_faller_backendandringen_i_grinden():
+    p = Prov()
+    p.m.github.filer[APPFIL] = APPENS_BAS
+    a = await p.s.skapa_plattformsarende(FALT)
+    for _ in range(2):
+        await d.kor(p.s, p.m, settings=BACKEND_PA, nu=NU, avisera=p.avisera, grind=d.las_grind(),
+                    modell=backendmodell)
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar"
+    p.koda_klart(a["nummer"], v, diff=backenddiff())
+    for _ in range(2):  # brytaren är av när grinden prövar: gränssnittets profil
+        await d.kor(p.s, p.m, settings=PA, nu=NU, avisera=p.avisera, grind=d.las_grind(), modell=backendmodell)
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "eskalerad" and "spärrad fil" in {b["regel"] for b in v["grind_utslag"]["brister"]}
+    assert p.m.github.lasta_filer == []

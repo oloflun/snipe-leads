@@ -103,9 +103,17 @@ class PahittadGitHub:
     fall_nasta_publicering: bool = False
     #: Nästa ihopslagning faller med ett nätfel innan arbetsflödet startats.
     fall_nasta_ihopslagning: bool = False
+    #: Filerna på bas, per sökväg (grindens backendprofil läser dem hela, uppgift 5.1), och
+    #: varje läsning som (sökväg, ref). Läsningarna står inte i `anrop`.
+    filer: dict[str, str] = field(default_factory=dict)
+    lasta_filer: list[tuple[str, str]] = field(default_factory=list)
 
     async def grenens_topp(self, gren: str) -> str:
         return self.toppar[gren]
+
+    async def filens_innehall(self, sokvag: str, *, ref: str) -> str | None:
+        self.lasta_filer.append((sokvag, ref))
+        return self.filer.get(sokvag)
 
     async def oppen_andring_for_gren(self, gren: str) -> int | None:
         return self.grenar.get(gren)

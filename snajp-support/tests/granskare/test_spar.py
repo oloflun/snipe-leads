@@ -13,7 +13,7 @@ import pytest
 
 from app.granskare import spar
 from app.granskare.rapport import KODENS_FALT, MODELLENS_FALT
-from app.ka.underlag import ESKALERAS_ALLTID
+from app.ka.underlag import ESKALERAS_ALLTID, eskaleras_alltid
 
 
 def rapport(kategori: str, slag: str = "fel", **ovrigt) -> dict:
@@ -120,9 +120,37 @@ def test_spaaren_ar_atta_och_alla_anvands_i_facit():
     assert anvanda == set(spar.SPAR)
 
 
-def test_eskaleras_alltid_bar_behorighet_och_fortfarande_backend():
-    assert "behorighet" in ESKALERAS_ALLTID
-    assert {"sakerhet", "betalning", "data", "annan_kund", "backend", "oklart"} <= ESKALERAS_ALLTID
+def test_eskaleras_alltid_bar_behorighet_och_backend_bara_med_backendsparet_av():
+    # Uppgift 5.1: backend är struken ur konstanten och går till en människa bara med
+    # backendspåret av, som är förvalet.
+    assert "behorighet" in ESKALERAS_ALLTID and "backend" not in ESKALERAS_ALLTID
+    assert {"sakerhet", "betalning", "data", "annan_kund", "oklart"} <= ESKALERAS_ALLTID
+    assert eskaleras_alltid() == eskaleras_alltid(False) == ESKALERAS_ALLTID | {"backend"}
+    assert eskaleras_alltid(True) == ESKALERAS_ALLTID
+
+
+def test_backendsparet_av_ger_en_manniska_och_pa_ger_den_kodande_agenten():
+    rad = rapport("backend")
+    av = spar.sortera(rad, {})
+    assert av.spar == ("backend",) and av.manniska and av.skal == "kraver_backenden" and not av.kodande_agent
+    pa = spar.sortera(rad, {}, backend_pa=True)
+    assert pa.spar == ("backend",) and not pa.manniska and pa.skal is None and pa.kodande_agent
+
+
+@pytest.mark.parametrize(
+    ("rad", "lage", "skal"),
+    [
+        (rapport("backend", ror=["sakerhet"]), {}, "spar_sakerhet"),
+        (rapport("backend"), {"las": {"EN_VARIABEL": "av"}}, "spar_miljo"),
+        (rapport("backend", ror=["betalning"]), {}, "spar_beslut"),
+        (rapport("backend", visshet="lag"), {}, "spar_oklart"),
+        (rapport("backend", slag="onskemal"), {}, "spar_beslut"),
+    ],
+    ids=["sakerhet", "miljo", "betalning", "lag_visshet", "onskemal"],
+)
+def test_backendsparet_pa_slapper_aldrig_det_som_annars_gar_till_en_manniska(rad, lage, skal):
+    s = spar.sortera(rad, lage, backend_pa=True)
+    assert s.manniska and s.skal == skal and not s.kodande_agent
 
 
 # -- Planens tre prov ----------------------------------------------------------------

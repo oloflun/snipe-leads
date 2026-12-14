@@ -66,11 +66,36 @@ from typing import Any, Awaitable, Callable
 #: Fälten och deras tak.
 TAK: dict[str, int] = {"steg": 600, "vantat": 400, "faktiskt": 400}
 KATEGORIER: tuple[str, ...] = ("granssnitt", "backend", "sakerhet", "betalning", "data", "annan_kund", "oklart")
-#: Kategorierna som alltid går till en människa i första versionen. `behorighet` kommer ur
-#: granskarens rapport (uppgift 2.4); `backend` stryks i uppgift 5.1.
+#: Kategorierna som alltid går till en människa. `behorighet` kommer ur granskarens rapport
+#: (uppgift 2.4). `backend` är struken (uppgift 5.1): den går till en människa bara så länge
+#: backendspåret är av, se `eskaleras_alltid`.
 ESKALERAS_ALLTID: frozenset[str] = frozenset(
-    {"sakerhet", "behorighet", "betalning", "data", "annan_kund", "backend", "oklart"}
+    {"sakerhet", "behorighet", "betalning", "data", "annan_kund", "oklart"}
 )
+
+
+def backend_pa(settings: Any = None) -> bool:
+    """Är backendspåret på (`KA_BACKEND_PA`, uppgift 5.1)? Bara ett uttryckligt ja räknas."""
+    if settings is None:
+        from ..config import get_settings
+
+        settings = get_settings()
+    return getattr(settings, "ka_backend_pa", False) is True
+
+
+def eskaleras_alltid(backend_pa: bool = False) -> frozenset[str]:
+    """Det som alltid går till en människa. Med backendspåret av (förvalet) också backend, som
+    före uppgift 5.1."""
+    return ESKALERAS_ALLTID if backend_pa else ESKALERAS_ALLTID | {"backend"}
+
+
+def profil(underlag: Any, *, backend_pa: bool) -> str:
+    """Den kodande agentens profil för ett varv (kontraktet med körar-repot, och grindens
+    profil): `backend` bara med backendspåret på och ett underlag i kategorin backend, annars
+    `granssnitt`. Slås brytaren av mitt i ett varv prövar grinden med gränssnittets profil, och
+    en backendändring fälls."""
+    kategori = underlag.get("kategori") if isinstance(underlag, dict) else None
+    return "backend" if backend_pa and kategori == "backend" else "granssnitt"
 
 _SYSTEM = (
     "Du gör om en felrapport från en kund till ett tekniskt underlag för en utvecklare. "
@@ -685,11 +710,15 @@ async def skriv_underlag(
     kundnamn_extra: list[str] | None = None,
     modell: Modell | None = None,
     ordlista: Any = None,
+    backend_pa: bool = False,
 ) -> Resultat:
     """Underlaget för ärendet, eller en eskalering. Fäller aldrig: ett fel blir en eskalering.
 
     `ordlista` (uppgift 3.1, bara med `KA_MASKNING_PA` på): det kända maskas i rapporten och
-    i svaret, och kontrollen efter maskningen är strikt. None: som förut."""
+    i svaret, och kontrollen efter maskningen är strikt. None: som förut.
+
+    `backend_pa` (uppgift 5.1, `KA_BACKEND_PA`): ett underlag i kategorin backend går vidare
+    till den kodande agenten. Av (förvalet): det eskaleras med `kraver_backenden`, som förut."""
     maskning = Maskning(ordlista) if ordlista is not None else None
     if maskning is not None:
         arende_in = {**arende, **{f: maskning.maska(str(arende[f])) for f in _KUNDENS_FALT if arende.get(f)}}
@@ -726,7 +755,7 @@ async def skriv_underlag(
     # rättningens commit och om den nått main. Bara när dirigenten läst dem.
     if isinstance(arende.get("tidigare"), list):
         underlag["tidigare"] = arende["tidigare"]
-    if underlag["kategori"] in ESKALERAS_ALLTID:
+    if underlag["kategori"] in eskaleras_alltid(backend_pa):
         kod = "kraver_backenden" if underlag["kategori"] == "backend" else "alltid_eskaleras"
         return Resultat(underlag, [], eskalera=kod, nyckel=nyckel)
     return Resultat(underlag, nyckel=nyckel)

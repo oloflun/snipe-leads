@@ -22,10 +22,30 @@ den kodande agenten föreslår, innan granskaren ser den och innan något slås 
 Grindens regler ligger i samma publika repo som allt annat. Skyddet vilar därför
 inte på att reglerna är hemliga, utan på att de håller.
 
+## Två profiler (planen 2026-12-13, uppgift 5.1)
+
+`granssnitt` är reglerna ovan, och förvalet. `backend` släpper dessutom Python under
+`snajp-support/app/` och ändringens egna prov under `snajp-support/tests/` (bara
+`test_*.py`, aldrig `tests/db`, invarianterna, provramen eller proven för den kodande
+agenten och granskaren). Inloggningen och behörigheten, inställningarna, lagringen,
+den kodande agenten, granskaren, uppstarten och hjälpens nyckel och artiklar är
+spärrade (`BACKENDENS_SPARRADE`).
+
+I backendprofilen läser grinden varje Python-fils **syntaxträd**, inte raderna: en
+ändrad fil byggs ihop med sin version på `bas` (`bas_filer`, eller `--rot` med en
+utcheckning av bas), en ny fil är hela sin text. Går filen inte att bygga ihop eller
+läsa fälls ändringen. Bara noder som ändringen lagt till prövas, men namnen löses mot
+hela filen, så att ett alias på en orörd rad inte döljer något. Fälls gör: nätanrop
+och nätmoduler, läsning av miljön och inställningarna, dynamisk import och körning av
+kod, processer och skrivna filer, lagringen och SQL som skriver, en ändrad importerad
+modul eller klass, privata fält utanför sin klass, absoluta adresser (också hopfogade
+av delar) och nya beroenden. Ett befintligt prov får bara läggas till, aldrig ändras
+eller hoppas över. Kundens ord prövas som i gränssnittet.
+
 Användning (CI eller lokalt):
 
     python scripts/ka_grind.py --diff andring.diff --arende arende.txt \
-        [--commits commitrader.txt] [--text pr.txt] [--json]
+        [--commits commitrader.txt] [--text pr.txt] [--profil backend --rot bas/] [--json]
 
 `--arende` är ärendets råa text som dirigenten läst ur databasen; den skrivs
 aldrig ut. Utfallet säger bara vilken regel som föll och var, aldrig vilken text
@@ -35,9 +55,11 @@ ur ärendet som träffade. Slutkod 0 = godkänd, 1 = fälld, 2 = fel i anropet.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -98,11 +120,134 @@ FORBJUDNA: list[tuple[str, re.Pattern[str]]] = [
     ("läser kakor", re.compile(r"document\s*\.\s*cookie")),
 ]
 
+#: Profilerna. `granssnitt` är förvalet och dagens regler.
+PROFILER: tuple[str, ...] = ("granssnitt", "backend")
+
+#: Backendprofilens tillåtna filer: Python under appen, och prov (`test_*.py`) under backendens
+#: prov. Ett namn bär bara ord och bindestreck, så att ingen del av sökvägen kan vara "..".
+_BACKENDENS_APP = re.compile(r"^snajp-support/app/(?:[\w-]+/)*[\w-]+\.py$")
+_BACKENDENS_PROV = re.compile(r"^snajp-support/tests/(?:[\w-]+/)*test_\w+\.py$")
+
+#: Spärrat i backendprofilen, utöver de gemensamma spärrarna (allt i `SPARRADE` utom backenden).
+BACKENDENS_SPARRADE: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "inloggningen och behörigheten",
+        re.compile(r"^snajp-support/app/(api/(deps|keys|sakerhet|adminbevis|rate_limit|rate_limit_db)\.py|"
+                   r"roller\.py|supportatkomst\.py|omfang\.py|tls\.py)$"),
+    ),
+    ("inställningarna", re.compile(r"^snajp-support/app/config\.py$")),
+    ("lagringen", re.compile(r"^snajp-support/app/(storage/|redisnycklar\.py$)")),
+    (
+        "den kodande agenten",
+        re.compile(r"^snajp-support/app/(ka/|jobs/ka_|felrapport\.py$|"
+                   r"api/(felrapporter|plattformsarenden|admin_plattformsarenden)\.py$)"),
+    ),
+    ("granskaren", re.compile(r"^snajp-support/app/(granskare/|api/granskare\.py$|jobs/(granskare_gallring|proaktiva)\.py$)")),
+    ("uppstarten och vägregistret", re.compile(r"^snajp-support/app/(main|vagregister)\.py$")),
+    (
+        "hjälpens nyckel och artiklar (artiklarna går i kunskapsfilen)",
+        re.compile(r"^snajp-support/app/(api/hjalp\.py|hjalp_lagesbild\.py|tenants/snajp_hjalp(_crm)?\.py)$"),
+    ),
+    ("backendens skript", re.compile(r"^snajp-support/app/scripts/")),
+    (
+        "provramen och de skyddade proven",
+        re.compile(r"^snajp-support/tests/(db|invariants|ka|granskare|fixtures)/|(^|/)conftest\.py$"),
+    ),
+]
+_GEMENSAMMA_SPARRADE = [(vad, m) for vad, m in SPARRADE if vad != "backenden"]
+
+#: Lägen git skriver för en symbolisk länk och en undermodul: aldrig en vanlig fil.
+_LANKLAGEN = ("120000", "160000")
+
+# -- Backendprofilens förbjudna konstruktioner i syntaxträdet ------------------------------------
+
+NAT = "nätanrop"
+MILJO = "läser en miljövariabel eller inställningarna"
+DYNAMISKT = "dynamisk import, körning av kod eller kodens inre"
+PROCESS = "kör en process eller skriver filer"
+LAGRING = "ändrar eller når lagringen förbi dess metoder"
+ADRESS = "absolut adress eller ny värd"
+SQL = "skriver SQL utanför lagringen"
+IMPORTERAD = "ändrar en importerad modul eller klass"
+STJARNA = "importerar allt ur en modul"
+PRIVAT = "läser ett privat fält utanför sin klass"
+HOPPAR = "hoppar över ett prov"
+PROVRAM = "ändrar provramen"
+
+#: Moduler som inte får importeras eller användas, per skäl. En modul räknas med sina undermoduler.
+_MODULREGLER: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (NAT, ("socket", "ssl", "urllib.request", "urllib.error", "urllib3", "requests", "httpx", "httpcore", "aiohttp",
+           "websockets", "websocket", "smtplib", "aiosmtplib", "imaplib", "aioimaplib", "poplib", "ftplib",
+           "telnetlib", "xmlrpc", "http.client", "http.server", "http.cookiejar", "grpc", "paramiko", "dns",
+           "asyncssh", "boto3", "botocore", "pycurl", "openai", "anthropic", "google", "mcp", "scrapegraph_py",
+           "agents", "webbrowser")),
+    (MILJO, ("dotenv",)),
+    (DYNAMISKT, ("importlib", "imp", "runpy", "pkgutil", "zipimport", "builtins", "ctypes", "cffi", "pickle",
+                 "_pickle", "marshal", "shelve", "dill", "code", "codeop", "inspect", "gc")),
+    (PROCESS, ("subprocess", "multiprocessing", "pty", "shutil", "signal", "resource")),
+    (LAGRING, ("asyncpg", "psycopg", "psycopg2", "sqlalchemy", "sqlite3", "redis", "app.storage.postgres",
+               "app.storage.lasskydd", "app.storage.oskopat", "app.storage.omfangsregister")),
+)
+#: Får importeras i ett prov men inte i appen: provet bygger inställningar och använder minnet.
+_BARA_I_PROVEN: tuple[tuple[str, str], ...] = (("app.config", MILJO), ("app.storage.memory", LAGRING))
+#: Det ett prov får ta ur httpx: anropen går till appen i processen, aldrig ut på nätet.
+_HTTPX_I_PROVEN = frozenset({"ASGITransport", "AsyncClient", "Client", "MockTransport", "Response", "Request",
+                             "HTTPStatusError", "RequestError", "codes", "Headers", "URL", "Timeout"})
+#: Moduler som får importeras men bara användas genom de här namnen.
+_BEGRANSADE: dict[str, tuple[str, frozenset[str]]] = {
+    "os": (PROCESS, frozenset({"path", "sep", "linesep", "pathsep", "curdir", "pardir", "extsep", "altsep",
+                               "devnull", "name", "fspath", "fsencode", "fsdecode", "PathLike", "cpu_count",
+                               "getpid", "stat", "listdir", "scandir", "walk", "SEEK_SET", "SEEK_CUR", "SEEK_END"})),
+    "sys": (DYNAMISKT, frozenset({"version_info", "version", "hexversion", "platform", "maxsize", "byteorder",
+                                  "float_info", "int_info", "exc_info", "getsizeof", "getrecursionlimit", "stdout",
+                                  "stderr", "implementation"})),
+}
+#: Inbyggda namn som aldrig får användas.
+_FARLIGA_NAMN = frozenset({"__import__", "exec", "eval", "compile", "globals", "locals", "vars", "breakpoint",
+                           "__builtins__", "setattr", "delattr"})
+#: Attribut som pekar in i koden själv, oavsett vad de läses på.
+_INRE_ATTR = frozenset({"__dict__", "__globals__", "__builtins__", "__subclasses__", "__code__", "__bases__",
+                        "__base__", "__mro__", "__getattribute__", "__closure__", "__func__", "__self__",
+                        "__loader__", "__spec__", "__import__", "__reduce__", "__reduce_ex__", "__setattr__",
+                        "__delattr__", "f_globals", "f_locals", "f_back", "f_builtins", "f_code", "gi_frame",
+                        "cr_frame", "ag_frame", "tb_frame", "_getframe", "meta_path", "path_hooks"})
+_MILJO_ATTR = frozenset({"environ", "environb", "getenv", "getenvb", "putenv", "unsetenv"})
+_NAT_ATTR = frozenset({"open_connection", "open_unix_connection", "start_server", "start_unix_server",
+                       "create_connection", "create_datagram_endpoint", "create_server", "create_unix_connection",
+                       "sock_connect", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec",
+                       "subprocess_shell"})
+_FIL_ATTR = frozenset({"write_text", "write_bytes", "unlink", "rmdir", "chmod", "lchmod", "symlink_to",
+                       "hardlink_to", "touch", "rmtree"})
+_HOPPA_ATTR = frozenset({"skip", "skipif", "xfail", "importorskip"})
+#: Prov får tala med appen genom de här adresserna, som inte är någon värd.
+_PROVENS_ADRESS = re.compile(r"^https?://(test|testserver)(/|$)")
+_SQL_SOM_SKRIVER = re.compile(
+    r"\b(insert\s+into|update\s+[\w.\"]+\s+set|delete\s+from|drop\s+(table|schema|index|function|policy|role|view|"
+    r"trigger|extension)|alter\s+(table|role|policy|function|default|schema)|truncate\s|grant\s|revoke\s|"
+    r"create\s+(table|policy|role|function|trigger|or\s+replace|extension))",
+    re.IGNORECASE,
+)
+#: Namnen på backendens beroenden som de importeras, när paketets namn är ett annat.
+_PAKETETS_MODUL = {"python_dotenv": "dotenv", "pyjwt": "jwt", "pyyaml": "yaml", "openai_agents": "agents",
+                   "google_auth": "google", "python_multipart": "multipart", "scrapegraph_py": "scrapegraph_py",
+                   "pydantic_settings": "pydantic_settings", "opentelemetry_api": "opentelemetry"}
+#: Moduler som följer med ett beroende utan att stå i requirements.txt.
+_MEDFOLJANDE = frozenset({"starlette", "multipart", "anyio", "sniffio", "typing_extensions"})
+
 _IMPORT = re.compile(r"""(?:\bfrom\s+|^\s*import\s+|\brequire\s*\(\s*)["']([^"']+)["']""")
 _ADRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _LANK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _NUMMER = re.compile(r"\d[\d \-]{4,}\d")
 _ORD = re.compile(r"[0-9a-zåäöéü]+", re.IGNORECASE)
+
+
+@dataclass
+class Hunk:
+    """Ett stycke av diffen: var det börjar i den gamla filen, och raderna med sin sort
+    (" " sammanhang, "-" borttagen, "+" tillagd)."""
+
+    gammal_start: int
+    rader: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -112,6 +257,11 @@ class Fil:
     tillagda: list[tuple[int, str]] = field(default_factory=list)
     borttagna: int = 0
     binar: bool = False
+    hunkar: list[Hunk] = field(default_factory=list)
+    ny: bool = False
+    borttagen: bool = False
+    #: Ett läge git skriver för filen (t.ex. "120000", en symbolisk länk).
+    lagen: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -122,9 +272,14 @@ class Brist:
 
 
 def tolka_diff(text: str) -> list[Fil]:
-    """En enhetlig diff (git diff) som filer med sina tillagda rader."""
+    """En enhetlig diff (git diff) som filer med sina tillagda rader och stycken.
+
+    Ett filhuvud (`--- `, `+++ `) läses bara före filens första stycke. Inne i ett stycke är
+    en rad som börjar med `+++ ` en tillagd rad som börjar med `++ `: git lägger på den, så
+    grinden läser den."""
     filer: list[Fil] = []
     aktuell: Fil | None = None
+    hunk: Hunk | None = None
     radnr = 0
     for rad in text.splitlines():
         if rad.startswith("diff --git "):
@@ -133,32 +288,75 @@ def tolka_diff(text: str) -> list[Fil]:
             if m and m.group(1) != m.group(2):
                 aktuell.gammal_sokvag = m.group(1)
             filer.append(aktuell)
+            hunk = None
             continue
         if aktuell is None:
             continue
+        if rad.startswith("@@"):
+            m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", rad)
+            radnr = int(m.group(2)) if m else 0
+            hunk = Hunk(gammal_start=int(m.group(1)) if m else 0)
+            aktuell.hunkar.append(hunk)
+            continue
+        if hunk is None:
+            # Filens huvud.
+            if rad.startswith("Binary files") or rad.startswith("GIT binary patch"):
+                aktuell.binar = True
+            elif rad.startswith("rename from "):
+                aktuell.gammal_sokvag = rad[len("rename from "):]
+            elif rad.startswith(("new file mode ", "deleted file mode ", "new mode ", "old mode ")):
+                aktuell.lagen.append(rad.rsplit(" ", 1)[-1])
+                aktuell.ny = aktuell.ny or rad.startswith("new file mode ")
+                aktuell.borttagen = aktuell.borttagen or rad.startswith("deleted file mode ")
+            elif rad == "--- /dev/null":
+                aktuell.ny = True
+            elif rad == "+++ /dev/null":
+                aktuell.borttagen = True
+            continue
         if rad.startswith("Binary files") or rad.startswith("GIT binary patch"):
             aktuell.binar = True
-        elif rad.startswith("rename from "):
-            aktuell.gammal_sokvag = rad[len("rename from "):]
-        elif rad.startswith("+++ ") or rad.startswith("--- "):
-            continue
-        elif rad.startswith("@@"):
-            m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", rad)
-            radnr = int(m.group(1)) if m else 0
+        elif rad.startswith("\\"):
+            continue  # "\ No newline at end of file"
         elif rad.startswith("+"):
             aktuell.tillagda.append((radnr, rad[1:]))
+            hunk.rader.append(("+", rad[1:]))
             radnr += 1
         elif rad.startswith("-"):
             aktuell.borttagna += 1
-        elif rad.startswith(" "):
+            hunk.rader.append(("-", rad[1:]))
+        else:
+            # Sammanhang. En tom rad räknas som sammanhang med tomt innehåll.
+            hunk.rader.append((" ", rad[1:]))
             radnr += 1
     return filer
 
 
-def _sparr(sokvag: str) -> str | None:
-    for vad, monster in SPARRADE:
+def _sparr(sokvag: str, profil: str = "granssnitt") -> str | None:
+    regler = SPARRADE if profil == "granssnitt" else _GEMENSAMMA_SPARRADE + BACKENDENS_SPARRADE
+    for vad, monster in regler:
         if monster.search(sokvag):
             return vad
+    return None
+
+
+def _tillaten(sokvag: str, profil: str) -> str | None:
+    """None när filen ligger där profilen tillåter ändringar, annars skälet."""
+    if sokvag.startswith("snajp-support/"):
+        if profil == "backend" and (_BACKENDENS_APP.match(sokvag) or _BACKENDENS_PROV.match(sokvag)):
+            return None
+        if profil == "backend":
+            return "bara Python under snajp-support/app/ och prov (test_*.py) under snajp-support/tests/"
+        return "utanför de tillåtna mapparna"
+    return None if sokvag.startswith(TILLATNA_PREFIX) else "utanför de tillåtna mapparna"
+
+
+def _sokvagens_brist(sokvag: str) -> str | None:
+    """En sökväg som kan ta sig ut ur sin mapp: ".." eller "." som del, en absolut sökväg,
+    bakstreck, tomma delar, citerade namn (git citerar ovanliga tecken) och styrtecken."""
+    if not sokvag or sokvag.startswith(("/", '"')) or "\\" in sokvag or any(ord(t) < 32 for t in sokvag):
+        return "sökvägen är absolut, citerad eller bär styrtecken"
+    if any(del_ in ("", ".", "..") for del_ in sokvag.split("/")):
+        return "sökvägen bär en tom del, '.' eller '..'"
     return None
 
 
@@ -176,6 +374,380 @@ def _paketnamn(specifierare: str) -> str | None:
         return None
     delar = specifierare.split("/")
     return "/".join(delar[:2]) if specifierare.startswith("@") else delar[0]
+
+
+def _py_beroenden(rot: Path = ROT) -> set[str]:
+    """Modulnamnen för backendens beroenden i `snajp-support/requirements.txt`."""
+    try:
+        rader = (rot / "snajp-support" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set(_MEDFOLJANDE)
+    namn: set[str] = set(_MEDFOLJANDE)
+    for rad in rader:
+        rad = rad.split("#", 1)[0].strip()
+        m = re.match(r"[A-Za-z0-9_.-]+", rad)
+        if m:
+            paket = m.group(0).lower().replace("-", "_").replace(".", "_")
+            namn.add(_PAKETETS_MODUL.get(paket, paket))
+    return namn
+
+
+# -- Backendprofilen: hela filen och dess syntaxträd ---------------------------------------------
+
+
+def _lagg_pa(bas: str, hunkar: list[Hunk]) -> tuple[str, set[int]] | None:
+    """Filen efter ändringen, och radnumren för det som lagts till. None när ett stycke inte
+    stämmer mot bas: då är det inte den filen ändringen gäller."""
+    gamla = [r.rstrip("\r") for r in bas.splitlines()]
+    ut: list[str] = []
+    tillagda: set[int] = set()
+    pos = 0
+    for hunk in hunkar:
+        start = max(hunk.gammal_start - 1, 0) if any(t != "+" for t, _ in hunk.rader) else hunk.gammal_start
+        if start < pos or start > len(gamla):
+            return None
+        ut.extend(gamla[pos:start])
+        pos = start
+        for typ, innehall in hunk.rader:
+            innehall = innehall.rstrip("\r")
+            if typ == "+":
+                ut.append(innehall)
+                tillagda.add(len(ut))
+                continue
+            if pos >= len(gamla) or gamla[pos] != innehall:
+                return None
+            pos += 1
+            if typ == " ":
+                ut.append(innehall)
+    ut.extend(gamla[pos:])
+    return "\n".join(ut) + "\n", tillagda
+
+
+def _hela_filen(fil: Fil, bas_filer: Mapping[str, str] | None) -> tuple[str, set[int]] | Brist:
+    """Python-filens text efter ändringen, och vilka rader som lagts till."""
+    if fil.ny:
+        rader = [r.rstrip("\r") for _, r in fil.tillagda]
+        return "\n".join(rader) + "\n", set(range(1, len(rader) + 1))
+    bas = (bas_filer or {}).get(fil.gammal_sokvag or fil.sokvag)
+    if bas is None:
+        return Brist("hela filen saknas", fil.sokvag, "filen på bas finns inte att läsa, så koden kan inte läsas hel")
+    hel = _lagg_pa(bas, fil.hunkar)
+    if hel is None:
+        return Brist("passar inte bas", fil.sokvag, "ändringen stämmer inte mot filen på bas")
+    return hel
+
+
+def _paketet(sokvag: str) -> list[str]:
+    """Modulens paket ur sökvägen: snajp-support/app/api/x.py ger ["app", "api"]."""
+    return sokvag.removeprefix("snajp-support/").split("/")[:-1]
+
+
+def _under(namn: str, modul: str) -> bool:
+    return namn == modul or namn.startswith(modul + ".")
+
+
+def _strang(nod: ast.AST) -> str | None:
+    """Texten ett uttryck bildar av sina kända delar: konstanter, hopfogning med + och %,
+    f-strängar och "".join av en lista. Okända delar räknas som tomma, så att "https:/" + x +
+    "/värd" ändå läses som en adress."""
+    if isinstance(nod, ast.Constant):
+        return nod.value if isinstance(nod.value, str) else None
+    if isinstance(nod, ast.BinOp) and isinstance(nod.op, (ast.Add, ast.Mod)):
+        vanster, hoger = _strang(nod.left), _strang(nod.right)
+        if vanster is None and hoger is None:
+            return None
+        if isinstance(nod.op, ast.Mod) and vanster is not None and hoger is not None and "%s" in vanster:
+            return vanster.replace("%s", hoger, 1)
+        return (vanster or "") + (hoger or "")
+    if isinstance(nod, ast.JoinedStr):
+        return "".join(_strang(v.value if isinstance(v, ast.FormattedValue) else v) or "" for v in nod.values)
+    if (isinstance(nod, ast.Call) and isinstance(nod.func, ast.Attribute) and nod.func.attr == "join"
+            and nod.args and isinstance(nod.args[0], (ast.List, ast.Tuple))):
+        sep = _strang(nod.func.value)
+        delar = [_strang(e) for e in nod.args[0].elts]
+        if sep is not None and any(d is not None for d in delar):
+            return sep.join(d or "" for d in delar)
+    return None
+
+
+_STRANGNODER = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)
+
+
+class _Pygranskning:
+    """Prövar det en ändring lagt till i en Python-fil, med namnen lösta mot hela filen."""
+
+    def __init__(self, sokvag: str, trad: ast.Module, tillagda: set[int], *, prov: bool,
+                 py_beroenden: set[str]) -> None:
+        self.sokvag, self.trad, self.tillagda, self.prov = sokvag, trad, tillagda, prov
+        self.py_beroenden = py_beroenden
+        self.brister: list[Brist] = []
+        self.namn: dict[str, str] = {}
+        self.foralder: dict[int, ast.AST] = {}
+        self.godkanda: set[int] = set()  # namnnoder i ett anrop som prövats och godkänts
+        for nod in ast.walk(trad):
+            for barn in ast.iter_child_nodes(nod):
+                self.foralder[id(barn)] = nod
+            if isinstance(nod, ast.Import):
+                for a in nod.names:
+                    self.namn[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+            elif isinstance(nod, ast.ImportFrom):
+                modul = self._modul(nod)
+                for a in nod.names:
+                    if a.name != "*" and modul:
+                        self.namn[a.asname or a.name] = f"{modul}.{a.name}"
+
+    # -- hjälp ----------------------------------------------------------------------------
+
+    def _rord(self, nod: ast.AST) -> bool:
+        forsta = getattr(nod, "lineno", None)
+        if forsta is None:
+            return False
+        sista = getattr(nod, "end_lineno", None) or forsta
+        return any(r in self.tillagda for r in range(forsta, sista + 1))
+
+    def _brist(self, nod: ast.AST, vad: str, regel: str = "förbjuden konstruktion") -> None:
+        self.brister.append(Brist(regel, f"{self.sokvag}:{getattr(nod, 'lineno', 0)}", vad))
+
+    def _modul(self, nod: ast.ImportFrom) -> str | None:
+        if not nod.level:
+            return nod.module
+        paket = _paketet(self.sokvag)
+        if nod.level - 1 > len(paket):
+            return None
+        bas = paket[: len(paket) - (nod.level - 1)]
+        return ".".join([*bas, *([nod.module] if nod.module else [])]) or None
+
+    def _kval(self, nod: ast.AST) -> str | None:
+        """Det fullständiga namnet ett uttryck pekar på, när det går att lösa ur importerna."""
+        if isinstance(nod, ast.Name):
+            return self.namn.get(nod.id)
+        if isinstance(nod, ast.Attribute):
+            bas = self._kval(nod.value)
+            return f"{bas}.{nod.attr}" if bas else None
+        return None
+
+    def _modulens_skal(self, namn: str) -> str | None:
+        if self.prov and _under(namn, "httpx"):
+            rest = namn[len("httpx"):].lstrip(".")
+            return None if not rest or rest.split(".")[0] in _HTTPX_I_PROVEN else NAT
+        for vad, moduler in _MODULREGLER:
+            if any(_under(namn, m) for m in moduler):
+                return vad
+        if not self.prov:
+            for modul, vad in _BARA_I_PROVEN:
+                if _under(namn, modul):
+                    return vad
+        return None
+
+    @staticmethod
+    def _sakert_attribut(namn: str) -> bool:
+        return not (namn.startswith("__") or namn in _INRE_ATTR or namn in _MILJO_ATTR or namn in _NAT_ATTR
+                    or namn in _FIL_ATTR)
+
+    # -- prövningen -----------------------------------------------------------------------
+
+    def kor(self) -> list[Brist]:
+        for nod in ast.walk(self.trad):
+            if isinstance(nod, ast.Call):
+                self._anrop(nod)
+        for nod in ast.walk(self.trad):
+            if not self._rord(nod):
+                continue
+            if isinstance(nod, (ast.Import, ast.ImportFrom)):
+                self._import(nod)
+            elif isinstance(nod, ast.Name):
+                self._namn_(nod)
+            elif isinstance(nod, ast.Attribute):
+                self._attribut(nod)
+            elif isinstance(nod, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+                self._tilldelning(nod)
+            if isinstance(nod, _STRANGNODER):
+                # Varje text för sig och varje hopfogning hel: samma fynd på samma rad räknas en gång.
+                self._text(nod)
+        if self.prov:
+            self._provets_toppniva()
+        return self.brister
+
+    def _import(self, nod: ast.Import | ast.ImportFrom) -> None:
+        if isinstance(nod, ast.Import):
+            fulla = [(a.name, a.name.split(".")[0], True) for a in nod.names]
+        else:
+            modul = self._modul(nod)
+            if modul is None:
+                self._brist(nod, DYNAMISKT)
+                return
+            if any(a.name == "*" for a in nod.names):
+                self._brist(nod, STJARNA)
+            fulla = [(f"{modul}.{a.name}", modul.split(".")[0], not nod.level) for a in nod.names if a.name != "*"]
+            fulla.append((modul, modul.split(".")[0], not nod.level))
+            if modul in _BEGRANSADE:
+                vad, tillatna = _BEGRANSADE[modul]
+                if any(a.name == "*" or a.name not in tillatna for a in nod.names):
+                    self._brist(nod, vad)
+        for namn, topp, absolut in fulla:
+            skal = self._modulens_skal(namn)
+            if skal:
+                self._brist(nod, skal)
+            if absolut and topp not in sys.stdlib_module_names and topp not in ("app", "tests", "__future__") \
+                    and topp not in self.py_beroenden:
+                self.brister.append(Brist("nytt beroende", f"{self.sokvag}:{nod.lineno}",
+                                          f"{topp} står inte i snajp-support/requirements.txt"))
+
+    def _namn_(self, nod: ast.Name) -> None:
+        if nod.id in _FARLIGA_NAMN:
+            self._brist(nod, DYNAMISKT)
+        elif nod.id in ("getattr", "hasattr") and id(nod) not in self.godkanda:
+            self._brist(nod, DYNAMISKT)
+        elif nod.id == "open" and id(nod) not in self.godkanda:
+            self._brist(nod, PROCESS)
+        kval = self.namn.get(nod.id)
+        if kval is None:
+            return
+        skal = self._modulens_skal(kval)
+        if skal:
+            self._brist(nod, skal)
+        begransad = _BEGRANSADE.get(kval)
+        if begransad:
+            foralder = self.foralder.get(id(nod))
+            if not (isinstance(foralder, ast.Attribute) and foralder.value is nod and foralder.attr in begransad[1]):
+                self._brist(nod, begransad[0])
+        elif kval.split(".")[0] in _BEGRANSADE and "." in kval:
+            # Ett namn som importerats ur os eller sys: samma lista gäller.
+            modul, attr = kval.split(".", 1)
+            if attr.split(".")[0] not in _BEGRANSADE[modul][1]:
+                self._brist(nod, _BEGRANSADE[modul][0])
+
+    def _attribut(self, nod: ast.Attribute) -> None:
+        attr = nod.attr
+        if attr in _INRE_ATTR:
+            self._brist(nod, DYNAMISKT)
+        if attr in _MILJO_ATTR:
+            self._brist(nod, MILJO)
+        if attr in _NAT_ATTR:
+            self._brist(nod, NAT)
+        if attr in _FIL_ATTR:
+            self._brist(nod, PROCESS)
+        if self.prov and attr in _HOPPA_ATTR:
+            self._brist(nod, HOPPAR)
+        if (not self.prov and attr.startswith("_") and not (attr.startswith("__") and attr.endswith("__"))
+                and not (isinstance(nod.value, ast.Name) and nod.value.id in ("self", "cls"))):
+            self._brist(nod, PRIVAT)
+        bas = self._kval(nod.value)
+        if bas in _BEGRANSADE and attr not in _BEGRANSADE[bas][1]:
+            self._brist(nod, _BEGRANSADE[bas][0])
+        if self.prov and bas == "httpx" and attr not in _HTTPX_I_PROVEN:
+            self._brist(nod, NAT)
+
+    def _anrop(self, nod: ast.Call) -> None:
+        """Anrop vars namn prövas här och godkänns, så att namnet inte fälls ensamt."""
+        func = nod.func
+        if isinstance(func, ast.Name) and func.id == "open":
+            lage = nod.args[1] if len(nod.args) > 1 else next((k.value for k in nod.keywords if k.arg == "mode"), None)
+            if lage is None or (isinstance(lage, ast.Constant) and isinstance(lage.value, str)
+                                and not set(lage.value) & set("wax+")):
+                self.godkanda.add(id(func))
+        elif isinstance(func, ast.Name) and func.id in ("getattr", "hasattr"):
+            if (len(nod.args) >= 2 and isinstance(nod.args[1], ast.Constant) and isinstance(nod.args[1].value, str)
+                    and self._sakert_attribut(nod.args[1].value)
+                    and self._kval(nod.args[0]) not in _BEGRANSADE):
+                self.godkanda.add(id(func))
+        kval = self._kval(func)
+        if self.prov and kval in ("httpx.AsyncClient", "httpx.Client") and self._rord(nod) \
+                and not any(k.arg == "transport" for k in nod.keywords):
+            self._brist(nod, NAT)
+
+    def _tilldelning(self, nod: ast.AST) -> None:
+        mal: list[ast.AST] = []
+        if isinstance(nod, ast.Assign):
+            mal = list(nod.targets)
+        elif isinstance(nod, (ast.AugAssign, ast.AnnAssign)):
+            mal = [nod.target]
+        elif isinstance(nod, ast.Delete):
+            mal = list(nod.targets)
+        while mal:
+            m = mal.pop()
+            if isinstance(m, (ast.Tuple, ast.List)):
+                mal.extend(m.elts)
+                continue
+            if isinstance(m, ast.Starred):
+                mal.append(m.value)
+                continue
+            if not isinstance(m, (ast.Attribute, ast.Subscript)):
+                continue
+            rot = m
+            while isinstance(rot, (ast.Attribute, ast.Subscript)):
+                rot = rot.value
+            if isinstance(rot, ast.Name) and rot.id in self.namn:
+                self._brist(nod, IMPORTERAD)
+
+    def _text(self, nod: ast.AST) -> None:
+        text = _strang(nod)
+        if not text:
+            return
+        if "://" in text and not (self.prov and _PROVENS_ADRESS.match(text)):
+            self._brist(nod, ADRESS)
+        if _SQL_SOM_SKRIVER.search(text):
+            self._brist(nod, SQL)
+
+    def _provets_toppniva(self) -> None:
+        """Ett befintligt prov får bara läggas till: en ny toppnod ska vara tillagd hel, och den
+        får inte ta namnet från ett befintligt prov (det senare skriver över det förra)."""
+        orörda: set[str] = set()
+        nya: list[tuple[ast.stmt, set[str]]] = []
+        for nod in self.trad.body:
+            forsta = min([nod.lineno, *[d.lineno for d in getattr(nod, "decorator_list", [])]])
+            rader = set(range(forsta, (nod.end_lineno or nod.lineno) + 1))
+            namn = _toppnamn(nod)
+            if any(n.startswith("pytest_") for n in namn) and rader & self.tillagda:
+                self._brist(nod, PROVRAM)
+            if not rader & self.tillagda:
+                orörda |= namn
+            elif rader <= self.tillagda:
+                nya.append((nod, namn))
+            else:
+                self._brist(nod, "ett befintligt prov ändras: ett prov får bara läggas till", regel="ändrat prov")
+        for nod, namn in nya:
+            if namn & orörda:
+                self._brist(nod, "ett nytt prov tar namnet från ett befintligt", regel="ändrat prov")
+
+
+def _toppnamn(nod: ast.stmt) -> set[str]:
+    if isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {nod.name}
+    mal: list[ast.AST] = []
+    if isinstance(nod, ast.Assign):
+        mal = list(nod.targets)
+    elif isinstance(nod, (ast.AnnAssign, ast.AugAssign)):
+        mal = [nod.target]
+    namn: set[str] = set()
+    while mal:
+        m = mal.pop()
+        if isinstance(m, ast.Name):
+            namn.add(m.id)
+        elif isinstance(m, (ast.Tuple, ast.List)):
+            mal.extend(m.elts)
+    return namn
+
+
+def _prova_python(fil: Fil, bas_filer: Mapping[str, str] | None, py_beroenden: set[str]) -> list[Brist]:
+    """Backendprofilens prövning av en Python-fil, ur hela filens syntaxträd."""
+    prov = fil.sokvag.startswith("snajp-support/tests/")
+    brister: list[Brist] = []
+    if prov and not fil.ny and fil.borttagna:
+        brister.append(Brist("ändrat prov", fil.sokvag, "ett befintligt prov ändras: ett prov får bara läggas till"))
+    if fil.borttagen:
+        return brister
+    hel = _hela_filen(fil, bas_filer)
+    if isinstance(hel, Brist):
+        return [*brister, hel]
+    text, tillagda = hel
+    try:
+        trad = ast.parse(text, filename=fil.sokvag)
+    except (SyntaxError, ValueError) as fel:
+        rad = getattr(fel, "lineno", None) or 0
+        return [*brister, Brist("trasig kod", f"{fil.sokvag}:{rad}", "koden går inte att läsa som Python")]
+    granskning = _Pygranskning(fil.sokvag, trad, tillagda, prov=prov, py_beroenden=py_beroenden)
+    return [*brister, *granskning.kor()]
 
 
 def _normalisera(text: str) -> list[str]:
@@ -216,13 +788,25 @@ def prova(
     commits: str = "",
     text: str = "",
     beroenden: set[str] | None = None,
+    profil: str = "granssnitt",
+    bas_filer: Mapping[str, str] | None = None,
+    py_beroenden: set[str] | None = None,
 ) -> list[Brist]:
-    """Alla brister i ändringen. Tom lista = godkänd av grinden."""
+    """Alla brister i ändringen. Tom lista = godkänd av grinden.
+
+    `profil` är `granssnitt` (förvalet) eller `backend`. I backendprofilen är `bas_filer` de
+    ändrade Python-filernas text på bas, per sökväg: utan den kan en ändrad fil inte läsas hel,
+    och ändringen fälls. `py_beroenden` är backendens beroenden som moduler (förval: ur
+    `snajp-support/requirements.txt`)."""
+    if profil not in PROFILER:
+        raise ValueError(f"Okänd profil: {profil!r}")
     brister: list[Brist] = []
     filer = tolka_diff(diff)
     if not filer:
         return [Brist("tom", "-", "ändringen innehåller inga filer")]
     beroenden = _beroenden() if beroenden is None else beroenden
+    if profil == "backend" and py_beroenden is None:
+        py_beroenden = _py_beroenden()
 
     if len(filer) > MAX_FILER:
         brister.append(Brist("storlek", "-", f"{len(filer)} filer, taket är {MAX_FILER}"))
@@ -231,14 +815,31 @@ def prova(
         brister.append(Brist("storlek", "-", f"{rader} ändrade rader, taket är {MAX_RADER}"))
 
     for fil in filer:
+        sokvagarna_haller = True
         for sokvag in filter(None, (fil.sokvag, fil.gammal_sokvag)):
-            sparr = _sparr(sokvag)
+            fel = _sokvagens_brist(sokvag)
+            if fel:
+                brister.append(Brist("otillåten sökväg", "-", fel))
+                sokvagarna_haller = False
+                continue
+            sparr = _sparr(sokvag, profil)
+            otillaten = None if sparr else _tillaten(sokvag, profil)
             if sparr:
                 brister.append(Brist("spärrad fil", sokvag, sparr))
-            elif not sokvag.startswith(TILLATNA_PREFIX):
-                brister.append(Brist("otillåten fil", sokvag, "utanför de tillåtna mapparna"))
+            elif otillaten:
+                brister.append(Brist("otillåten fil", sokvag, otillaten))
+            if sparr or otillaten:
+                sokvagarna_haller = False
         if fil.binar:
             brister.append(Brist("binär", fil.sokvag, "bilder och binärer tas aldrig"))
+        if any(lage in _LANKLAGEN for lage in fil.lagen):
+            brister.append(Brist("spärrad fil", fil.sokvag, "symbolisk länk eller undermodul"))
+        if profil == "backend" and fil.sokvag.startswith("snajp-support/") and fil.sokvag.endswith(".py"):
+            # Python i backenden prövas i sitt syntaxträd i stället för radvis. Filen läses hel
+            # bara när sökvägen redan godtagits.
+            if sokvagarna_haller:
+                brister.extend(_prova_python(fil, bas_filer, py_beroenden or set()))
+            continue
         for radnr, rad in fil.tillagda:
             for vad, monster in FORBJUDNA:
                 if monster.search(rad):
@@ -263,7 +864,32 @@ def prova(
         brister.append(Brist("kundens ord", "commitraderna", "en commitrad bär text ur ärendet"))
     if _bar_arendet(text, foljder, enskilda):
         brister.append(Brist("kundens ord", "ändringsbegäran", "texten bär text ur ärendet"))
-    return brister
+    # Samma fynd på samma ställe räknas en gång.
+    return list({(b.regel, b.var, b.vad): b for b in brister}.values())
+
+
+def bas_filer_att_lasa(diff: str) -> list[str]:
+    """De Python-filer i backenden som ändringen ändrar (inte skapar eller tar bort), i den
+    sökväg de har på bas. Det backendprofilen behöver läsa hela. Bara sökvägar som håller."""
+    ut: list[str] = []
+    for fil in tolka_diff(diff):
+        sokvag = fil.gammal_sokvag or fil.sokvag
+        if fil.ny or fil.borttagen or _sokvagens_brist(sokvag) or not sokvag.endswith(".py"):
+            continue
+        if sokvag.startswith("snajp-support/") and sokvag not in ut:
+            ut.append(sokvag)
+    return ut
+
+
+def bas_ur_utcheckning(diff: str, rot: Path) -> dict[str, str]:
+    """De ändrade filernas text i en utcheckning av bas. En fil som saknas lämnas ute."""
+    rot = rot.resolve()
+    ut: dict[str, str] = {}
+    for sokvag in bas_filer_att_lasa(diff):
+        fil = (rot / sokvag).resolve()
+        if fil.is_relative_to(rot) and fil.is_file():
+            ut[sokvag] = fil.read_bytes().decode("utf-8", errors="replace")
+    return ut
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -272,6 +898,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--arende", type=Path, required=True)
     parser.add_argument("--commits", type=Path)
     parser.add_argument("--text", type=Path)
+    parser.add_argument("--profil", choices=PROFILER, default="granssnitt")
+    parser.add_argument("--rot", type=Path, help="en utcheckning av bas: backendprofilen läser de ändrade filerna där")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     for strom in (sys.stdout, sys.stderr):
@@ -282,7 +910,9 @@ def main(argv: list[str] | None = None) -> int:
         return p.read_text(encoding="utf-8") if p else ""
 
     try:
-        brister = prova(las(args.diff), las(args.arende), commits=las(args.commits), text=las(args.text))
+        diff = las(args.diff)
+        brister = prova(diff, las(args.arende), commits=las(args.commits), text=las(args.text), profil=args.profil,
+                        bas_filer=bas_ur_utcheckning(diff, args.rot) if args.rot else None)
     except OSError as fel:
         print(f"Kunde inte läsa indata: {fel.__class__.__name__}", file=sys.stderr)
         return 2

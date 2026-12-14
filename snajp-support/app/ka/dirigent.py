@@ -100,6 +100,7 @@ from zoneinfo import ZoneInfo
 from ..granskare import granskning, klass, miljolage, spar
 from . import ordlista, overlamning, tillstand, underlag
 from .motparter import (
+    BACKENDENS_PYTHON,
     Andringspaket,
     ArtefaktenHarLoptUt,
     KorningSaknas,
@@ -522,7 +523,8 @@ class Dirigent:
         # kunder som delar det följer med till sorteringen.
         lage = await self._lage(arende)
         lage["delas_av"] = await klass.delas_av(self.s, arende, lage, las_lage=self._lage, oppna=self.oppna)
-        s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None, lage)
+        s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None, lage,
+                         backend_pa=underlag.backend_pa(self.settings))
         self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
         besked: dict[str, Any] | None = None
         if s.arende_till_snajp and s.besked_utan_nasta_steg:
@@ -612,7 +614,8 @@ class Dirigent:
                 indata["tidigare"] = tidigare
         # Maskningen (uppgift 3.1 till 3.3, `KA_MASKNING_PA`): kundens ordlista, bara med brytaren på.
         lista = await ordlista.las(self.s, arende) if getattr(self.settings, "ka_maskning_pa", False) is True else None
-        res = await underlag.skriv_underlag(indata, modell=self.modell, ordlista=lista)
+        res = await underlag.skriv_underlag(indata, modell=self.modell, ordlista=lista,
+                                            backend_pa=underlag.backend_pa(self.settings))
         if res.underlag is None:
             await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
             return
@@ -641,12 +644,19 @@ class Dirigent:
             return
         # Svarspaketet (uppgift 3.4): bara med båda brytarna på, ur ärendets senaste granskning.
         paket = await self.s.hamta_svarspaket(arende["id"]) if granskning.svarspaket_pa(self.settings) else None
+        # Profilen (uppgift 5.1) följer med bara när den är backend: kontraktet läser ett uppdrag
+        # utan profil som gränssnitt, så att dagens uppdrag inte ändras.
+        extra = {"profil": "backend"} if self._profil(v) == "backend" else {}
         await self.m.claude.starta_kodning(
             korning=v["kodkorning"], arendenummer=arende["nummer"], varv=int(v["varv"]), bas=v["bas"],
             underlag=v.get("underlag") or {},
             granskarens_skal=tuple((v.get("granskare_utslag") or {}).get("skal") or ()),
-            svarspaket=paket,
+            svarspaket=paket, **extra,
         )
+
+    def _profil(self, v: dict[str, Any]) -> str:
+        """Varvets profil, räknad ur underlaget och brytaren varje gång den behövs (uppgift 5.1)."""
+        return underlag.profil(v.get("underlag"), backend_pa=underlag.backend_pa(self.settings))
 
     async def _skicka_granskning(self, v: dict[str, Any]) -> None:
         """Startar varvets granskning, allt ur varvet. Samma anrop görs om när starten föll.
@@ -708,13 +718,35 @@ class Dirigent:
         summan dirigenten själv räknar över filen ska stämma (Review Focus 3)."""
         return bool(summa) and paket.sha256 == summa and kontrollsumma(paket.diff) == summa
 
-    def _prova(self, arende: dict[str, Any], paket: Andringspaket) -> list[dict[str, str]]:
-        """Grindens brister i ändringsfilen och de tre fria texterna, mot ärendets råa text."""
+    async def _prova(self, arende: dict[str, Any], v: dict[str, Any], paket: Andringspaket) -> list[dict[str, str]]:
+        """Grindens brister i ändringsfilen och de tre fria texterna, mot ärendets råa text.
+
+        Med varvets profil `backend` (uppgift 5.1) prövar grinden med backendprofilen, och de
+        ändrade Python-filerna i backenden läses på varvets bas, så att grinden kan läsa varje
+        fil hel. En fil som inte går att läsa saknas, och då fäller grinden ändringen."""
         if self.grind is None:
             return [{"regel": "grinden saknas", "var": "-"}]
+        extra: dict[str, Any] = {}
+        if self._profil(v) == "backend":
+            extra = {"profil": "backend", "bas_filer": await self._bas_filer(paket.diff, v.get("bas") or "")}
         fynd = self.grind(paket.diff, _arendetext(arende), commits=paket.commitrad,
-                          text=f"{paket.rubrik}\n\n{paket.text}")
+                          text=f"{paket.rubrik}\n\n{paket.text}", **extra)
         return [{"regel": b.regel, "var": b.var} for b in fynd]
+
+    async def _bas_filer(self, diff: str, bas: str) -> dict[str, str]:
+        """De Python-filer i backenden som ändringsfilen rör, som de står på bas. Högst en fil
+        mer än grindens tak (fler fäller grinden ändå). En ny fil finns inte på bas och saknas."""
+        ut: dict[str, str] = {}
+        sokvagar = list(dict.fromkeys(f for f in filer_i_diff(diff) if BACKENDENS_PYTHON.fullmatch(f)))
+        for sokvag in sokvagar[:16]:
+            try:
+                text = await self.m.github.filens_innehall(sokvag, ref=bas)
+            except Exception:  # noqa: BLE001 - en fil som inte gick att läsa saknas: grinden fäller
+                self.logg.append(f"filen {sokvag} gick inte att läsa på bas")
+                continue
+            if text is not None:
+                ut[sokvag] = text
+        return ut
 
     async def _i_grind(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         # Grinden prövar ändringsfilen hos köraren, inte en ändringsbegäran: ingenting når det
@@ -729,7 +761,7 @@ class Dirigent:
         if not self._summan_stammer(paket, summa):
             brister = [{"regel": "kontrollsumman", "var": "-"}]
         else:
-            brister = self._prova(arende, paket)
+            brister = await self._prova(arende, v, paket)
         utslag = {"godkand": not brister, "andring_sha256": summa, "vyer": list(vyer), "brister": brister[:50]}
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
@@ -813,7 +845,7 @@ class Dirigent:
             text = f"Återställer ändringen från varv {forra_varv} i ärende {nummer}. Ingen ny kod."
             commitrad = f"revert(ka): {nummer} varv {forra_varv} återställs"
         else:
-            if self._prova(arende, paket):
+            if await self._prova(arende, v, paket):
                 await self.overga(arende, v, "publicering_fel")
                 return
             rubrik, text, commitrad = paket.rubrik, paket.text, paket.commitrad

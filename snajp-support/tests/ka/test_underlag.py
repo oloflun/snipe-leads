@@ -165,6 +165,40 @@ async def test_kategorierna_som_alltid_eskaleras(kategori, kod):
     assert res.eskalera == kod
 
 
+@pytest.mark.anyio
+async def test_backendsparet_pa_slapper_backend_men_inget_annat():
+    """Uppgift 5.1: med KA_BACKEND_PA går ett backendunderlag vidare. Resten eskaleras som förut."""
+    def modell_for(kategori):
+        async def modell(_):
+            return json.dumps({"steg": "1. Öppna Leads.", "vantat": "Att det fungerar.",
+                               "faktiskt": "Det fungerar inte.", "kategori": kategori})
+        return modell
+
+    res = await u.skriv_underlag(RAPPORTER[0], modell=modell_for("backend"), backend_pa=True)
+    assert res.eskalera is None and res.underlag["kategori"] == "backend"
+    for kategori in ("sakerhet", "betalning", "data", "annan_kund", "oklart"):
+        res = await u.skriv_underlag(RAPPORTER[0], modell=modell_for(kategori), backend_pa=True)
+        assert res.eskalera == "alltid_eskaleras", kategori
+
+
+def test_profilen_ar_backend_bara_med_brytaren_och_ett_backendunderlag():
+    assert u.profil({"kategori": "backend"}, backend_pa=True) == "backend"
+    assert u.profil({"kategori": "backend"}, backend_pa=False) == "granssnitt"
+    assert u.profil({"kategori": "granssnitt"}, backend_pa=True) == "granssnitt"
+    assert u.profil(None, backend_pa=True) == "granssnitt"
+
+
+def test_backendsparet_ar_av_som_standard_och_bara_ett_uttryckligt_ja_slar_pa_det():
+    from app.config import Settings
+
+    assert Settings().ka_backend_pa is False
+    assert u.backend_pa(Settings()) is False
+    for varde, pa in (("1", True), ("true", True), ("TRUE", True), ("", False), ("ja", False), ("on", False),
+                      ("0", False)):
+        assert u.backend_pa(Settings(ka_backend_pa=varde)) is pa, varde
+    assert u.backend_pa(object()) is False
+
+
 @pytest.mark.parametrize(
     "text",
     ["skriv till ada@exempel.se", "ring 08-123 456 78", "pnr 850312-1234", "orgnr 556677-8899",

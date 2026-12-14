@@ -431,16 +431,22 @@ class ActionsKorare:
 
     async def starta_kodning(self, *, korning: str, arendenummer: str, varv: int, bas: str,
                              underlag: dict, granskarens_skal: tuple[str, ...] = (),
-                             svarspaket: dict | None = None) -> None:
+                             svarspaket: dict | None = None, profil: str = "granssnitt") -> None:
         if not _COMMIT.fullmatch(bas or ""):
             raise ValueError("Basen ska vara en commits hash, 40 tecken.")
+        if profil not in ("granssnitt", "backend"):
+            raise ValueError("Profilen är granssnitt eller backend.")
         # Planens kontrakt för `uppdrag.json`: bara id:n, basen, det tvättade underlaget och
         # svarspaketet med påhittade värden (uppgift 3.4, null utan paket).
-        uppdrag = {
+        uppdrag: dict[str, Any] = {
             "korning": korning, "arende": arendenummer, "varv": int(varv), "bas": bas, "underlag": underlag,
             "svarspaket": None, "granskarens_skal": list(granskarens_skal),
             "tak": {"steg": self.tak_steg, "kostnad_usd": self.tak_kostnad_usd},
         }
+        # Profilen (kontraktets version 3, uppgift 5.1): bara backend skrivs ut. Ett uppdrag utan
+        # profil är gränssnitt hos köraren, så att dagens uppdrag är oförändrade.
+        if profil == "backend":
+            uppdrag["profil"] = "backend"
         text = json.dumps(uppdrag, ensure_ascii=False)
         if svarspaket is not None:
             text = _med_svarspaket(uppdrag, svarspaket, tak=STORSTA_INDATA_TECKEN - len("korning") - len(korning)

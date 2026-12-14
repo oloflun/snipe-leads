@@ -130,7 +130,7 @@ class Claude(Protocol):
 
     async def starta_kodning(self, *, korning: str, arendenummer: str, varv: int, bas: str,
                              underlag: dict, granskarens_skal: tuple[str, ...] = (),
-                             svarspaket: dict | None = None) -> None: ...
+                             svarspaket: dict | None = None, profil: str = "granssnitt") -> None: ...
 
     async def kodningens_lage(self, *, korning: str) -> Kodning: ...
 
@@ -157,6 +157,11 @@ class GitHub(Protocol):
     härifrån men ännu inte syns hos GitHub räknas som pågående i `SYNLIGHETSFRIST`."""
 
     async def grenens_topp(self, gren: str) -> str: ...
+
+    async def filens_innehall(self, sokvag: str, *, ref: str) -> str | None:
+        """En Python-fils text i backenden på commiten `ref`, None när filen inte finns där.
+        Grindens backendprofil läser den ändrade filen hel (uppgift 5.1)."""
+        ...
 
     async def oppen_andring_for_gren(self, gren: str) -> int | None: ...
 
@@ -338,6 +343,9 @@ def vyer_for_filer(filer: list[str]) -> tuple[str, ...]:
 
 
 _DIFFHUVUD = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+#: En Python-fil i backenden, i den form grindens backendprofil godtar (inga "..", inga
+#: ovanliga tecken). Bara sådana filer läses på bas (`GitHub.filens_innehall`).
+BACKENDENS_PYTHON = re.compile(r"^snajp-support/(?:[\w-]+/)*[\w-]+\.py$")
 
 
 def filer_i_diff(diff: str) -> list[str]:
@@ -423,6 +431,21 @@ class GitHubHttp:
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise ValueError(f"Grenen {gren} har ingen giltig topp.")
         return sha
+
+    async def filens_innehall(self, sokvag: str, *, ref: str) -> str | None:
+        """Filens text på en commit ("Get repository content" i rå form, `ref` i frågan). Bara en
+        Python-fil i backenden och en commits hash godtas: inget annat behöver läsas här. 404
+        ger None (filen finns inte på den commiten)."""
+        if not re.fullmatch(r"[0-9a-f]{40}", ref or "") or not BACKENDENS_PYTHON.fullmatch(sokvag or ""):
+            raise ValueError("Bara en Python-fil i backenden, på en commits hash.")
+        try:
+            svar = await self._anrop("GET", f"/repos/{self.repo}/contents/{sokvag}",
+                                     accept="application/vnd.github.raw+json", params={"ref": ref})
+        except httpx.HTTPStatusError as fel:
+            if fel.response.status_code == 404:
+                return None
+            raise
+        return svar.content.decode("utf-8", errors="replace")
 
     async def andring(self, nummer: int) -> Andring:
         pr = await self._pr(nummer)
