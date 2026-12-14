@@ -135,7 +135,7 @@ async def test_systemarendet_skapas_en_gang_per_klass():
     forsta = await klass.systemarende(s, {"sida": SIDA}, lage, 2)
     andra = await klass.systemarende(s, {"sida": SIDA}, lage, 3)
     assert forsta and andra and forsta["id"] == andra["id"]
-    annan_sida = await klass.systemarende(s, {"sida": "/dashboard/crm"}, lage, 2)
+    annan_sida = await klass.systemarende(s, {"sida": "/dashboard/leads/utkast"}, lage, 2)
     assert annan_sida and annan_sida["id"] != forsta["id"]
 
 
@@ -308,7 +308,7 @@ async def test_en_kund_som_inte_gar_att_lasa_ar_inget_fynd():
     lage = await miljolage.las(s, {"kund_tenant_slug": "finns-inte", "sida": SIDA}, settings=PA, nu=NU)
     assert {"kunden", "konto", "inkorgar", "utskickskon"} <= set(lage["kunde_inte_lasas"])
     assert "mejlval" not in lage and "konto" not in lage
-    assert klass.hinder(lage) == ()
+    assert klass.hinder(lage, sida=SIDA) == ()
 
 
 @pytest.mark.anyio

@@ -17,7 +17,9 @@ utredningen (arbetssättets steg 5 och 8).
 - Rapportens kategori ger grundspåret (`_KATEGORINS_SPAR`). En fråga är spåret `svar`,
   även en fråga om säkerhet (ur löftestabellen, och till en människa när svaret inte kan
   ges positivt med säkerhet, fas 7) och en juridisk fråga (källor och kundens eget val,
-  aldrig ett råd).
+  aldrig ett råd). En fråga i en känslig kategori (`KANSLIGA_FRAGOR`: miljö, data,
+  betalning, beslut), eller som rör en annan kunds data, får också kategorins spår och går
+  därmed till en människa: svaret på den kräver Snajps läge eller beslut, inte bara text.
 - Ett önskemål byggs som kundens eget val, men att bygga det är Snajps `beslut`.
 - Det felet rör (`ror`): säkerhet, behörighet och en annan kunds data ger `sakerhet`,
   data ger `data`, betalning ger `beslut`.
@@ -40,14 +42,17 @@ agenten. Svaret och kundens åtgärd tas av den interna agenten i fas 7; tills d
 ett ärende som bara är det till en människa (`SPAR_SVAR`).
 
 Ett besked utan nästa steg, eller samma läge hos två kunder, märks `arende_till_snajp`.
-Går kundens bild och det granskaren såg isär följer kontrollfrågan med, och dirigenten
-sätter då läget `behover_mer` med frågan som meddelande.
+Dirigenten läser flaggan: beskedet blir ett systemärende per sida (`klass.beskedets_arende`)
+och kunden ser dess nummer, och samma läge blir klassens systemärende. Går kundens bild och
+det granskaren såg isär följer kontrollfrågan med, och dirigenten sätter då läget
+`behover_mer` med frågan som meddelande.
 
 ## Första kontrollen
 
 `FORSTA_KONTROLLEN` är tabellen "Första kontrollen per slags ärende" i supportskillens
 arbetssätt: vad som läses först för varje slags ärende, som lägets fält i läsordning.
-Slaget väljs ur rapporten och läget (`_arendeslag`).
+Slaget väljs ur rapporten och läget (`_arendeslag`). Två rader går inte att välja ur de
+fasta fälten och väljs bara av en människa (`VALJS_AV_MANNISKA`).
 """
 
 from __future__ import annotations
@@ -93,6 +98,10 @@ _RORS_SPAR: dict[str, str] = {
     "sakerhet": "sakerhet", "behorighet": "sakerhet", "annan_kund": "sakerhet", "data": "data",
     "betalning": "beslut",
 }
+#: Kategorierna där en fråga också får kategorins spår, och alltså en människa: svaret
+#: hänger på miljöns läge, kundens data, en betalning eller ett beslut hos Snajp. En fråga
+#: om säkerhet är däremot bara spåret svar (löftestabellen, fas 7).
+KANSLIGA_FRAGOR: frozenset[str] = frozenset({"miljo", "data", "betalning", "beslut"})
 
 #: Lägets fält som sorteringen läser. Läget fylls av uppgift 2.5 (miljöns läge och klassen)
 #: och bär bara uppräkningar, heltal och sant eller falskt:
@@ -105,9 +114,10 @@ _RORS_SPAR: dict[str, str] = {
 #: - `tjanst_kraschad`: en tjänst står som kraschad
 #: - `behorighet`: databasen mot appen, "skiljer" när raderna finns men vyn är tom
 #: - `inkorg_koppling`: hur inkorgen är kopplad, till exempel "app_losenord"
+#: - `forsenade`: köade mejl vars tid passerat (bara för Första kontrollen)
 LAGETS_FALT: tuple[str, ...] = (
     "las", "inloggning", "delas_av", "ko_sparrar", "sparr_utan_ifyllnad", "utskick_star", "tjanst_kraschad",
-    "behorighet", "inkorg_koppling",
+    "behorighet", "inkorg_koppling", "forsenade",
 )
 
 #: Tabellen "Första kontrollen per slags ärende" i arbetssättet: vad som läses först.
@@ -138,6 +148,21 @@ FORSTA_KONTROLLEN: dict[str, tuple[str, ...]] = {
     "felkoder": ("felrapporter", "loggen"),
 }
 
+#: Raderna i `FORSTA_KONTROLLEN` som ingen regel väljer, och som därför bara en människa
+#: väljer när hon läser kundens ord. Rapportens fält är fasta och bär aldrig kundens ord,
+#: och läget bär bara det systemet har nu:
+#: - `bytt_konto_eller_doman`: att kunden BYTT konto eller domän är en händelse i kundens
+#:   berättelse. Läget visar hur inkorgen och kön ser ut i dag, inte vad den var förut, så en
+#:   inkorg med fel är lika gärna ett lösenord som gått ut. Kön läses ändå först genom
+#:   `mejlen_gar_inte` när den står.
+#: - `tal_gar_inte_att_hitta`: att frågan gäller ett visst tal står bara i kundens ord. En
+#:   fråga i gränssnittet väljer `var_hittar_jag`, som läser var kunden står först, och det
+#:   är där även talets rader börjar.
+VALJS_AV_MANNISKA: frozenset[str] = frozenset({"bytt_konto_eller_doman", "tal_gar_inte_att_hitta"})
+
+#: Sidor där det kunden ser ska motsvara ett mejl: utkasten, mejlet och signaturen.
+_MEJLETS_SIDOR: tuple[str, ...] = ("mejl", "utkast", "signatur")
+
 #: Kundens läge i ärendet som `behover_mer` väntar på (`plattformsarenden.status`).
 STAMMER_INTE: tuple[str, ...] = ("nej", "oklart")
 
@@ -165,6 +190,9 @@ class Sortering:
     arendeslag: str | None
     #: Vad som läses först, ur `FORSTA_KONTROLLEN`.
     las_forst: tuple[str, ...]
+    #: Granskaren såg ett besked utan nästa steg: skälet till `arende_till_snajp` som blir
+    #: beskedets systemärende (det andra skälet, samma läge, är lägets `delas_av`).
+    besked_utan_nasta_steg: bool = False
 
 
 def _oklar() -> Sortering:
@@ -230,6 +258,20 @@ def _arendeslag(rapport: Mapping[str, Any], lage: dict[str, Any]) -> str | None:
         return "autopiloten"
     if sparrar or lage.get("utskick_star") is True:
         return "mejlen_gar_inte"
+    # Köade mejl vars tid passerat utan att någon spärr står på dem: planerad tid,
+    # sändfönster och dagstak läses först.
+    if _heltal(lage.get("forsenade")) > 0:
+        return "godkanda_ligger_kvar"
+    # Kundens bild och det granskaren ser går isär på en sida som ska motsvara ett mejl:
+    # var kunden såg det (mejlet, utkastet eller ett testmejl) läses först.
+    if rapport["stammer_med_kunden"] in STAMMER_INTE and any(
+            o in str(rapport.get("sida") or "").lower() for o in _MEJLETS_SIDOR):
+        return "ser_annorlunda_ut_i_mejlet"
+    if slag == "fraga" and kategori == "granssnitt":
+        return "var_hittar_jag"
+    # Sidan visade fel eller anrop som föll (kodens fält ur fångsten): felrapporterna och loggen.
+    if _heltal(rapport.get("sidfel")) > 0 or (isinstance(rapport.get("svarsfel"), list) and rapport["svarsfel"]):
+        return "felkoder"
     return None
 
 
@@ -248,6 +290,10 @@ def sortera(rapport: Any, lage: Any = None) -> Sortering:
     ror: list[str] = [] if fraga else list(rapport["ror"])
 
     spar: set[str] = {"svar" if fraga else grund}
+    if fraga and (kategori in KANSLIGA_FRAGOR):
+        spar.add(grund)
+    if fraga and (kategori == "annan_kund" or "annan_kund" in rapport["ror"]):
+        spar.add("sakerhet")
     if slag == "onskemal":
         spar.add("beslut")
     spar.update(_RORS_SPAR[r] for r in ror)
@@ -288,4 +334,5 @@ def sortera(rapport: Any, lage: Any = None) -> Sortering:
         kontrollfraga=fragan if fragan and rapport["stammer_med_kunden"] in STAMMER_INTE else None,
         arendeslag=slaget,
         las_forst=FORSTA_KONTROLLEN[slaget] if slaget else (),
+        besked_utan_nasta_steg=bool(rapport["besked_utan_nasta_steg"]),
     )

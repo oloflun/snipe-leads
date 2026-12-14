@@ -32,7 +32,10 @@ gränssnittet går vidare till underlaget och den kodande agenten. Ett ärende i
 data, beslut eller säkerhet, ett oklart ärende, backend och ett som bara är ett svar
 eskaleras direkt med sorteringens skäl och räknas inte mot kundens tak. Går kundens bild och
 det granskaren såg isär sätts läget `behover_mer` med kontrollfrågan, en gång per ärende.
-Med brytaren av tas ärendet som förut.
+Dirigenten läser sorteringens `arende_till_snajp`: ett besked utan nästa steg blir ett
+systemärende per sida, och kunden ser dess nummer som en händelse (byggloggens K5). När
+sorteringen lämnar över säger händelsen och aviseringen att sorteringen lämnade över, och ett
+ärende som bara är ett svar aviseras inte per mejl. Med brytaren av tas ärendet som förut.
 
 Granskningens start (K3, `granskare/granskning.py`). Med `GRANSKARE_PA` på startar
 dirigenten själv granskningen av ett ärende i `mottagen` som saknar en: biljetten, fångsten
@@ -257,6 +260,22 @@ async def _avisera_admin(arende: dict[str, Any], kod: str) -> None:
     )
 
 
+async def _avisera_sortering(arende: dict[str, Any], kod: str) -> None:
+    """Prioriterat mejl när sorteringen lämnar ärendet till en människa innan den kodande
+    agenten börjat (byggloggens K5): numret, koden och länken. Aldrig kundens text."""
+    from ..config import get_settings
+    from ..notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
+
+    await skicka_prioriterat(
+        "Sorteringen lämnade över en felrapport",
+        tenant_id="",
+        vad=f"Felrapport {arende['nummer']} gick till en människa i sorteringen, innan den kodande agenten började.",
+        varfor=f"Kod: {kod}. Läs bedömningen i listan Felrapporter.",
+        lank=felrapportlank(get_settings().publik_bas_url, arende["id"]),
+        nyckel=f"ka-sortering:{arende['id']}:{kod}",
+    )
+
+
 #: Spärrens förklaring i aviseringen. Fasta texter, inga ärenden och inga kunders ord.
 _SPARRENS_SKAL = {
     "sakringen": "För många varv i rad slutade i kodningen_foll eller tidsgransen.",
@@ -314,11 +333,14 @@ class Dirigent:
         granskare: bool = False,
         settings: Any = None,
         granskningsmodell: Any = None,
+        avisera_sortering: Avisera | None = None,
     ) -> None:
         self.s = storage
         self.m = motparter
         self.nu = nu
         self.avisera = avisera
+        #: Aviseringen när sorteringen lämnar över. Utan egen: samma som `avisera`.
+        self.avisera_sortering = avisera_sortering or avisera
         self.grind = grind
         self.modell = modell
         #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.
@@ -347,8 +369,10 @@ class Dirigent:
 
     async def overga(
         self, arende: dict[str, Any], varv: dict[str, Any], handelse: str, *,
-        falt: dict[str, Any] | None = None, eskalering: str | None = None,
+        falt: dict[str, Any] | None = None, eskalering: str | None = None, sorteringen: bool = False,
     ) -> dict[str, Any] | None:
+        """Varvet ett steg i tillståndsmaskinen. `sorteringen`: sorteringen lämnar ärendet
+        till en människa innan agenten börjat, och händelsen och aviseringen säger det."""
         o = tillstand.overgang(varv, handelse)
         kod = eskalering or o.eskalera
         skriv = {"lage": o.lage, **o.falt, **(falt or {})}
@@ -368,6 +392,7 @@ class Dirigent:
                 testversion = {"testversion_url": nytt.get("forhandsvisning_url"), "satt_testversion": True}
             elif o.lage in ("utgangen", "lost", "eskalerad", "aterstalld"):
                 testversion = {"testversion_url": None, "satt_testversion": True}
+            vem = "Sorteringen lämnade över" if sorteringen else "Den kodande agenten eskalerade"
             await self.s.andra_plattformsarende(
                 arende["id"],
                 status=status,
@@ -375,15 +400,17 @@ class Dirigent:
                 # text härifrån. En eskalering blir en intern händelse med koden.
                 handelse={
                     "typ": "status",
-                    "meddelande": f"Den kodande agenten eskalerade ({kod})." if kod else None,
+                    "meddelande": f"{vem} ({kod})." if kod else None,
                     "synlig_for_kund": not kod,
                     "aktor": "system",
                 },
                 **testversion,
             )
-        if kod:
+        # Ett ärende som bara är ett svar aviseras inte per mejl: det står i listan
+        # Felrapporter, och den interna agenten tar det i fas 7. Det är inget fel att larma om.
+        if kod and not (sorteringen and kod == spar.SPAR_SVAR):
             try:
-                await self.avisera(arende, kod)
+                await (self.avisera_sortering if sorteringen else self.avisera)(arende, kod)
             except Exception:  # noqa: BLE001 - aviseringen får aldrig fälla flödet
                 log.warning("Aviseringen om %s kunde inte skickas.", arende["nummer"], exc_info=True)
         return nytt
@@ -440,6 +467,13 @@ class Dirigent:
         return {**v, "updated_at": self.aterupptagen}
 
     async def _ta(self, arende: dict[str, Any], tagna_idag: dict[str, int]) -> None:
+        # Bara ett nytt ärende (`mottagen`) går genom sorteringen. Ett ärende där kunden svarat
+        # på kontrollfrågan står i `undersoks` (vägen /svar) och tas aldrig här: det går till en
+        # människa och inte tillbaka genom sorteringen. Svaret är kundens fria ord, och
+        # sorteringen läser bara rapportens fasta fält. Rapporten skrevs ur den bild som INTE
+        # stämde med kundens, så samma sortering hade gett samma utslag, och kontrollfrågan
+        # ställs bara en gång (`_har_fragat`). Att väga kundens svar mot granskarens bild är
+        # just det steg arbetssättet lämnar till en människa när de två gått isär.
         if arende.get("status") != "mottagen" or arende.get("besok_av_admin"):
             return
         if self.pausad or self.sparr:
@@ -485,8 +519,19 @@ class Dirigent:
         lage["delas_av"] = await klass.delas_av(self.s, arende, lage, las_lage=self._lage, oppna=self.oppna)
         s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None, lage)
         self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
-        if lage["delas_av"] >= 2:
+        besked: dict[str, Any] | None = None
+        if s.arende_till_snajp and s.besked_utan_nasta_steg:
+            # Ett besked utan nästa steg är ett fel i produkten (byggloggens K5): ett
+            # systemärende per sida, och kunden ser dess nummer. Kundens eget ärende går
+            # vidare som sorteringen säger.
+            besked = await klass.beskedets_arende(self.s, arende)
+            if besked:
+                await klass.koppla_synligt(self.s, arende, besked)
+                self.logg.append(f"{arende['nummer']}: beskedet är systemärende {besked.get('nummer')}")
+        if s.arende_till_snajp and lage["delas_av"] >= 2:
             # Samma läge hos flera kunder: ett systemärende, inte ett kundärende per kund.
+            # Systemärendet går till en människa och aldrig genom sorteringen (se `klass.py`,
+            # "Varför systemärendena går till en människa"): dirigenten tar bara kundens ärenden.
             system = await klass.systemarende(self.s, arende, lage, lage["delas_av"])
             if system:
                 await klass.koppla(self.s, arende, system)
@@ -497,7 +542,7 @@ class Dirigent:
                 # sorteringen såg, också när läget ändrats sedan.
                 bed = overlamning.bedomning(s, lage, systemarende=(system or {}).get("nummer"))
                 await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
-                                  eskalering=s.skal or "samma_lage")
+                                  eskalering=s.skal or "samma_lage", sorteringen=True)
             return False
         if s.kodande_agent and not s.kontrollfraga:
             return True
@@ -513,8 +558,9 @@ class Dirigent:
             return True
         v = await self.s.skapa_ka_varv(arende["id"], varv=1)
         if v:
-            await self.overga(arende, v, "underlag_traff", falt={"bedomning": overlamning.bedomning(s, lage)},
-                              eskalering=s.skal or spar.SPAR_SVAR)
+            bed = overlamning.bedomning(s, lage, systemarende=(besked or {}).get("nummer"))
+            await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
+                              eskalering=s.skal or spar.SPAR_SVAR, sorteringen=True)
         return False
 
     async def _lage(self, arende: dict[str, Any]) -> dict[str, Any]:
@@ -872,10 +918,13 @@ async def kor(
     modell: underlag.Modell | None = None,
     avisera_sparr: AviseraSparr | None = None,
     granskningsmodell: Any = None,
+    avisera_sortering: Avisera | None = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
-    Gör ingenting när KA_PA är av, motparter saknas eller inställningarna inte går att läsa."""
+    Gör ingenting när KA_PA är av, motparter saknas eller inställningarna inte går att läsa.
+    En inskjuten `avisera` tar också sorteringens överlämningar, om inte `avisera_sortering`
+    ges; utan någon av dem har sorteringen sin egen avisering (`_avisera_sortering`)."""
     from ..config import get_settings
     from ..demoforfragan import far_lamnas_till_agent
     from ..granskare.session import granskare_pa
@@ -895,7 +944,10 @@ async def kor(
     arenden = [
         # Bara kundens egna, öppna ärenden ur frågan, inte de 200 senaste av alla:
         # systemets ärenden (stoppade utskick) trängde förut ut kundens rapporter ur
-        # fönstret (granskningen 2026-12-06, M2).
+        # fönstret (granskningen 2026-12-06, M2). Klassens och beskedets systemärenden tas
+        # därför aldrig, och det är avsikten: de har ingen kundsida att granska, så
+        # sorteringen hade bara kunnat säga oklart, och rättningen ändrar vad flera kunder ser
+        # och är Snajps beslut. De står hos en människa i listan Felrapporter (`klass.py`).
         a for a in await storage.list_plattformsarenden(limit=200, kalla="kund", oppna=True)
         if a.get("kalla") == "kund" and a.get("ingang") in KUNDINGANGAR
         and far_lamnas_till_agent(a) and a.get("status") != "stangd"
@@ -922,6 +974,7 @@ async def kor(
         granskare=granskare_pa(settings),
         settings=settings,
         granskningsmodell=granskningsmodell,
+        avisera_sortering=avisera_sortering or (avisera if avisera else _avisera_sortering),
     )
     dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
