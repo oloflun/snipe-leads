@@ -1395,6 +1395,10 @@ class MemoryStorage:
     ) -> None:
         for item in self.send_queue.get(tenant_id, []):
             if item["id"] == item_id:
+                if item.get("status") != status:
+                    # Som triggern gallring_behandlad (migration 141): en ny status stämplar
+                    # behandlad_at, som köns läge läser som tiden posten skickades.
+                    item["behandlad_at"] = _now()
                 item["status"] = status
                 item["gate_checks"] = gate_checks
                 return
