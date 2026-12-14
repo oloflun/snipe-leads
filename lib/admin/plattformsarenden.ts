@@ -163,6 +163,8 @@ export type KaVarv = {
   bilder: number;
   har_underlag: boolean;
   forhandsvisning_url: string | null;
+  /** Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran. Null utan kunskapsfil; saknas i äldre svar. */
+  kunskap?: KaKunskap | null;
   eskalering: string | null;
   /** Varvets körningar i öre; en död körning räknas med hela taket (uppgift 1.9). Saknas i äldre svar. */
   kostnad_ore?: number;
@@ -171,6 +173,22 @@ export type KaVarv = {
   created_at: string;
   updated_at: string;
 };
+
+/** Kunskapsfilens lägen (snajp-support/app/storage/base.py, KA_KUNSKAPSLAGEN). */
+export const KA_KUNSKAPSLAGEN = [
+  "falld",
+  "godkand",
+  "publiceras",
+  "vantar_manniska",
+  "ihopslagen",
+  "stangd",
+  "publicering_fel",
+  "avbruten"
+] as const;
+export type KaKunskapslage = (typeof KA_KUNSKAPSLAGEN)[number];
+
+/** Kunskapsfilen på varvets rad, som backenden ger den (`plattformsarenden._kunskapens_vy`). */
+export type KaKunskap = { lage: KaKunskapslage; andringsbegaran: number | null; andringsbegaran_url: string | null };
 
 /** Ärendets senaste varv, eller null. */
 export function kaAktuellt(varv: readonly KaVarv[] | undefined): KaVarv | null {
@@ -204,6 +222,21 @@ export function kaVantarPaDig(
   if (v.lage !== "vantar_manniska") return null;
   const url = typeof v.andringsbegaran_url === "string" && ANDRINGSBEGARAN.test(v.andringsbegaran_url) ? v.andringsbegaran_url : null;
   return { varv: v.varv, andringsbegaran: v.andringsbegaran ?? null, url };
+}
+
+/**
+ * Kunskapsfilen på ett varvs rad (uppgift 5.5): läget, ändringsbegärans nummer, och länken bara
+ * när den är en ändringsbegäran hos GitHub. Null utan kunskapsfil eller med ett okänt läge.
+ * `vantar` är sant när kunskapsfilen väntar på att en människa slår ihop den.
+ */
+export function kaKunskapen(
+  v: Pick<KaVarv, "kunskap"> | undefined
+): { lage: KaKunskapslage; andringsbegaran: number | null; url: string | null; vantar: boolean } | null {
+  const k = v?.kunskap;
+  if (!k || !(KA_KUNSKAPSLAGEN as readonly string[]).includes(k.lage)) return null;
+  const nummer = Number.isInteger(k.andringsbegaran) && (k.andringsbegaran as number) > 0 ? (k.andringsbegaran as number) : null;
+  const url = nummer && typeof k.andringsbegaran_url === "string" && ANDRINGSBEGARAN.test(k.andringsbegaran_url) ? k.andringsbegaran_url : null;
+  return { lage: k.lage, andringsbegaran: nummer, url, vantar: k.lage === "vantar_manniska" };
 }
 
 /** Den kodande agentens rad i listan: varvet och läget, eller null när agenten inte rört ärendet. */

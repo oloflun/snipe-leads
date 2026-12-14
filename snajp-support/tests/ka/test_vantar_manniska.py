@@ -186,3 +186,23 @@ def test_adminens_varv_bar_lanken_till_andringsbegaran_bara_med_ett_giltigt_repo
     for fel in ("utan-snedstreck", "a/b/c", "a/b?x=1", "https://ond.example/a/b", "a b/c", "../a/b"):
         assert andringsbegarans_adress(fel, 23) is None, fel
     assert andringsbegarans_adress("a/b", 0) is None and andringsbegarans_adress("a/b", True) is None
+
+
+def test_adminens_varv_bar_kunskapsfilens_lage_och_andringsbegaran_utan_annat():
+    """Kunskapsfilen (uppgift 5.5) på varvets rad: läget, numret och länken, byggd som
+    rättningens. Inga brister, ingen kontrollsumma och ingen gren: bara det raden visar."""
+    kunskap = {"lage": "vantar_manniska", "sha256": "a" * 64, "brister": [{"regel": "r", "var": "v"}],
+               "arende": "F-0001", "varv": 1, "gren": "ka/f-0001-kunskap", "andringsbegaran": 24,
+               "version": "b" * 40, "ihopslagen_version": None, "ihopslagen_at": None}
+    [rad] = kavy_admin([{"varv": 1, "lage": "hos_kunden", "andringsbegaran": 23, "kunskap": kunskap}],
+                       repo="exempel-org/exempel-repo")
+    assert rad["kunskap"] == {
+        "lage": "vantar_manniska", "andringsbegaran": 24,
+        "andringsbegaran_url": "https://github.com/exempel-org/exempel-repo/pull/24",
+    }
+    # Utan kunskapsfil, och före publiceringen (inget nummer än): ingen länk.
+    assert kavy_admin([{"varv": 1, "lage": "kodar"}], repo="a/b")[0]["kunskap"] is None
+    [falld] = kavy_admin([{"varv": 1, "lage": "kodar", "kunskap": {"lage": "falld", "brister": []}}], repo="a/b")
+    assert falld["kunskap"] == {"lage": "falld", "andringsbegaran": None, "andringsbegaran_url": None}
+    # Ett läge som inte är kunskapsfilens visas inte.
+    assert kavy_admin([{"varv": 1, "lage": "kodar", "kunskap": {"lage": "okant"}}], repo="a/b")[0]["kunskap"] is None

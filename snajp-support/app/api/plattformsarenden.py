@@ -85,6 +85,23 @@ def andringsbegarans_adress(repo: str | None, nummer: Any) -> str | None:
     return f"https://github.com/{repo}/pull/{nummer}"
 
 
+def _kunskapens_vy(kunskap: Any, repo: str) -> dict[str, Any] | None:
+    """Kunskapsfilen på varvets rad (uppgift 5.5): läget, ändringsbegärans nummer och länken,
+    byggd som rättningens. Brister, kontrollsumma och gren följer inte med. None utan
+    kunskapsfil eller med ett läge som inte är kunskapsfilens."""
+    from ..storage.base import KA_KUNSKAPSLAGEN
+
+    if not isinstance(kunskap, dict) or kunskap.get("lage") not in KA_KUNSKAPSLAGEN:
+        return None
+    nummer = kunskap.get("andringsbegaran")
+    nummer = nummer if isinstance(nummer, int) and not isinstance(nummer, bool) and nummer > 0 else None
+    return {
+        "lage": kunskap["lage"],
+        "andringsbegaran": nummer,
+        "andringsbegaran_url": andringsbegarans_adress(repo, nummer),
+    }
+
+
 def kavy_admin(varv: list[dict[str, Any]] | None, *, repo: str | None = None) -> list[dict[str, Any]]:
     """Varvens spår för plattformsadmin. Underlaget följer inte med i listan, bara att det
     finns; bilderna bara som antal (de ligger i Snajps lagring). `repo` är det publika repot för
@@ -109,6 +126,8 @@ def kavy_admin(varv: list[dict[str, Any]] | None, *, repo: str | None = None) ->
             "bilder": len(v.get("bilder") or []),
             "har_underlag": v.get("underlag") is not None,
             "forhandsvisning_url": v.get("forhandsvisning_url"),
+            # Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran, inget annat.
+            "kunskap": _kunskapens_vy(v.get("kunskap"), repo),
             "eskalering": v.get("eskalering"),
             # Körningens kostnad och antal nya starter (uppgift 1.9): en död körning räknas
             # med hela taket, så att talet aldrig visar för lite.
