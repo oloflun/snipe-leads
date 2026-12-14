@@ -1982,7 +1982,8 @@ class PostgresStorage:
             )
             sparrar = await conn.fetch(
                 "select gate_checks->>'send_guard_regel' as regel, gate_checks->>'send_guard_orsak' as orsak,"
-                " count(*) as antal from send_queue where tenant_id = $1 and status in ('queued', 'blocked')"
+                " count(*) as antal, count(*) filter (where status = 'queued') as koade"
+                " from send_queue where tenant_id = $1 and status in ('queued', 'blocked')"
                 " group by 1, 2 order by 3 desc limit 50",
                 tenant_id,
             )
@@ -1999,7 +2000,8 @@ class PostgresStorage:
             )
         return {
             "per_status": {str(r["status"]): int(r["antal"]) for r in per_status},
-            "sparrar": [{"regel": r["regel"], "orsak": r["orsak"], "antal": int(r["antal"])} for r in sparrar],
+            "sparrar": [{"regel": r["regel"], "orsak": r["orsak"], "antal": int(r["antal"]), "koade": int(r["koade"])}
+                        for r in sparrar],
             "forsenade": int(forsenade or 0),
             "senast_skickad": senast,
         }

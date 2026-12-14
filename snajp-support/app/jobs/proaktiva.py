@@ -6,12 +6,21 @@ Fem av veckans ärenden stod i systemet innan någon sa till. Jobbet letar efter
 en gång per `PROAKTIVA_SEKUNDER`, över alla kunder och Snajp (krav 6: gäller en kund gäller
 alla, även Snajp, som är en kund bland andra här):
 
-1. `godkanda_sena`: godkända mejl vars planerade tid passerat med mer än en timme.
+1. `godkanda_sena`: godkända mejl vars planerade tid passerat med mer än en timme, och som
+   inte väntar med flit (`vantar_med_flit`): kön rör sig i takten (kunden har skickat inom
+   timmen), kunden har nått dagens tak (`send_guard.kundens_volymgrind`, regel 5c och 5d),
+   Snajp-adressernas gemensamma tak är nått (`scheduler.avsandarens_sparr`), eller ett
+   kallmejl väntar på kallmejlens fönster (`timing_gate.check_cold_outreach_gate`: stänger
+   16, svaren i en tråd där leadet svarat går till 17). Samma regler som sändaren
+   (`scheduler.process_godkanda`) läser, anropade och inte kopierade.
 2. `samma_sparr`: köade mejl som står med samma spärrskäl hos flera kunder, räknat ihop med
    det `app/leads/stoppat_utskick.py` redan räknar (dess öppna ärenden per kund och krav).
    Samma krav hos två kunder är en spärr som inte fyllts i bakåt (Ä4). En kund ensam med ett
    krav har redan sitt ärende där och får inget till här. Testläget är kontots läge, inte
-   en spärr som står, och räknas inte.
+   en spärr som står, och räknas inte. Bara köade mejl räknas, inte stoppade utkast som
+   väntar på en människas nya ja (`koade` i köns tal), och bara krav som fortfarande är
+   ouppfyllda enligt beredskapen (`beredskap.utskicksberedskap`): köpostens spärrskäl är
+   från förra försöket, och ett krav kunden fyllt i sedan dess står inte kvar.
 3. `utskick_star`: kundens sista utskick är äldre än senaste releasen medan kön växer (Ä7).
    Releasen är när den här processen startade, och kön växer när antalet köade är större än
    förra rundans.
@@ -27,6 +36,15 @@ alla, även Snajp, som är en kund bland andra här):
 Kontroll 1 och 3 slår till först när sändfönstret varit öppet hela den senaste timmen
 (`fonstret_har_varit_oppet`): ett mejl som väntar på fönstret på kvällen, en helg eller
 före klockan åtta står där med flit och är inget fel.
+
+## Ett fel i hela miljön är ett ärende
+
+Ett fel som gäller miljön och inte en kund ger ETT ärende med antalet kunder i lägets
+`delas_av`, aldrig ett per kund (`samla_miljons`): autopiloten avstängd i miljön (låset
+`LEADS_AUTOPILOT`, alltid), och godkända mejl som står, utskick som står eller en autopilot
+som inte startat hos minst `MILJON_FRAN` kunder samma runda. En kraschad tjänst och Googles
+tak gäller redan miljön, och den kraschade tjänsten bär antalet kunder. Kundens egna
+hinder (testläget, dagstaket) blir aldrig ett miljöärende.
 
 ## Varje träff är ett systemärende genom sorteringen
 
@@ -104,6 +122,13 @@ GOOGLE_VARNING = 80
 AUTOPILOT_HINDER: tuple[str, ...] = ("avstangd", "testlage", "dagstak", "strax")
 #: En tjänst hos Railway som står som kraschad.
 KRASCHAD = "CRASHED"
+#: Kontrollernas slag (kontroll, autopilotens hinder) som alltid är miljöns fel, och de som
+#: är miljöns fel när minst `MILJON_FRAN` kunder har dem samma runda (`samla_miljons`).
+MILJONS_FEL: frozenset[tuple[str, str]] = frozenset({("autopilot", "avstangd")})
+MILJONS_FEL_HOS_FLERA: frozenset[tuple[str, str]] = frozenset({
+    ("godkanda_sena", ""), ("utskick_star", ""), ("autopilot", "strax"),
+})
+MILJON_FRAN = 2
 #: Kortaste tid mellan två rundor, oavsett inställningen.
 MINSTA_SEKUNDER = 300
 
@@ -204,6 +229,68 @@ def fonstret_har_varit_oppet(nu: datetime) -> bool:
     return sandfonster_oppet(nu) and sandfonster_oppet(nu - FORSENING)
 
 
+def kallmejlens_fonster_har_varit_oppet(nu: datetime) -> bool:
+    """Har kallmejlens fönster (`timing_gate.check_cold_outreach_gate`, samma som sändaren
+    läser) varit öppet hela den senaste timmen? Det stänger 16 fast sändfönstret går till
+    17: ett godkänt kallmejl som står efter 16 väntar på morgondagen med flit."""
+    from ..leads.timing_gate import check_cold_outreach_gate
+
+    return check_cold_outreach_gate(nu).allowed and check_cold_outreach_gate(nu - FORSENING).allowed
+
+
+async def vantar_med_flit(storage: Any, tenant_id: str, nu: datetime) -> str:
+    """Skälet till att kundens godkända mejl står med flit, eller "" när inget håller dem.
+    Samma regler som sändaren (`scheduler.process_godkanda`), anropade och inte kopierade:
+
+    - "takt": sändaren tar ett mejl per kund och varv (`scheduler.for_tatt`), så en lång kö
+      blir sen med flit. Kön rör sig när kunden har skickat inom den senaste timmen, räknat
+      med samma tal som takten (`count_sent_outreach`).
+    - "dagstak": kunden har nått dagens tak (`send_guard.kundens_volymgrind`, regel 5c och
+      5d). Ett leveransstopp (5e) håller också kön men är ett fel någon ska se: det räknas inte.
+    - "snajpadress_dagstak": Snajp-adressernas gemensamma tak (`scheduler.avsandarens_sparr`)."""
+    from ..leads import scheduler
+    from ..leads.send_guard import kundens_volymgrind
+
+    if await storage.count_sent_outreach(tenant_id, since=nu - FORSENING) > 0:
+        return "takt"
+    vantan = kundens_volymgrind(await scheduler.kundens_historik(storage, tenant_id, now=nu))
+    if vantan is not None and vantan.regel == "5_volymtak":
+        return "dagstak"
+    sparr, _val = await scheduler.avsandarens_sparr(storage, tenant_id, now=nu)
+    if sparr is not None and sparr.regel == "snajpadress_dagstak":
+        return "snajpadress_dagstak"
+    return ""
+
+
+def _slag(traff: Traff) -> tuple[str, str]:
+    return traff.kontroll, str(traff.lage.get("autopilot_hinder") or "")
+
+
+def samla_miljons(traffar: list[Traff]) -> list[Traff]:
+    """Kundernas träffar för ett fel som gäller hela miljön, samlade till ett ärende utan
+    kund med antalet kunder i `delas_av` och kundernas tal summerade. Övriga träffar som de är."""
+    grupper: dict[tuple[str, str], list[Traff]] = {}
+    for traff in traffar:
+        if traff.tenant_id:
+            grupper.setdefault(_slag(traff), []).append(traff)
+    samlade = {
+        slag for slag, lista in grupper.items()
+        if slag in MILJONS_FEL or (slag in MILJONS_FEL_HOS_FLERA and len(lista) >= MILJON_FRAN)
+    }
+    ut = [t for t in traffar if not (t.tenant_id and _slag(t) in samlade)]
+    for slag in sorted(samlade):
+        lista = grupper[slag]
+        forst = lista[0]
+        lage = dict(forst.lage)
+        for nyckel, varde in forst.lage.items():
+            if isinstance(varde, int) and not isinstance(varde, bool):
+                lage[nyckel] = sum(int(t.lage.get(nyckel) or 0) for t in lista)
+        lage["delas_av"] = len(lista)
+        ut.append(Traff(forst.kontroll, "miljon" + (f":{slag[1]}" if slag[1] else ""), forst.kategori, lage,
+                        sida=forst.sida))
+    return ut
+
+
 def autopilotens_hinder(utfall: Any, nu: datetime) -> str | None:
     """Autopilotens utfall som hinder, eller None när utfallet är i sin ordning."""
     if utfall not in AUTOPILOT_HINDER:
@@ -287,9 +374,9 @@ async def kontrollera(
     storage: Any, *, settings: Any, nu: datetime, release: datetime, las_tjanster: LasTjanster,
 ) -> tuple[list[Traff], list[str]]:
     """Rundans träffar och det som inte gick att läsa (namn, aldrig ett värde)."""
-    from ..leads import autopilot
+    from ..leads import autopilot, scheduler
     from ..leads import stoppat_utskick as su
-    from ..leads.beredskap import krav_for
+    from ..leads.beredskap import krav_for, utskicksberedskap
 
     traffar: list[Traff] = []
     olast: list[str] = []
@@ -310,11 +397,29 @@ async def kontrollera(
     google: set[str] = set()
     google_last = True
     fonstret = fonstret_har_varit_oppet(nu)
+    kallt = kallmejlens_fonster_har_varit_oppet(nu)
+    per_slug: dict[str, str] = {}
+    uppfyllda_per_kund: dict[str, set[str] | None] = {}
+
+    async def uppfyllda(tid: str, slug: str) -> set[str] | None:
+        """Kundens uppfyllda krav enligt beredskapen, en gång per runda. None när den
+        inte gick att läsa: då räknas kundens krav inte, och det står i loggen."""
+        if tid not in uppfyllda_per_kund:
+            ok, svar = await las_om(lambda: utskicksberedskap(storage, tid, slug=slug or None))
+            uppfyllda_per_kund[tid] = (
+                {str(k.get("nyckel")) for k in svar.get("krav") or [] if k.get("uppfyllt")}
+                if ok and isinstance(svar, dict) else None
+            )
+            if uppfyllda_per_kund[tid] is None:
+                olast.append(f"kraven ({slug or tid})")
+        return uppfyllda_per_kund[tid]
+
     for tenant in kunder or []:
         tid = str(tenant.get("id") or "")
         slug = str(tenant.get("slug") or "")
         if not tid:
             continue
+        per_slug.setdefault(slug or tid, tid)
         kund = {"tenant_id": tid, "slug": slug}
 
         ok, inkorgar = await las_om(lambda: storage.list_mailboxes(tid))
@@ -326,23 +431,36 @@ async def kontrollera(
         if not kundens_miljo:
             continue
 
-        # 1. Godkända mejl vars tid passerat med mer än en timme.
-        ok, godkanda = await las_om(lambda: storage.godkand_ko_ordning(tid))
+        # 1. Godkända mejl vars tid passerat med mer än en timme, och som inte väntar med
+        # flit: på sändfönstret, kallmejlens fönster, takten eller dagstaket.
+        ok, forfallna = await las_om(lambda: storage.list_due_send_queue(tid, nu - FORSENING))
         if ok:
-            sena = sum(1 for r in godkanda or [] if (t := _tid(r.get("scheduled_at"))) and t < nu - FORSENING)
+            sena = sum(1 for r in forfallna or []
+                       if scheduler.godkannande(r) is not None and (kallt or r.get("trad_svarad_at")))
             if sena and fonstret:
-                traffar.append(Traff("godkanda_sena", "", "miljo", {"forsenade": sena}, sida=_SIDA["godkanda_sena"],
-                                     **kund))
+                ok, flit = await las_om(lambda: vantar_med_flit(storage, tid, nu))
+                if not ok:
+                    olast.append(f"sändarens tak och takt ({slug or tid})")
+                elif not flit:
+                    traffar.append(Traff("godkanda_sena", "", "miljo", {"forsenade": sena},
+                                         sida=_SIDA["godkanda_sena"], **kund))
         else:
             olast.append(f"godkända mejl ({slug or tid})")
 
         # 2 och 3 ur köns tal.
         ok, ko = await las_om(lambda: storage.utskickskons_lage(tid, nu=nu))
         if ok and isinstance(ko, dict):
+            # Bara köade mejl, inte stoppade utkast som väntar på en människa, och bara
+            # krav som fortfarande är ouppfyllda.
+            koade_krav: set[str] = set()
             for rad in ko.get("sparrar") or []:
                 par = krav_for(rad.get("regel"), rad.get("orsak"))
-                if par is not None and par.krav != "testlage" and int(rad.get("antal") or 0) > 0:
-                    sparrar.setdefault(par.krav, set()).add(slug or tid)
+                if par is not None and par.krav != "testlage" and int(rad.get("koade") or 0) > 0:
+                    koade_krav.add(par.krav)
+            if koade_krav:
+                klara = await uppfyllda(tid, slug)
+                for krav in koade_krav - (klara if klara is not None else koade_krav):
+                    sparrar.setdefault(krav, set()).add(slug or tid)
             koade = int((ko.get("per_status") or {}).get("queued") or 0)
             nyckel = (id(storage), tid)
             forra = _FORRA_KON.get(nyckel)
@@ -377,8 +495,15 @@ async def kontrollera(
             for a in oppna or []:
                 if su.ar_stoppat_utskick(a) and a.get("status") not in _AVSLUTADE:
                     krav = su.krav_ur_gjorde(str(a.get("gjorde") or ""))
-                    if krav and krav != "testlage":
-                        sparrar.setdefault(krav, set()).add(str(a.get("kund_tenant_slug") or a.get("kund_workspace_id")))
+                    vem = str(a.get("kund_tenant_slug") or a.get("kund_workspace_id"))
+                    tid = per_slug.get(vem)
+                    if not krav or krav == "testlage" or tid is None:
+                        continue
+                    # Ett ärende för ett krav kunden uppfyllt sedan dess räknas inte (beredskapen
+                    # stänger det också, `stoppat_utskick.stang_uppfyllda`).
+                    klara = await uppfyllda(tid, vem)
+                    if klara is not None and krav not in klara:
+                        sparrar.setdefault(krav, set()).add(vem)
         else:
             olast.append("det stoppade utskickets ärenden")
         from ..leads.beredskap import SPARR_KRAV
@@ -400,11 +525,12 @@ async def kontrollera(
     if tjanster is None:
         olast.append("tjanster")
     else:
+        antal_kunder = sum(1 for t in kunder or [] if t.get("id"))
         for namn, status in sorted(tjanster.items()):
             if str(status).upper() == KRASCHAD:
                 kod = _kod(namn)
-                traffar.append(Traff("tjanst_kraschad", kod, "miljo", {"tjanst_kraschad": True, "tjanst": kod},
-                                     sida=_SIDA["tjanst_kraschad"]))
+                lage = {"tjanst_kraschad": True, "tjanst": kod, **({"delas_av": antal_kunder} if antal_kunder else {})}
+                traffar.append(Traff("tjanst_kraschad", kod, "miljo", lage, sida=_SIDA["tjanst_kraschad"]))
 
     # 6. Antalet använda konton mot Googles tak.
     if not google_last:
@@ -412,7 +538,7 @@ async def kontrollera(
     if len(google) >= GOOGLE_VARNING:
         traffar.append(Traff("google_tak", "", "miljo", {"google_konton": len(google), "google_tak": GOOGLE_TAK},
                              sida=_SIDA["google_tak"]))
-    return traffar, olast
+    return samla_miljons(traffar), olast
 
 
 # -- Ärendet ----------------------------------------------------------------------------

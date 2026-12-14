@@ -60,11 +60,12 @@ def kund(s: MemoryStorage, nr: int, slug: str | None = None) -> str:
     return t
 
 
-def ko(s: MemoryStorage, tenant: str, *, status="queued", planerad=NU, gate=None, behandlad=None) -> None:
+def ko(s: MemoryStorage, tenant: str, *, status="queued", planerad=NU, gate=None, behandlad=None,
+       trad=None) -> None:
     lista = s.send_queue.setdefault(tenant, [])
     lista.append({"id": f"k{len(lista)}-{tenant[-2:]}", "tenant_id": tenant, "status": status,
                   "scheduled_at": planerad, "created_at": planerad, "behandlad_at": behandlad,
-                  "gate_checks": dict(gate or {})})
+                  "gate_checks": dict(gate or {}), "thread_id": trad})
 
 
 async def kor(s, settings=PA, nu=NU, release=RELEASE, tjanster=None):
@@ -501,18 +502,18 @@ async def test_en_kund_som_inte_gar_att_lasa_faller_inte_rundan(monkeypatch):
     s = MemoryStorage()
     t1, t2 = kund(s, 1), kund(s, 2)
     ko(s, t2, planerad=NU - timedelta(hours=2), gate={"approved_by": "human"})
-    original = s.godkand_ko_ordning
+    original = s.list_due_send_queue
 
-    async def faller(tenant_id):
+    async def faller(tenant_id, nu):
         if tenant_id == t1:
             raise RuntimeError("läsningen föll")
-        return await original(tenant_id)
+        return await original(tenant_id, nu)
 
-    monkeypatch.setattr(s, "godkand_ko_ordning", faller)
+    monkeypatch.setattr(s, "list_due_send_queue", faller)
     logg = await kor(s)
     [a] = kontroll(await proaktiva(s), "godkanda_sena")
     assert a["kund_tenant_slug"] == "provkund-2"
-    assert any("kunde inte läsas" in rad for rad in logg)
+    assert any("kunde inte läsas: godkända mejl (provkund-1)" in rad for rad in logg)
 
 
 @pytest.mark.anyio
@@ -528,3 +529,219 @@ async def test_i_en_spegel_lases_inte_kundernas_utskick(monkeypatch):
     monkeypatch.setattr(s, "spegel_info", spegel)
     await kor(s)
     assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+# -- K7: kontrollernas rester ------------------------------------------------------------
+# 1. Kontroll 2 räknar bara köade mejl vars krav fortfarande är ouppfyllt.
+# 2. Ett fel som gäller hela miljön ger ett ärende med antalet kunder, inte ett per kund.
+# 3. Kontroll 1 slår inte till när mejlen väntar med flit: takten, dagstaket, kallmejlens fönster.
+
+
+GODKANT = {"approved_by": "human"}
+
+
+def skickat(s: MemoryStorage, tenant: str, nar: datetime, antal: int = 1) -> None:
+    """Utgående mejl som gått ut (det `count_sent_outreach` räknar)."""
+    lista = s.outreach_messages.setdefault(tenant, [])
+    for _ in range(antal):
+        lista.append({"id": f"m{len(lista)}-{tenant[-2:]}", "direction": "outbound", "sent_at": nar})
+
+
+@pytest.mark.anyio
+async def test_stoppade_utkast_som_vantar_pa_en_manniska_ar_inget_sparrskal_som_star():
+    """Ett stoppat utkast (status blocked) väntar på en människas nya ja, inte på kravet."""
+    s = MemoryStorage()
+    for nr in (1, 2):
+        ko(s, kund(s, nr), status="blocked", gate=POLICY)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "samma_sparr") == []
+
+
+@pytest.mark.anyio
+async def test_ett_krav_som_kunden_redan_uppfyllt_raknas_inte():
+    """Köpostens spärrskäl är från förra försöket: har kunden fyllt i länken sedan dess
+    står inget krav kvar, och posten går ut nästa gång."""
+    s = MemoryStorage()
+    for nr in (1, 2):
+        t = kund(s, nr)
+        s.tenants[t]["policy_url"] = f"https://provbolag{nr}.exempel.se/integritet"
+        ko(s, t, gate=POLICY)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "samma_sparr") == []
+
+
+@pytest.mark.anyio
+async def test_samma_ouppfyllda_krav_hos_tva_kunder_men_ett_uppfyllt_ger_inget():
+    s = MemoryStorage()
+    t1, t2 = kund(s, 1), kund(s, 2)
+    s.tenants[t1]["policy_url"] = "https://provbolag1.exempel.se/integritet"
+    ko(s, t1, gate=POLICY)
+    ko(s, t2, gate=POLICY)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "samma_sparr") == []
+
+
+@pytest.mark.anyio
+async def test_det_stoppade_utskickets_arende_for_ett_uppfyllt_krav_raknas_inte():
+    s = MemoryStorage()
+    ko(s, kund(s, 1), gate=POLICY)
+    t2 = kund(s, 2)
+    s.tenants[t2]["policy_url"] = "https://provbolag2.exempel.se/integritet"
+    falt = {
+        "rapportor_user_id": stoppat_utskick.STOPPRAPPORTOR, "rapportor_namn": stoppat_utskick.STOPPRAPPORTOR_NAMN,
+        "kund_workspace_id": "00000000-0000-4000-8000-000000000702", "kund_tenant_slug": "provkund-2",
+        "vy": stoppat_utskick.VY, "roll": "system", "sida": "/dashboard/installningar/foretaget",
+        "gjorde": "Utskicken stoppas av kravet policylank.", "hande": "Räknas.", "vantade": "",
+    }
+    await s.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "samma_sparr") == []
+
+
+@pytest.mark.anyio
+async def test_autopiloten_avstangd_i_miljon_ger_ett_arende_med_antalet_kunder():
+    s = MemoryStorage()
+    for nr in (1, 2, 3):
+        t = kund(s, nr)
+        s.agent_settings[(t, "leads")] = {"automation": {"autopilot": {"pa": True}}}
+    await kor(s)
+    await kor(s, nu=NU + timedelta(hours=1))
+    [a] = kontroll(await proaktiva(s), "autopilot")
+    assert a["lage"]["autopilot_hinder"] == "avstangd" and a["lage"]["delas_av"] == 3
+    assert a["kund_tenant_slug"] == p.PROAKTIVA_SLUG and a["kund_workspace_id"] == p.PROAKTIVA_ARBETSYTA
+    assert "miljo" in a["lage"]["spar"] and a["lage"]["kodande_agent"] is False
+    assert "provkund-" not in json.dumps(a, default=str)
+
+
+@pytest.mark.anyio
+async def test_autopilotens_testlage_ar_fortfarande_kundens_eget(monkeypatch):
+    """Kundens åtgärd gäller kunden: testläget hos två kunder blir inte ett miljöärende."""
+    from app.leads import autopilot
+
+    s = MemoryStorage()
+    egna = {kund(s, nr) for nr in (1, 2)}
+
+    async def lage(storage, tenant_id, *, nu=None, slug=None):
+        return {"pa": True, "utfall": "testlage"} if tenant_id in egna else {"pa": False, "utfall": "av"}
+
+    monkeypatch.setattr(autopilot, "lage", lage)
+    await kor(s)
+    arenden = kontroll(await proaktiva(s), "autopilot")
+    assert sorted(a["kund_tenant_slug"] for a in arenden) == ["provkund-1", "provkund-2"]
+    assert all("kundens_atgard" in a["lage"]["spar"] or a["lage"]["autopilot_hinder"] == "testlage" for a in arenden)
+
+
+@pytest.mark.anyio
+async def test_utskicken_som_star_for_flera_kunder_ger_ett_arende_med_antalet_kunder():
+    s = MemoryStorage()
+    kunder = [kund(s, nr) for nr in (1, 2)]
+    for t in kunder:
+        ko(s, t, status="sent", planerad=RELEASE - timedelta(days=1), behandlad=RELEASE - timedelta(days=1))
+        ko(s, t, planerad=NU + timedelta(hours=5))
+    await kor(s)
+    for t in kunder:
+        ko(s, t, planerad=NU + timedelta(hours=6))
+    await kor(s, nu=NU + timedelta(minutes=30))
+    [a] = kontroll(await proaktiva(s), "utskick_star")
+    assert a["lage"]["delas_av"] == 2 and a["lage"]["utskick_star"] is True
+    assert a["kund_tenant_slug"] == p.PROAKTIVA_SLUG and "miljo" in a["lage"]["spar"]
+
+
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_star_hos_flera_kunder_ger_ett_arende_med_antalet_kunder():
+    s = MemoryStorage()
+    for nr in (1, 2, 3):
+        ko(s, kund(s, nr), planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s)
+    await kor(s, nu=NU + timedelta(minutes=30))
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["lage"]["delas_av"] == 3 and a["lage"]["forsenade"] == 3
+    assert a["kund_tenant_slug"] == p.PROAKTIVA_SLUG
+
+
+@pytest.mark.anyio
+async def test_en_kraschad_tjanst_bar_antalet_kunder():
+    s = MemoryStorage()
+    for nr in (1, 2, 3, 4):
+        kund(s, nr)
+    await kor(s, tjanster={"web": "CRASHED"})
+    [a] = kontroll(await proaktiva(s), "tjanst_kraschad")
+    # Alla kunder i miljön, också de minneslagret har från början.
+    assert a["lage"]["delas_av"] == len(await s.list_tenants()) >= 4 and a["kund_tenant_slug"] == p.PROAKTIVA_SLUG
+
+
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_vantar_pa_takten_ar_inget_fel():
+    """Kön rör sig: kunden har skickat inom timmen, och resten går ett i taget."""
+    s = MemoryStorage()
+    t = kund(s, 1)
+    for _ in range(5):
+        ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    skickat(s, t, NU - timedelta(minutes=2))
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_vantar_pa_dagstaket_ar_inget_fel():
+    """Kunden har nått dagens tak (regel 5c): resten går i morgon, med flit."""
+    from app.leads import send_guard
+
+    s = MemoryStorage()
+    t = kund(s, 1)
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    skickat(s, t, NU - timedelta(hours=2, minutes=30), antal=send_guard.UPPVARMNING_TAK_PER_DAG)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_vantar_pa_snajpadressernas_dagstak_ar_inget_fel(monkeypatch):
+    from app.leads import scheduler, send_guard
+
+    async def taket(storage, tenant_id, trad_id=None, *, now=None, reservera=False):
+        return send_guard.GuardBeslut(send_guard.KOLA_OM, "snajpadress_dagstak", scheduler.SNAJPADRESS_TAK_SKAL), None
+
+    monkeypatch.setattr(scheduler, "avsandarens_sparr", taket)
+    s = MemoryStorage()
+    ko(s, kund(s, 1), planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+SEN_EFTERMIDDAG = datetime(2026, 12, 15, 15, 30, tzinfo=timezone.utc)  # tisdag 16:30 i Stockholm
+
+
+@pytest.mark.anyio
+async def test_kallmejl_efter_klockan_16_vantar_pa_kallmejlens_fonster():
+    """Kallmejlen stänger 16, svaren i en tråd där leadet svarat går till 17."""
+    s = MemoryStorage()
+    t = kund(s, 1)
+    ko(s, t, planerad=SEN_EFTERMIDDAG - timedelta(hours=3), gate=GODKANT)
+    await kor(s, nu=SEN_EFTERMIDDAG)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_ett_svar_i_en_trad_efter_klockan_16_som_star_ar_ett_fel():
+    s = MemoryStorage()
+    t = kund(s, 1)
+    s.outreach_threads.setdefault(t, {})["trad-1"] = {"id": "trad-1",
+                                                      "last_inbound_at": SEN_EFTERMIDDAG - timedelta(days=1)}
+    ko(s, t, planerad=SEN_EFTERMIDDAG - timedelta(hours=3), gate=GODKANT)
+    ko(s, t, planerad=SEN_EFTERMIDDAG - timedelta(hours=3), gate=GODKANT, trad="trad-1")
+    await kor(s, nu=SEN_EFTERMIDDAG)
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["lage"]["forsenade"] == 1
+
+
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_star_trots_att_inget_haller_dem_ar_fortfarande_ett_fel():
+    """Inget skickat på en timme, under taket och i kallmejlens fönster: kön står."""
+    s = MemoryStorage()
+    t = kund(s, 1)
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    skickat(s, t, NU - timedelta(hours=3))
+    await kor(s)
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["lage"]["forsenade"] == 1

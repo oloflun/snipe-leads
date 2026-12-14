@@ -1,7 +1,8 @@
 """Mot en riktig Postgres, som approllen snajp_app: kundens utskickskö i tal för
 granskarens läge (`utskickskons_lage`, uppgift 2.5, app/granskare/miljolage.py).
 
-* Antal per status, spärrarna i koder för köade och stoppade poster, de försenade och
+* Antal per status, spärrarna i koder för köade och stoppade poster (och hur många av dem
+  som är köade, inte stoppade utkast som väntar på en människa), de försenade och
   tiden för senaste skickade, där tiden är när posten skickades (köns status ändrades,
   migration 141), inte när den var planerad.
 * En kund ser aldrig en annan kunds kö, och svaret bär aldrig en mottagare, ett ämne eller
@@ -142,14 +143,14 @@ async def test_koens_lage_i_tal_ar_kundens_egen_och_lagren_svarar_lika():
                        "per_status": {}, "sparrar": [], "forsenade": 0, "senast_skickad": None}
         assert kund_a["per_status"] == {"queued": 3, "blocked": 2, "sent": 1, "cancelled": 1}
         assert kund_a["sparrar"] == [
-            {"regel": None, "orsak": None, "antal": 2},
-            {"regel": "R2", "orsak": "avregistrerad", "antal": 1},
-            {"regel": "R7", "orsak": "dagstaket", "antal": 2},
+            {"regel": None, "orsak": None, "antal": 2, "koade": 2},
+            {"regel": "R2", "orsak": "avregistrerad", "antal": 1, "koade": 0},
+            {"regel": "R7", "orsak": "dagstaket", "antal": 2, "koade": 1},
         ]
         assert kund_a["forsenade"] == 1 and kund_a["senast_skickad"] == "nyss"
         # B ser bara sin egen post, aldrig A:s.
         assert kund_b["per_status"] == {"queued": 1} and kund_b["forsenade"] == 1
-        assert kund_b["sparrar"] == [{"regel": "R7", "orsak": "dagstaket", "antal": 1}]
+        assert kund_b["sparrar"] == [{"regel": "R7", "orsak": "dagstaket", "antal": 1, "koade": 1}]
         assert kund_b["senast_skickad"] is None
         assert senare["forsenade"] == 2
 

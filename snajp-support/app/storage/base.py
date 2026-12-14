@@ -872,7 +872,8 @@ class Storage(Protocol):
         aldrig en mottagare, ett ämne eller ett spärrskäl i text:
         `per_status` (status -> antal), `sparrar` (lista med `regel`, `orsak`
         och `antal` för köade och stoppade poster, ur `send_guard_regel` och
-        `send_guard_orsak`), `forsenade` (köade vars planerade tid passerat `nu`
+        `send_guard_orsak`, och `koade`: hur många av dem som är köade och inte
+        stoppade utkast som väntar på en människa), `forsenade` (köade vars planerade tid passerat `nu`
         med mer än en timme) och `senast_skickad` (tiden för senaste skickade,
         eller None). Läser i kundens omfång."""
         ...

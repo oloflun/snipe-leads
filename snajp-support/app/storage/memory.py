@@ -1392,6 +1392,7 @@ class MemoryStorage:
 
         per_status: dict[str, int] = {}
         sparrar: dict[tuple[Any, Any], int] = {}
+        koade: dict[tuple[Any, Any], int] = {}
         forsenade = 0
         senast: datetime | None = None
         for item in self.send_queue.get(tenant_id, []):
@@ -1403,6 +1404,7 @@ class MemoryStorage:
             if status in ("queued", "blocked"):
                 nyckel = (gc.get("send_guard_regel"), gc.get("send_guard_orsak"))
                 sparrar[nyckel] = sparrar.get(nyckel, 0) + 1
+                koade[nyckel] = koade.get(nyckel, 0) + (status == "queued")
             planerad = tid(item.get("scheduled_at"))
             if status == "queued" and planerad is not None and planerad < nu - timedelta(hours=1):
                 forsenade += 1
@@ -1412,7 +1414,7 @@ class MemoryStorage:
                     senast = skickad
         return {
             "per_status": per_status,
-            "sparrar": [{"regel": r, "orsak": o, "antal": n} for (r, o), n in sparrar.items()],
+            "sparrar": [{"regel": r, "orsak": o, "antal": n, "koade": koade[(r, o)]} for (r, o), n in sparrar.items()],
             "forsenade": forsenade,
             "senast_skickad": senast,
         }
