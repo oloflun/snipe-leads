@@ -32,7 +32,8 @@ Ett systemärende per klass (`systemarende`): källan `system`, en fast rapport�
 (`KLASSRAPPORTOR`), sidan, och ett `gjorde` med klassens nyckel som gör att samma klass
 hittar samma ärende. Ärendet är internt och bär inga kunders namn: bara hindren och hur
 många kunder som delar läget. Varje kundärende i klassen får en intern händelse med
-systemärendets nummer, en gång (`koppla`).
+systemärendets nummer, en gång (`koppla`), och kunden ser numret som för beskedet
+(`koppla_synligt`, dirigentens beslut 2026-12-14).
 
 ## Ett besked utan nästa steg
 
@@ -246,6 +247,10 @@ async def systemarende(storage: Any, arende: Mapping[str, Any], lage: Any, antal
 
 def beskedets_nyckel(sida: Any) -> str:
     """Beskedets nyckel: sidan. Rapporten säger bara att ett besked saknar nästa steg."""
+    # Ett per sida, inte ett per sida och besked (dirigentens beslut 2026-12-14). Skälet:
+    # rapporten säger bara att ett besked på sidan saknar nästa steg, inte vilket, och
+    # granskarens fria text duger inte som nyckel. Två besked på samma sida delar därför
+    # ett systemärende, och den som rättar läser sidan och ser båda.
     kanonisk = json.dumps(["besked", str(sida or "")], separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(kanonisk.encode("utf-8")).hexdigest()[:16]
 

@@ -55,7 +55,8 @@ Miljöns läge och klassen (uppgift 2.5, `granskare/miljolage.py` och `klass.py`
 `GRANSKARE_PA` på läses kundens läge i den här miljön innan sorteringen, och hur många kunder
 som delar det (`delas_av`). Delar två kunder samma läge blir det ett systemärende, och
 kundernas ärenden eskaleras med sorteringens skäl eller `samma_lage` i stället för att gå
-till den kodande agenten var för sig. Underlaget bär läget och tidigare ärenden på samma
+till den kodande agenten var för sig. Varje kund ser systemärendets nummer, som för
+beskedet. Underlaget bär läget och tidigare ärenden på samma
 sida (`lage`, `tidigare`).
 
 En eskalering går till plattformsadmin: läget i listan Felrapporter (en intern
@@ -557,6 +558,9 @@ class Dirigent:
             system = await klass.systemarende(self.s, arende, lage, lage["delas_av"])
             if system:
                 await klass.koppla(self.s, arende, system)
+                # Kunden får numret som för beskedet: samma händelse, bara numret
+                # (dirigentens beslut 2026-12-14, planens rad om överlämningen).
+                await klass.koppla_synligt(self.s, arende, system)
                 self.logg.append(f"{arende['nummer']}: samma läge som systemärende {system.get('nummer')}")
             v = await self.s.skapa_ka_varv(arende["id"], varv=1)
             if v:

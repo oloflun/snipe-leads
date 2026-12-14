@@ -762,3 +762,174 @@ async def test_utanfor_fonstret_lases_inte_de_forfallna_posterna(monkeypatch):
     monkeypatch.setattr(s, "list_due_send_queue", raknad)
     await kor(s, nu=SEN_EFTERMIDDAG + timedelta(hours=3))  # tisdag 19:30 i Stockholm
     assert lasta == [] and kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+# -- K7, dirigentens beslut 2026-12-14 ---------------------------------------------------
+# 1. En post som det stoppade utskicket redan anmäler (mejlvalet, avsändaren som saknas,
+#    sändarens paus efter sändfel) räknas inte som sen i kontroll 1.
+# 2. Ett miljöärende för godkanda_sena och utskick_star kräver två kunder utan eget skäl
+#    (leveransstopp, ett öppet ärende om stoppat utskick). Kunder med eget skäl får sitt eget.
+# 3. Ett miljöärende pekar ut från kundens öppna ärende för samma fel, och inget stängs.
+# 4. Kontroll 2 räknar inte en kund vars enda stoppade post är ett utkast som står blocked.
+# 5. Leveransstoppet prövas före takten: att kunden nyss skickat döljer det inte.
+
+
+MEJLVAL = {**GODKANT, "send_guard_regel": "mejlval"}
+AVSANDARE = {**GODKANT, "send_guard_regel": "avsandare", "send_guard_orsak": "saknas"}
+
+
+def _stopp(monkeypatch, stoppade) -> None:
+    """Leveransstopp (regel 5e) hos kunderna i `stoppade`, ingen spärr hos de andra."""
+    from app.leads import scheduler, send_guard
+
+    async def historik(storage, tenant_id, *, now):
+        return SimpleNamespace(tenant=tenant_id)
+
+    def grind(h):
+        if h.tenant in stoppade:
+            return send_guard.GuardBeslut(send_guard.KOLA_OM, "5_leveransstopp", "Utskicken är pausade.")
+        return None
+
+    monkeypatch.setattr(scheduler, "kundens_historik", historik)
+    monkeypatch.setattr(send_guard, "kundens_volymgrind", grind)
+
+
+async def _stoppets_arende(s: MemoryStorage, slug: str, krav: str = "policylank") -> dict:
+    falt = {
+        "rapportor_user_id": stoppat_utskick.STOPPRAPPORTOR, "rapportor_namn": stoppat_utskick.STOPPRAPPORTOR_NAMN,
+        "kund_workspace_id": "00000000-0000-4000-8000-000000000799", "kund_tenant_slug": slug,
+        "vy": stoppat_utskick.VY, "roll": "system", "sida": "/dashboard/installningar/foretaget",
+        "gjorde": f"Utskicken stoppas av kravet {krav}.", "hande": "Räknas.", "vantade": "",
+    }
+    return await s.skapa_plattformsarende(falt, aktor="system", synlig_for_kund=False)
+
+
+@pytest.mark.parametrize("gate", [MEJLVAL, AVSANDARE], ids=["mejlval", "avsandare_saknas"])
+@pytest.mark.anyio
+async def test_en_post_som_det_stoppade_utskicket_anmaler_ar_inte_sen(gate):
+    s = MemoryStorage()
+    ko(s, kund(s, 1), planerad=NU - timedelta(hours=2), gate=gate)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_en_post_i_sandarens_paus_ar_inte_sen():
+    s = MemoryStorage()
+    paus = {**GODKANT, "sandfel_antal": 3, "sandfel_senast": (NU - timedelta(minutes=2)).isoformat()}
+    ko(s, kund(s, 1), planerad=NU - timedelta(hours=2), gate=paus)
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_bara_de_poster_som_inget_anmaler_raknas_som_sena():
+    s = MemoryStorage()
+    t = kund(s, 1)
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=MEJLVAL)
+    await kor(s)
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["lage"]["forsenade"] == 1
+
+
+@pytest.mark.anyio
+async def test_leveransstoppet_doljs_inte_av_att_kunden_nyss_skickat(monkeypatch):
+    s = MemoryStorage()
+    t = kund(s, 1)
+    _stopp(monkeypatch, {t})
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    skickat(s, t, NU - timedelta(minutes=5))
+    await kor(s)
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["kund_tenant_slug"] == "provkund-1" and a["lage"]["eget_skal"] == "leveransstopp"
+
+
+@pytest.mark.anyio
+async def test_takten_galler_fortfarande_utan_leveransstopp(monkeypatch):
+    s = MemoryStorage()
+    t = kund(s, 1)
+    _stopp(monkeypatch, set())
+    ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    skickat(s, t, NU - timedelta(minutes=5))
+    await kor(s)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_kunder_med_leveransstopp_far_egna_arenden_inte_ett_miljoarende(monkeypatch):
+    s = MemoryStorage()
+    kunder = [kund(s, nr) for nr in (1, 2, 3)]
+    _stopp(monkeypatch, set(kunder[:2]))
+    for t in kunder:
+        ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s)
+    arenden = kontroll(await proaktiva(s), "godkanda_sena")
+    assert sorted(a["kund_tenant_slug"] for a in arenden) == ["provkund-1", "provkund-2", "provkund-3"]
+    assert sorted(a["lage"].get("eget_skal") or "" for a in arenden) == ["", "leveransstopp", "leveransstopp"]
+    assert all("delas_av" not in a["lage"] for a in arenden)
+
+
+@pytest.mark.anyio
+async def test_tva_kunder_utan_eget_skal_ger_miljoarendet_och_kunden_med_skal_sitt_eget():
+    s = MemoryStorage()
+    kunder = [kund(s, nr) for nr in (1, 2, 3)]
+    await _stoppets_arende(s, "provkund-3")
+    for t in kunder:
+        ko(s, t, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s)
+    arenden = kontroll(await proaktiva(s), "godkanda_sena")
+    [miljon] = [a for a in arenden if a["kund_tenant_slug"] == p.PROAKTIVA_SLUG]
+    assert miljon["lage"]["delas_av"] == 2 and miljon["lage"]["forsenade"] == 2
+    [egen] = [a for a in arenden if a["kund_tenant_slug"] != p.PROAKTIVA_SLUG]
+    assert egen["kund_tenant_slug"] == "provkund-3" and egen["lage"]["eget_skal"] == "stoppat_utskick"
+
+
+@pytest.mark.anyio
+async def test_utskicken_som_star_hos_en_kund_med_leveransstopp_ar_kundens_eget(monkeypatch):
+    s = MemoryStorage()
+    kunder = [kund(s, nr) for nr in (1, 2)]
+    _stopp(monkeypatch, {kunder[0]})
+    for t in kunder:
+        ko(s, t, status="sent", planerad=RELEASE - timedelta(days=1), behandlad=RELEASE - timedelta(days=1))
+        ko(s, t, planerad=NU + timedelta(hours=5))
+    await kor(s)
+    for t in kunder:
+        ko(s, t, planerad=NU + timedelta(hours=6))
+    await kor(s, nu=NU + timedelta(minutes=30))
+    arenden = kontroll(await proaktiva(s), "utskick_star")
+    assert sorted(a["kund_tenant_slug"] for a in arenden) == ["provkund-1", "provkund-2"]
+    [stoppad] = [a for a in arenden if a["kund_tenant_slug"] == "provkund-1"]
+    assert stoppad["lage"]["eget_skal"] == "leveransstopp"
+
+
+@pytest.mark.anyio
+async def test_kundens_oppna_arende_pekar_pa_miljoarendet_och_star_kvar():
+    s = MemoryStorage()
+    t1 = kund(s, 1)
+    ko(s, t1, planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s)
+    [eget] = kontroll(await proaktiva(s), "godkanda_sena")
+    for nr in (2, 3):
+        ko(s, kund(s, nr), planerad=NU - timedelta(hours=2), gate=GODKANT)
+    await kor(s, nu=NU + timedelta(minutes=30))
+    await kor(s, nu=NU + timedelta(minutes=60))
+    arenden = kontroll(await proaktiva(s), "godkanda_sena")
+    [miljon] = [a for a in arenden if a["kund_tenant_slug"] == p.PROAKTIVA_SLUG]
+    assert miljon["lage"]["delas_av"] == 3
+    hel = await s.hamta_plattformsarende(eget["id"])
+    assert hel["status"] == eget["status"]  # inget stängs av sig självt
+    pekare = [h for h in hel["handelser"] if h["typ"] == p.HANDELSE and miljon["nummer"] in (h["meddelande"] or "")]
+    assert len(pekare) == 1 and pekare[0]["synlig_for_kund"] is False
+    # Miljöärendet bär inga kunders namn.
+    assert "provkund-" not in json.dumps(miljon, default=str)
+
+
+@pytest.mark.anyio
+async def test_en_kund_vars_enda_stoppade_post_ar_ett_blockerat_utkast_raknas_inte():
+    s = MemoryStorage()
+    ko(s, kund(s, 1), gate=POLICY)
+    ko(s, kund(s, 2), status="blocked", gate=POLICY)
+    await _stoppets_arende(s, "provkund-2")
+    await kor(s)
+    assert kontroll(await proaktiva(s), "samma_sparr") == []

@@ -1,8 +1,8 @@
 """Sorteringens och klassens rester (byggloggens K5 och K6, planen 2026-12-13 uppgift 2.4 och 2.5).
 
 - Ett besked i produkten som inte namnger nästa steg blir ett systemärende till Snajp, ett
-  per sida och besked, och kunden ser ärendenumret som en händelse. Dirigenten läser
-  sorteringens flagga `arende_till_snajp`.
+  per sida, och kunden ser ärendenumret som en händelse. Dirigenten läser sorteringens
+  flagga `arende_till_snajp`. Samma läge hos två kunder ger kunden numret på samma sätt.
 - En fråga i en känslig kategori (miljö, data, betalning, beslut), eller som rör en annan
   kunds data, får människans spår och inte bara svaret.
 - Händelsen och aviseringen när sorteringen lämnar över säger att sorteringen lämnade
@@ -382,3 +382,53 @@ async def test_ett_arende_dar_kunden_svarat_pa_kontrollfragan_gar_till_en_mannis
 
 def test_klassens_systemarende_tas_aldrig_av_dirigenten():
     assert "system" not in d.KUNDINGANGAR
+
+
+# -- 7. Samma läge hos två kunder: kunden får också systemärendets nummer ------------
+# Dirigentens beslut 2026-12-14 (byggloggens K5, planens rad om överlämningen): i klassfallet
+# får kunden numret som samma kundsynliga händelse som för beskedet, `till_snajp` med bara
+# numret. Klassens interna händelse står kvar för adminen.
+
+
+@pytest.mark.anyio
+async def test_samma_lage_hos_tva_kunder_ger_varje_kund_systemarendets_nummer():
+    p = Prov()
+    a = await arende_med_rapport(p, kund(p.s, 1, mejlval=None), rapport("granssnitt"))
+    b = await arende_med_rapport(p, kund(p.s, 2, mejlval=None), rapport("granssnitt"))
+    await p.kor(settings=PA_MILJO)
+    await p.kor(settings=PA_MILJO)
+    [system] = [x for x in await p.s.list_plattformsarenden(limit=50, kalla="system")
+                if x["rapportor_user_id"] == klass.KLASSRAPPORTOR]
+    for x in (a, b):
+        arende = await p.s.hamta_plattformsarende(x["id"])
+        # En gång, också efter två rundor, och bara numret.
+        [handelse] = _till_snajp(arende)
+        assert handelse["synlig_for_kund"] is True and handelse["meddelande"] == system["nummer"]
+        assert any(h["typ"] == klass.HANDELSE_TILL_SNAJP and h["meddelande"] == system["nummer"]
+                   for h in kundvy(arende)["handelser"])
+        # Klassens interna händelse finns kvar och syns inte för kunden.
+        [intern] = [h for h in arende["handelser"] if h["typ"] == klass.HANDELSE]
+        assert intern["synlig_for_kund"] is False
+        assert not any(h["typ"] == klass.HANDELSE for h in kundvy(arende)["handelser"])
+
+
+@pytest.mark.anyio
+async def test_samma_lage_och_ett_besked_ger_kunden_bada_numren():
+    p = Prov()
+    rad = rapport("granssnitt", besked_utan_nasta_steg=True)
+    a = await arende_med_rapport(p, kund(p.s, 1, mejlval=None), rad)
+    await arende_med_rapport(p, kund(p.s, 2, mejlval=None), rad)
+    await p.kor(settings=PA_MILJO)
+    await p.kor(settings=PA_MILJO)
+    system = {x["rapportor_user_id"]: x["nummer"] for x in await p.s.list_plattformsarenden(limit=50, kalla="system")}
+    numren = sorted(h["meddelande"] for h in _till_snajp(await p.s.hamta_plattformsarende(a["id"])))
+    assert numren == sorted([system[klass.KLASSRAPPORTOR], system[klass.BESKEDRAPPORTOR]])
+
+
+def test_beskedets_nyckel_ar_sidan_med_skalet_dar_nyckeln_byggs():
+    """Ett systemärende per sida (dirigentens beslut 2026-12-14): skälet står vid nyckeln."""
+    import inspect
+
+    kallan = inspect.getsource(klass.beskedets_nyckel)
+    assert "ett per sida" in kallan.lower() and "#" in kallan
+    assert klass.beskedets_nyckel("/a") == klass.beskedets_nyckel("/a") != klass.beskedets_nyckel("/b")
