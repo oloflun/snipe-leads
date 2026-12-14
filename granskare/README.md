@@ -29,7 +29,8 @@ Varje bild är `{"bredd", "hojd", "kapad", "png"}` med PNG:en som base64. Ett fe
 
 - Bara exakt den inställda värden nås (schema, värd och port). Varje annat anrop nekas, också
   omdirigeringar (varje steg prövas för sig) och anrop sidan själv gör. Webbsocketar och service workers
-  nekas alltid, och Chromium kan inte slå upp något annat namn än värdens.
+  nekas alltid, och Chromium kan inte slå upp något annat namn än värdens. WebRTC, som inte syns för
+  route, har ingen väg ut: Chromium går via en proxy som inte finns och WebRTC får bara gå genom den.
 - Bara läsningar: allt utom GET och HEAD nekas och står bland `nekade`.
 - Biljetten går bara i rubriken `x-granskare-biljett`, på varje anrop till värden under en fångst (båda
   vyerna), aldrig i en adress. En adress som bär biljetten vägras. Kakor som värden sätter i den breda vyn

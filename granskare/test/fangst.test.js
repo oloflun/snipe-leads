@@ -3,7 +3,9 @@
 // med skälet utskrivet när Playwrights Chromium inte finns på maskinen.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import http from 'node:http';
+import net from 'node:net';
 
 import { chromium } from 'playwright-core';
 
@@ -85,6 +87,34 @@ try { new WebSocket('ws://127.0.0.1:' + location.port + '/ws'); } catch (e) {}
       res.end();
       return;
     }
+    if (req.url === '/rtc') {
+      // WebRTC går över UDP och syns aldrig i route: STUN-anropet till B får inte gå ut.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html><body><p>rtc</p><img src="/vanta" alt="">
+<script>
+try {
+  var pc = new RTCPeerConnection({ iceServers: [
+    { urls: 'stun:127.0.0.1:${a.stunPort}' },
+    { urls: 'turn:127.0.0.1:${a.turnPort}?transport=tcp', username: 'u', credential: 'p' },
+  ] });
+  pc.createDataChannel('x');
+  pc.createOffer().then(function (o) { return pc.setLocalDescription(o); });
+} catch (e) {}
+</script></body></html>`);
+      return;
+    }
+    if (req.url === '/vanta') {
+      setTimeout(() => { res.writeHead(204); res.end(); }, 1500);
+      return;
+    }
+    if (req.url === '/hanger') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body><p>hänger</p><img src="/svarar-aldrig" alt=""></body></html>');
+      return;
+    }
+    if (req.url === '/svarar-aldrig') {
+      return;
+    }
     if (req.url === '/flytta') {
       res.writeHead(302, { location: '/sida' });
       res.end();
@@ -123,17 +153,29 @@ const villkor = { skip: skal ?? false };
 describe('fångsten i Chromium', () => {
   let a;
   let b;
+  let stun;
   let vard;
 
   before(async () => {
     b = startaB();
     b.port = await lyssna(b.server);
+    stun = { paket: 0, socket: dgram.createSocket('udp4') };
+    stun.socket.on('message', () => { stun.paket += 1; });
+    await new Promise((klar) => stun.socket.bind(0, '127.0.0.1', klar));
+    stun.tcp = 0;
+    stun.turn = net.createServer((socket) => { stun.tcp += 1; socket.destroy(); });
+    await new Promise((klar) => stun.turn.listen(0, '127.0.0.1', klar));
     a = startaA(b);
+    a.stunPort = stun.socket.address().port;
+    a.turnPort = stun.turn.address().port;
     a.port = await lyssna(a.server);
     vard = `http://127.0.0.1:${a.port}`;
   });
 
   after(async () => {
+    stun.socket.close();
+    await new Promise((klar) => stun.turn.close(klar));
+    a.server.closeAllConnections();
     await new Promise((klar) => a.server.close(klar));
     await new Promise((klar) => b.server.close(klar));
   });
@@ -213,6 +255,30 @@ describe('fångsten i Chromium', () => {
     const nya = a.anrop.slice(fore);
     assert.ok(nya.every((x) => x.biljett === BILJETT && x.metod === 'GET'));
     assert.deepEqual(b.anrop, []);
+  });
+
+  test('sidan når ingen annan värd över WebRTC (UDP eller TCP), som route aldrig ser', villkor, async () => {
+    const utfall = await fanga({ adress: `${vard}/rtc`, biljett: BILJETT, vard });
+    assert.match(utfall.text, /rtc/);
+    await new Promise((klar) => setTimeout(klar, 300));
+    assert.equal(stun.paket, 0, 'STUN-anropet gick ut');
+    assert.equal(stun.tcp, 0, 'TURN över TCP nådde en annan värd');
+  });
+
+  test('tidsgränsen ger sin kod och lämnar inga obehandlade fel efter sig', villkor, async () => {
+    const obehandlade = [];
+    const lyssnare = (fel) => obehandlade.push(String(fel && fel.message ? fel.message : fel).split('\n')[0]);
+    process.on('unhandledRejection', lyssnare);
+    try {
+      await assert.rejects(
+        fanga({ adress: `${vard}/hanger`, biljett: BILJETT, vard, tidsgrans: 2_000 }),
+        (fel) => fel instanceof FangstFel && fel.kod === 'tidsgrans',
+      );
+      await new Promise((klar) => setTimeout(klar, 1_000));
+      assert.deepEqual(obehandlade, []);
+    } finally {
+      process.off('unhandledRejection', lyssnare);
+    }
   });
 
   test('en adress på en annan värd nekas innan webbläsaren startar', async () => {

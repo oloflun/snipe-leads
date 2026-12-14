@@ -2,7 +2,7 @@
 // värden i Chromium, bred (1440) och telefon (390), och lämnar bilderna,
 // sidans text, konsolfelen och de svar sidan fick.
 //
-// Gränserna hålls i två lager:
+// Gränserna hålls i tre lager:
 // 1. Varje anrop webbläsaren gör går genom kontextens route. Bara GET och
 //    HEAD till exakt den inställda värden (schema, värd och port) hämtas, och
 //    hämtningen görs utan att följa omdirigeringar. En omdirigering lämnas
@@ -10,6 +10,9 @@
 //    annat nekas: andra värdar, skrivningar, webbsocketar, service workers.
 // 2. Chromium startas med en värdregel som gör att inget annat namn än
 //    värdens går att slå upp, för det route inte ser.
+// 3. WebRTC syns aldrig i route och går direkt till en adress. Chromium får
+//    en proxy som inte finns (också för loopback) och WebRTC får bara gå
+//    genom proxyn, så varken UDP eller TCP når ut.
 //
 // Biljetten läggs bara på anrop till värden, i rubriken BILJETTRUBRIK.
 // Ingenting sparas på disk av den här koden: bilderna tas som buffertar och
@@ -49,6 +52,8 @@ const TIDSGRANS_LUGN = 5_000;
 const TIDSGRANS_TOTAL = 90_000;
 
 const KROPPSTYPER = new Set(['fetch', 'xhr']);
+// Port 1 på loopback: ingen lyssnar där, så varje anrop via proxyn faller.
+const DOD_PROXY = 'http://127.0.0.1:1';
 const MAX_OMDIRIGERINGAR = 10;
 
 function kapa(text, max) {
@@ -61,6 +66,14 @@ function startargument(ursprung) {
   return [
     // Lager 2: inget namn utom värdens går att slå upp i webbläsaren.
     `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE ${hostname}`,
+    // Lager 3: det route inte ser (WebRTC) har ingen väg ut. Allt webbläsaren
+    // själv skulle skicka går till en proxy som inte finns, också för
+    // loopback, och WebRTC får bara gå genom proxyn. Route besvarar varje
+    // vanligt anrop innan det når nätet, så fångsten påverkas inte.
+    `--proxy-server=${DOD_PROXY}`,
+    '--proxy-bypass-list=<-loopback>',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    '--webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--disable-background-networking',
     '--disable-component-update',
     '--disable-domain-reliability',
