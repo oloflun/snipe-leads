@@ -1534,11 +1534,14 @@ async def _skriv_svarsutkast(
         company_name=company_name,
     )
 
+    underlag = "\n".join([context_pack, body, lage, instruktion or "", *(str(m.get("body") or "") for m in skickade)])
+
     def prova(plan: Forslagsplan, text: str) -> list[svarston.Fynd]:
         ren = strip_markdown(text).strip()
         ostott = check_grounding(ren, facts)
         return [
             *svarston.granska(text, plan.krav),
+            *svarston.loften_utan_stod(text, underlag),
             *(svarston.Fynd(f"påstående utan stöd i underlaget: {p}", True)
               for p in ([] if ostott.ok else ostott.as_report())),
             *(svarston.Fynd(f"en gissning om mottagaren: {m}", True) for m in check_gissningar(ren)),

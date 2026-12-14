@@ -263,11 +263,12 @@ INRIKTNING: dict[str, Inriktning] = {
         ),
     ),
     "invandning": Inriktning(
-        "Prospektet tvekar. Visa att du förstått vad de säger, svara på just det, och sänk tröskeln. Argumentera "
-        "inte och avfärda inte.",
+        "Prospektet tvekar. Säg kort att det är okej, utan att upprepa eller värdera det de skrev. Argumentera inte "
+        "och säg inte emot dem. Använd högst en sak ur underlaget, och bara om den svarar på just invändningen. "
+        "Talar underlaget för dem (de är till exempel mindre än dem ni säljer till): håll med.",
         (
-            ("svar", "Bemöt invändningen med en sak ur underlaget och ställ en lätt fråga."),
-            ("lagt", "Håll med om det rimliga i invändningen och erbjud något litet och kravlöst."),
+            ("svar", "Svara på just invändningen och ställ en kort fråga om hur de gör i dag."),
+            ("lagt", "Ingen produkt alls: säg att det är helt okej och fråga om du får höra av dig längre fram."),
         ),
     ),
     "inte_nu": Inriktning(
@@ -327,6 +328,8 @@ _FORBJUDET: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"det\s+låter\s+(?:fint|bra|kul|roligt)\s+att\s+det\s+(?:kan\s+vara|är)\s+intressant", "Det låter fint att det är intressant"),
         # Svaret på ett ja: att deras intresse "låter kul" är att betygsätta det egna erbjudandet (2026-12-14).
         (r"\bdet\s+låter\s+(?:väl\s+)?(?:kul|roligt)\b(?!\s+att)", "Det låter kul"),
+        (r"\bdet\s+(?:låter|är)\s+(?:(?:helt|fullt|mycket|väldigt|bara|ju)\s+)?(?:klokt|rimligt|smidigt|hektiskt|förståeligt)\b",
+         "Det låter klokt"),
         (r"tider\s+som\s+passar\s+(?:oss|mig)\s*:", "Här är några tider som passar oss"),
         (r"svara\s+med\s+den\s+tid", "Svara med den tid som passar"),
         (r"i\s+hope\s+this\s+(?:email|message)\s+finds\s+you", "I hope this email finds you well"),
@@ -443,6 +446,33 @@ class Fynd:
     text: str
     #: Ett hårt fynd köas aldrig: det är ett sakfel, inte en smakfråga.
     hart: bool = False
+
+
+#: Det som lovas åt en människa att skicka, och villkor som låter som fakta
+#: (provet 2026-12-14: "vår digitala katalog", "vi har ingen minimigräns").
+#: Ordet får stå när det finns i underlaget.
+_LOFTEN = re.compile(
+    r"\b\w*(?:katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund)\w*\b"
+    r"|\b(?:ingen|inga)\s+(?:minimi\w*|undre\s+gräns|nedre\s+gräns|bindningstid|startavgift\w*|uppsägningstid)\b"
+    r"|\b(?:alla\s+storlekar|oavsett\s+storlek|gratis|utan\s+kostnad|kostnadsfri\w*)\b",
+    re.IGNORECASE,
+)
+_LOFTESSTAM = re.compile(
+    r"katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund|kostnadsfri", re.IGNORECASE
+)
+
+
+def loften_utan_stod(text: str, underlag: str) -> list[Fynd]:
+    """Löften och villkor som inte står i underlaget. Hårda fynd: en människa
+    hade fått hålla dem."""
+    kallan = " ".join(underlag.lower().split())
+    ut: list[Fynd] = []
+    for m in _LOFTEN.finditer(brodtext(text)):
+        ord_ = " ".join(m.group(0).lower().split())
+        stam = _LOFTESSTAM.search(ord_)
+        if (stam.group(0).lower() if stam else ord_) not in kallan:
+            ut.append(Fynd(f"\"{ord_}\" står inte i underlaget: lova inget som inte finns där", True))
+    return ut
 
 
 _NASTA_VECKA = re.compile(r"\bnästa\s+vecka\b|\bnext\s+week\b", re.IGNORECASE)

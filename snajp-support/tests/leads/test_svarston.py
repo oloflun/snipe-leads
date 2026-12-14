@@ -165,3 +165,23 @@ def test_visningen_ar_enkel_och_beromer_inte_det_egna_erbjudandet():
     assert "Det låter kul" in _fynd(klumpig, mote=True)
     bra = "Hej Danne,\n\nVad kul! Jag visar gärna hur det fungerar på en kort visning. Passar tisdag nästa vecka?"
     assert granska(bra, _krav(mote=True)) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Vill du att jag skickar över vår digitala katalog?", "Vi har faktiskt ingen minimigräns.",
+    "Vi jobbar med företag i alla storlekar.", "Det är kostnadsfritt.",
+])
+def test_loften_maste_sta_i_underlaget(text):
+    """Provet 2026-12-14: invändningar fick en katalog och en gräns som ingen angett."""
+    fynd = svarston.loften_utan_stod(f"Hej Mia,\n\n{text}", "Krukor och belysning till hotell med tio till tvåhundra anställda.")
+    assert fynd and all(f.hart for f in fynd)
+
+
+def test_ett_lofte_ur_underlaget_gar_igenom():
+    text = "Hej Mia,\n\nGenomgången är kostnadsfri. Vill du ha katalogen?"
+    assert svarston.loften_utan_stod(text, "Kostnadsfri genomgång av portalen. Katalog skickas på begäran.") == []
+
+
+def test_invandningen_varderas_inte():
+    assert "Det låter klokt" in _fynd("Hej Olle,\n\nDet är fullt förståeligt att ni tvekar. Hur gör ni i dag?", dagar=None)
+    assert _fynd("Hej Olle,\n\nSkönt att ni har något som funkar! Är det något ni saknar i det i dag?", dagar=None) == ""

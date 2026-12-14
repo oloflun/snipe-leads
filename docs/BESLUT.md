@@ -7,6 +7,24 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Invändningar: håll med, lova inget, och fråga hellre än argumentera (Sebbe)
+
+**Beslutet:** svaret på en invändning säger kort att det är okej och ställer en fråga om hur de gör
+i dag, eller släpper ämnet och frågar om Iris får höra av sig längre fram. Det säger inte emot
+dem. Ett löfte eller ett villkor som inte står i underlaget stoppas i varje svarsutkast.
+
+**Resonemanget:** Sebbe bad om ett prov av invändningar och nej med modellens riktiga text. Nej och
+"inte nu" höll. Invändningarna gjorde det inte: "vi har faktiskt ingen minimigräns" till ett bolag
+med tolv anställda, fast underlaget säger tio till tvåhundra, en "digital katalog" som inte finns,
+och meningar som upprepade och värderade det de skrev. En människa hade fått stå för löftena.
+Pris provades inte, på Sebbes ord: priset får man höra av sig om.
+
+**Kostnad (uppskattad):** som för de andra filterreglerna, högst ett omtag för ett förslag som
+fälls. Under en krona i månaden i dag och under tio vid 10 kunder.
+
+**I koden:** `loften_utan_stod` och `INRIKTNING["invandning"]` i `app/leads/svarston.py`,
+`agent-core/overlays/leads-reply.md`.
+
 ## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
 
 **Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett

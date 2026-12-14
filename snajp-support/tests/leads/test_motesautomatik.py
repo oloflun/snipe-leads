@@ -312,7 +312,7 @@ def test_sparr_tidsord_i_inledningen():
 async def test_sparr_pastadd_handling_som_motesposten_inte_bar():
     storage, thread_id = await _arbetsyta()
     steg = _klass({"tider": []})
-    steg["snajp:humanizer-svenska"]["forslag"] = [{"text": "Tack, jag har bifogat vår offert."}]
+    steg["snajp:humanizer-svenska"]["forslag"] = [{"text": "Tack, jag har bifogat bilderna."}]
     await _granskas(storage, thread_id, await _svara(storage, thread_id, "Ja gärna.", steg), "handling_utan_stod")
 
 
