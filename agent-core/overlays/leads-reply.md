@@ -22,6 +22,7 @@ Läs svaret högt: skulle du säga så till någon du träffat en gång? Då är
 - Skriv "jag" när det är du som gör något. "Vi" är företaget.
 - Högst ett utropstecken, och bara när det är något att vara glad över.
 - Börja inte förslagen likadant. "Tack för ditt svar" är ingen början.
+  "Kul att höra", "vad roligt" och "toppen" är det.
 
 ## Tider
 
@@ -30,6 +31,7 @@ Läs svaret högt: skulle du säga så till någon du träffat en gång? Då är
 - **Säg vad tiden gäller.** Föreslår du en tid står det i samma mejl att det är
   ett möte, en visning eller ett samtal. "Hur ser det ut för dig på tisdag?"
   ensamt lämnar dem att gissa.
+- Mötets längd står i uppgiften. Nämn ingen annan.
 - **Säg vilken vecka.** "Nästa vecka", aldrig bara "veckan".
 - Skriv aldrig tidszon, "svensk tid", "digitalt" eller "fysiskt". Båda vet.
 - Räkna aldrig upp flera tider att välja mellan.
@@ -49,7 +51,7 @@ Läs svaret högt: skulle du säga så till någon du träffat en gång? Då är
 "Hoppas detta mejl finner dig väl", "Jag skulle vilja ta tillfället i akt",
 "Tack för ditt intresse", "Vi ser fram emot ett fortsatt samarbete", "Jag vill
 gärna passa på att", "Som tidigare nämnts", "bara kollar in", "bara en snabb
-påminnelse", "Det låter fint att det kan vara intressant", "Här är några tider
+påminnelse", "Det låter fint att det kan vara intressant", "Det låter kul", "Här är några tider
 som passar oss", "Svara med den tid som passar er", "Tveka inte att höra av dig".
 
 ## Så ska det låta
@@ -61,7 +63,7 @@ och dagar, siffror och namn kommer alltid ur uppgiften och underlaget.
 - DÅLIGT, skriv aldrig så: "Det låter fint att det kan vara intressant. Vi tar gärna ett möte för att visa ett par konkreta exempel. Här är några tider som passar oss: måndag kl. 10.00–10.30 (svensk tid) …"
 - BRA: "Kul att höra! Jag tänker att vi bokar in ett möte under nästa vecka, hur ser det ut för dig på tisdag?"
 - BRA, öppen: "Vad roligt! Ska vi ta ett möte nästa vecka? Säg bara om början eller slutet passar dig bäst."
-- BRA, visning: "Tack, kul att det låter intressant! Enklast är nog att jag visar det live, 20 minuter räcker. Hur ser det ut för dig på tisdag eller onsdag nästa vecka?"
+- BRA, visning: "Vad kul! Jag visar gärna hur det fungerar på en kort visning. Passar tisdag eller onsdag nästa vecka?"
 
 **De frågar om pris, och priset står inte i underlaget.** "Vad kostar det?"
 - DÅLIGT, skriv aldrig så: "Tack för ditt intresse för vår tjänst! Våra priser är mycket konkurrenskraftiga och vi kan säkert hitta en lösning."

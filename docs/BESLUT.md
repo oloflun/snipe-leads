@@ -38,6 +38,19 @@ scrollen per sida), `smooth-scroll.js` (Lenis, fönstret), `lib/hjulscroll.ts` (
 inuti en sida), `useLandingMotion.ts` (`glid`), `Startsida.tsx` (Om oss). Kundernas inbäddade
 chattar (`/embed`, `/chat`) och kundernas egna domäner rörs inte.
 
+## 2026-12-14 — Startsidans Iris-exempel visar vad kunden säljer, bolaget Iris hittade och mejlet (Sebbe)
+
+**Beslutet:** exempelmejlet på startsidan och sökordssidorna är ett städbolag som skriver till ett
+företag med nytt kontor. Raden ovanför säger "Ni säljer kontorsstädning. Iris hittade Fjällvind
+Energi, som öppnar nytt kontor i Östersund." Alla fyra bolagen i leadslistan är tänkbara kunder
+till samma städbolag. Ersätter exemplet om skyddsutrustning till Byggnads AB Norr.
+
+**Resonemanget (Sebbe):** besökaren ska förstå "att Iris hittar nya företagskunder åt er baserat på
+er produkt", med "ett bättre och enklare exempel i perspektiv". Det gamla mejlet sa aldrig vad
+avsändaren sålde, och "researchen bifogas" lät som att researchen skickades till mottagaren.
+
+**I koden:** `IrisUtkastYta` och `IrisListYta` i `components/marketing/ProduktBilder.tsx`.
+
 ## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
 
 **Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett
@@ -52,7 +65,10 @@ till att skärpa det. Hans eget exempel från 2026-12-13 har med båda.
 **Kostnad (uppskattad):** noll i normalfallet. Ett förslag som missar regeln skrivs om en gång,
 inom omtaget som redan fanns.
 
-**I koden:** `Krav.mote` och `Krav.nasta_vecka` i `app/leads/svarston.py`, `_motesplaner` i
+**Samma prov:** ett förslag lovade "20 minuter" fast kundens möten är 30; siffran kom ur ett exempel
+i skrivreglerna. Filtret fäller nu en annan möteslängd än den kunden ställt in.
+
+**I koden:** `Krav.mote`, `Krav.nasta_vecka` och `Krav.minuter` i `app/leads/svarston.py`, `_motesplaner` i
 `svar.py`, `agent-core/overlays/leads-reply.md`.
 
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)

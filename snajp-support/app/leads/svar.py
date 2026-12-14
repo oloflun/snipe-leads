@@ -1132,7 +1132,9 @@ def _motesplaner(
     minuter = motesinst["langd_minuter"]
 
     def krav(dagar: list[date], **falt: Any) -> Krav:
-        return Krav(sprak=sprak, tilltal=tilltal, dagar=tuple(dagar), idag=idag, deras_text=deras_text, **falt)
+        return Krav(
+            sprak=sprak, tilltal=tilltal, dagar=tuple(dagar), idag=idag, deras_text=deras_text, minuter=minuter, **falt
+        )
 
     def data(dagar: list[date]) -> dict[str, Any]:
         return {**grund, "dagar": [d.isoformat() for d in dagar], "skrivet": idag.isoformat()}

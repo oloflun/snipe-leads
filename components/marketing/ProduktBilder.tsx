@@ -77,7 +77,11 @@ const UI = {
   utkastTill: { sv: "Utkast till", en: "Draft for" },
   till: { sv: "Till:", en: "To:" },
   amne: { sv: "Ämne:", en: "Subject:" },
-  bifogas: { sv: "researchen bifogas", en: "research attached" },
+  niSaljer: { sv: "Ni säljer kontorsstädning.", en: "You sell office cleaning." },
+  irisHittade: {
+    sv: "Iris hittade Fjällvind Energi, som öppnar nytt kontor i Östersund.",
+    en: "Iris found Fjällvind Energi, which is opening a new office in Östersund."
+  },
   godkannOchSkicka: { sv: "Godkänn och skicka", en: "Approve and send" },
   redigera: { sv: "Redigera", en: "Edit" },
   hoppaOver: { sv: "Hoppa över", en: "Skip" },
@@ -115,9 +119,12 @@ const ARENDE_ORDER = "Var är min beställning?"; // inte-copy
 const ARENDE_OCR = "Faktura saknar OCR";
 const MARIA_MEJL = "Hej! Vi vill utbilda 40 medarbetare i HLR under hösten. Vad skulle det landa på, och vad ingår?"; // inte-copy
 const MARIA_UTKAST = "Hej Maria! Tack för er förfrågan. För 40 deltagare blir det 1 200 kr per person: totalt 48 000 kr exkl. moms. Instruktör, material och intyg ingår, hos er eller i våra lokaler. Offerten gäller 30 dagar. Vilka veckor passar er?"; // inte-copy
-const JOHAN_MOTTAGARE = "Johan Nyström, platschef"; // inte-copy
-const JOHAN_AMNE = "Skyddsutrustning till Umeåprojekten"; // inte-copy
-const JOHAN_MEJL = "Hej Johan! Såg att ni söker två plåtslagare till projekten i Umeå, kul att det rullar för er. När bemanningen växer brukar skyddsutrustningen släpa efter, och det är precis det vi hjälper byggbolag med. Får jag skicka ett prisförslag på paket för 15 man?"; // inte-copy
+/* Exemplet bär hela kedjan: vad kunden säljer, bolaget Iris hittade och mejlet dit.
+   Alla bolag i listan är tänkbara kunder till samma städfirma (Sebbe 2026-12-14). */
+const IRIS_BOLAG = "Fjällvind Energi"; // inte-copy
+const ANNA_MOTTAGARE = "Anna Lind, kontorschef";
+const ANNA_AMNE = "Städning på nya kontoret"; // inte-copy
+const ANNA_MEJL = "Hej Anna,\n\nSnart öppnar ert nya kontor i Östersund. Vi städar kontor åt företag i hela stan och kan börja samma dag som ni flyttar in.\n\nSka jag skicka ett pris på städning en gång i veckan?"; // inte-copy
 
 /* -- Småbitar som återkommer i flera ytor ---------------------------------- */
 
@@ -323,10 +330,10 @@ function InkorgYta({ locale, kompakt = false }: Readonly<{ locale: Locale; kompa
 
 function IrisListYta({ locale }: Readonly<{ locale: Locale }>) {
   const rader = [
-    { bolag: "Byggnads AB Norr", grund: "Söker två plåtslagare i Umeå", poang: "87" }, // inte-copy
-    { bolag: "Fjällvind Energi", grund: "Nytt kontor i Östersund", poang: "82" }, // inte-copy
-    { bolag: "Sundsvalls Måleri", grund: "Vann ramavtal i september", poang: "74" }, // inte-copy
-    { bolag: "Höga Kusten Bygg", grund: "Utökar med markarbeten", poang: "71" } // inte-copy
+    { bolag: IRIS_BOLAG, grund: "Öppnar nytt kontor i Östersund", poang: "87" }, // inte-copy
+    { bolag: "Byggnads AB Norr", grund: "Flyttar till större lokaler", poang: "82" }, // inte-copy
+    { bolag: "Redovisningsbyrån Norr", grund: "Öppnar sitt andra kontor", poang: "74" }, // inte-copy
+    { bolag: "Teknikkonsult Mitt", grund: "Anställer tio till kontoret", poang: "71" } // inte-copy
   ];
   return (
     <div aria-hidden className="flex min-h-[420px] flex-col bg-paper p-4 text-left sm:p-5">
@@ -359,16 +366,22 @@ function IrisListYta({ locale }: Readonly<{ locale: Locale }>) {
 function IrisUtkastYta({ locale, kompakt = false }: Readonly<{ locale: Locale; kompakt?: boolean }>) {
   return (
     <div aria-hidden className={cn("flex flex-col bg-paper p-4 text-left sm:p-5", !kompakt && "min-h-[420px]")}>
+      <p className="mb-3 border-b border-ink/10 pb-3 text-[0.75rem] leading-[1.5] text-ink-muted">
+        <span className="font-semibold text-ink">
+          <T text={UI.niSaljer} locale={locale} />
+        </span>{" "}
+        <T text={UI.irisHittade} locale={locale} />
+      </p>
       <p className="text-[0.875rem] font-semibold text-ink">
-        <T text={UI.utkastTill} locale={locale} /> Byggnads AB Norr
+        <T text={UI.utkastTill} locale={locale} /> {IRIS_BOLAG}
       </p>
       <p className="mt-0.5 text-[0.6875rem] text-ink-subtle">
-        <T text={UI.till} locale={locale} /> {JOHAN_MOTTAGARE} · <T text={UI.amne} locale={locale} />{" "}
-        {JOHAN_AMNE} · <T text={UI.bifogas} locale={locale} />
+        <T text={UI.till} locale={locale} /> {ANNA_MOTTAGARE} · <T text={UI.amne} locale={locale} />{" "}
+        {ANNA_AMNE}
       </p>
       {/* Mejlet skriver sig självt: texten skrivs fram när rutan har landat. */}
-      <div className={cn("mt-3 rounded-input border border-ink/12 bg-paper px-3 py-2.5 text-[0.75rem] leading-[1.55] text-ink", TEXTFALT)}>
-        <LiveText text={JOHAN_MEJL} />
+      <div className={cn("mt-3 whitespace-pre-line rounded-input border border-ink/12 bg-paper px-3 py-2.5 text-[0.75rem] leading-[1.55] text-ink", TEXTFALT)}>
+        <LiveText text={ANNA_MEJL} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <Knapp variant="primar">
