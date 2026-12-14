@@ -112,6 +112,7 @@ async def test_med_bada_brytarna_pa_startas_jobbet():
     uppgift = p.starta_proaktiva(state, PA)
     try:
         assert isinstance(uppgift, asyncio.Task)
+        await asyncio.sleep(0)  # uppgiften hinner starta innan den avbryts
     finally:
         uppgift.cancel()
         await asyncio.gather(uppgift, return_exceptions=True)
@@ -158,6 +159,35 @@ async def test_godkanda_mejl_inom_timmen_och_ogodkanda_ger_inget():
     ko(s, t, planerad=NU - timedelta(hours=3), gate={})  # inte godkänt av en människa
     await kor(s)
     assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.parametrize("nu", [
+    datetime(2026, 12, 15, 19, 0, tzinfo=timezone.utc),  # tisdag 20:00, fönstret stängt
+    datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc),  # lördag 11:00
+    datetime(2026, 12, 15, 7, 30, tzinfo=timezone.utc),  # tisdag 08:30, fönstret öppet en halvtimme
+])
+@pytest.mark.anyio
+async def test_godkanda_mejl_som_vantar_pa_sandfonstret_ar_inget_fel(nu):
+    """Ett mejl som godkänts efter stängning står i kön med flit till nästa fönster."""
+    s = MemoryStorage()
+    t = kund(s, 1)
+    ko(s, t, planerad=nu - timedelta(hours=3), gate={"approved_by": "human"})
+    await kor(s, nu=nu)
+    assert kontroll(await proaktiva(s), "godkanda_sena") == []
+
+
+@pytest.mark.anyio
+async def test_utskick_som_vantar_pa_sandfonstret_star_inte():
+    """Autopilotens utkast fyller kön före klockan åtta: kön växer, men inget får gå än."""
+    s = MemoryStorage()
+    t = kund(s, 1)
+    morgon = datetime(2026, 12, 15, 5, 0, tzinfo=timezone.utc)  # tisdag 06:00
+    ko(s, t, status="sent", planerad=morgon - timedelta(days=3), behandlad=morgon - timedelta(days=3))
+    ko(s, t, planerad=morgon + timedelta(hours=3))
+    await kor(s, nu=morgon, release=morgon - timedelta(hours=10))
+    ko(s, t, planerad=morgon + timedelta(hours=3))
+    await kor(s, nu=morgon + timedelta(hours=1), release=morgon - timedelta(hours=10))
+    assert kontroll(await proaktiva(s), "utskick_star") == []
 
 
 @pytest.mark.anyio

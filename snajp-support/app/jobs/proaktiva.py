@@ -24,6 +24,10 @@ alla, även Snajp, som är en kund bland andra här):
 6. `google_tak`: antalet Google-konton som är kopplade med inloggningen, mot Googles tak på
    100 konton för en app som inte granskats. Säger till från `GOOGLE_VARNING` (Ä8).
 
+Kontroll 1 och 3 slår till först när sändfönstret varit öppet hela den senaste timmen
+(`fonstret_har_varit_oppet`): ett mejl som väntar på fönstret på kvällen, en helg eller
+före klockan åtta står där med flit och är inget fel.
+
 ## Varje träff är ett systemärende genom sorteringen
 
 En träff blir ett plattformsärende med källan `system` (rapportören `PROAKTIV_RAPPORTOR`),
@@ -190,6 +194,16 @@ def _dag(nu: datetime) -> str:
     return nu.astimezone(_STOCKHOLM).date().isoformat()
 
 
+def fonstret_har_varit_oppet(nu: datetime) -> bool:
+    """Har sändfönstret (`scheduler.sandfonster_oppet`) varit öppet hela den senaste
+    timmen? Ett godkänt mejl som väntar på fönstret, på kvällen, en helg eller före
+    klockan åtta, står där med flit: det är inget fel. Kontroll 1 och 3 slår därför till
+    först när kön haft en hel timme med öppet fönster på sig."""
+    from ..leads.scheduler import sandfonster_oppet
+
+    return sandfonster_oppet(nu) and sandfonster_oppet(nu - FORSENING)
+
+
 def autopilotens_hinder(utfall: Any, nu: datetime) -> str | None:
     """Autopilotens utfall som hinder, eller None när utfallet är i sin ordning."""
     if utfall not in AUTOPILOT_HINDER:
@@ -295,6 +309,7 @@ async def kontrollera(
     sparrar: dict[str, set[str]] = {}
     google: set[str] = set()
     google_last = True
+    fonstret = fonstret_har_varit_oppet(nu)
     for tenant in kunder or []:
         tid = str(tenant.get("id") or "")
         slug = str(tenant.get("slug") or "")
@@ -315,7 +330,7 @@ async def kontrollera(
         ok, godkanda = await las_om(lambda: storage.godkand_ko_ordning(tid))
         if ok:
             sena = sum(1 for r in godkanda or [] if (t := _tid(r.get("scheduled_at"))) and t < nu - FORSENING)
-            if sena:
+            if sena and fonstret:
                 traffar.append(Traff("godkanda_sena", "", "miljo", {"forsenade": sena}, sida=_SIDA["godkanda_sena"],
                                      **kund))
         else:
@@ -333,7 +348,7 @@ async def kontrollera(
             forra = _FORRA_KON.get(nyckel)
             _FORRA_KON[nyckel] = koade
             senast = _tid(ko.get("senast_skickad"))
-            if senast is not None and senast < release and forra is not None and koade > forra:
+            if fonstret and senast is not None and senast < release and forra is not None and koade > forra:
                 traffar.append(Traff("utskick_star", "", "miljo", {"utskick_star": True, "koade": koade},
                                      sida=_SIDA["utskick_star"], **kund))
         else:
@@ -536,4 +551,7 @@ def starta_proaktiva(app_state: Any, settings: Any) -> asyncio.Task | None:
     """Startar jobbet när båda brytarna är på och intervallet är över noll, annars None."""
     if not proaktiva_pa(settings) or int(getattr(settings, "proaktiva_sekunder", 0) or 0) <= 0:
         return None
-    return asyncio.create_task(run_proaktiva(app_state, settings=settings))
+    from .. import omfang
+
+    # Motorns jobb över alla kunder, utan en begärans omfång (INV-SEC-020).
+    return asyncio.create_task(omfang.bakgrund(run_proaktiva(app_state, settings=settings)))
