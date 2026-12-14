@@ -761,6 +761,32 @@ och filer) står i körar-repots kontraktsfil. En kopia ligger i
 `snajp-support/tests/ka/fixtures/korar_kontrakt.json`, och `tests/ka/test_korar_kontrakt.py` fäller
 dirigentens sida om den avviker. Ändras filen i körar-repot kopieras den hit.
 
+**De tre riktiga körningarna för hand (planen 2026-12-13, uppgift 1.10, efter S1).** Inget av
+det här är kört. När API-nyckeln ligger i körar-repots miljö startas tre kodningar för hand mot
+påhittade underlag, var och en med ett nytt körnings-id (32 hexadecimala tecken):
+`gh workflow run koda.yml --repo <körar-repot> --ref main -f korning=<id> -f uppdrag="$(cat uppdrag.json)"`.
+Uppdraget tas fram med `python scripts/ka_tidsmaskin.py <lista>` mot en lista med påhittade
+underlag utanför git: utskriften är exakt den indata köraren skulle skicka (med `--kor` startar
+skriptet samma körning genom köraren i stället). Varje kodning som lämnat en ändringsfil granskas
+sedan med `gh workflow run granska.yml --repo <körar-repot> --ref main -f korning=<nytt id>
+-f bas=<basen> -f kodkorning=<id> -f andring_sha256=<kontrollsumman ur resultat.json>`. Tre
+granskade ändringsfiler är fasens "Klart när". Mät för varje körning:
+
+- **Tid:** jobbens start och slut i `gh run view <körningens nummer> --json jobs`, mot
+  arbetsflödenas tidsgränser (kodningen 80 minuter, granskningen 50 sammanlagt) och lägenas
+  tidsgränser i `tillstand.TIDSGRANSER` (`kodar` 90 minuter, `granskas` 60).
+- **Kostnad:** `kostnad_usd` och `steg` i `resultat.json` (artefakten `kodning-<id>`, hämtas med
+  `gh run download --repo <körar-repot> --name kodning-<id>`), jämförd med förbrukningen för
+  nyckeln hos Anthropic och med körningens tak (`KA_TAK_ORE_KORNING`, 13,63 dollar i uppdraget).
+- **Minne:** maskinen i ett privat repo har 2 kärnor och 8 GB, och arbetsflödet skriver inte
+  minnet i loggen i dag. Under de tre körningarna läggs ett tillfälligt `vmstat 5` i bakgrunden
+  i agentens steg, och det minsta lediga minnet under bygget och bilderna läses ur loggen.
+  Räcker det inte är reserven en egen tjänst hos Railway som kör samma körprogram (planen).
+
+Utfallet skrivs i `docs/BESLUT.md`. Därefter körs tidsmaskinsprovet med veckans riktiga
+rättningar (`scripts/ka_tidsmaskin.py`, listan utanför git), och antalet lösta av antalet
+försökta skrivs där också: det är måttet som avgör när flödet slås på (S8).
+
 Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
 vid bygget, så en ändring kräver en ny deploy:
 
