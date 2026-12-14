@@ -491,3 +491,15 @@ def test_ett_tal_som_inte_ar_en_raknare_star_aldrig_kvar_fast_det_ar_listans_lan
     assert len(data) == 4
     # Samma tal får samma påhitt, men talet självt ur inspelningen står aldrig kvar.
     assert len({r["employees"] for r in data}) == 1 and data[0]["employees"] != 4
+
+
+def test_en_ordbok_med_bara_heltal_ar_ingen_rakning_utan_listans_koder():
+    # Bara heltal, men nycklarna är inte koder ur ett fält som listan i paketet bär: talen är data,
+    # och står inte kvar fast de råkar vara lika med listans längd eller en kods antal.
+    rader = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "relation": "customer"} for i in range(3)]
+    kropp = {"data": rader, "statistik": {"anstallda": 3, "agare": 3}, "bolag": {"alla": 3, "kund": 3}}
+    ut = _kropp(sp.bygg_svarspaket(_med_kropp(kropp), settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    [statistik] = [v for k, v in ut.items() if k not in ("data", "bolag")]
+    assert 3 not in statistik.values()
+    # En räkning per kod för relationen som listan bär, och räknaren alla, står kvar.
+    assert ut["bolag"] == {"alla": 3, "kund": 3}

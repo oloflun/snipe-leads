@@ -55,9 +55,11 @@ inte säger något utöver den:
   längd i paketet, så att räknaren och raderna stämmer,
 - en räknare (de namnen, `alla`, eller ett tal i en räkning, en ordbok med bara heltal som
   `bolag: {"alla": 4, "kund": 2}`) som är lika med längden på en lista i paketet (högst
-  `TAK_RADER`), eller med antalet rader i en sådan lista som bär samma kod i ett fält. Ett
-  annat tal, till exempel antal anställda på en rad, står aldrig kvar fast det råkar vara lika
-  med en längd.
+  `TAK_RADER`), eller med antalet rader i en sådan lista som bär samma kod i ett fält. I en
+  räkning gäller det bara under en räknares namn eller en av appens koder för ett fält som
+  listornas rader bär en kod i (`relation` ger `kund`). Ett annat tal, till exempel antal
+  anställda på en rad eller i en ordbok med bara heltal under andra nycklar, står aldrig kvar
+  fast det råkar vara lika med en längd.
 
 ## Brytaren
 
@@ -270,15 +272,45 @@ def _harledbara(kroppar: list[Any]) -> frozenset[int]:
     return frozenset(ut)
 
 
+def _rakningens_nycklar(kroppar: list[Any]) -> frozenset[str]:
+    """Nycklarna en räkning får bära för att dess tal ska stå kvar: räknarnas namn och appens
+    koder för de fält som raderna i paketets listor bär en kod i (`relation` ger `kund`,
+    `prospekt` ...). En ordbok med bara heltal under andra nycklar är data, inte en räkning."""
+    ut: set[str] = set(_RAKNARE)
+
+    def gå(varde: Any, djup: int) -> None:
+        if djup > _MAX_DJUP:
+            return
+        if isinstance(varde, dict):
+            for v in varde.values():
+                gå(v, djup + 1)
+        elif isinstance(varde, list):
+            if len(varde) <= TAK_RADER:
+                for rad in varde:
+                    if isinstance(rad, dict):
+                        for k, v in rad.items():
+                            if isinstance(v, str) and _ar_appens_kod(str(k), v):
+                                ut.update(_koder_for(str(k)) or ())
+            for v in varde[:TAK_RADER]:
+                gå(v, djup + 1)
+
+    for kropp in kroppar:
+        gå(kropp, 0)
+    return frozenset(ut)
+
+
 class _Maskare:
     """Håller påhitten för ett paket: samma värde får samma påhitt i hela paketet."""
 
-    def __init__(self, dataord: frozenset[str], harledbara: frozenset[int] = frozenset()) -> None:
+    def __init__(self, dataord: frozenset[str], harledbara: frozenset[int] = frozenset(),
+                 rakningens_nycklar: frozenset[str] = _RAKNARE) -> None:
         # Text som står som data i svaren (inte som en kod). Ett ord i en väg som också står
         # där byts ut, fast det är en av appens vägdelar.
         self.dataord = dataord
         # Talen som går att räkna fram ur paketets form (`_harledbara`).
         self.harledbara = harledbara
+        # Nycklarna under vilka en räknings tal får stå kvar (`_rakningens_nycklar`).
+        self.rakningens_nycklar = rakningens_nycklar
         self._ider: dict[str, int] = {}
         self._pahitt: dict[tuple[str, str], int] = {}
         self._raknare: dict[str, int] = {}
@@ -428,10 +460,11 @@ class _Maskare:
                     ny = f"nyckel_{self._nummer('nyckel', ny + '#')}"
                 nya[str(k)] = ny
                 ut[ny] = self.varde(v, str(k) if ny == str(k) else None, djup + 1)
-            # En räkning vars tal går att räkna fram ur paketets form står kvar.
+            # En räkning vars tal går att räkna fram ur paketets form står kvar: bara under en
+            # räknares namn eller en kod för ett fält som listornas rader bär.
             if _ar_rakning(varde):
                 for k, v in varde.items():
-                    if v in self.harledbara:
+                    if v in self.harledbara and str(k) == nya[str(k)] and str(k) in self.rakningens_nycklar:
                         ut[nya[str(k)]] = v
             # En räknare bredvid den enda listan i samma svar är listans längd i paketet.
             listor = [k for k, v in varde.items() if isinstance(v, list)]
@@ -557,7 +590,8 @@ def bygg_svarspaket(fangst: Fangst | dict[str, Any] | Any, *, settings: Any = No
     for ok, kropp in kroppar:
         if ok:
             _dataord(kropp, None, ord_)
-    maskare = _Maskare(frozenset(ord_), _harledbara([kropp for ok, kropp in kroppar if ok]))
+    lasta = [kropp for ok, kropp in kroppar if ok]
+    maskare = _Maskare(frozenset(ord_), _harledbara(lasta), _rakningens_nycklar(lasta))
     for ok, kropp in kroppar:
         if ok:
             _ider(kropp, None, maskare)
