@@ -402,3 +402,41 @@ async def test_kundmejl_utan_hjalpens_kund_gar_vanliga_vagen(hjalpen, vanliga_va
     del storage.tenants[id_["hjalp"]]
     await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
     assert vanliga_vagen == ["klassa"] and hjalpen[0] == []
+
+
+@pytest.mark.anyio
+async def test_kundmejl_raknas_mot_samma_tak_som_hjalprutan(hjalpen, vanliga_vagen):
+    """Hjälprutans tak per användare (rate_limit_db, hjälpens kund och användarens id)
+    gäller också mejlvägen: ett nått tak går till en människa, och hjälpen körs inte."""
+    from app.api import rate_limit_db
+
+    anrop, _ = hjalpen
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    tak = rate_limit_db.scopes_for(id_["hjalp"], KIM)[-1]
+    await storage.record_rate_events(scope_kind="user", scope_id=KIM, kind=tak.event_kind, count=tak.cap)
+
+    mejl = await _mejl(storage, id_["snajp"])
+    utfall = await process_email(storage, id_["snajp"], mejl)
+
+    assert utfall == {"action": "att_hantera"} and anrop == [] and vanliga_vagen == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera" and rad["hanterad_at"] is None
+
+
+@pytest.mark.anyio
+async def test_kundmejl_bokfor_hjalpens_steg_pa_anvandaren(hjalpen, monkeypatch):
+    from app.api import rate_limit_db
+
+    async def med_steg(storage, tenant_id, **kw):
+        return {"reply": "Hej", "escalated": False, "step_log": [{"skill": "svara"}, {"skill": "granska"}, {"step": "cache"}]}
+
+    monkeypatch.setattr(kundmejl, "_kor_hjalpen", med_steg)
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    tak = rate_limit_db.scopes_for(id_["hjalp"], KIM)[-1]
+    from datetime import datetime, timedelta, timezone
+
+    sedan = datetime.now(timezone.utc) - timedelta(hours=1)
+    assert await storage.count_rate_events(scope_kind="user", scope_id=KIM, kind=tak.event_kind, since=sedan) == 2

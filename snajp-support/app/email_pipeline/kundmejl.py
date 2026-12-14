@@ -41,7 +41,8 @@ Snajps egna notiser prövas före bron i processorn och går före den.
 
 ## När hjälpen inte kan svara
 
-Saknar hjälpens kund avtal, är dess dygnsbudget slut eller faller körningen går mejlet
+Saknar hjälpens kund avtal, är dess dygnsbudget eller användarens tak i hjälprutan
+slut (`rate_limit_db`, samma räknare) eller faller körningen går mejlet
 till Att hantera, oavbockat, så att en människa läser det. Det går aldrig tillbaka till
 Snajps vanliga väg: kundens mejl ska inte få ett utkast skrivet under Snajps egna regler.
 """
@@ -221,6 +222,7 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
     if vem is None:
         return None
 
+    from ..api import rate_limit_db
     from ..api.hjalp import KUNDDOMAN
     from ..avtalsgrind import avtal_saknas
     from ..budget import kontrollera_support_budget
@@ -231,17 +233,21 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
     if not text:
         return None
 
+    # Samma tak som hjälprutan (api/chat.py): hjälpens kund och användarens id.
+    tak = rate_limit_db.scopes_for(hjalp, str(anvandare["user_id"]))
     try:
         if await avtal_saknas(storage, hjalp):
             raise RuntimeError("hjälpens kund saknar avtal")
         await kontrollera_support_budget(storage, hjalp)
+        await rate_limit_db.enforce(storage, tak)
         svar = await _kor_hjalpen(
             storage, hjalp, meddelande=text, amne=amne,
             kundadress=f"{anvandare['user_id']}{KUNDDOMAN}", is_test=bool(email.get("is_test")),
         )
+        await rate_limit_db.record(storage, tak, sum(1 for steg in (svar.get("step_log") or []) if "skill" in steg))
         fel = ar_fel(svar)
         nummer = await _arende(storage, anvandare, hjalp, amne=amne, text=text) if fel else None
-    except Exception as orsak:  # noqa: BLE001 — också SupportBudgetExceededError: en människa läser mejlet
+    except Exception as orsak:  # noqa: BLE001 — också budgeten och taket: en människa läser mejlet
         logger.warning("Hjälpen kunde inte ta kundmejlet %s (%s); till Att hantera.", email_id, type(orsak).__name__)
         await storage.update_email(tenant_id, email_id, status="att_hantera")
         await storage.log_decision(
