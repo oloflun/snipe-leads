@@ -528,8 +528,10 @@ class Dirigent:
             if besked:
                 await klass.koppla_synligt(self.s, arende, besked)
                 self.logg.append(f"{arende['nummer']}: beskedet är systemärende {besked.get('nummer')}")
-        if s.arende_till_snajp and lage["delas_av"] >= 2:
+        if lage["delas_av"] >= 2:
             # Samma läge hos flera kunder: ett systemärende, inte ett kundärende per kund.
+            # Läget avgör, inte rapporten: sorteringens flagga är sann här när rapporten finns,
+            # och en granskning som blev en överlämning (sorteringen oklar) delar ändå läget.
             # Systemärendet går till en människa och aldrig genom sorteringen (se `klass.py`,
             # "Varför systemärendena går till en människa"): dirigenten tar bara kundens ärenden.
             system = await klass.systemarende(self.s, arende, lage, lage["delas_av"])

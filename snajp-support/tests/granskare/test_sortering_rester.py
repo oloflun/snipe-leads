@@ -345,6 +345,23 @@ async def test_tva_kunder_med_olika_fel_pa_en_sida_utan_mejl_blir_ingen_klass():
         assert v["lage"] == "kodar"
 
 
+@pytest.mark.anyio
+async def test_samma_lage_ger_klassen_aven_nar_granskningen_blev_en_overlamning():
+    """Klassen är lägets hinder, inte rapportens: blev granskningen en överlämning (ingen
+    rapport, sorteringen oklar) är två kunder med samma läge fortfarande ett systemärende."""
+    p = Prov()
+    for nr in (1, 2):
+        x = await p.s.skapa_plattformsarende(kund(p.s, nr, mejlval=None))
+        await p.s.spara_granskning(
+            arende_id=x["id"], varv=None, utfall="overlamning", skal="fangsten_foll", rapport={}, modell=None,
+            bild_bred=None, bild_telefon=None, bilder_gallras_at=NU + timedelta(days=30))
+    await p.kor(settings=PA_MILJO)
+    await p.kor(settings=PA_MILJO)
+    system = [x for x in await p.s.list_plattformsarenden(limit=50, kalla="system")
+              if x["rapportor_user_id"] == klass.KLASSRAPPORTOR]
+    assert len(system) == 1 and p.kodningar() == []
+
+
 # -- 6. Kundens svar på kontrollfrågan tas inte av dirigenten igen -------------------
 
 
