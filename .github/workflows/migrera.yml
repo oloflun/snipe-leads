@@ -15,32 +15,44 @@
 #    GitHub Actions (se kommentaren i verify.yml). Fäller en migration blir
 #    jobbet rött, och varje migration rullas tillbaka för sig (railway_migrate).
 #    För main är pushen Antons merge av release-PR:en, alltså hans ord.
-# 2. PULL REQUEST mot main: en kontroll som inte ändrar något. Den visar vilka
-#    migrationer releasen bär, och fäller PR:en om development själv har
-#    okörda migrationer. Development är en spegel av produktionen, så en
-#    migration som gått där är provad mot samma schema som main har.
-# 3. FÖR HAND (workflow_dispatch): torrkörning eller körning mot vald miljö.
+#    Om pushen rör migrationerna avgör jobbet `omfang` (förut ett paths-filter
+#    på hela flödet, som också hade stoppat kontrollen i läge 2).
+# 2. PUSH till development, varje push: kontrollen `releasens migrationer`,
+#    som inte ändrar något. Den visar vilka migrationer releasen bär, och
+#    fäller om development själv har okörda migrationer. Development är en
+#    spegel av produktionen, så en migration som gått där är provad mot samma
+#    schema som main har. Kontrollen hör till developments senaste commit, som
+#    är release-PR:ens topp, och GitHub visar den därför på PR:en (samma sätt
+#    som Verify, se verify.yml). Den körs efter `kör migrationerna`, så att en
+#    migration som just körs inte räknas som okörd. Ändrat 2026-12-14: förut
+#    kördes den på själva ändringsbegäran mot main. Nu körs inget jobb med en
+#    hemlighet på en ändringsbegäran (DEPLOY.md, "CI:s hemligheter i miljöer").
+# 3. FÖR HAND (workflow_dispatch): torrkörning eller körning mot vald miljö,
+#    startad från grenen med samma namn som miljön:
+#      gh workflow run migrera.yml --ref main -f miljo=main -f apply=true
+#    En start där miljön och grenen skiljer sig fäller jobbet `fel-gren`.
 #
 # Migrationer ska vara additiva och idempotenta (create … if not exists,
 # add column if not exists), så att schemat får ligga före koden.
 #
 # Anslutningarna (2026-11-18, synkflytt-plan.md, smala hemligheter): jobbet
-# `kör migrationerna` läser bara de tre repo-hemligheterna RAILWAY_<MILJÖ>_PG_
-# {PASSWORD,HOST,PORT} för sin egen miljö, och `releasens migrationer` alla sex.
-# Saknas de skrivs .env.deploy ur den breda hemligheten ENV_DEPLOY som förut.
-# Inget skrivs ut; skriptet skriver bara migrationernas namn.
+# `kör migrationerna` läser bara de tre hemligheterna RAILWAY_<MILJÖ>_PG_
+# {PASSWORD,HOST,PORT} för sin egen miljö, och `releasens migrationer`
+# SCHEMA_LASNYCKEL (reserven: alla sex). Saknas de skrivs .env.deploy ur den
+# breda hemligheten ENV_DEPLOY som förut. Inget skrivs ut; skriptet skriver
+# bara migrationernas namn.
+#
+# Hemligheterna ligger sedan 2026-12-14 i miljöerna drift-development och
+# drift-main hos GitHub, inte i repot. En miljö tar bara emot sin egen gren
+# (Settings > Environments > Deployment branches), så ingen annan gren når
+# dem, hur körningen än startats. Fördelningen och kommandona:
+# scripts/ci_hemligheter_till_miljoer.py.
 name: migrera
 
 on:
   push:
     branches:
       - development
-      - main
-    paths:
-      - "db/migrations/**"
-      - "railway/000_auth_compat.sql"
-  pull_request:
-    branches:
       - main
   workflow_dispatch:
     inputs:
@@ -60,11 +72,72 @@ permissions:
   contents: read
 
 jobs:
+  # Rör pushen migrationerna? Ersätter paths-filtret, så att flödet kan köras
+  # på varje push (läge 2) utan att kedjan körs i onödan. Ingen hemlighet och
+  # ingen miljö. Går skillnaden inte att läsa körs kedjan, som förut när
+  # GitHub inte kunde avgöra filtret.
+  omfang:
+    name: rör pushen migrationerna
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      migrationer: ${{ steps.omfang.outputs.migrationer }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Jämför med läget före pushen
+        id: omfang
+        shell: bash
+        env:
+          FORE: ${{ github.event.before }}
+        run: |
+          set -u
+          if [ -z "$FORE" ] || [ "$FORE" = "0000000000000000000000000000000000000000" ] \
+             || ! git fetch --no-tags --depth=1 origin "$FORE" 2>/dev/null \
+             || ! FILER="$(git diff --name-only "$FORE" "$GITHUB_SHA")"; then
+            echo "migrationer=true" >> "$GITHUB_OUTPUT"
+            echo "Läget före pushen går inte att läsa: kedjan körs."
+          elif printf '%s\n' "$FILER" | grep -qE '^(db/migrations/|railway/000_auth_compat\.sql$)'; then
+            echo "migrationer=true" >> "$GITHUB_OUTPUT"
+            echo "Pushen rör migrationerna: kedjan körs."
+          else
+            echo "migrationer=false" >> "$GITHUB_OUTPUT"
+            echo "Pushen rör inte migrationerna: kedjan körs inte."
+          fi
+
+  # En start för hand där miljön och grenen skiljer sig: miljöns hemligheter
+  # lämnas bara ut till grenen med samma namn, så starten stoppas här med en
+  # förklaring i stället för att hoppas över tyst.
+  fel-gren:
+    name: fel gren för miljön
+    if: github.event_name == 'workflow_dispatch' && inputs.miljo != github.ref_name
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Starta från grenen med miljöns namn
+        env:
+          MILJO: ${{ inputs.miljo }}
+          GREN: ${{ github.ref_name }}
+        run: |
+          echo "::error::Miljön $MILJO körs bara från grenen $MILJO (startad från $GREN): gh workflow run migrera.yml --ref $MILJO -f miljo=$MILJO"
+          exit 1
+
   kor:
     name: kör migrationerna
-    if: github.event_name != 'pull_request'
+    needs: omfang
+    # Bara grenarna som deployar. Vid push bara när pushen rör migrationerna;
+    # för hand bara när miljön är grenen (annars fäller `fel-gren`).
+    # !cancelled(): vid en start för hand hoppas `omfang` över.
+    if: >-
+      ${{ !cancelled()
+      && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
+      && ((github.event_name == 'push' && needs.omfang.outputs.migrationer == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.miljo == github.ref_name)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # drift-development eller drift-main. Miljön tar bara emot grenen med samma
+    # namn, och villkoret ovan har redan krävt att grenen är miljön.
+    environment: drift-${{ github.ref_name }}
     # En körning i taget per miljö; en väntande körning avbryts aldrig mitt i.
     concurrency:
       group: migrera-${{ github.event_name == 'push' && github.ref_name || inputs.miljo }}
@@ -142,10 +215,15 @@ jobs:
 
   granska:
     name: releasens migrationer
-    # Bara PR:er från repots egna grenar: en PR från en fork har inga hemligheter.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Varje push till development (läge 2 ovan), efter `kör migrationerna`.
+    # Namnet är kontrollen GitHub visar på release-PR:en; byt det inte utan
+    # att se över grenskyddet på main. !cancelled(): kontrollen körs också när
+    # kedjan hoppades över eller föll (då visar den vad som är okört).
+    needs: kor
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/development' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: drift-development
     env:
       SCHEMA_LASNYCKEL: ${{ secrets.SCHEMA_LASNYCKEL }}
     steps:
@@ -190,7 +268,7 @@ jobs:
           python scripts/railway_migrate.py --env main | tee main.log
           {
             echo "### Releasens migrationer"
-            echo "Körs mot main när PR:en mergas:"
+            echo "Körs mot main när release-PR:en mergas:"
             grep "skulle köras" main.log | sed 's/^  + /- /' || true
             grep -q "skulle köras" main.log || echo "- inga, schemat är redan aktuellt"
           } >> "$GITHUB_STEP_SUMMARY"
