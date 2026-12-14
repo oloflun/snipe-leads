@@ -1,5 +1,14 @@
 # Snipra Status
 
+## 2026-12-14 — Claude — Iris svar och uppföljningar är provade med riktig text och rättade
+
+- **Ligger i `development` (`f6a020d8`) och i release-PR 147**, som väntar på Antons granskning och merge.
+- **Svaren** nämner mötet, veckan och kundens egen möteslängd. Invändningar sägs inte emot.
+- **Uppföljningarna** lovade i första provet saker ingen angett, till exempel att det tar en kvart att komma igång. Sådant stoppas nu före kön (`svarston.loften_utan_stod`, `namn_utan_stod`). Sista omgången: inget fel i tolv utkast.
+- **Kvar efter mergen:** Sebbe trycker "Skriv om" på det väntande svaret i skarp miljö. Väntande uppföljningar behåller den äldre texten tills de skrivs om.
+- **Inte gjort:** pris är inte provat, på Sebbes ord, och hela backendsviten är inte körd efter de sista rättningarna.
+- Logg: `session-logs/2026-12-14-session-log-3.md`.
+
 ## 2026-12-14 — Claude — startsidans Iris-exempel visar vad kunden säljer, bolaget och mejlet
 
 - **Nytt exempel på startsidan och sökordssidorna** (`502a8696`, Sebbes beställning): "Ni säljer kontorsstädning. Iris hittade Fjällvind Energi, som öppnar nytt kontor i Östersund." Mejlet är kortare, och alla fyra bolagen i leadslistan är tänkbara kunder till samma städbolag. Skälen står i `docs/BESLUT.md` 2026-12-14.

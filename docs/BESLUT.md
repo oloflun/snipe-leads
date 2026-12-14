@@ -112,7 +112,9 @@ står det kvar når uppföljningen aldrig kön.
 development gav tre uppföljningar med något ingen hade sagt: "det tar ungefär en kvart att komma
 igång", "tre färdiga exempel på företag i Göteborg" och att mejlen godkänns "i efterhand". Det
 första var kopierat ur instruktionens eget exempel, så exemplen handlar nu om en fönsterputsare:
-då syns det direkt om modellen lånar ur dem. Inget av felen fanns i någon av de 1 444
+då syns det direkt om modellen lånar ur dem. Nästa omgång gav "med nio anställda är det fullt
+upp", så gissningar om hur mycket någon har att göra fälls också. I sista omgången hade inget av
+tolv utkast ett påstående utan stöd. Inget av felen fanns i någon av de 1 444
 uppföljningar och svar som väntade i development.
 
 **Kostnad:** noll extra anrop när texten håller. Annars det enda omtag som redan fanns.

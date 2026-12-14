@@ -431,6 +431,8 @@ processen och flagga skriptet innan du litar på det.
 
 ## Current status (2026-12-14)
 
+Iris svar och uppföljningar går genom ett gemensamt tonfilter, `snajp-support/app/leads/svarston.py`: ton, löften och namn som inte står i underlaget. Instruktionerna ligger i `agent-core/overlays/leads-reply.md` och `leads-followup.md`; ändra dem och filtret i samma diff. Provat med riktig text i development (`f6a020d8`), i release-PR 147. Logg: `session-logs/2026-12-14-session-log-3.md`.
+
 Startsidans Iris-exempel (`components/marketing/ProduktBilder.tsx`) visar nu kundens produkt, bolaget Iris hittade och mejlet dit (`502a8696`). Det ligger i release-PR 147, som väntar på Anton. Logg: `session-logs/2026-12-14-session-log-2.md`.
 
 ## Current status (2026-12-13)
