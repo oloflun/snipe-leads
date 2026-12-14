@@ -492,6 +492,8 @@ def test_ingangen_borjar_rakt_pa():
 
     med = fug._tonfynd("Hej,\n\nMed er jour kan Iris hitta kunder. Vill ni se hur?", 2, 2, None)
     assert [f.hart for f in med if "Med …" in f.text] == [False]
+    gissat = fug._tonfynd("Hej,\n\nI Göteborg är det fullt upp. Vill ni se hur?", 2, 2, None)
+    assert any(f.hart and "gissning" in f.text for f in gissat)
     rakt = fug._tonfynd("Hej,\n\nNi har jour. Vill ni se hur Iris hittar kunder?", 2, 2, None)
     assert not [f for f in rakt if "Med …" in f.text]
     assert fug._GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), "Hej Johan,\n\nni har jour.") == "Hej Johan,\n\nNi har jour."

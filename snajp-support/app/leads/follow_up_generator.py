@@ -130,7 +130,8 @@ _VINKLAR: dict[int, str] = {
     1: (
         "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Om bolaget\" eller \"Ur deras egna "
         "sidor\", och vad den har med produkten att göra. Finns ingen ny sak: ett konkret exempel på vad produkten "
-        "gör, ur underlaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "gör, ur underlaget. Antal anställda, ort och bransch är ingen ny sak: det vet de redan, så står bara sådant "
+        "om dem börjar mejlet med produkten. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -452,6 +453,11 @@ async def skriv_om_uppfoljning(
     return rad
 
 
+#: Gissad arbetsbelastning ("med nio anställda är det fullt upp").
+_FULLT_UPP = re.compile(
+    r"\b(?:fullt upp|mycket att (?:göra|stå i|hålla reda på)|går det åt (?:mycket )?tid|har (?:ni|du) knappt tid)\b", re.IGNORECASE
+)
+
 #: Gemen först efter hälsningsraden.
 _GEMEN_FORST = re.compile(r"\A(Hej\b[^\n]*\n+)([a-zåäö])")
 
@@ -501,6 +507,10 @@ def _tonfynd(text: str, sekvens: int, max_uppfoljningar: int, underlag: str | No
     angett (uppstart på en kvart, exempel från en påhittad ort, godkännande
     "i efterhand")."""
     fynd = svarston.granska(text, _krav(sekvens, max_uppfoljningar))
+    if gissat := _FULLT_UPP.search(text):
+        fynd.append(svarston.Fynd(
+            f"\"{gissat.group(0)}\" är en gissning om hur mycket de har att göra: stryk den", True
+        ))
     if svarston.brodtext(text).startswith("Med "):
         fynd.append(svarston.Fynd(
             "ingången börjar med \"Med …\" (\"Med nio anställda kan Iris …\"): säg rakt ut vem som gör vad", False
