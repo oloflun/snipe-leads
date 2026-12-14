@@ -112,11 +112,10 @@ test("en riktig mejladress avvisas innan något går vidare", async () => {
   assert.equal(vidare, undefined);
 });
 
-test("ogiltig JSON går vidare orörd, och backenden får avvisa den", async () => {
-  const { vidare } = await posta("{inte json");
-  assert.ok(vidare);
-  assert.equal(vidare.init.body, "{inte json");
-  assert.equal(vidare.tenant, null);
+test("ogiltig JSON avvisas i vägen och går aldrig vidare (startchattGrans.test.ts prövar fler former)", async () => {
+  const { svar, vidare } = await posta("{inte json");
+  assert.equal(svar.status, 400);
+  assert.equal(vidare, undefined);
 });
 
 test("en främmande sida får inte ställa frågor genom besökarens webbläsare", async () => {

@@ -477,6 +477,20 @@ class Storage(Protocol):
         """
         ...
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        """Den registrerade användaren bakom en mejladress (planen, uppgift
+        4.2): `user_id`, `workspace_id`, `tenant_id`, `email` (som den står i
+        registret, inte som mejlet skrev den), `roll` och `locale`. Eller None.
+
+        Jämförelsen är exakt, utan skillnad på stora och små bokstäver och på
+        mellanslag runt adressen (`anvandaradress`). En adress som bara liknar
+        en registrerad ger None, och så gör en adress som hör till mer än en
+        användare eller kund, eller till en arbetsyta utan kund: hellre inget
+        än fel kund. Läses OSKOPAT, som list_notismottagare: frågan ställs
+        innan kunden är känd. Svaret säger bara vem adressen tillhör, inte att
+        mejlet kommer från den personen; det avgör äktheten (4.1)."""
+        ...
+
     # -- Samtalsläge (migration 066) ----------------------------------------
     #
     # En rad per (tenant, kund). Saknas raden gäller standardläget — läsaren
@@ -2630,12 +2644,18 @@ class Storage(Protocol):
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         """Sparar ett inkommande mail. Returnerar None vid dublett (dedupe).
         `last_i_brevladan` (migration 150): mejlet var läst på servern när det
         hämtades, så en människa har öppnat det; det kvalificeras som vanligt
         men skickas aldrig av sig självt. `besvarat_i_brevladan`: det var
-        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast."""
+        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast.
+        `autentisering` och `fran_styrkt` (migration 221, email_pipeline/akthet.py):
+        den översta raden Authentication-Results och om DMARC eller SPF styrkt
+        From-domänen. Skickas bara med brytaren MEJLINGANG_PA; utan dem sparas
+        raden som förut, och frågan rör inte kolumnerna."""
         ...
 
     async def delete_emails_by_provider(self, tenant_id: str, provider: str) -> int:
@@ -3317,14 +3337,17 @@ class Storage(Protocol):
     # (app/api/plattformsarenden.py) filtrerar alltid på rapportören.
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
         """Sparar en ny felrapport med status 'mottagen', ett unikt nummer
         (`nytt_arendenummer`) och händelsen 'skapad'. `falt` bär kolumnerna
         ur PlattformsarendeRequest. `aktor` och `synlig_for_kund` gäller den
         första händelsen: Hjälprutans rapporter skapas av kunden, synkens
-        (app/crm/supportrapport.py) av 'system' och internt. Returnerar
-        ärendet med `handelser`."""
+        (app/crm/supportrapport.py) av 'system' och internt. `ingang`
+        (migration 221, uppgift 4.6) avgörs av `plattformsarendets_ingang`;
+        en som inte stämmer med `aktor` ger ValueError innan något sparas.
+        Returnerar ärendet med `handelser`."""
         ...
 
     async def hitta_oppet_plattformsarende(
@@ -3800,6 +3823,24 @@ PLATTFORMSARENDE_STATUSAR = (
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
 
+#: Ärendets ingång (migration 221, planen för den autonoma supportagenten uppgift 4.6), spegel
+#: av check-villkoret: hjälprutan i appen, mejlbron i Snajps inkorg (4.3), samma ruta i chatten
+#: på startsidan (4.5), och systemets egna ärenden. De tre första har källan 'kund'.
+PLATTFORMSARENDE_INGANGAR = ("hjalpruta", "mejl", "chatt", "system")
+
+
+def plattformsarendets_ingang(aktor: str, ingang: str | None) -> str:
+    """Ingången ett nytt ärende sparas med. Utan uppgift: hjälprutan för kundens ärenden
+    (så skapades varje kundärende före migration 221) och 'system' för systemets. En ingång
+    som inte finns, eller som inte stämmer med källan, ger ValueError: ett systemärende kan
+    aldrig se ut att komma från en kund, och tvärtom."""
+    kund = aktor == "kund"
+    if ingang is None:
+        return "hjalpruta" if kund else "system"
+    if ingang not in PLATTFORMSARENDE_INGANGAR or (ingang == "system") == kund:
+        raise ValueError(f"ingang={ingang!r} passar inte ett ärende som skapats av {aktor!r}.")
+    return ingang
+
 #: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183, körningarnas fält
 #: från migration 211, sorteringens bedömning från migration 215).
 KA_VARV_FALT: tuple[str, ...] = (
@@ -4057,6 +4098,20 @@ def _adress(varde: object, falt: str) -> str:
 def _avsandaradress(falt: dict[str, Any]) -> str:
     """Adressen som pekar ut raden i `spara_avsandare`, prövad."""
     return _adress(falt.get("adress"), "adress")
+
+
+def anvandaradress(varde: object) -> str | None:
+    """Adressen i den form `anvandare_for_adress` jämför i (utan mellanslag
+    runt, små bokstäver), eller None när det inte är en ensam mejladress.
+    Ett namn med adressen inom hakar, en lista eller en halv adress ger None:
+    den som frågar läser ut adressen först."""
+    try:
+        text = _adress(varde, "adress")
+    except ValueError:
+        return None
+    if any(tecken in text for tecken in "<>,;\"'()[]\\") or any(t.isspace() for t in text):
+        return None
+    return text
 
 
 def _ar_uuid(varde: object) -> bool:

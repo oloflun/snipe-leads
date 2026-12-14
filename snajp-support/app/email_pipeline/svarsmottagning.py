@@ -53,7 +53,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -64,7 +63,7 @@ from .. import omfang
 from ..leads import avsandare as avsandarval
 from ..leads.utskicksfot import med_provlank
 from ..storage.base import ar_svarskod
-from . import processor
+from . import akthet, processor
 from .connectors import imap
 from .ingest import ingest_email
 from .models import InboundEmail
@@ -166,37 +165,9 @@ async def ta_emot(storage: Any, mejl: InboundEmail, *, provider: Any = None) -> 
     return _utfall("okand")
 
 
-#: Mekanismerna som styrker From-domänen, och vilken egenskap som bär domänen.
-_STYRKER = {"dmarc": "header.from", "spf": "smtp.mailfrom"}
-
-
-def fran_styrkt(mejl: InboundEmail) -> bool:
-    """Har mottagarservern godkänt DMARC eller SPF för From-domänen?
-
-    Läser bara det översta Authentication-Results: det är mottagarserverns
-    eget, och rader längre ner kan avsändaren ha skrivit själv. DMARC räknas
-    när `header.from` är From-domänen, SPF när `smtp.mailfrom` ligger på
-    From-domänen eller en domän i samma träd (studs.bolaget.se). Kommentarer
-    inom parentes läses inte. Beslut 2026-12-06 (andra rättningsrundan av P2):
-    From-raden går att förfalska, och prospektens adresser är ofta publika."""
-    fran = avsandarval.normalisera_adress(mejl.from_email)
-    if not fran or not mejl.autentisering:
-        return False
-    doman = fran.rsplit("@", 1)[1]
-    topp = re.sub(r"\([^()]*\)", " ", str(mejl.autentisering[0]))
-    delar = topp.split(";")
-    if len(delar) < 2 or "=" in delar[0]:
-        return False  # utan authserv-id är raden inte en servers
-    for del_ in delar[1:]:
-        m = re.match(r"\s*(dmarc|spf)\s*=\s*([a-z]+)(.*)$", del_, re.I | re.S)
-        if not m or m.group(2).lower() != "pass":
-            continue
-        nyckel = _STYRKER[m.group(1).lower()]
-        v = re.search(rf"(?:^|\s){re.escape(nyckel)}\s*=\s*([^\s;]+)", m.group(3), re.I)
-        styrkt = avsandarval._idna(v.group(1).rsplit("@", 1)[-1]) if v else None
-        if styrkt and (styrkt == doman or doman.endswith("." + styrkt) or styrkt.endswith("." + doman)):
-            return True
-    return False
+#: Kontrollen av avsändarens äkthet bor i akthet.py (uppgift 4.1), så att svarsmottagningen
+#: och inkorgarnas ingest använder samma regel. Namnet står kvar här för anroparna.
+fran_styrkt = akthet.fran_styrkt
 
 
 #: Märket i Message-ID på Snajps kopior. Ett autosvar på kopian bär det i

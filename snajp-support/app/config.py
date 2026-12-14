@@ -663,6 +663,16 @@ class Settings(BaseSettings):
     # på. Intervallet i sekunder mellan två rundor. Env: PROAKTIVA_PA, PROAKTIVA_SEKUNDER.
     proaktiva_pa: bool = False
     proaktiva_sekunder: int = 3600
+    # Ingångarna (den autonoma supportagenten, fas 4). AV som standard i varje miljö. På:
+    # avsändarens äkthet sparas med varje mottaget mejl (uppgift 4.1, app/email_pipeline/
+    # akthet.py, migration 221). Av: mejlraden sparas som förut. Env: MEJLINGANG_PA.
+    mejlingang_pa: bool = False
+    # Snajps supportadress (uppgift 4.4, email_pipeline/sender.py:skicka_kundsvar): avsändaren
+    # och svarsadressen på hjälpens svar till en kund som mejlat Snajp, t.ex.
+    # "Snajp support <support@...>" eller bara adressen. Adressen står aldrig i koden. Tom eller
+    # ogiltig = inget svar skickas och mejlet går till en människa i Att hantera; inget faller
+    # tillbaka på en annan avsändare. Env: SNAJP_SUPPORTADRESS.
+    snajp_supportadress: str = ""
 
     @field_validator("granskare_pa", "proaktiva_pa", mode="before")
     @classmethod

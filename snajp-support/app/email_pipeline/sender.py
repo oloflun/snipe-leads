@@ -29,6 +29,10 @@ i kundens mejlklient bryts. Det är en känd v1-begränsning, dokumenterad i
 stället för gömd: per-tenant-avsändare kräver credentials som inte är
 modellerade än (samma Del F-lucka som send_provider.py beskriver).
 
+Undantaget är `skicka_kundsvar` (uppgift 4.4): hjälpens svar till en kund som
+mejlat Snajps support går alltid från Snajps supportadress
+(`SNAJP_SUPPORTADRESS`), och bara till adressen som den står i registret.
+
 ## Varför spärrlistan INTE kontrolleras här — medvetet, inte glömt
 
 Supportsvar går inte genom send_guard och kontrolleras inte mot
@@ -73,6 +77,16 @@ class TestlageSparr(SandningsFel):
     inte ett leveransfel."""
 
 
+class MottagareInteRegistrerad(SandningsFel):
+    """Kundsvaret (uppgift 4.4) har ingen registrerad adress att gå till: inget
+    skickas. Ett beslut, inte ett leveransfel."""
+
+
+class SupportadressSaknas(SandningsFel):
+    """`SNAJP_SUPPORTADRESS` är tom eller ingen adress: kundsvaret har ingen
+    avsändare, och inget faller tillbaka på en annan."""
+
+
 def _svarsheaders(email: dict[str, Any]) -> dict[str, str] | None:
     """In-Reply-To/References för ett svar, eller None när inget original-id finns.
 
@@ -106,6 +120,21 @@ async def _vagra_begransad(storage: Any, tenant_id: str, mottagare: str) -> None
         raise BegransadMottagare(
             "Svaret skickades inte: mottagaren har begärt begränsning av behandlingen (GDPR art. 18)."
         )
+
+
+async def _vagra_testlage(storage: Any, tenant_id: str) -> None:
+    """Testläget (app/testlage.py): en kund i testläge skickar inga svar per mejl."""
+    from .. import testlage
+
+    try:
+        i_testlage = await testlage.ar_testlage(storage, tenant_id)
+    except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas
+        logger.exception("Testläget för %s gick inte att läsa", tenant_id)
+        raise SandningsFel(
+            "Svaret skickades inte: kunduppgifterna gick inte att läsa. Försök igen om en stund."
+        ) from fel
+    if i_testlage:
+        raise TestlageSparr(testlage.detalj()["message"])
 
 
 #: Reservämnet när kundens mejl saknade ämne, per svarsspråk (planen
@@ -153,17 +182,7 @@ async def skicka_supportsvar(
     # att autosvaret blir ett utkast i granskningskön och ett godkännande
     # står kvar oskickat.
     if tenant_id and storage:
-        from .. import testlage
-
-        try:
-            i_testlage = await testlage.ar_testlage(storage, tenant_id)
-        except Exception as fel:  # noqa: BLE001 — läget går inte att avgöra: inget skickas
-            logger.exception("Testläget för %s gick inte att läsa", tenant_id)
-            raise SandningsFel(
-                "Svaret skickades inte: kunduppgifterna gick inte att läsa. Försök igen om en stund."
-            ) from fel
-        if i_testlage:
-            raise TestlageSparr(testlage.detalj()["message"])
+        await _vagra_testlage(storage, tenant_id)
 
     if not provider.levererar:
         return NOT_SIMULERAT
@@ -239,10 +258,128 @@ async def skicka_supportsvar(
     return f"Skickat till {mottagare} via {kanal} från {identitet}.{id_del}{fallback}"
 
 
+def supportadress() -> tuple[str, str] | None:
+    """Snajps supportadress ur inställningen `SNAJP_SUPPORTADRESS`: (namn, adress),
+    eller None när värdet är tomt eller inte en ensam mejladress."""
+    from email.utils import parseaddr
+
+    from ..config import get_settings
+    from ..storage.base import anvandaradress
+
+    varde = (get_settings().snajp_supportadress or "").strip()
+    if not varde or any(tecken in varde for tecken in "\r\n\x00"):
+        return None
+    namn, adress = parseaddr(varde)
+    adress = adress.strip()
+    if anvandaradress(adress) is None:
+        return None
+    return namn.strip(), adress
+
+
+async def skicka_kundsvar(
+    storage: Any,
+    email: dict[str, Any],
+    *, user_id: str, tenant_id: str, content: str,
+    provider: SendProvider | None = None,
+    sprak: str | None = None,
+) -> str:
+    """Hjälpens svar till en kund som mejlat Snajps support (uppgift 4.4, bron i
+    `kundmejl.py`).
+
+    Svaret går bara till adressen som den står i registret: avsändaren slås upp
+    igen här (`anvandare_for_adress`), och träffen måste vara användaren svaret
+    gäller (`user_id`). Mejlets egna rader (Reply-To, adresser i texten, From
+    som det skrevs) blir aldrig mottagare. Avsändaren och svarsadressen är Snajps
+    supportadress ur inställningen, aldrig en adress i koden, och en provider som
+    inte kan sätta avsändaren får inget att skicka.
+
+    `tenant_id` är Snajps eget konto, vars inkorg mejlet kom till: spärren för
+    begränsad behandling, testläget och kopian till Skickat gäller det.
+
+    Kontraktet är `skicka_supportsvar`s: en notering för beslutsloggen, och
+    `SandningsFel` (eller en underklass) när inget skickades och någon behöver
+    veta det."""
+    provider = provider or get_send_provider()
+
+    if (email.get("provider") or "") == "mock":
+        return NOT_TESTMEJL
+
+    try:
+        anvandare = await storage.anvandare_for_adress(str(email.get("from_email") or ""))
+    except Exception as fel:  # noqa: BLE001 — registret går inte att läsa: inget skickas
+        logger.exception("Registret gick inte att läsa för kundsvaret på mejlet %s", email.get("id"))
+        raise SandningsFel(
+            "Svaret skickades inte: registret gick inte att läsa. Försök igen om en stund."
+        ) from fel
+    from ..storage.base import anvandaradress
+
+    registrerad = str((anvandare or {}).get("email") or "").strip()
+    if not anvandare or str(anvandare.get("user_id")) != str(user_id) or anvandaradress(registrerad) is None:
+        raise MottagareInteRegistrerad(
+            "Svaret skickades inte: avsändaren är inte användarens registrerade adress."
+        )
+
+    avsandare = supportadress()
+    if avsandare is None:
+        raise SupportadressSaknas(
+            "Svaret skickades inte: Snajps supportadress (SNAJP_SUPPORTADRESS) är inte inställd."
+        )
+    fran_namn, fran = avsandare
+
+    await _vagra_testlage(storage, tenant_id)
+
+    if not provider.levererar:
+        return NOT_SIMULERAT
+
+    await _vagra_begransad(storage, tenant_id, registrerad)
+    if sprak is None:
+        from ..agent.support_regler import tydlig_engelska
+
+        sprak = "en" if tydlig_engelska(content) else "sv"
+    amne = _svarsamne(email.get("subject"), sprak)
+
+    import hashlib
+    import inspect
+
+    params = inspect.signature(provider.send).parameters
+    har_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if not har_kwargs and not {"from_email", "from_name", "reply_to"} <= set(params):
+        # Utan avsändaren hade svaret gått från den globala adressen: hellre inget.
+        raise SandningsFel("Svaret skickades inte: sändvägen kan inte sätta Snajps supportadress.")
+    extra: dict[str, Any] = {"from_email": fran, "from_name": fran_namn, "reply_to": fran}
+    if "tags" in params or har_kwargs:
+        extra["tags"] = [{"name": "tenant_id", "value": tenant_id}]
+    if "headers" in params or har_kwargs:
+        extra["headers"] = _svarsheaders(email)
+    if ("idempotensnyckel" in params or har_kwargs) and email.get("id"):
+        avtryck = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+        extra["idempotensnyckel"] = f"kundsvar-{email['id']}-{avtryck}"
+    try:
+        message_id = await provider.send(to=registrerad, subject=amne, body=content, **extra)
+    except Exception as fel:
+        logger.exception("Kundsvaret på mejlet %s kunde inte skickas.", email.get("id"))
+        raise SandningsFel(
+            "Svaret kunde inte skickas — ingenting har markerats som skickat. Försök igen om en stund."
+        ) from fel
+
+    from . import skickatkopia
+
+    await skickatkopia.kopiera_till_skickat(
+        storage, tenant_id, till=registrerad, amne=amne, brodtext=content, fran=fran, fran_namn=fran_namn,
+    )
+    kanal = "Resend" if provider.__class__.__name__ == "ResendMailer" else "SMTP"
+    id_del = f" Resend-id: {message_id}." if message_id else ""
+    return f"Skickat till {registrerad} via {kanal} från {fran}.{id_del}"
+
+
 __all__ = [
     "NOT_MOTTAGARE_SAKNAS",
     "NOT_SIMULERAT",
     "NOT_TESTMEJL",
+    "MottagareInteRegistrerad",
     "SandningsFel",
+    "SupportadressSaknas",
+    "skicka_kundsvar",
     "skicka_supportsvar",
+    "supportadress",
 ]

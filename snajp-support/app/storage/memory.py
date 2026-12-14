@@ -840,6 +840,30 @@ class MemoryStorage:
             if tid == tenant_id and typ == "email"
         )
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # Samma rader som list_notismottagare (tester sätter `workspace_id` i
+        # raden). En träff per (kund, användare); fler än en ger None.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        traffar: dict[tuple[str, str], dict[str, Any]] = {}
+        for tenant_id, rader in self.notismottagare.items():
+            for r in rader:
+                if str(r.get("email") or "").strip().lower() == text:
+                    traffar[(tenant_id, str(r.get("user_id")))] = {
+                        "user_id": str(r.get("user_id")),
+                        "workspace_id": r.get("workspace_id"),
+                        "tenant_id": tenant_id,
+                        "email": r.get("email"),
+                        "roll": r.get("roll"),
+                        "locale": r.get("locale"),
+                    }
+        if len(traffar) != 1:
+            return None
+        return copy.deepcopy(next(iter(traffar.values())))
+
     # -- Samtalsläge (migration 066) ----------------------------------------
 
     async def get_chat_state(self, tenant_id: str, customer_id: str) -> dict[str, Any]:
@@ -4871,6 +4895,8 @@ class MemoryStorage:
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         dedupe_key = (tenant_id, provider_message_id)
         if dedupe_key in self.email_dedupe:
@@ -4893,6 +4919,8 @@ class MemoryStorage:
             "mailbox_id": mailbox_id,
             "last_i_brevladan": bool(last_i_brevladan),
             "besvarat_i_brevladan": bool(besvarat_i_brevladan),
+            "autentisering": autentisering,
+            "fran_styrkt": fran_styrkt,
             "hanterad_at": None,
             "created_at": _now(),
             "updated_at": _now(),
@@ -6246,10 +6274,13 @@ class MemoryStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas först (migration 221): en som inte stämmer sparar ingenting.
+        ingang = plattformsarendets_ingang(aktor, ingang)
         lager = self._plattformsarenden()
         tagna = {rad["nummer"] for rad in lager.values()}
         nummer = nytt_arendenummer()
@@ -6282,6 +6313,8 @@ class MemoryStorage:
             "lage": dict(falt["lage"]) if falt.get("lage") else None,
             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
             "kalla": "kund" if aktor == "kund" else "system",
+            # Ingången (migration 221, uppgift 4.6): hjälpruta, mejl, chatt eller system.
+            "ingang": ingang,
             "created_at": nu,
             "updated_at": nu,
             "_ordning": len(lager),

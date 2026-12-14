@@ -1,0 +1,233 @@
+"""Avsändarens äkthet (den autonoma supportagenten, uppgift 4.1, app/email_pipeline/akthet.py).
+
+Kontrollen bor i en egen modul som både svarsmottagningen och inkorgarnas
+ingest använder, och utfallet sparas med mejlet (migration 221) när brytaren
+MEJLINGANG_PA är på. Regeln provet håller: ett mejl utan godkänd DMARC eller
+SPF för From-domänen räknas aldrig som styrkt. Alla mejl här är påhittade.
+"""
+
+from __future__ import annotations
+
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+
+from app.config import get_settings
+from app.email_pipeline import akthet, svarsmottagning
+from app.email_pipeline.ingest import ingest_email
+from app.email_pipeline.models import InboundEmail
+from app.storage.memory import MemoryStorage
+
+KUND = "00000000-0000-4000-a000-0000000a4101"
+FRAN = "vd@bageriet.test"
+ROT = Path(__file__).resolve().parents[3]
+MIGRATION = ROT / "db" / "migrations" / "20261214210000_221_mejlets_akthet.sql"
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def brytaren(monkeypatch):
+    def satt(pa: bool) -> None:
+        monkeypatch.setenv("MEJLINGANG_PA", "true" if pa else "false")
+        get_settings.cache_clear()
+
+    yield satt
+    get_settings.cache_clear()
+
+
+def _mejl(autentisering: list[str], fran: str = FRAN, mid: str = "<1@bageriet.test>") -> InboundEmail:
+    return InboundEmail(
+        provider="imap", provider_message_id=mid, from_email=fran, from_name=None,
+        subject="Hej", body_text="Text", autentisering=autentisering,
+    )
+
+
+EJ_STYRKTA = {
+    "saknas": [],
+    "fail": ["mx.test; spf=fail smtp.mailfrom=bageriet.test; dmarc=fail header.from=bageriet.test"],
+    "softfail": ["mx.test; spf=softfail smtp.mailfrom=bageriet.test"],
+    "neutral": ["mx.test; spf=neutral smtp.mailfrom=bageriet.test"],
+    "bara-dkim": ["mx.test; dkim=pass header.i=@bageriet.test header.d=bageriet.test"],
+    "dmarc-annan-doman": ["mx.test; dmarc=pass header.from=angripare.test"],
+    "spf-annan-doman": ["mx.test; spf=pass smtp.mailfrom=angripare.test"],
+    "dmarc-utan-doman": ["mx.test; dmarc=pass"],
+    "kommentar-lurar-inte": ["mx.test; spf=pass (domain of x@bageriet.test) smtp.mailfrom=angripare.test"],
+    "toppdoman-ensam": ["mx.test; spf=pass smtp.mailfrom=test"],
+    "none": ["mx.test; none"],
+    "forfalskad-langre-ner": ["mx.test; dmarc=fail header.from=bageriet.test", "mx.test; dmarc=pass header.from=bageriet.test"],
+    "utan-authserv-id": ["dmarc=pass header.from=bageriet.test"],
+    # Raden läses som RFC 8601 skriver den: kommentarer kan ligga i varandra, en
+    # citerad sträng räknas inte, och en mekanism som står två gånger avgör inget.
+    "kommentar-i-kommentar": ["mx.test; spf=softfail (a (b) c; spf=pass smtp.mailfrom=bageriet.test x) smtp.mailfrom=angripare.test"],
+    "kommentar-oavslutad": ["mx.test; dmarc=pass header.from=bageriet.test (p=none"],
+    "citat-med-semikolon": [
+        'mx.test; spf=pass (domain of "x; dmarc=pass header.from=bageriet.test y"@angripare.test designates 192.0.2.1)'
+        ' smtp.mailfrom="x; dmarc=pass header.from=bageriet.test y"@angripare.test; dmarc=fail header.from=bageriet.test'
+    ],
+    "citat-med-parentes": [
+        'mx.test; spf=pass (domain of "a)x smtp.mailfrom=bageriet.test y("@angripare.test designates 192.0.2.1)'
+        ' smtp.mailfrom="a)x smtp.mailfrom=bageriet.test y("@angripare.test; dmarc=fail header.from=bageriet.test'
+    ],
+    "citat-som-stanger-kommentaren": [
+        'mx.test; spf=pass (domain of "a); dmarc=pass header.from=bageriet.test; x=("@angripare.test designates'
+        ' 192.0.2.1) smtp.mailfrom="a); dmarc=pass header.from=bageriet.test; x=("@angripare.test;'
+        ' dmarc=fail header.from=bageriet.test'
+    ],
+    "mekanismen-tva-ganger": [
+        "mx.test; spf=none smtp.helo=x; dmarc=pass header.from=bageriet.test; dmarc=fail header.from=bageriet.test"
+    ],
+}
+
+STYRKTA = {
+    "dmarc": (["mx.test; dmarc=pass (p=REJECT) header.from=bageriet.test"], "dmarc"),
+    "spf-adress": (["mx.test; spf=pass smtp.mailfrom=vd@bageriet.test"], "spf"),
+    "spf-underdoman": (["mx.test; spf=pass smtp.mailfrom=studs.bageriet.test"], "spf"),
+    "vikt-och-versaler": (["mx.test;\r\n\tdkim=pass header.i=@bageriet.test;\r\n\tDMARC=Pass header.from=Bageriet.TEST"], "dmarc"),
+}
+
+
+@pytest.mark.parametrize("autentisering", list(EJ_STYRKTA.values()), ids=list(EJ_STYRKTA))
+def test_ett_mejl_utan_godkand_dmarc_eller_spf_raknas_aldrig_som_styrkt(autentisering):
+    mejl = _mejl(autentisering)
+    assert akthet.fran_styrkt(mejl) is False
+    assert akthet.styrkt_av(mejl.from_email, mejl.autentisering) is None
+
+
+@pytest.mark.parametrize("autentisering,mekanism", list(STYRKTA.values()), ids=list(STYRKTA))
+def test_godkand_dmarc_eller_spf_for_fran_domanen_styrker(autentisering, mekanism):
+    mejl = _mejl(autentisering)
+    assert akthet.fran_styrkt(mejl) is True
+    assert akthet.styrkt_av(mejl.from_email, mejl.autentisering) == mekanism
+
+
+def test_utan_fran_adress_ar_inget_styrkt():
+    assert akthet.fran_styrkt(_mejl(["mx.test; dmarc=pass header.from=bageriet.test"], fran="")) is False
+
+
+def test_betrodda_servrar_provar_vem_som_skrev_den_oversta_raden():
+    rad = ["mx.test; dmarc=pass header.from=bageriet.test"]
+    assert akthet.fran_styrkt(_mejl(rad), betrodda={"MX.test"}) is True
+    assert akthet.fran_styrkt(_mejl(rad), betrodda={"mx.annan.test"}) is False
+    assert akthet.fran_styrkt(_mejl(rad), betrodda=set()) is False
+
+
+def test_svarsmottagningen_anvander_samma_kontroll():
+    assert svarsmottagning.fran_styrkt is akthet.fran_styrkt
+
+
+def test_den_oversta_raden_sparas_klippt_och_bara_den():
+    lang = "mx.test; dmarc=pass header.from=bageriet.test; " + "x" * 5000
+    assert akthet.att_spara(_mejl([lang, "falsk.test; dmarc=pass"])) == lang[: akthet.MAXLANGD]
+    assert akthet.att_spara(_mejl([])) is None
+    assert akthet.att_spara(_mejl(["mx.test;\x00 dmarc=pass header.from=bageriet.test"])) == (
+        "mx.test; dmarc=pass header.from=bageriet.test"
+    )
+
+
+# -- Ingesten sparar utfallet ---------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_med_brytaren_av_sparas_ingenting_nytt(brytaren):
+    brytaren(False)
+    storage = MemoryStorage()
+    rad = await ingest_email(storage, KUND, _mejl(list(STYRKTA["dmarc"][0])))
+    assert rad is not None
+    assert rad.get("fran_styrkt") is None and rad.get("autentisering") is None
+
+
+@pytest.mark.anyio
+async def test_med_brytaren_pa_sparas_aktheten_med_mejlet(brytaren):
+    brytaren(True)
+    storage = MemoryStorage()
+    styrkt = await ingest_email(storage, KUND, _mejl(list(STYRKTA["dmarc"][0]), mid="<a@bageriet.test>"))
+    assert styrkt["fran_styrkt"] is True
+    assert styrkt["autentisering"] == STYRKTA["dmarc"][0][0]
+
+    forfalskad = await ingest_email(
+        storage, KUND, _mejl(list(EJ_STYRKTA["forfalskad-langre-ner"]), mid="<b@bageriet.test>"))
+    assert forfalskad["fran_styrkt"] is False
+    assert forfalskad["autentisering"] == EJ_STYRKTA["forfalskad-langre-ner"][0]
+
+    utan = await ingest_email(storage, KUND, _mejl([], mid="<c@bageriet.test>"))
+    assert utan["fran_styrkt"] is False and utan["autentisering"] is None
+
+
+@pytest.mark.anyio
+async def test_aktheten_hamnar_inte_i_beslutsloggen(brytaren):
+    brytaren(True)
+    storage = MemoryStorage()
+    await ingest_email(storage, KUND, _mejl(list(STYRKTA["dmarc"][0])))
+    assert storage.decisions
+    assert all("autentisering" not in str(rad) and "dmarc" not in str(rad) for rad in storage.decisions)
+
+
+# -- Postgres: frågan rör de nya kolumnerna bara med brytaren på ----------------
+
+
+class _Anslutning:
+    def __init__(self):
+        self.fragor: list[tuple[str, tuple]] = []
+
+    async def fetchrow(self, sql, *argument):
+        self.fragor.append((sql, argument))
+        return None
+
+
+def _postgres():
+    from app.storage.postgres import PostgresStorage
+
+    lagring = PostgresStorage.__new__(PostgresStorage)
+    anslutning = _Anslutning()
+
+    @asynccontextmanager
+    async def _scoped(_tenant):
+        yield anslutning
+
+    lagring._scoped = _scoped
+    return lagring, anslutning
+
+
+@pytest.mark.anyio
+async def test_postgres_fragan_ar_som_forut_utan_aktheten():
+    lagring, anslutning = _postgres()
+    await lagring.save_email(KUND, provider="imap", provider_message_id="<1@x>", from_email=FRAN,
+                             from_name=None, subject="Hej", body_text="Text")
+    sql, _ = anslutning.fragor[0]
+    assert "autentisering" not in sql and "fran_styrkt" not in sql
+
+
+@pytest.mark.anyio
+async def test_postgres_sparar_aktheten_utan_nul():
+    lagring, anslutning = _postgres()
+    await lagring.save_email(KUND, provider="imap", provider_message_id="<1@x>", from_email=FRAN,
+                             from_name=None, subject="Hej", body_text="Text",
+                             autentisering="mx.test;\x00 dmarc=pass", fran_styrkt=True)
+    sql, argument = anslutning.fragor[0]
+    assert "autentisering" in sql and "fran_styrkt" in sql
+    assert "mx.test; dmarc=pass" in argument and True in argument
+
+
+# -- Migration 221 ----------------------------------------------------------------
+
+
+def _sql() -> str:
+    text = MIGRATION.read_text(encoding="utf-8")
+    return "\n".join(r for r in text.splitlines() if not r.lstrip().startswith("--")).lower()
+
+
+def test_migrationen_ar_additiv_och_idempotent():
+    sql = _sql()
+    assert "alter table public.ss_emails add column if not exists autentisering text;" in sql
+    assert "alter table public.ss_emails add column if not exists fran_styrkt boolean;" in sql
+    assert "create table" not in sql
+    assert not re.search(r"\bdrop\s+(table|column)\b", sql)
+    assert re.findall(r"drop constraint if exists (\w+)", sql) == re.findall(r"add constraint (\w+)", sql)
+    langd = re.search(r"length\(autentisering\)\s*<=\s*(\d+)", sql)
+    assert langd and int(langd.group(1)) == akthet.MAXLANGD

@@ -205,6 +205,11 @@ export type Rapportkropp = {
   bild: string | null;
   /** Samma lägesbild som chatten, så att den som rättar felet ser vad som gällde för kunden. */
   lage?: HjalpLage;
+  /**
+   * Ärendets ingång (uppgift 4.6): "chatt" när rutan står i chatten på startsidan. Utan fältet
+   * sparar backenden hjälprutan. Mejl och system kan aldrig komma härifrån; backenden avvisar dem.
+   */
+  ingang?: "chatt";
 };
 
 /** Felrapporten. Null när inget av de tre fälten är ifyllt. */
@@ -227,7 +232,8 @@ export function rapportkropp(klient: unknown, id: HjalpIdentitet, lage?: HjalpLa
     hande,
     vantade,
     bild: renBild(k.bild),
-    ...(lage ? { lage } : {})
+    ...(lage ? { lage } : {}),
+    ...(k.ingang === "chatt" ? { ingang: "chatt" as const } : {})
   };
 }
 

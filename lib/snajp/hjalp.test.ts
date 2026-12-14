@@ -268,6 +268,13 @@ test("felrapporten utan något ifyllt avvisas, och en främmande bild blir null"
   assert.equal(kropp?.sida, "/");
 });
 
+test("felrapporten bär ingången chatt bara när rutan står i chatten, aldrig mejl eller system (uppgift 4.6)", () => {
+  assert.equal(hjalp.rapportkropp({ gjorde: "x", ingang: "chatt" }, ID)?.ingang, "chatt");
+  for (const ingang of ["hjalpruta", "mejl", "system", "CHATT", 1, null]) {
+    assert.equal("ingang" in (hjalp.rapportkropp({ gjorde: "x", ingang }, ID) ?? {}), false, String(ingang));
+  }
+});
+
 test("svar och utslag bär alltid rapportören ur sessionen", () => {
   assert.deepEqual(hjalp.svarkropp({ text: " Det var på mobilen ", rapportor_user_id: "x" }, ID), {
     rapportor_user_id: ID.userId,

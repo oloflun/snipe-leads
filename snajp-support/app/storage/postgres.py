@@ -1174,6 +1174,37 @@ class PostgresStorage:
             )
         return [r["email"] for r in records]
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # OSKOPAD, som list_notismottagare: profiles och auth.users läses bara
+        # utan tenant-kontext (074), och frågan ställs innan kunden är känd.
+        # Exakt jämförelse (aldrig like), och alla träffar hämtas, även de
+        # utan kund, så att mer än en träff ger None: hellre inget än fel kund.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(
+                """
+                select p.id::text as user_id,
+                       p.workspace_id::text as workspace_id,
+                       w.ss_tenant_id::text as tenant_id,
+                       u.email,
+                       p.role as roll,
+                       w.locale
+                from auth.users u
+                join profiles p on p.id = u.id
+                join workspaces w on w.id = p.workspace_id
+                where lower(btrim(u.email)) = $1
+                limit 2
+                """,
+                text,
+            )
+        if len(records) != 1 or not records[0]["tenant_id"]:
+            return None
+        return dict(records[0])
+
     # -- Samtalsläge (migration 066) ----------------------------------------
 
     async def get_chat_state(self, tenant_id: str, customer_id: str) -> dict[str, Any]:
@@ -6522,21 +6553,28 @@ class PostgresStorage:
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         # Postgres vägrar NUL i text, och ett mejl med NUL stoppade annars
         # hämtningen (granskningen av P2 2026-12-05, läst men inte provad).
-        provider_message_id, from_email, from_name, subject, body_text = (
-            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text)
+        provider_message_id, from_email, from_name, subject, body_text, autentisering = (
+            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text, autentisering)
         )
+        # Äktheten (migration 221) skrivs bara när den skickas (brytaren
+        # MEJLINGANG_PA). Utan den är frågan densamma som före migrationen.
+        med_akthet = autentisering is not None or fran_styrkt is not None
+        kolumner = ", autentisering, fran_styrkt" if med_akthet else ""
+        varden = ", $14, $15" if med_akthet else ""
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                """
+                f"""
                 insert into ss_emails
                   (tenant_id, provider, provider_message_id, from_email, from_name,
                    subject, body_text, received_at, is_test, automatutskick, mailbox_id,
-                   last_i_brevladan, besvarat_i_brevladan)
+                   last_i_brevladan, besvarat_i_brevladan{kolumner})
                 values ($1, $2, $3, $4, $5, $6, $7, coalesce($8::timestamptz, now()), $9, $10,
-                        $11::uuid, $12, $13)
+                        $11::uuid, $12, $13{varden})
                 on conflict (tenant_id, provider_message_id) do nothing
                 returning *
                 """,
@@ -6553,6 +6591,7 @@ class PostgresStorage:
                 mailbox_id,
                 bool(last_i_brevladan),
                 bool(besvarat_i_brevladan),
+                *((autentisering, fran_styrkt) if med_akthet else ()),
             )
         return _row(record)
 
@@ -8569,8 +8608,11 @@ class PostgresStorage:
         a.id, a.nummer, a.status, a.rapportor_user_id, a.rapportor_namn,
         a.kund_workspace_id, a.kund_tenant_slug, a.vy, a.roll, a.besok_av_admin,
         a.sida, a.gjorde, a.hande, a.vantade, (a.bild is not null) as har_bild,
-        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla
+        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla,
+        coalesce(a.ingang, case when a.kalla = 'kund' then 'hjalpruta' else 'system' end) as ingang
     """
+    # Ingången (migration 221): en rad som skrevs av kod före migrationen saknar den och får
+    # den ur källan, samma regel som migrationens ifyllnad och `plattformsarendets_ingang`.
 
     async def _plattformsarenden_med_handelser(
         self, conn, arenden: list[asyncpg.Record]
@@ -8599,10 +8641,13 @@ class PostgresStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas innan något skrivs (migration 221, villkoret håller samma regel).
+        ingang = plattformsarendets_ingang(aktor, ingang)
         async with self.pool.acquire() as conn:
             for forsok in range(8):
                 try:
@@ -8612,9 +8657,9 @@ class PostgresStorage:
                             insert into plattformsarenden
                               (nummer, rapportor_user_id, rapportor_namn, kund_workspace_id,
                                kund_tenant_slug, vy, roll, besok_av_admin, sida, gjorde, hande,
-                               vantade, bild, lage, kalla)
+                               vantade, bild, lage, kalla, ingang)
                             values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                                    $14::jsonb, $15)
+                                    $14::jsonb, $15, $16)
                             returning id
                             """,
                             nytt_arendenummer(),
@@ -8633,6 +8678,8 @@ class PostgresStorage:
                             json.dumps(falt["lage"]) if falt.get("lage") else None,
                             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
                             "kund" if aktor == "kund" else "system",
+                            # Ingången (migration 221, uppgift 4.6).
+                            ingang,
                         )
                         await conn.execute(
                             """

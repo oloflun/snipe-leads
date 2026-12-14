@@ -92,41 +92,43 @@ export async function POST(request: NextRequest) {
   // används. Den är inte känslig i sig — nyckeln finns bara på servern, så en
   // förfalskad slug ger på sin höjd fel kunds publika kunskapsbas, aldrig
   // åtkomst till någons data.
-  let tenant: string | null = null;
-  let payload = body;
+  //
+  // Bara ett JSON-objekt som vägen själv läst går vidare, och det går vidare i
+  // den form vägen läst det (JSON.stringify nedan), aldrig som besökarens text.
+  // Prövningarna nedan gäller då exakt det backenden får.
+  let tolkad: unknown = null;
   try {
-    const parsed = JSON.parse(body) as {
-      tenant?: string;
-      arbetsyta?: unknown;
-      is_test?: unknown;
-      customer_email?: unknown;
-    };
-    tenant = parsed.tenant ?? null;
-    // Besökaren är anonym och får bara vara sin egen chattsession
-    // (`<uuid>@session.snajp.se`, se SupportChat.tsx). Backenden laddar
-    // kundens tidigare samtal och sparade fakta in i agentens kontext utifrån
-    // adressen — med en riktig mejladress härifrån hade vem som helst kunnat
-    // fråga agenten om en annan kunds ärenden (Fas 0-fyndet H1, 2026-11-09).
-    // Samma regel som backendens läsväg /api/chat/samtal redan har. En kund
-    // som integrerar /api/chat med riktiga adresser gör det med sin egen
-    // nyckel mot backenden, inte genom den här anonyma vägen.
-    if (!arSessionsidentitet(parsed.customer_email)) {
-      loggaStopp("inte_en_chattsession", tenant);
-      return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
-    }
-    // Fält som bara en inloggad väg får sätta tas bort, oavsett värde: här är
-    // vem som helst. `arbetsyta` ger agenten tenantens interna nyckeltal
-    // (2026-10-05). `is_test` tar chatten ur kundens volym och ärenden, så att
-    // vem som helst hade kunnat gömma riktig trafik bland testerna, och ger
-    // agenten kundens rättningar från testchatten (2026-12-01). Listan och
-    // skälen står i lib/snajp/anonymChatt.ts, och INV-SEC-010 fäller ett nytt
-    // fält i backendens ChatRequest som ingen har klassat där.
-    if (rensaAnonymChatt(parsed as Record<string, unknown>)) {
-      payload = JSON.stringify(parsed);
-    }
+    tolkad = JSON.parse(body);
   } catch {
-    // Ogiltig JSON får backenden avvisa med sitt eget felmeddelande.
+    tolkad = null;
   }
+  if (typeof tolkad !== "object" || tolkad === null || Array.isArray(tolkad)) {
+    loggaStopp("ogiltig_kropp");
+    return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 400 });
+  }
+  const parsed = tolkad as Record<string, unknown>;
+  const tenant: string | null = typeof parsed.tenant === "string" ? parsed.tenant : null;
+  // Besökaren är anonym och får bara vara sin egen chattsession
+  // (`<uuid>@session.snajp.se`, se SupportChat.tsx). Backenden laddar
+  // kundens tidigare samtal och sparade fakta in i agentens kontext utifrån
+  // adressen — med en riktig mejladress härifrån hade vem som helst kunnat
+  // fråga agenten om en annan kunds ärenden (Fas 0-fyndet H1, 2026-11-09).
+  // Samma regel som backendens läsväg /api/chat/samtal redan har. En kund
+  // som integrerar /api/chat med riktiga adresser gör det med sin egen
+  // nyckel mot backenden, inte genom den här anonyma vägen.
+  if (!arSessionsidentitet(parsed.customer_email)) {
+    loggaStopp("inte_en_chattsession", tenant);
+    return Response.json({ error: KUNDE_INTE_STARTA, kod: "kunde_inte_starta" }, { status: 422 });
+  }
+  // Fält som bara en inloggad väg får sätta tas bort, oavsett värde: här är
+  // vem som helst. `arbetsyta` ger agenten tenantens interna nyckeltal
+  // (2026-10-05). `is_test` tar chatten ur kundens volym och ärenden, så att
+  // vem som helst hade kunnat gömma riktig trafik bland testerna, och ger
+  // agenten kundens rättningar från testchatten (2026-12-01). Listan och
+  // skälen står i lib/snajp/anonymChatt.ts, och INV-SEC-010 fäller ett nytt
+  // fält i backendens ChatRequest som ingen har klassat där.
+  rensaAnonymChatt(parsed);
+  const payload = JSON.stringify(parsed);
 
   // Backendens tak per adress (rate_limit_db.chatt_ip_id). Huvudet sätts här
   // på servern ur kantproxyns huvuden, aldrig ur något klienten skickat i kroppen.
