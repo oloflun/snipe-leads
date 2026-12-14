@@ -272,17 +272,24 @@ async def har_leveransstopp(storage: Any, tenant_id: str, nu: datetime) -> bool:
     return vantan is not None and vantan.regel == LEVERANSSTOPP_REGEL
 
 
-def anmals_redan(post: dict[str, Any]) -> bool:
+def anmals_redan(post: dict[str, Any], nu: datetime) -> bool:
     """Anmäler det stoppade utskicket redan posten? Ett stopp vars skäl beror på kundens
     uppgifter (`beredskap.krav_ur_grindar`: mejlvalet, avsändaren som saknas och de andra
     kraven) blir ett ärende där, och en post med bokförda sändfel väntar ut sändarens paus
     (`scheduler.nasta_forsok`). Sådana poster är inte sena i kontroll 1: samma fel hade
-    annars gett två ärenden (dirigentens beslut 2026-12-14)."""
+    annars gett två ärenden (dirigentens beslut 2026-12-14).
+
+    Pausen räknas med samma timme som kontrollen ger tiden (`FORSENING`): sändaren förnyar
+    den efter varje fel, så en paus som nyss löpt ut slår inte fram och tillbaka, men en
+    paus som löpte ut för mer än en timme sedan utan att posten prövats om håller den inte."""
     from ..leads import scheduler
     from ..leads.beredskap import krav_ur_grindar
 
     grindar = scheduler._grindar(post)
-    return krav_ur_grindar(grindar) is not None or scheduler.nasta_forsok(grindar) is not None
+    if krav_ur_grindar(grindar) is not None:
+        return True
+    paus_till = scheduler.nasta_forsok(grindar)
+    return paus_till is not None and paus_till > nu - FORSENING
 
 
 async def vantar_med_flit(storage: Any, tenant_id: str, nu: datetime) -> str:
@@ -531,7 +538,7 @@ async def kontrollera(
             # En post som det stoppade utskicket redan anmäler räknas inte (`anmals_redan`).
             sena = sum(1 for r in forfallna or []
                        if scheduler.godkannande(r) is not None and (kallt or r.get("trad_svarad_at"))
-                       and not anmals_redan(r))
+                       and not anmals_redan(r, nu))
             if sena:
                 ok, flit = await las_om(lambda: vantar_med_flit(storage, tid, nu))
                 if not ok:

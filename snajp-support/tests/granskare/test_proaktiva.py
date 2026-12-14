@@ -823,6 +823,18 @@ async def test_en_post_i_sandarens_paus_ar_inte_sen():
 
 
 @pytest.mark.anyio
+async def test_en_post_vars_paus_lopt_ut_for_lange_sedan_ar_sen():
+    """Pausen gäller bara medan den pågår, med samma timme som kontrollen ger tiden. En post
+    vars paus löpte ut för länge sedan och som ingen prövat om står, och det anmäler inget annat."""
+    s = MemoryStorage()
+    gammal = {**GODKANT, "sandfel_antal": 3, "sandfel_senast": (NU - timedelta(hours=3)).isoformat()}
+    ko(s, kund(s, 1), planerad=NU - timedelta(hours=4), gate=gammal)
+    await kor(s)
+    [a] = kontroll(await proaktiva(s), "godkanda_sena")
+    assert a["lage"]["forsenade"] == 1
+
+
+@pytest.mark.anyio
 async def test_bara_de_poster_som_inget_anmaler_raknas_som_sena():
     s = MemoryStorage()
     t = kund(s, 1)
