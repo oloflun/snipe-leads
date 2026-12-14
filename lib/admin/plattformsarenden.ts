@@ -137,6 +137,10 @@ export type KaVarv = {
   har_underlag: boolean;
   forhandsvisning_url: string | null;
   eskalering: string | null;
+  /** Varvets körningar i öre; en död körning räknas med hela taket (uppgift 1.9). Saknas i äldre svar. */
+  kostnad_ore?: number;
+  /** Nya starter efter en körning som dog (uppgift 1.3). Saknas i äldre svar. */
+  forsok?: number;
   created_at: string;
   updated_at: string;
 };

@@ -66,7 +66,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * De ENDA skrivningarna genom adminproxyn: lägesbytet på en felrapport ur
  * Hjälprutan (docs/PLAN-HJALPRUTAN-2026-11-25.md). Felrapporterna är Snajps
  * egna ärenden, inte en kunds data, och ett läge måste sättas av en människa
- * hos Snajp, och stoppet av den kodande agenten för ett sådant ärende.
+ * hos Snajp, stoppet av den kodande agenten för ett sådant ärende, och pausen av agenten.
  * Sökvägen är en vitlista: allt annat svarar 404.
  */
 export async function POST(request: NextRequest, { params }: Params) {
@@ -77,13 +77,16 @@ export async function POST(request: NextRequest, { params }: Params) {
   // människa hos Snajp som stoppar ett flöde. Gör aldrig något mot en kunds data.
   const arStopp =
     path.length === 4 && path[0] === "plattformsarenden" && UUID.test(path[1]) && path[2] === "ka" && path[3] === "stoppa";
-  if (!arLagesbyte && !arStopp) {
+  // Pausen av den kodande agentens dirigent (planen 2026-12-13, uppgift 1.9): Snajps eget
+  // flöde, sparad i databasen och läst varje runda. Rör aldrig en kunds data.
+  const arPaus = path.length === 2 && path[0] === "ka" && path[1] === "paus";
+  if (!arLagesbyte && !arStopp && !arPaus) {
     return NOT_FOUND;
   }
   return forward(request, path, "POST", await request.text());
 }
 
-// Ingen PUT/PATCH/DELETE, och ingen annan POST än de två ovan. Adminvyn LÄSER
+// Ingen PUT/PATCH/DELETE, och ingen annan POST än de tre ovan. Adminvyn LÄSER
 // kunddata. En adminvy som kan ändra kunddata gör det förr eller senare av
 // misstag, och den enda ändring som faktiskt behövs (autonomi, ICP) gör kunden
 // själv i sin egen vy.

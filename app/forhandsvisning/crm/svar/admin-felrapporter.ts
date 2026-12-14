@@ -8,6 +8,8 @@
  * - `POST /api/admin/plattformsarenden/{id}/status` → hela ärendet med den nya händelsen.
  * - `POST /api/admin/plattformsarenden/{id}/ka/stoppa` → hela ärendet med varven, det
  *   aktuella stoppat (den kodande agenten, planen 2026-12-04 del L4).
+ * - `GET /api/admin/ka/lage` och `POST /api/admin/ka/paus` → agentens paus, spärr och
+ *   månadskostnad (planen 2026-12-13, uppgift 1.9), med `?agent=` för lägena (se `agent`).
  *   Samma regler som backenden: 422 utan meddelande för Stäng och Fråga kunden (utom för en
  *   demoförfrågan, som får en intern händelse), och testversionen töms vid Ute och Stängd.
  *
@@ -95,6 +97,8 @@ function varv(n: number, lage: string, timmar: number, extra: Record<string, unk
     har_underlag: true,
     forhandsvisning_url: null,
     eskalering: null,
+    kostnad_ore: 0,
+    forsok: 0,
     created_at: iso(timmar + 1),
     updated_at: iso(timmar),
     ...extra
@@ -296,26 +300,63 @@ function startlista(): Arende[] {
 /** Den kodande agentens spår på exemplen (se rubriken). */
 function medVarv(arenden: Arende[]): Arende[] {
   const spar: Record<string, Record<string, unknown>[]> = {
-    [uuid(57)]: [varv(1, "granskas", 18, { andringsbegaran: 412, version: "a1b2c3d", grind: GRIND_OK })],
+    // F-057: en körning dog och räknades med hela taket (150 kr), den andra kostade 42 kr.
+    [uuid(57)]: [varv(1, "granskas", 18, { andringsbegaran: 412, version: "a1b2c3d", grind: GRIND_OK, forsok: 1, kostnad_ore: 19200 })],
     [uuid(56)]: [
-      varv(1, "nytt_varv", 40, { andringsbegaran: 398, version: "9f8e7d6", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-1.exempel.test" }),
-      varv(2, "hos_kunden", 6, { andringsbegaran: 405, version: "5c4b3a2", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-2.exempel.test", granskarvarv: 1 })
+      varv(1, "nytt_varv", 40, { andringsbegaran: 398, version: "9f8e7d6", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-1.exempel.test", kostnad_ore: 6100 }),
+      varv(2, "hos_kunden", 6, { andringsbegaran: 405, version: "5c4b3a2", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 4, forhandsvisning_url: "https://forhand-56-2.exempel.test", granskarvarv: 1, kostnad_ore: 3800 })
     ],
     [uuid(55)]: [
       varv(1, "eskalerad", 80, {
         andringsbegaran: 377,
         version: "1a2b3c4",
         eskalering: "grinden_fallde",
+        kostnad_ore: 5200,
         grind: { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }, { regel: "nytt beroende", var: "components/crm/app/kvitton/Lista.tsx:4" }] }
       })
     ],
-    [uuid(53)]: [varv(1, "lost", 130, { andringsbegaran: 350, version: "0f0e0d0", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 2 })]
+    [uuid(53)]: [varv(1, "lost", 130, { andringsbegaran: 350, version: "0f0e0d0", grind: GRIND_OK, granskare: { beslut: "ja", skal: [] }, bilder: 2, kostnad_ore: 2900 })]
   };
   return arenden.map((x) => (spar[x.id] ? { ...x, ka_varv: spar[x.id] } : x));
 }
 
 let ARENDEN: Arende[] | null = null;
 const lista = () => (ARENDEN ??= medVarv(startlista()));
+
+/**
+ * Den kodande agentens paus, spärr och månadskostnad (`GET /api/admin/ka/lage`, planen
+ * 2026-12-13 uppgift 1.9) i backendens form. Läget i adressen: `?agent=pausad`,
+ * `?agent=sakringen`, `?agent=manadstaket`, `?agent=av` eller `?agent=fel` (läget går inte
+ * att läsa); utan värde tar agenten nya ärenden. `?agent=pausfel` låter pausen svara 503.
+ * Månadens kostnad är summan av exemplens varv, 372 kr av 1 500 kr.
+ */
+type Agent = {
+  pa: boolean;
+  pausad: boolean;
+  pausad_at: string | null;
+  aterupptagen_at: string | null;
+  sparr: string | null;
+  sparr_at: string | null;
+  manadens_kostnad_ore: number;
+  tak_ore_manad: number;
+  tak_ore_korning: number;
+};
+let AGENT: Agent | null = null;
+function agent(lage: string | null): Agent {
+  if (AGENT) return AGENT;
+  const grund: Agent = {
+    pa: lage !== "av",
+    pausad: lage === "pausad",
+    pausad_at: lage === "pausad" ? iso(2) : null,
+    aterupptagen_at: null,
+    sparr: lage === "sakringen" || lage === "manadstaket" ? lage : null,
+    sparr_at: lage === "sakringen" || lage === "manadstaket" ? iso(1) : null,
+    manadens_kostnad_ore: lage === "manadstaket" ? 152400 : 37200,
+    tak_ore_manad: 150000,
+    tak_ore_korning: 15000
+  };
+  return (AGENT = grund);
+}
 
 function json(kropp: unknown, status = 200) {
   return new Response(JSON.stringify(kropp), { status, headers: { "Content-Type": "application/json" } });
@@ -326,12 +367,41 @@ const NYCKEL_SAKNAS = { error: "SNAJP_MASTER_API_KEY är inte satt i den här mi
 /** Svarar på felrapporternas vägar, och `null` för allt annat. */
 export function svaraAdminFelrapporter(url: URL, init?: RequestInit): Promise<Response> | null {
   const vag = url.pathname;
-  if (vag !== "/api/admin/plattformsarenden" && !vag.startsWith("/api/admin/plattformsarenden/")) return null;
+  const arAgent = vag === "/api/admin/ka/lage" || vag === "/api/admin/ka/paus";
+  if (!arAgent && vag !== "/api/admin/plattformsarenden" && !vag.startsWith("/api/admin/plattformsarenden/")) return null;
   const metod = (init?.method ?? "GET").toUpperCase();
   const sok = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const lage = sok.get("felrapporter");
   const tom = lage === "tom" || sok.get("admin") === "tom";
   const vanta = (svar: () => Response, ms = 300) => new Promise<Response>((r) => setTimeout(() => r(svar()), ms));
+
+  if (arAgent) {
+    const agentlage = sok.get("agent");
+    if (vag === "/api/admin/ka/lage" && metod === "GET") {
+      if (agentlage === "fel") return vanta(() => json(NYCKEL_SAKNAS, 503));
+      return vanta(() => json(agent(agentlage)));
+    }
+    if (vag === "/api/admin/ka/paus" && metod === "POST") {
+      return vanta(() => {
+        if (agentlage === "pausfel") return json(NYCKEL_SAKNAS, 503);
+        let kropp: { pausad?: unknown } = {};
+        try {
+          kropp = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+        } catch {
+          return json({ detail: "Ogiltig kropp." }, 422);
+        }
+        if (typeof kropp.pausad !== "boolean") return json({ detail: "pausad ska vara sant eller falskt." }, 422);
+        const nu = new Date().toISOString();
+        const fore = agent(agentlage);
+        // Samma regler som backenden: återupptagandet nollställer säkringen, månadstaket står kvar.
+        AGENT = kropp.pausad
+          ? { ...fore, pausad: true, pausad_at: nu }
+          : { ...fore, pausad: false, aterupptagen_at: nu, sparr: fore.sparr === "sakringen" ? null : fore.sparr, sparr_at: fore.sparr === "sakringen" ? null : fore.sparr_at };
+        return json(AGENT);
+      }, 500);
+    }
+    return vanta(() => json({ error: "Hittades inte." }, 404));
+  }
 
   if (vag === "/api/admin/plattformsarenden") {
     if (metod !== "GET") return vanta(() => json({ error: "Hittades inte." }, 404));

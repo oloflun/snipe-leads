@@ -46,7 +46,8 @@ import {
   type Valideringsfel
 } from "@/lib/admin/plattformsarenden";
 import { lageston } from "@/lib/crm/adminfelrapporter";
-import { bytLage, hamtaBild, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
+import { bytAgentpaus, bytLage, hamtaBild, lasAgentlaget, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
+import { agentstatus, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
 import { CrmFel } from "@/lib/crm/api";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
@@ -381,14 +382,45 @@ function kaTon(lage: KaVarv["lage"]): Parameters<typeof Prick>[0]["ton"] {
 
 /**
  * Den kodande agentens spår för ärendet (planen 2026-12-04 del L4): ett varv per rad med
- * läget, grindens och granskarens utslag, bilderna och förhandsvisningen, och knappen som
- * stoppar agenten. Inga kunders ord: underlaget visas inte, bara att det finns.
+ * läget, grindens och granskarens utslag, bilderna, kostnaden och förhandsvisningen, och
+ * knapparna som stoppar agenten för ärendet och pausar den för alla (planen 2026-12-13,
+ * uppgift 1.9). Pausen och månadens kostnad läses ur backenden, så de står kvar efter en
+ * omladdning. Inga kunders ord: underlaget visas inte, bara att det finns.
  */
 function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; uppdatera: (nytt: AdminArende) => void }>) {
   const { locale } = useLocale();
   const [stoppar, setStoppar] = useState(false);
   const [fel, setFel] = useState(false);
+  const [agent, setAgent] = useState<Agentlage | null>(null);
+  const [agentfel, setAgentfel] = useState<"las" | "paus" | null>(null);
+  const [pausar, setPausar] = useState(false);
   const varv = [...(arende.ka_varv ?? [])].sort((x, y) => x.varv - y.varv);
+  const kund = arende.kalla === "kund";
+  useEffect(() => {
+    if (!kund) return;
+    let aktiv = true;
+    lasAgentlaget()
+      .then((l) => aktiv && setAgent(l))
+      .catch(() => aktiv && setAgentfel("las"));
+    return () => {
+      aktiv = false;
+    };
+  }, [kund]);
+  const atgard = agent ? pausatgard(agent) : null;
+  async function bytPaus() {
+    if (!atgard || pausar) return;
+    setPausar(true);
+    setAgentfel(null);
+    try {
+      setAgent(await bytAgentpaus(atgard.pausad));
+    } catch {
+      setAgentfel("paus");
+    } finally {
+      setPausar(false);
+    }
+  }
+  const pausEtikett = atgard?.slag === "ateruppta" ? (pausar ? "frKaAtertar" : "frKaAteruppta") : pausar ? "frKaPausar" : "frKaPausa";
+  const status = agent ? agentstatus(agent) : null;
   async function stoppa() {
     setStoppar(true);
     setFel(false);
@@ -408,7 +440,7 @@ function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; u
       {arende.kalla !== "kund" ? (
         <p className="text-[0.8125rem] text-ink-muted">{a("frKaSystem", locale)}</p>
       ) : varv.length === 0 ? (
-        <p className="text-[0.8125rem] text-ink-muted">{a("frKaIngen", locale)}</p>
+        <p className="text-[0.8125rem] text-ink-muted">{a(agent?.pa ? "frKaIngenPa" : "frKaIngen", locale)}</p>
       ) : (
         <ol className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]">
           {varv.map((v) => (
@@ -427,7 +459,9 @@ function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; u
                   v.grind ? a(v.grind.godkand ? "frKaGrindOk" : "frKaGrindNej", locale) : null,
                   v.granskare ? `${a("frKaGranskare", locale)}: ${v.granskare.beslut}` : null,
                   v.granskarvarv ? `${a("frKaGranskarvarv", locale)} ${v.granskarvarv}` : null,
-                  v.bilder ? `${a("frKaBilder", locale)}: ${v.bilder}` : null
+                  v.bilder ? `${a("frKaBilder", locale)}: ${v.bilder}` : null,
+                  v.forsok ? `${a("frKaForsok", locale)}: ${v.forsok}` : null,
+                  varvetsKostnad(v, locale) ? `${a("frKaKostnad", locale)}: ${varvetsKostnad(v, locale)}` : null
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -469,6 +503,40 @@ function KodandeAgenten({ arende, uppdatera }: Readonly<{ arende: AdminArende; u
             </p>
           ) : null}
         </div>
+      ) : null}
+      {/* Agenten för alla ärenden: läget, knappen som pausar eller återupptar, och månadens
+          kostnad. Skild från stoppet ovan med en linje, eftersom stoppet bara gäller ärendet. */}
+      {kund && agent && status ? (
+        <div className={`flex flex-col gap-1.5 ${kaKanStoppas(arende) ? "mt-1 border-t border-ink/[0.08] pt-3" : "pt-1"}`}>
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <span role="status" className="flex min-w-0 flex-1 basis-56 items-start gap-2 text-[0.8125rem] text-ink">
+              <span className="flex h-[1.25rem] shrink-0 items-center">
+                <Prick ton={status === "igang" ? "mossa" : status === "av" ? "mineral" : "ockra"} />
+              </span>
+              <span className="min-w-0">
+                {a(`frKaStatus_${status}`, locale)}
+                {status === "pausad" && agent.pausad_at ? (
+                  <span className="text-ink-muted">
+                    {" "}
+                    <Timestamp value={agent.pausad_at} format="relative" />
+                  </span>
+                ) : null}
+              </span>
+            </span>
+            {atgard ? <Button size="sm" variant="secondary" label={a(pausEtikett, locale)} isLoading={pausar} onClick={() => void bytPaus()} /> : null}
+          </div>
+          <p className="flex flex-col text-[0.75rem] text-ink-muted tabular-nums">
+            {atgard ? <span>{a("frKaPausForklaring", locale)}</span> : null}
+            <span>
+              {a("frKaManad", locale)}: {manadensKostnad(agent, locale)}
+            </span>
+          </p>
+        </div>
+      ) : null}
+      {agentfel ? (
+        <p role="alert" className="text-[0.8125rem] text-ink">
+          {a(agentfel === "las" ? "frKaLageFel" : "frKaPausFel", locale)}
+        </p>
       ) : null}
     </section>
   );

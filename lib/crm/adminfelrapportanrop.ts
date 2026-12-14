@@ -7,7 +7,10 @@
  * - `GET /api/admin/plattformsarenden/{id}/bild` → `{ bild }` (en data-URL, på adminens begäran)
  * - `POST /api/admin/plattformsarenden/{id}/status` → hela ärendet med den nya händelsen.
  * - `POST /api/admin/plattformsarenden/{id}/ka/stoppa` → hela ärendet med varven.
- *   De två enda skrivningar proxyn släpper igenom, och bara för en uuid.
+ *   De två skrivningar på ett ärende proxyn släpper igenom, och bara för en uuid.
+ * - `GET /api/admin/ka/lage` → den kodande agentens paus, spärr och månadskostnad.
+ * - `POST /api/admin/ka/paus` (`{ pausad }`) → samma läge efter bytet (planen 2026-12-13,
+ *   uppgift 1.9). Proxyns tredje och sista skrivning.
  *
  * Grinden sitter på servern (getPlatformAdmin och master-nyckeln i proxyn,
  * `require_master_key` i backenden), inte här.
@@ -15,6 +18,7 @@
 import { CrmFel } from "@/lib/crm/api";
 import { adminAnrop } from "@/lib/crm/adminanrop";
 import { lasBild, type AdminArende, type Statuskropp } from "@/lib/admin/plattformsarenden";
+import { lasAgentlage, type Agentlage } from "@/lib/crm/kodandeagent";
 import { readJsonBody } from "@/lib/http/json";
 
 export async function lasFelrapporter(): Promise<AdminArende[]> {
@@ -73,4 +77,36 @@ export async function stoppaAgenten(id: string): Promise<AdminArende> {
   const data = await readJsonBody<AdminArende>(svar).catch(() => null);
   if (svar.ok && data && typeof data.id === "string") return data;
   throw new CrmFel({ sv: "Agenten stoppades inte. Försök igen.", en: "The agent was not stopped. Try again." }, svar.status, null);
+}
+
+/** Den kodande agentens läge (`GET /api/admin/ka/lage`). Kastar `CrmFel` när svaret inte har läget. */
+export async function lasAgentlaget(): Promise<Agentlage> {
+  const lage = lasAgentlage(await adminAnrop<unknown>("/ka/lage"));
+  if (!lage) throw new CrmFel({ sv: "Agentens läge gick inte att läsa.", en: "The agent's status could not be read." }, 502, null);
+  return lage;
+}
+
+/**
+ * Pausar eller återupptar den kodande agenten (`POST /api/admin/ka/paus`). Pausen sparas i
+ * databasen och läses av dirigenten varje runda. Svarar med läget efter bytet.
+ */
+export async function bytAgentpaus(pausad: boolean): Promise<Agentlage> {
+  let svar: Response;
+  try {
+    svar = await fetch("/api/admin/ka/paus", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pausad }),
+      cache: "no-store"
+    });
+  } catch {
+    throw new CrmFel({ sv: "Det gick inte att nå servern. Försök igen.", en: "The server could not be reached. Try again." }, 0, null);
+  }
+  const lage = svar.ok ? lasAgentlage(await readJsonBody<unknown>(svar).catch(() => null)) : null;
+  if (lage) return lage;
+  throw new CrmFel(
+    pausad ? { sv: "Agenten pausades inte. Försök igen.", en: "The agent was not paused. Try again." } : { sv: "Agenten återupptogs inte. Försök igen.", en: "The agent was not resumed. Try again." },
+    svar.status,
+    null
+  );
 }

@@ -616,6 +616,8 @@ export const ADMIN: Record<string, Localized> = {
     sv: "Agenten har inte tagit ärendet. Den är avstängd tills flödet slås på.",
     en: "The agent has not taken the report. It is switched off until the flow is turned on."
   },
+  /* När agenten är påslagen säger statusraden längre ner läget, och tomläget bara det som är sant för ärendet. */
+  frKaIngenPa: { sv: "Agenten har inte tagit ärendet.", en: "The agent has not taken the report." },
   frKaSystem: {
     sv: "Systemets egna ärenden tas aldrig av agenten.",
     en: "The system's own reports are never taken by the agent."
@@ -637,6 +639,37 @@ export const ADMIN: Record<string, Localized> = {
     en: "The agent never takes the report again. The customer's status stays until you change it."
   },
   frKaStoppFel: { sv: "Agenten stoppades inte. Försök igen.", en: "The agent was not stopped. Try again." },
+  /* Pausen, spärren och kostnaden (planen 2026-12-13, uppgift 1.9). */
+  frKaKostnad: { sv: "Kostnad", en: "Cost" },
+  frKaForsok: { sv: "Nya försök", en: "Retries" },
+  frKaPausa: { sv: "Pausa agenten", en: "Pause the agent" },
+  frKaPausar: { sv: "Pausar…", en: "Pausing…" },
+  frKaAteruppta: { sv: "Återuppta agenten", en: "Resume the agent" },
+  frKaAtertar: { sv: "Återupptar…", en: "Resuming…" },
+  frKaPausFel: { sv: "Pausen ändrades inte. Försök igen.", en: "The pause was not changed. Try again." },
+  frKaLageFel: { sv: "Agentens läge gick inte att läsa.", en: "The agent's status could not be read." },
+  frKaManad: { sv: "Månadens kostnad", en: "This month's cost" },
+  frKaPausForklaring: {
+    sv: "Knappen gäller alla ärenden, inte bara det här.",
+    en: "The button applies to every report, not only this one."
+  },
+  frKaStatus_igang: { sv: "Agenten tar nya ärenden.", en: "The agent takes new reports." },
+  frKaStatus_pausad: {
+    sv: "Agenten är pausad. Den tar inga nya ärenden och startar inga nya körningar. Det som redan körs får gå klart.",
+    en: "The agent is paused. It takes no new reports and starts no new runs. Runs already in progress finish."
+  },
+  frKaStatus_sakringen: {
+    sv: "Agenten har stannat: flera ärenden i rad gick fel. Den tar inga nya ärenden förrän du återupptar.",
+    en: "The agent has stopped: several reports in a row failed. It takes no new reports until you resume."
+  },
+  frKaStatus_manadstaket: {
+    sv: "Månadens tak är nått. Agenten tar inga nya ärenden förrän månaden byts eller taket höjs.",
+    en: "This month's limit is reached. The agent takes no new reports until the month changes or the limit is raised."
+  },
+  frKaStatus_av: {
+    sv: "Agenten är avstängd i den här miljön.",
+    en: "The agent is switched off in this environment."
+  },
   frKaLage_underlag: { sv: "Underlaget skrivs", en: "Writing the brief" },
   frKaLage_kodar: { sv: "Agenten kodar", en: "The agent is coding" },
   frKaLage_grind: { sv: "Grinden prövar", en: "The gate is checking" },
