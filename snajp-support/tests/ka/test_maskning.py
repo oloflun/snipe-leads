@@ -197,6 +197,10 @@ def test_granssnittets_tal_och_platshallare_slapps(steg):
         "Kontakten S v en syns inte.",
         "Kontakten s-v-en syns inte.",
         "Kontakten Hol̈m syns inte.",
+        # Ett namn i gemener med ett löst kombinerande tecken inuti: utan strykningen i
+        # `_normalisera` läses det som två kända ord och går igenom.
+        "Kontakten an̲ton syns inte.",
+        "Kontakten fil̲ip syns inte.",
         # En gata i gemener, och en känd del i en okänd sammansättning.
         "Vi bytte adress till tornbladsgatan.",
     ],

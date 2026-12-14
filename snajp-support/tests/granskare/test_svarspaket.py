@@ -503,3 +503,32 @@ def test_en_ordbok_med_bara_heltal_ar_ingen_rakning_utan_listans_koder():
     assert 3 not in statistik.values()
     # En räkning per kod för relationen som listan bär, och räknaren alla, står kvar.
     assert ut["bolag"] == {"alla": 3, "kund": 3}
+
+
+def test_en_kod_star_som_nyckel_bara_nar_paketets_listrader_bar_faltet():
+    # `closed` och `cancelled` är appens koder för `status` men inga fältnamn. Som nycklar står de
+    # kvar bara när raderna i paketets listor bär en kod i `status`, annars byts de som all data.
+    kodnycklar = ("closed", "cancelled")
+    assert not set(kodnycklar) & sp.FALTNAMN and set(kodnycklar) <= sp.KODER["status"]
+    utan = _kropp(sp.bygg_svarspaket(_med_kropp({"per": {"closed": 2, "cancelled": 1}}), settings=_pa()),
+                  "/api/snajp-support/crm/v1/companies")
+    assert not set(kodnycklar) & _nycklar(utan, set())
+    rader = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "status": "closed"} for i in range(2)]
+    med = _kropp(sp.bygg_svarspaket(_med_kropp({"data": rader, "per": {"closed": 2, "cancelled": 1}}),
+                                    settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    assert set(kodnycklar) <= _nycklar(med, set())
+
+
+def test_en_raknare_i_en_listrad_star_inte_kvar_for_att_den_ar_en_listas_langd():
+    # Tre rader, och varje rad bär en räknare som råkar vara 3: talet är radens data, inte paketets form.
+    rader = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "count": 3, "antal": 3,
+              "per": {"alla": 3, "total": 3}} for i in range(3)]
+    ut = _kropp(sp.bygg_svarspaket(_med_kropp({"data": rader}), settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    assert len(ut["data"]) == 3
+    for rad in ut["data"]:
+        assert 3 not in _lov(rad, []), rad
+    # Utanför en listrad står räknaren kvar när den är en listas längd i paketet.
+    ut = _kropp(sp.bygg_svarspaket(_med_kropp({"data": rader, "sammanfattning": {"count": 3, "alla": 3}}),
+                                   settings=_pa()), "/api/snajp-support/crm/v1/companies")
+    [sammanfattning] = [v for k, v in ut.items() if k != "data"]
+    assert sorted(sammanfattning.values()) == [3, 3]

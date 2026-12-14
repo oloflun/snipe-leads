@@ -6,13 +6,17 @@ platshållare, ett vanligt ord eller ett ord ur appens egen vokabulär
 (`snajp-support/app/ka/underlag.py`). Vokabulären är de ord som kunder och admin ser i
 appen, och den byggs bara ur repots egna texter:
 
-- gränssnittets svenska och engelska strängar (`sv:` och `en:` i `app/`, `components/`
-  och `lib/`, med `lib/i18n.tsx` och `lib/admin/sprak.ts`),
+- gränssnittets svenska och engelska strängar (`sv:` och `en:` i appen och adminen
+  `app/(app)/`, appens API-vägar `app/api/`, `components/` och `lib/`, med `lib/i18n.tsx`
+  och `lib/admin/sprak.ts`), bara ur filer som git följer (`git ls-files`),
 - funktionsgrafen (`snajp-support/app/tenants/funktionsgraf.json`),
 - hjälpartiklarna (`snajp_hjalp.KB_ARTICLES`: Snajps egna och produkthjälpen).
 
 Aldrig ur `docs/`, handoffs, sessionsloggar, prov, förhandsvisningar eller demo- och
-exempeldata: där står påhittade och riktiga namn.
+exempeldata: där står påhittade och riktiga namn. Inte heller ur marknadssidorna (sidorna
+under `app/` utanför appen och adminen, `components/marketing/` och landningssidornas
+texter i `lib/`): vokabulären är appens egna texter, och marknadssidorna nämner andra bolag.
+En lokal fil som git inte följer läses aldrig, så att vokabulären blir densamma hos alla.
 
 Ett ord tas inte med om det ser ut som ett namn: ett vanligt förnamn, ett efternamns
 eller en gatas slut (samma regler som kontrollen), eller ett ord som i källorna bara står
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -41,6 +46,14 @@ FIL = STODET / "app" / "ka" / "vokabular.txt"
 
 #: Gränssnittets mappar. Bara TypeScript och TSX.
 KALLMAPPAR: tuple[str, ...] = ("app", "components", "lib")
+#: Under `app/` läses bara appen och adminen och appens API-vägar. Övriga sidor där är
+#: marknadssidor, inloggning och andra sidor utanför appen.
+APPENS_SIDOR: tuple[str, ...] = ("app/(app)/", "app/api/")
+#: Marknadssidornas texter utanför `app/`: komponenterna och landningssidornas innehåll.
+_MARKNAD = re.compile(
+    r"^components/marketing/"
+    r"|^lib/(landningssidor|landningar|jamforelser|faq|llms|seo)\.ts$"
+)
 #: Sökvägar som aldrig läses: prov, förhandsvisningar och påhittad data.
 _UTESLUTNA = re.compile(
     r"(^|/)(__tests__|tests?|fixtures?)(/|$)"
@@ -82,14 +95,22 @@ def _js_strang(literal: str) -> str:
                   re.sub(r"\\([nrt])", " ", inre)).replace("\\", "")
 
 
+def _foljda_filer() -> list[str]:
+    """Filerna under källmapparna som git följer, relativt repots rot."""
+    ut = subprocess.run(["git", "ls-files", "-z", "--", *KALLMAPPAR], cwd=ROT, capture_output=True, check=True)
+    return sorted(f for f in ut.stdout.decode("utf-8").split("\0") if f)
+
+
 def _ts_filer() -> Iterator[Path]:
-    for mapp in KALLMAPPAR:
-        for fil in sorted((ROT / mapp).rglob("*")):
-            if fil.suffix not in (".ts", ".tsx") or not fil.is_file():
-                continue
-            if _UTESLUTNA.search(fil.relative_to(ROT).as_posix()):
-                continue
-            yield fil
+    for namn in _foljda_filer():
+        fil = ROT / namn
+        if fil.suffix not in (".ts", ".tsx") or not fil.is_file():
+            continue
+        if _UTESLUTNA.search(namn) or _MARKNAD.search(namn):
+            continue
+        if namn.startswith("app/") and not namn.startswith(APPENS_SIDOR):
+            continue
+        yield fil
 
 
 def granssnittets_texter() -> Iterator[str]:

@@ -20,10 +20,11 @@ källorna går isär).
 
 - **Formen står kvar:** varje typ och varje listas längd upp till `TAK_RADER`. En längre
   lista kapas.
-- **En nyckel står kvar bara när den är ett av appens fältnamn** (`FALTNAMN`), eller en av
-  appens koder (`relation: {"customer": 12}`, en räkning per kod). Varje annan nyckel byts mot
-  en påhittad nyckel av samma form (gemener, Versal eller VERSALER, med samma skiljetecken),
-  lika för lika genom hela paketet. Ett id, en tid eller ett datum som nyckel byts i sin form.
+- **En nyckel står kvar bara när den är ett av appens fältnamn** (`FALTNAMN`), en räknares
+  namn, eller en av appens koder för ett fält som paketets egna listrader bär en kod i
+  (`status: {"closed": 2}` bredvid rader med `status`). Varje annan nyckel byts mot en
+  påhittad nyckel av samma form (gemener, Versal eller VERSALER, med samma skiljetecken), lika
+  för lika genom hela paketet. Ett id, en tid eller ett datum som nyckel byts i sin form.
 - **Lägen står kvar:** `null`, sanningsvärden, talet noll, och en kod i ett lägesfält bara när
   den är en av appens koder för just det fältet (`KODER`: `relation` får `customer` men inte
   `queued`). Allt annat i ett lägesfält töms, också ett ord som bara ser ut som en kod.
@@ -60,6 +61,10 @@ inte säger något utöver den:
   listornas rader bär en kod i (`relation` ger `kund`). Ett annat tal, till exempel antal
   anställda på en rad eller i en ordbok med bara heltal under andra nycklar, står aldrig kvar
   fast det råkar vara lika med en längd.
+
+Inne i en listrad, på vilket djup som helst, står ett tal aldrig kvar för att det är lika
+med en längd, inte heller under en räknares namn: där är det radens data. Bara räknaren
+bredvid en lista i samma ordbok sätts till den listans längd i paketet.
 
 ## Brytaren
 
@@ -115,7 +120,6 @@ def _las_orden() -> tuple[frozenset[str], dict[str, frozenset[str]], frozenset[s
 #: Appens egna ord, belagda i repot (`scripts/ka_appens_ord.py`): fältnamnen, koderna per fält
 #: och vägdelarna.
 FALTNAMN, KODER, VAGDELAR = _las_orden()
-_ALLA_KODER: frozenset[str] = frozenset().union(*KODER.values())
 #: Räknare bredvid en lista i samma svar: de är listans längd.
 _RAKNARE_BREDVID = frozenset({"total", "count", "antal", "totalt", "total_count", "antal_totalt"})
 #: Räknare som står kvar när de går att räkna fram ur paketets form.
@@ -361,10 +365,13 @@ class _Maskare:
             ut += "." + "0" * (len(brak) - 1)
         return ut + (zon or "")
 
-    def tal(self, original: int | float, nyckel: str | None = None) -> int | float:
+    def tal(self, original: int | float, nyckel: str | None = None, i_rad: bool = False) -> int | float:
+        """Ett påhittat tal. Noll står kvar, och en räknare som går att räkna fram ur paketets
+        form, men aldrig inne i en listrad: där är talet radens data, fast det råkar vara lika
+        med en listas längd."""
         if original == 0:
             return original
-        if isinstance(original, int) and original in self.harledbara and _ar_raknare(nyckel):
+        if isinstance(original, int) and original in self.harledbara and _ar_raknare(nyckel) and not i_rad:
             return original
         # Samma tal får samma påhitt, så att ett bolag visar samma siffror i listan och på sin sida.
         storlek = self._nummer("tal", repr(original)) % 9 + 1
@@ -412,13 +419,14 @@ class _Maskare:
         }[slag]
 
     def nyckel(self, original: str) -> str:
-        """Ett av appens fältnamn eller koder står kvar. Varje annan nyckel byts mot en påhittad
+        """Ett av appens fältnamn, en räknares namn eller en kod för ett fält som paketets egna
+        listrader bär (`_rakningens_nycklar`) står kvar. Varje annan nyckel byts mot en påhittad
         av samma form, lika för lika genom hela paketet."""
         if _UUID.match(original) or _SIFFROR.match(original):
             return str(self.id_(original))
         if _DATUM.match(original) or _TIDPUNKT.match(original):
             return self.tid(original)
-        if original in FALTNAMN or original in _ALLA_KODER:
+        if original in FALTNAMN or original in self.rakningens_nycklar:
             return original
         return self._pahittad_nyckel(original)
 
@@ -437,19 +445,20 @@ class _Maskare:
 
     # -- värden -----------------------------------------------------------------------------
 
-    def varde(self, varde: Any, nyckel: str | None = None, djup: int = 0) -> Any:
+    def varde(self, varde: Any, nyckel: str | None = None, djup: int = 0, i_rad: bool = False) -> Any:
+        """Värdet maskat. `i_rad`: värdet står i en listas rad, på vilket djup som helst."""
         slag = _kategori(nyckel)
         if djup > _MAX_DJUP:
             return None
         if varde is None or isinstance(varde, bool):
             return varde
         if isinstance(varde, (int, float)):
-            return self.id_(varde) if slag == "id" and isinstance(varde, int) else self.tal(varde, nyckel)
+            return self.id_(varde) if slag == "id" and isinstance(varde, int) else self.tal(varde, nyckel, i_rad)
         if isinstance(varde, str):
             return self.text(slag, varde, _koder_for(nyckel))
         if isinstance(varde, list):
             # En lista ärver sin nyckel, så att `emails: [...]` blir mejl och `taggar: [...]` töms.
-            return [self.varde(v, nyckel, djup + 1) for v in varde[:TAK_RADER]]
+            return [self.varde(v, nyckel, djup + 1, True) for v in varde[:TAK_RADER]]
         if isinstance(varde, dict):
             ut: dict[str, Any] = {}
             nya: dict[str, str] = {}
@@ -459,10 +468,11 @@ class _Maskare:
                 while ny in ut:
                     ny = f"nyckel_{self._nummer('nyckel', ny + '#')}"
                 nya[str(k)] = ny
-                ut[ny] = self.varde(v, str(k) if ny == str(k) else None, djup + 1)
+                ut[ny] = self.varde(v, str(k) if ny == str(k) else None, djup + 1, i_rad)
             # En räkning vars tal går att räkna fram ur paketets form står kvar: bara under en
-            # räknares namn eller en kod för ett fält som listornas rader bär.
-            if _ar_rakning(varde):
+            # räknares namn eller en kod för ett fält som listornas rader bär, och aldrig inne i
+            # en listrad.
+            if _ar_rakning(varde) and not i_rad:
                 for k, v in varde.items():
                     if v in self.harledbara and str(k) == nya[str(k)] and str(k) in self.rakningens_nycklar:
                         ut[nya[str(k)]] = v

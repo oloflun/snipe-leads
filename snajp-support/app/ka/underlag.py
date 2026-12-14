@@ -214,7 +214,8 @@ VANLIGA_ORD: frozenset[str] = frozenset("""
     fungerar fungerade fungerat saknas saknades syns syntes visas visades sparas sparades hittas hittades
     kollega kollegan kollegor kollegorna kontor kontoret chef chefen jobbet arbetet dator datorn telefonen
     mobilen streck strecket bindestreck mellanslag gång gången gånger dag dagen dagar vecka veckan timme
-    timmen minut minuter sekund sekunder morse kväll kvällen förmiddag eftermiddag mall
+    timmen minut minuter sekund sekunder morse kväll kvällen förmiddag eftermiddag mall mallen mallar
+    mallarna omladdning omladdningen
     ab hb kb ex bl osv dvs mm etc ca kl nr org st kr resp inkl exkl jfr obs ok tel
     you he she it we they me him her us them my your his its our their an the and or but of to from with in on
     at for by as is are was were be been being has have had do does did not no yes this that these those there
@@ -601,7 +602,12 @@ def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str], strikt: bool =
     """Kodens kontroll efter modellsteget (och efter maskningen). Tom lista = inga träffar.
 
     `strikt` (med maskningen på): platshållarna räknas inte, och varje okänt ord
-    (`_okanda_ord`) och varje sifferföljd utanför vitlistan (`_okant_tal`) stoppar också."""
+    (`_okanda_ord`) och varje sifferföljd utanför vitlistan (`_okant_tal`) stoppar också.
+
+    Undantag som står kvar med flit: tal med högst två siffror, appens egna datum och tider,
+    namn som också är vanliga ord, och ett namn som delas i bitar som var för sig är kända.
+    Kontrollen läser ord för ord och tal för tal; det som går före den är maskningen med
+    kundens ordlista."""
     text = "\n".join(str(underlag.get(f) or "") for f in TAK)
     if strikt:
         # Platshållarna tas bort utan mellanrum: det som står på var sida läses som en helhet.

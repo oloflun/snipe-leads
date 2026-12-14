@@ -107,3 +107,29 @@ def test_skriptet_laser_aldrig_prov_forhandsvisningar_eller_pahittad_data():
     filer = [f.relative_to(ROT).as_posix() for f in _skriptet()._ts_filer()]
     assert filer and not [f for f in filer if re.search(
         r"forhandsvisning|\.test\.|demo|exempel|mock|^docs/|^tests?/", f, re.IGNORECASE)]
+
+
+def test_skriptet_laser_bara_filer_som_git_foljer():
+    import subprocess
+
+    # En lokal fil som git inte följer får inte föra in ord i den committade vokabulären.
+    ofoljd = ROT / "lib" / "zz_vokabularens_ofoljda_fil.ts"
+    assert not ofoljd.exists()
+    ofoljd.write_bytes(b'export const T = { sv: "Zyxvokabel", en: "Zyxvokabel" };\n')
+    try:
+        filer = [f.relative_to(ROT).as_posix() for f in _skriptet()._ts_filer()]
+    finally:
+        ofoljd.unlink()
+    foljda = set(subprocess.run(["git", "ls-files", "-z", "--", "app", "components", "lib"], cwd=ROT,
+                                capture_output=True, check=True).stdout.decode("utf-8").split("\0"))
+    assert filer and [f for f in filer if f not in foljda] == []
+
+
+def test_skriptet_laser_aldrig_marknadssidorna():
+    # Vokabulären är appens egna texter: marknadssidorna nämner andra bolag med namn.
+    filer = [f.relative_to(ROT).as_posix() for f in _skriptet()._ts_filer()]
+    assert "lib/landningssidor.ts" not in filer
+    assert not [f for f in filer if f.startswith("components/marketing/")]
+    # Under app/ läses bara appen och adminen (app/(app)/) och appens API-vägar.
+    assert not [f for f in filer if f.startswith("app/") and not f.startswith(("app/(app)/", "app/api/"))]
+    assert any(f.startswith("app/(app)/admin/") for f in filer)
