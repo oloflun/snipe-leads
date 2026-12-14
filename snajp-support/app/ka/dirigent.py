@@ -10,6 +10,12 @@ vyerna dirigenten själv räknat ur filen (planen 2026-12-13, uppgift 1.4).
 Kontrollsumman prövas igen när publiceringen startas. Ihopslagningen startas först när
 huvudrepots kontroller är gröna och förhandsmiljön svarar.
 
+Publiceringen och ihopslagningen är arbetsflöden i körar-repot, och dirigenten läser
+körningen innan den startar något (`GitHub.publiceringens_lage`, `ihopslagningens_lage`): en
+körning som pågår får vänta, en som slutat med fel eskaleras direkt (`publiceringen_foll`
+respektive `mergen_foll`), och bara när ingen körning finns startas en. Ingen ny start varje
+runda.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -60,7 +66,16 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from . import tillstand, underlag
-from .motparter import Andringspaket, KorningSaknas, Motparter, filer_i_diff, kontrollsumma, vyer_for_filer
+from .motparter import (
+    Andringspaket,
+    ArtefaktenHarLoptUt,
+    KorningSaknas,
+    Motparter,
+    filer_i_diff,
+    kontrollsumma,
+    publiceringens_namn,
+    vyer_for_filer,
+)
 
 log = logging.getLogger(__name__)
 
@@ -137,8 +152,10 @@ def sparr_for(varv: list[dict[str, Any]], *, nu: datetime, installningar: dict[s
 
 
 def gren_for(nummer: str, varv: int) -> str:
-    """Grenen bär bara ärendenumret och varvet: repot är publikt."""
-    return f"ka/{nummer.lower()}-v{int(varv)}"
+    """Grenen bär bara ärendenumret och varvet: repot är publikt. Den heter som publiceringens
+    arbetsflöde pushar den, `ka/<ärende>-v<varv>` med ärendenumret som det är (kontraktet med
+    körar-repot: samma namn som publiceringens körning)."""
+    return publiceringens_namn(nummer, varv)
 
 
 def ny_korning() -> str:
@@ -547,6 +564,10 @@ class Dirigent:
             kalla = v
         try:
             paket = await self.m.claude.andringen(korning=kalla["kodkorning"])
+        except ArtefaktenHarLoptUt:
+            # Ändringsfilen sparas i 90 dagar. Efter det kan flödet inte återställa: en människa.
+            self.logg.append(f"{nummer} v{v['varv']}: ändringsfilens artefakt har löpt ut")
+            paket = None
         except KorningSaknas:
             paket = None
         if paket is None or not self._summan_stammer(paket, kalla.get("andring_sha256")):
@@ -570,11 +591,23 @@ class Dirigent:
 
     async def _i_publiceras(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         gren = v.get("gren") or gren_for(arende["nummer"], v["varv"])
+        # Publiceringens körning läses innan något startas, och före ändringsbegäran: körningen
+        # öppnar ändringsbegäran innan den slutar, så en lyckad körning utan öppen ändringsbegäran
+        # betyder att ingen kommer.
+        korning = await self.m.github.publiceringens_lage(arendenummer=arende["nummer"], varv=int(v["varv"]))
+        if korning == "fel":
+            # Arbetsflödet slutade med fel: en människa, direkt och inte först av tidsgränsen.
+            await self.overga(arende, v, "publicering_fel")
+            return
         nummer = await self.m.github.oppen_andring_for_gren(gren)
         if nummer is None:
-            # Ingen ändringsbegäran ännu: publiceringen föll eller pågår. Samma anrop görs om, och
-            # arbetsflödet ger en gren och en ändringsbegäran hur många gånger det än startas.
-            await self._publicera(arende, v, varven)
+            if korning == "saknas":
+                # Ingen körning finns: publiceringen startas, en gång. Rundorna efter läser den.
+                await self._publicera(arende, v, varven)
+            elif korning == "klar":
+                # Arbetsflödet slutar grönt utan att öppna en ny ändringsbegäran när en redan
+                # finns för grenen, även en stängd. Då kommer ingen öppen: en människa.
+                await self.overga(arende, v, "publicering_fel")
             return
         andring = await self.m.github.andring(int(nummer))
         falt = {"andringsbegaran": int(nummer), "version": andring.version, "gren": gren}
@@ -600,15 +633,32 @@ class Dirigent:
             await self.overga(arende, v, "forhandsvisning_fel")
             return
         nytt = await self.overga(arende, v, "forhandsvisning_klar", falt={"forhandsvisning_url": adress})
-        if nytt and not await self.m.github.sla_ihop(int(v["andringsbegaran"]), version=v["version"]):
-            await self.overga(arende, nytt, "merge_fel")
+        if nytt:
+            await self._sla_ihop(arende, nytt)
+
+    async def _sla_ihop(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
+        """Startar ihopslagningen för exakt den publicerade versionen. Falskt från GitHub (ändringen
+        är inte längre den publicerade) ger `merge_fel` och en människa."""
+        if not await self.m.github.sla_ihop(int(v["andringsbegaran"]), version=v["version"]):
+            await self.overga(arende, v, "merge_fel")
 
     async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen and andring.version == v.get("version"):
             await self.overga(arende, v, "ihopslagen")
-        elif andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
+            return
+        if andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
             await self.overga(arende, v, "merge_fel")
+            return
+        # Inte ihopslagen ännu: ihopslagningens körning läses innan något startas.
+        korning = await self.m.github.ihopslagningens_lage(int(v["andringsbegaran"]), version=v["version"])
+        if korning == "fel":
+            # Arbetsflödet vägrade eller föll (en kontroll som inte är grön, en ny commit): en människa.
+            await self.overga(arende, v, "merge_fel")
+        elif korning == "saknas":
+            # Starten nådde aldrig GitHub: den görs en gång. Pågår eller lyckades den väntar
+            # dirigenten; ändringsbegäran visar ihopslagningen nästa runda.
+            await self._sla_ihop(arende, v)
 
     async def _i_hos_kunden(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if tillstand.har_gatt_ut(v, self.nu):

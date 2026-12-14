@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "artefakternas_dagar": 90,
+  "arbetsfloden": {
+    "koda": {
+      "fil": "koda.yml",
+      "run_name": "{korning}",
+      "samtidighet": "{korning}",
+      "indata": {
+        "korning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "uppdrag": { "typ": "string", "kravs": true }
+      },
+      "artefakt": {
+        "namn": "kodning-{korning}",
+        "filer": ["uppdrag.json", "resultat.json", "andring.patch", "bilder/"]
+      },
+      "interna_artefakter": [],
+      "hamtar": []
+    },
+    "granska": {
+      "fil": "granska.yml",
+      "run_name": "{korning}",
+      "samtidighet": "{korning}",
+      "indata": {
+        "korning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
+        "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "andring_sha256": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{64}$" }
+      },
+      "artefakt": {
+        "namn": "granskning-{korning}",
+        "filer": ["utslag.json"]
+      },
+      "interna_artefakter": [
+        {
+          "namn": "granskningsunderlag-{korning}",
+          "filer": ["prov.json", "vyer.json", "bilder/"]
+        }
+      ],
+      "hamtar": ["kodning-{kodkorning}"]
+    },
+    "publicera": {
+      "fil": "publicera.yml",
+      "run_name": "ka/{arende}-v{varv}",
+      "samtidighet": "ka/{arende}-v{varv}",
+      "indata": {
+        "arende": { "typ": "string", "kravs": true, "monster": "^F-[0-9]{1,8}$" },
+        "varv": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,3}$" },
+        "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
+        "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "andring_sha256": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{64}$" },
+        "rubrik": { "typ": "string", "kravs": true },
+        "text": { "typ": "string", "kravs": true },
+        "commitrad": { "typ": "string", "kravs": true },
+        "omvand": { "typ": "boolean", "kravs": false, "standard": false }
+      },
+      "artefakt": null,
+      "interna_artefakter": [],
+      "hamtar": ["kodning-{kodkorning}"]
+    },
+    "slaihop": {
+      "fil": "slaihop.yml",
+      "run_name": "slaihop-{nummer}-{version}",
+      "samtidighet": "slaihop-{nummer}",
+      "indata": {
+        "nummer": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,6}$" },
+        "version": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" }
+      },
+      "artefakt": null,
+      "interna_artefakter": [],
+      "hamtar": []
+    }
+  },
+  "uppdrag": {
+    "fil": "uppdrag.json",
+    "falt": ["korning", "arende", "varv", "bas", "underlag", "svarspaket", "granskarens_skal", "tak"],
+    "tak": ["steg", "kostnad_usd"]
+  },
+  "resultat": {
+    "fil": "resultat.json",
+    "falt": [
+      "korning", "utfall", "kod", "rubrik", "text", "commitrad", "andring_sha256", "kunskap_sha256", "prov",
+      "kostnad_usd", "steg"
+    ],
+    "utfall": ["andring", "ingen_andring", "fel"],
+    "koder": [
+      "utanfor_uppdraget", "kraver_backenden", "kunde_inte_aterskapa", "tak_steg", "tak_kostnad", "avbojde",
+      "styrforsok"
+    ],
+    "prov": {
+      "npm_test": ["utfall", "korda"],
+      "typkontroll": ["utfall"],
+      "invarianter": ["utfall", "korda"]
+    },
+    "provutfall": ["ok", "fel", "ej_kort"]
+  },
+  "utslag": {
+    "fil": "utslag.json",
+    "falt": ["beslut", "andring_sha256", "bilder", "vyer", "skal"],
+    "beslut": ["ja", "nej"],
+    "skal": [
+      "test_rott", "bild_visar_fel", "konsolfel", "spill_i_sidled", "fel_vy", "oklar_andring", "tillganglighet",
+      "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage"
+    ]
+  }
+}

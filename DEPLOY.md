@@ -714,8 +714,7 @@ Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig 
 
 | Variabel | Vad | Var den kommer ifrån |
 |---|---|---|
-| `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
-| `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
+| `KA_GITHUB_REPO` | Det publika repot, `ägare/namn`. Läses bara, med dirigentens nyckel `KA_KORAR_NYCKEL` (nedan) | |
 | `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
 | `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
 | `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
@@ -752,6 +751,15 @@ publicerar och slår ihop genom att starta de arbetsflödena.
 (2026-12-14, uppgift 1.5): köraren mot GitHub Actions (`snajp-support/app/ka/korare.py`) ersätter
 molnrutinerna, och granskarens utslag läses ur körningens artefakt i stället för ur en kommentar.
 De läses inte längre av koden och ska inte sättas.
+
+`KA_GITHUB_NYCKEL` är också borttagen (2026-12-14, härdningen efter varv 1). Planen har en enda
+dirigentnyckel, `KA_KORAR_NYCKEL`, som både startar och läser arbetsflödena i körar-repot och läser
+det publika repot. Variabeln läses inte längre och ska inte sättas.
+
+Kontraktet med körar-repot (arbetsflödenas namn och indata, körningarnas namn, artefakternas namn
+och filer) står i körar-repots kontraktsfil. En kopia ligger i
+`snajp-support/tests/ka/fixtures/korar_kontrakt.json`, och `tests/ka/test_korar_kontrakt.py` fäller
+dirigentens sida om den avviker. Ändras filen i körar-repot kopieras den hit.
 
 Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
 vid bygget, så en ändring kräver en ny deploy:

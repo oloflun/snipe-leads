@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.ka import dirigent as d
-from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning
+from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning, ihopslagningens_namn, publiceringens_namn
 from app.ka.pahittade import BAS, pahittade
 from app.storage.memory import MemoryStorage
 
@@ -158,7 +158,8 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
     arende = await p.arende(a["id"])
     assert arende["status"] == "redo_att_testa" and arende["testversion_url"] == "https://forhand-exempel.invalid"
     # Grenen och anropen bär bara ärendenumret: inget av kundens ord.
-    assert v["gren"] == f"ka/{a['nummer'].lower()}-v1"
+    # Grenen heter som publiceringens arbetsflöde pushar den (`ka/<ärende>-v<varv>`, kontraktet).
+    assert v["gren"] == f"ka/{a['nummer']}-v1"
     anrop = json.dumps(p.m.claude.anrop + p.m.github.anrop + p.m.railway.anrop, ensure_ascii=False, default=str)
     for ord in ("Vårutskick", "Kim Berg", "exempel-ab", "Knappen blev grå"):
         assert ord not in anrop
@@ -327,14 +328,114 @@ async def test_en_publicering_vars_anrop_foll_gors_om_med_samma_andring():
     p.m.github.fall_nasta_publicering = True
     v = await _till_publiceras(p, a)
     assert v["lage"] == "publiceras" and p.publiceringar() == []
-    await p.kor()  # ingen ändringsbegäran på grenen: samma publicering görs om
+    await p.kor()  # ingen körning av publiceringen finns: den startas, med samma ändring
     [publicering] = p.publiceringar()
     assert publicering["andring_sha256"] == v["andring_sha256"] and publicering["kodkorning"] == v["kodkorning"]
-    await p.kor()  # arbetsflödet har ännu inte öppnat ändringsbegäran: samma anrop igen
-    assert p.publiceringar() == [publicering, publicering]
+    await p.kor()  # körningen pågår och har ännu inte öppnat ändringsbegäran: ingen ny start
+    await p.kor()
+    assert p.publiceringar() == [publicering]
     p.publicerad(v["gren"])
     await p.kor()
-    assert (await p.varv(a["id"]))[-1]["lage"] == "forhandsvisning" and len(p.publiceringar()) == 2
+    assert (await p.varv(a["id"]))[-1]["lage"] == "forhandsvisning" and len(p.publiceringar()) == 1
+
+
+@pytest.mark.anyio
+async def test_dirigenten_laser_publiceringens_korning_innan_den_startar_nagot():
+    """Pågår publiceringen väntar dirigenten, rundan efter rundan: ingen ny start."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    assert len(p.publiceringar()) == 1
+    for _ in range(4):
+        await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "publiceras" and len(p.publiceringar()) == 1 and p.aviseringar == []
+
+
+@pytest.mark.anyio
+async def test_en_publicering_som_slutat_med_fel_eskaleras_direkt():
+    """Arbetsflödet föll (kontrollsumman, en gren med annat innehåll, ett nätfel hos GitHub):
+    varvet eskaleras direkt med `publiceringen_foll`, inte först av tidsgränsen, och publiceringen
+    startas inte igen."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    p.m.github.publiceringar[publiceringens_namn(a["nummer"], 1)] = "fel"
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "publiceringen_foll")
+    assert p.aviseringar == [(a["nummer"], "publiceringen_foll")] and len(p.publiceringar()) == 1
+    await p.kor()
+    assert p.aviseringar == [(a["nummer"], "publiceringen_foll")] and len(p.publiceringar()) == 1
+
+
+@pytest.mark.anyio
+async def test_en_publicering_som_lyckats_utan_oppen_andringsbegaran_gar_till_en_manniska():
+    """Arbetsflödet slutar grönt utan att öppna en ny ändringsbegäran om en för grenen redan finns,
+    även en stängd. Utan öppen ändringsbegäran kommer ingen: en människa tar över."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await _till_publiceras(p, a)
+    p.m.github.publiceringar[publiceringens_namn(a["nummer"], 1)] = "klar"
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "publiceringen_foll") and len(p.publiceringar()) == 1
+
+
+async def _till_merge(p: Prov, a: dict, pr: int = 17) -> dict:
+    v = await _till_publiceras(p, a)
+    p.publicerad(v["gren"], pr=pr, version="c-v1")
+    await p.kor()  # ändringsbegäran öppen och grön -> förhandsvisning
+    p.m.railway.adresser[a["id"]] = "https://forhand-exempel.invalid"
+    await p.kor()  # förhandsvisningen klar -> merge, ihopslagningen startas
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "merge"
+    return v
+
+
+def _ihopslagningar(p: Prov) -> list[dict]:
+    return [k for namn, k in p.m.github.anrop if namn == "sla_ihop"]
+
+
+@pytest.mark.anyio
+async def test_ihopslagningen_som_pagar_startas_inte_igen():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await _till_merge(p, a)
+    for _ in range(3):
+        await p.kor()
+    assert (await p.varv(a["id"]))[-1]["lage"] == "merge" and len(_ihopslagningar(p)) == 1
+
+
+@pytest.mark.anyio
+async def test_en_ihopslagning_som_slutat_med_fel_ger_mergen_foll_direkt():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await _till_merge(p, a)
+    p.m.github.ihopslagningar[ihopslagningens_namn(17, "c-v1")] = "fel"
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "mergen_foll")
+    assert p.aviseringar == [(a["nummer"], "mergen_foll")] and len(_ihopslagningar(p)) == 1
+
+
+@pytest.mark.anyio
+async def test_en_ihopslagning_vars_start_foll_startas_en_gang_i_laget_merge():
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    p.publicerad(v["gren"], pr=17, version="c-v1")
+    await p.kor()
+    p.m.railway.adresser[a["id"]] = "https://forhand-exempel.invalid"
+    p.m.github.fall_nasta_ihopslagning = True
+    await p.kor()  # förhandsvisningen klar -> merge, men starten nådde aldrig GitHub
+    assert (await p.varv(a["id"]))[-1]["lage"] == "merge" and _ihopslagningar(p) == []
+    await p.kor()  # ingen körning finns: den startas
+    await p.kor()  # den pågår: ingen ny start
+    assert _ihopslagningar(p) == [{"nummer": 17, "version": "c-v1"}]
+    p.m.github.andringar[17] = Andring(version="c-v1", kontroller="grona", oppen=False, ihopslagen=True, vyer=(VY,))
+    await p.kor()
+    assert (await p.varv(a["id"]))[-1]["lage"] == "hos_kunden"
 
 
 @pytest.mark.anyio
@@ -547,6 +648,26 @@ async def test_en_aterstallning_utan_publicerad_andring_gar_till_en_manniska():
     await p.kor()
     v = (await p.varv(a["id"]))[-1]
     assert (v["lage"], v["eskalering"]) == ("eskalerad", "publiceringen_foll") and p.publiceringar() == []
+
+
+@pytest.mark.anyio
+async def test_en_aterstallning_vars_artefakt_lopt_ut_gar_till_en_manniska():
+    """Artefakten med förra varvets ändringsfil sparas i 90 dagar. Har den löpt ut kan flödet inte
+    återställa: varvet eskaleras med `publiceringen_foll` och inget publiceras."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await _ett_varv_till_kunden(p, a)
+    forsta = (await p.varv(a["id"]))[-1]
+    p.m.claude.utgangna.add(forsta["kodkorning"])
+    publiceringar_fore = len(p.publiceringar())
+    await p.s.andra_plattformsarende(a["id"], status="rattning_pagar", kraver_status=("redo_att_testa",),
+                                     handelse={"typ": "utslag_samre", "meddelande": None, "synlig_for_kund": True,
+                                               "aktor": "kund"})
+    await p.kor()  # ett återställningsvarv i publiceras
+    await p.kor()  # förra varvets artefakt har löpt ut
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["slag"], v["lage"], v["eskalering"]) == ("aterstallning", "eskalerad", "publiceringen_foll")
+    assert len(p.publiceringar()) == publiceringar_fore and p.aviseringar == [(a["nummer"], "publiceringen_foll")]
 
 
 @pytest.mark.anyio

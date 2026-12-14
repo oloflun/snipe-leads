@@ -9,8 +9,8 @@ möjligt), vad det betyder i koden.
 
 ## 2026-12-14 — Den autonoma supportagenten: val under bygget av fas 1 (agentens val, inte Antons ord)
 
-**Beslutet:** åtta val som bygget av fas 1 krävde och som planen 2026-12-13 inte avgjorde. Inget av
-dem är Antons ord. Allt ligger bakom `KA_PA`, som är av, så inget av valen ändrar vad en kund ser.
+**Beslutet:** femton val som bygget av fas 1 och härdningen efter det krävde och som planen
+2026-12-13 inte avgjorde. Inget av dem är Antons ord. Allt ligger bakom `KA_PA`, som är av, så inget av valen ändrar vad en kund ser.
 
 **Agentens val, inte Antons ord, som han kan rätta:**
 
@@ -49,13 +49,49 @@ dem är Antons ord. Allt ligger bakom `KA_PA`, som är av, så inget av valen ä
    bara på när varvet skapades skulle den kostnaden inte räknas alls. Taket får aldrig räkna för
    lågt, hellre för högt.
 
-**Kostnad:** ingen i drift. Valen 4, 7 och 8 gör taken och tidsgränsen strängare, aldrig lösare.
+Härdningen efter första varvet (kontraktet med körar-repot och publiceringen som faller):
 
-**I koden:** `snajp-support/app/ka/dirigent.py` (pausen, säkringen, taken och försöken),
-`snajp-support/app/ka/motparter.py` (agentens tak, räknat ur inställningen) och
-`snajp-support/app/ka/korare.py` (uppdraget som bär det), `db/migrations/*_212_ka_installningar.sql`,
-`snajp-support/app/storage/` (inställningarna) och proven i `snajp-support/tests/ka/`. Kopiorna av
-skillsen ligger i körarens eget repo, inte här.
+9. **Dirigenten läser publiceringens och ihopslagningens körning innan den startar något.** En
+   körning som pågår får vänta, en som slutat med fel eskaleras direkt (`publiceringen_foll`
+   respektive `mergen_foll`), och bara när ingen körning finns startas en. Förut startades
+   publiceringen om varje runda och ett fel syntes först när lägets tidsgräns gick ut, med fel kod.
+   En publicering som lyckats utan att en öppen ändringsbegäran finns räknas också som fallen:
+   arbetsflödet öppnar ingen ny när en för grenen redan finns, även en stängd, så ingen kommer.
+10. **En start som ännu inte syns hos GitHub räknas som pågående i tre minuter**, samma frist som
+    köraren har för kodningen och granskningen. Tiden hålls i minnet: efter en omstart av tjänsten
+    kan samma start göras en gång till, vilket arbetsflödena tål eftersom en omstart med samma
+    indata inte gör något nytt. En kolumn i databasen för det vore mer att underhålla än det sparar.
+11. **En ändring vars prov inte gick, eller hade noll körda, är en fallen kodning utan kod, med den
+    kostnad resultatet uppger.** Den får ett nytt försök och sedan `kodningen_foll`, som en körning
+    som dog. Kostnaden är känd ur resultatet, så hela taket räknas inte: det gäller bara körningar
+    som dog utan resultat. Ett prov utanför kontraktets form räknas däremot som en död körning.
+12. **Sökningen efter en körning läser högst tio sidor om 100, och en äldre kodning hittas på sin
+    artefakts namn.** En återställning kan komma veckor efter kodningen, långt bortom de senaste
+    100 körningarna. Artefakten bär körningens id i namnet, så den hittas utan att hela historiken
+    läses. Har artefakten löpt ut (90 dagar) går ändringsfilen inte att hämta, och varvet eskaleras
+    med `publiceringen_foll` till en människa.
+13. **En enda dirigentnyckel.** `KA_GITHUB_NYCKEL` användes bara av den kodande agentens dirigent och
+    är borttagen. `KA_KORAR_NYCKEL` startar och läser arbetsflödena i körar-repot och läser det
+    publika repot, som planen sa. En nyckel färre att lägga in, byta och hålla hemlig.
+14. **Grenens namn följer arbetsflödet.** Publiceringen pushar `ka/<ärende>-v<varv>` med
+    ärendenumret som det är; dirigenten skrev det med gemener och hade aldrig hittat
+    ändringsbegäran. Arbetsflödenas namn gäller, så dirigenten ändrades, inte arbetsflödet.
+15. **Kunskapsfilen läses inte förrän kontraktet bär den.** Kontraktets artefakt har ingen
+    `kunskap.patch`, så ett resultat som uppger en ligger utanför kontraktet och ger en fallen
+    kodning. Uppgift 5.5 lägger till filen i båda repona samtidigt.
+
+**Kostnad:** ingen i drift. Valen 4, 7 och 8 gör taken och tidsgränsen strängare, aldrig lösare.
+Valen 9, 10 och 12 ger några fler läsningar mot GitHubs API per runda, långt under gränsen för
+anrop per timme, och kostar inget.
+
+**I koden:** `snajp-support/app/ka/dirigent.py` (pausen, säkringen, taken och försöken, och
+läsningen av publiceringens och ihopslagningens körning), `snajp-support/app/ka/motparter.py`
+(agentens tak, räknat ur inställningen, arbetsflödenas körningar och den enda nyckeln) och
+`snajp-support/app/ka/korare.py` (uppdraget som bär taket, artefakternas namn, proven och
+sökningen), `db/migrations/*_212_ka_installningar.sql`, `snajp-support/app/storage/`
+(inställningarna) och proven i `snajp-support/tests/ka/`. Kontraktet med körar-repot ligger som
+kopia i `snajp-support/tests/ka/fixtures/korar_kontrakt.json` och prövas i
+`tests/ka/test_korar_kontrakt.py`. Kopiorna av skillsen ligger i körarens eget repo, inte här.
 
 ## 2026-12-13 — Den autonoma supportagenten: körsättet, vad som får lämna EU och ingångarna (Anton)
 

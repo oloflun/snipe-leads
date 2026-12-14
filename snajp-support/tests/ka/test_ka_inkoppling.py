@@ -75,7 +75,7 @@ def test_standardvardena():
 
 ALLA = dict(
     ka_pa=True, ka_poll_sekunder=60, ka_korar_repo="exempel/korare", ka_korar_nyckel="k",
-    ka_github_repo="exempel/snajp", ka_github_nyckel="n", ka_railway_projekt="p", ka_railway_nyckel="r",
+    ka_github_repo="exempel/snajp", ka_railway_projekt="p", ka_railway_nyckel="r",
     ka_appens_ursprung="https://app.snajp.example", ka_tak_ore_korning=15000,
 )
 

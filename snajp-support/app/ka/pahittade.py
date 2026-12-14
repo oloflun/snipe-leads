@@ -11,7 +11,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .motparter import Andring, Andringspaket, Granskning, Kodning, KorningSaknas, Motparter
+from .motparter import (
+    Andring,
+    Andringspaket,
+    ArtefaktenHarLoptUt,
+    Arbetsflodets,
+    Granskning,
+    Kodning,
+    KorningSaknas,
+    Motparter,
+    ihopslagningens_namn,
+    publiceringens_namn,
+)
 
 #: Den påhittade toppen på `main`, som varje kodning utgår från.
 BAS = "0123456789abcdef" * 2 + "01234567"
@@ -29,6 +40,8 @@ class PahittadClaude:
     granskningar: dict[str, Granskning] = field(default_factory=dict)
     #: Nästa start (kodning eller granskning) faller med ett nätfel innan den når köraren.
     fall_nasta_start: bool = False
+    #: Kodningar vars artefakt har löpt ut (90 dagar): ändringsfilen går inte att hämta.
+    utgangna: set[str] = field(default_factory=set)
 
     def _starta(self, namn: str, kw: dict[str, Any]) -> bool:
         if self.fall_nasta_start:
@@ -54,6 +67,8 @@ class PahittadClaude:
 
     async def andringen(self, *, korning: str) -> Andringspaket:
         self._kand(korning)
+        if korning in self.utgangna:
+            raise ArtefaktenHarLoptUt(korning)
         if korning not in self.paket:
             raise KorningSaknas(korning)
         return self.paket[korning]
@@ -71,15 +86,23 @@ class PahittadClaude:
 class PahittadGitHub:
     """Det publika repot och arbetsflödena som skriver i det. Ingen diff eller text läses här:
     grinden prövar ändringsfilen hos köraren (uppgift 1.4). Publiceringen öppnar ingen
-    ändringsbegäran av sig själv; testet lägger den i `grenar` och `andringar`."""
+    ändringsbegäran av sig själv; testet lägger den i `grenar` och `andringar`.
+
+    Arbetsflödenas körningar står i `publiceringar` och `ihopslagningar`, på körningens namn: en
+    start lägger in den som pågående, och testet kan låta den sluta med fel eller lyckas."""
 
     anrop: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     toppar: dict[str, str] = field(default_factory=lambda: {"main": BAS})
     #: Grenens öppna ändringsbegäran, som publiceringens arbetsflöde öppnat.
     grenar: dict[str, int] = field(default_factory=dict)
     andringar: dict[int, Andring] = field(default_factory=dict)
+    #: Körningarna av publicera.yml och slaihop.yml, på namnet: "pagar", "klar" eller "fel".
+    publiceringar: dict[str, Arbetsflodets] = field(default_factory=dict)
+    ihopslagningar: dict[str, Arbetsflodets] = field(default_factory=dict)
     #: Nästa publicering faller med ett nätfel innan arbetsflödet startats.
     fall_nasta_publicering: bool = False
+    #: Nästa ihopslagning faller med ett nätfel innan arbetsflödet startats.
+    fall_nasta_ihopslagning: bool = False
 
     async def grenens_topp(self, gren: str) -> str:
         return self.toppar[gren]
@@ -95,11 +118,24 @@ class PahittadGitHub:
             self.fall_nasta_publicering = False
             raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
         self.anrop.append(("publicera", kw))
+        self.publiceringar.setdefault(publiceringens_namn(kw["arendenummer"], kw["varv"]), "pagar")
+
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets:
+        return self.publiceringar.get(publiceringens_namn(arendenummer, varv), "saknas")
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
+        if self.fall_nasta_ihopslagning:
+            self.fall_nasta_ihopslagning = False
+            raise ConnectionError("påhittat nätfel: ihopslagningen startades aldrig")
         self.anrop.append(("sla_ihop", {"nummer": nummer, "version": version}))
         andring = self.andringar.get(nummer)
-        return bool(andring and andring.version == version and andring.oppen)
+        startad = bool(andring and andring.version == version and andring.oppen)
+        if startad:
+            self.ihopslagningar.setdefault(ihopslagningens_namn(nummer, version), "pagar")
+        return startad
+
+    async def ihopslagningens_lage(self, nummer: int, *, version: str) -> Arbetsflodets:
+        return self.ihopslagningar.get(ihopslagningens_namn(nummer, version), "saknas")
 
 
 @dataclass

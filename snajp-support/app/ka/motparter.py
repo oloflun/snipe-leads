@@ -10,7 +10,9 @@ Allt som talar med en tjänst utanför Snajp går genom de här gränssnitten:
     ändringens kontrollsumma: aldrig kundens text eller data.
   * ``GitHub``: läser en grens topp och en ändringsbegärans läge, och startar publiceringen
     och ihopslagningen (planen 2026-12-13, uppgift 1.4). Båda är arbetsflöden i körar-repot,
-    så att nyckeln med skrivrätt i det publika repot aldrig ligger hos Railway.
+    så att nyckeln med skrivrätt i det publika repot aldrig ligger hos Railway. Dirigenten
+    läser arbetsflödets körning innan den startar något: en körning som pågår får vänta, en
+    som slutat med fel eskaleras direkt, och bara när ingen körning finns startas en.
   * ``Railway``: bygger och river förhandsmiljön för ett ärende (L8).
 
 De påhittade i ``pahittade.py`` används i testerna av dirigenten. De riktiga
@@ -23,6 +25,7 @@ fria text räcker för att släppa något.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Literal, Protocol
 
 
@@ -33,10 +36,35 @@ KODNINGENS_KODER: tuple[str, ...] = (
     "avbojde", "styrforsok",
 )
 
+#: Arbetsflödena i körar-repot som skriver i det publika repot. Namnen, indata och körningarnas
+#: namn (`run-name`) står i körar-repots kontraktsfil; en kopia ligger i
+#: tests/ka/fixtures/korar_kontrakt.json, och proven där fäller varje avvikelse.
+PUBLICERA = "publicera.yml"
+SLAIHOP = "slaihop.yml"
+
+#: Ett arbetsflödes körning, som dirigenten läser innan den startar något: ingen körning finns
+#: ("saknas"), den pågår, den lyckades ("klar") eller den slutade med fel.
+Arbetsflodets = Literal["saknas", "pagar", "klar", "fel"]
+
+
+def publiceringens_namn(arendenummer: str, varv: int) -> str:
+    """Publiceringens körning heter som grenen den pushar (`ka/<ärende>-v<varv>`, kontraktet)."""
+    return f"ka/{arendenummer}-v{int(varv)}"
+
+
+def ihopslagningens_namn(nummer: int, version: str) -> str:
+    """Ihopslagningens körning heter `slaihop-<nummer>-<version>` (kontraktet)."""
+    return f"slaihop-{int(nummer)}-{version}"
+
 
 class KorningSaknas(LookupError):
     """Köraren känner inte körningen: startanropet nådde aldrig fram (eller dess svar gick
     förlorat och körningen syns inte). Dirigenten gör då om starten med samma id."""
+
+
+class ArtefaktenHarLoptUt(LookupError):
+    """Körningen lyckades, men dess artefakt har löpt ut (kontraktets `artefakternas_dagar`,
+    90 dagar). Filen går inte att hämta igen: en återställning så sent görs av en människa."""
 
 
 @dataclass(frozen=True)
@@ -118,10 +146,14 @@ class GitHub(Protocol):
     `publicera` lägger ändringsfilen från körningen `kodkorning` på `bas` (med `omvand` baklänges,
     på toppen av development), pushar grenen `ka/<ärende>-v<varv>` och öppnar en ändringsbegäran
     mot development. Arbetsflödet prövar kontrollsumman själv och kör ingen kod ur ändringen.
-    Samma anrop två gånger ger en gren och en ändringsbegäran: dirigenten gör om anropet tills
-    ändringsbegäran syns (`oppen_andring_for_gren`). `sla_ihop` slår ihop ändringsbegäran bara om
-    grenens senaste commit är `version` och varje kontroll är grön, och ger falskt när
-    ändringsbegäran inte längre är den publicerade."""
+    Samma anrop två gånger ger en gren och en ändringsbegäran. `sla_ihop` slår ihop
+    ändringsbegäran bara om grenens senaste commit är `version` och varje kontroll är grön, och ger
+    falskt när ändringsbegäran inte längre är den publicerade.
+
+    `publiceringens_lage` och `ihopslagningens_lage` läser arbetsflödets körning med varvets namn
+    (`publiceringens_namn`, `ihopslagningens_namn`). Dirigenten läser den innan den startar
+    något, så att en körning startas en gång och inte varje runda. En körning som just startats
+    härifrån men ännu inte syns hos GitHub räknas som pågående i `SYNLIGHETSFRIST`."""
 
     async def grenens_topp(self, gren: str) -> str: ...
 
@@ -132,7 +164,11 @@ class GitHub(Protocol):
     async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
                         rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None: ...
 
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets: ...
+
     async def sla_ihop(self, nummer: int, *, version: str) -> bool: ...
+
+    async def ihopslagningens_lage(self, nummer: int, *, version: str) -> Arbetsflodets: ...
 
 
 class Railway(Protocol):
@@ -160,9 +196,10 @@ class Motparter:
 #
 # Inställningarna (app/config.py, DEPLOY.md § Den kodande agenten):
 #   KA_KORAR_REPO, KA_KORAR_NYCKEL                       körar-repot (ägare/namn), där kodningen, granskningen
-#                                                        och publiceringen körs, och dirigentens nyckel dit
-#                                                        (uppgift 1.5, `korare.ActionsKorare`)
-#   KA_GITHUB_REPO, KA_GITHUB_NYCKEL                     det publika repot (ägare/namn) och nyckeln som läser det
+#                                                        och publiceringen körs, och dirigentens enda nyckel:
+#                                                        den startar och läser arbetsflöden där och läser det
+#                                                        publika repot (uppgift 1.5, `korare.ActionsKorare`)
+#   KA_GITHUB_REPO                                       det publika repot (ägare/namn), som bara läses
 #   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en projektnyckel hos Railway
 #   KA_APPENS_URSPRUNG                                   appens ursprung, som förhandsmiljön får ramas in av
 # ===========================================================================================
@@ -170,12 +207,63 @@ class Motparter:
 import hashlib  # noqa: E402
 import math  # noqa: E402
 import re  # noqa: E402
-from typing import Any  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from typing import Any, Awaitable, Callable  # noqa: E402
 
 import httpx  # noqa: E402
 
 #: Hur länge ett anrop till en motpart får ta.
 _TIDSTAK = httpx.Timeout(30.0, connect=10.0)
+#: En körning som startats härifrån men ännu inte syns hos GitHub räknas som pågående så här länge.
+SYNLIGHETSFRIST = timedelta(minutes=3)
+#: Sidor om 100 körningar som läses när en körning letas på sitt namn. Ett begränsat antal, så att
+#: en runda aldrig läser hela historiken. En äldre kodning hittas på sin artefakt (`korare.py`).
+STORSTA_SIDOR = 10
+_PER_SIDA = 100
+#: Dokumentationens tak för ett arbetsflödes indata (Create a workflow dispatch event).
+STORSTA_ANTAL_INDATA = 25
+STORSTA_INDATA_TECKEN = 65_535
+#: Fälten i `utslag.json` (kontraktet).
+UTSLAGETS_FALT = frozenset({"beslut", "andring_sha256", "bilder", "vyer", "skal"})
+
+
+def _nu() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def ar_korningen(k: Any, namn: str, gren: str) -> bool:
+    """Är körningen arbetsflödets körning med namnet, startad genom API:t från körar-repots
+    huvudgren? Körningens namn (`run-name`) står i API:t som `display_title`."""
+    return (isinstance(k, dict) and k.get("display_title") == namn and k.get("head_branch") == gren
+            and k.get("event") == "workflow_dispatch")
+
+
+async def sok_korningar(las_sida: Callable[[int], Awaitable[Any]], namn: str, gren: str,
+                        *, sidor: int = STORSTA_SIDOR) -> list[dict[str, Any]]:
+    """Körningarna med namnet, ur listan över arbetsflödets körningar (nyast först). Läser högst
+    `sidor` sidor. Efter sidan med en träff läses en sida till, så att en dubblerad start som
+    hamnat på nästa sida också kommer med; sedan slutar sökningen."""
+    hittade: list[dict[str, Any]] = []
+    for sida in range(1, sidor + 1):
+        data = await las_sida(sida)
+        korningar = (data.get("workflow_runs") or []) if isinstance(data, dict) else []
+        traffar = [k for k in korningar if ar_korningen(k, namn, gren)]
+        if hittade and not traffar:
+            break
+        hittade += traffar
+        if len(korningar) < _PER_SIDA:
+            break
+    return hittade
+
+
+def korningarnas_lage(korningar: list[dict[str, Any]]) -> Literal["pagar", "klar", "fel"]:
+    """En körning som inte är avslutad gör läget pågående. Annars räcker en som lyckades (en
+    dubblerad start som samtidighetsgruppen avbröt fäller inte den som gick). Annars fel."""
+    if any(k.get("status") != "completed" for k in korningar):
+        return "pagar"
+    if any(k.get("conclusion") == "success" for k in korningar):
+        return "klar"
+    return "fel"
 #: Fasta koder granskaren får ange som skäl. Fri text läses aldrig.
 #: `text_ovanpa_felvag` och `fel_lage` underkänner på supportskillens arbetssätt (planen 2026-12-13,
 #: uppgift 1.8): en text som förklarar bort felet i stället för att rätta vägen, och en rättning
@@ -253,7 +341,7 @@ def las_utslag(data: Any) -> Granskning:
     `{"beslut", "andring_sha256", "bilder", "vyer", "skal"}`. Varje fält utanför formen, en
     kontrollsumma som inte är 64 hexadecimala tecken, ett okänt skäl eller vyn "okand" ger
     "vantar": ingenting släpps på en tvetydighet."""
-    if not isinstance(data, dict) or set(data) - {"beslut", "andring_sha256", "bilder", "vyer", "skal"}:
+    if not isinstance(data, dict) or set(data) - UTSLAGETS_FALT:
         return Granskning("vantar")
     beslut, summa = data.get("beslut"), data.get("andring_sha256")
     listor = [data.get(n, []) for n in ("bilder", "vyer", "skal")]
@@ -269,17 +357,23 @@ def las_utslag(data: Any) -> Granskning:
 
 @dataclass
 class GitHubHttp:
-    """GitHubs REST-API med dirigentens nyckel. `repo` är det publika repot ("ägare/namn"), som
-    bara läses. `korar_repo` är det privata körar-repot, där nyckeln får starta arbetsflöden:
-    publiceringen och ihopslagningen görs där, aldrig med en skrivnyckel till det publika repot."""
+    """GitHubs REST-API med dirigentens nyckel (`KA_KORAR_NYCKEL`, planens enda dirigentnyckel).
+    `repo` är det publika repot ("ägare/namn"), som bara läses. `korar_repo` är det privata
+    körar-repot, där nyckeln får starta och läsa arbetsflöden: publiceringen och ihopslagningen
+    görs där, aldrig med en skrivnyckel till det publika repot."""
 
     repo: str
     nyckel: str
     korar_repo: str = ""
-    #: Körar-repots huvudgren, den enda arbetsflödena startas från.
+    #: Körar-repots huvudgren, den enda arbetsflödena startas från och körningar läses ur.
     korar_gren: str = "main"
     transport: httpx.AsyncBaseTransport | None = None
     bas: str = "https://api.github.com"
+    nu: Callable[[], datetime] = _nu
+    #: När varje körning (på sitt namn) startades härifrån, för synlighetsfristen. Bara i minnet:
+    #: efter en omstart av tjänsten startas en körning som inte syns ännu en gång, och
+    #: arbetsflödena gör ingenting nytt av en omstart med samma indata.
+    _startade: dict[str, datetime] = field(default_factory=dict, repr=False)
 
     async def _anrop(self, metod: str, vag: str, *, accept: str = "application/vnd.github+json", **kw: Any) -> httpx.Response:
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport) as klient:
@@ -340,26 +434,56 @@ class GitHubHttp:
                                  params={"head": f"{agare}:{gren}", "state": "open", "base": "development"})).json()
         return int(prs[0]["number"]) if prs else None
 
-    async def _starta_arbetsflode(self, fil: str, indata: dict[str, str]) -> None:
-        """Startar ett arbetsflöde i körar-repot ("Create a workflow dispatch event", dokumentationen
-        läst 2026-12-14: högst 25 indata, svaret bär körningens id och adress). Indata skickas som
-        text. Utan körar-repo startas ingenting."""
+    def _kontrollera_korar_repo(self) -> None:
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", self.korar_repo or ""):
-            raise ValueError("Körar-repot saknas: publiceringen och ihopslagningen startas bara där.")
-        if len(indata) > 25:
-            raise ValueError("Ett arbetsflöde tar högst 25 indata.")
+            raise ValueError("Körar-repot saknas: publiceringen och ihopslagningen startas och läses bara där.")
+
+    async def _starta_arbetsflode(self, fil: str, namn: str, indata: dict[str, str | bool]) -> None:
+        """Startar ett arbetsflöde i körar-repot ("Create a workflow dispatch event", dokumentationen
+        läst 2026-12-14: högst 25 indata och 65 535 tecken, svaret bär körningens id och adress).
+        Indata har kontraktets typer: text, och sant eller falskt för en indata av typen boolean.
+        Utan körar-repo startas ingenting. Tiden skrivs före anropet: går svaret förlorat räknas
+        körningen ändå som pågående i synlighetsfristen."""
+        self._kontrollera_korar_repo()
+        if len(indata) > STORSTA_ANTAL_INDATA \
+                or sum(len(k) + len(str(v)) for k, v in indata.items()) > STORSTA_INDATA_TECKEN:
+            raise ValueError("Arbetsflödets indata är för stora.")
+        self._startade[namn] = self.nu()
         await self._anrop("POST", f"/repos/{self.korar_repo}/actions/workflows/{fil}/dispatches",
                           json={"ref": self.korar_gren, "inputs": indata})
 
+    async def _korningens_lage(self, fil: str, namn: str) -> Arbetsflodets:
+        """Arbetsflödets körning med namnet, ur körar-repots lista över körningar (högst
+        `STORSTA_SIDOR` sidor). Ingen körning: pågående i synlighetsfristen efter en start
+        härifrån, annars "saknas"."""
+        self._kontrollera_korar_repo()
+
+        async def las_sida(sida: int) -> Any:
+            return (await self._anrop(
+                "GET", f"/repos/{self.korar_repo}/actions/workflows/{fil}/runs",
+                params={"event": "workflow_dispatch", "branch": self.korar_gren, "per_page": _PER_SIDA,
+                        "page": sida, "exclude_pull_requests": "true"})).json()
+
+        korningar = await sok_korningar(las_sida, namn, self.korar_gren)
+        if korningar:
+            return korningarnas_lage(korningar)
+        startad = self._startade.get(namn)
+        if startad is not None and self.nu() - startad <= SYNLIGHETSFRIST:
+            return "pagar"
+        return "saknas"
+
     async def publicera(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
                         rubrik: str, text: str, commitrad: str, omvand: bool = False) -> None:
-        """Startar `publicera.yml`. Bara ärendenumret, id:n, kontrollsumman och de tre texterna som
-        grinden prövat följer med: aldrig kundens text."""
-        await self._starta_arbetsflode("publicera.yml", {
-            "arendenummer": arendenummer, "varv": str(int(varv)), "bas": bas, "kodkorning": kodkorning,
+        """Startar `publicera.yml` med kontraktets indata. Bara ärendenumret, id:n,
+        kontrollsumman och de tre texterna som grinden prövat följer med: aldrig kundens text."""
+        await self._starta_arbetsflode(PUBLICERA, publiceringens_namn(arendenummer, varv), {
+            "arende": arendenummer, "varv": str(int(varv)), "bas": bas, "kodkorning": kodkorning,
             "andring_sha256": andring_sha256, "rubrik": rubrik, "text": text, "commitrad": commitrad,
-            "omvand": "true" if omvand else "false",
+            "omvand": bool(omvand),
         })
+
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int) -> Arbetsflodets:
+        return await self._korningens_lage(PUBLICERA, publiceringens_namn(arendenummer, varv))
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
         """Startar `slaihop.yml` för exakt `version`, bara när ändringsbegäran är öppen mot
@@ -368,8 +492,12 @@ class GitHubHttp:
         pr = await self._pr(nummer)
         if pr.get("state") != "open" or pr["head"]["sha"] != version or pr.get("base", {}).get("ref") != "development":
             return False
-        await self._starta_arbetsflode("slaihop.yml", {"nummer": str(int(nummer)), "version": version})
+        await self._starta_arbetsflode(SLAIHOP, ihopslagningens_namn(nummer, version),
+                                       {"nummer": str(int(nummer)), "version": version})
         return True
+
+    async def ihopslagningens_lage(self, nummer: int, *, version: str) -> Arbetsflodets:
+        return await self._korningens_lage(SLAIHOP, ihopslagningens_namn(nummer, version))
 
 
 #: Variablerna en förhandsmiljö får ha. Inget annat skrivs, och en miljö som bär något annat rivs.
@@ -476,11 +604,13 @@ def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | No
     inte in i uppstarten härifrån: den som slår på flödet gör det, efter stegen L0 till L2."""
     from .korare import ActionsKorare  # korare.py läser formerna härifrån
 
-    falt = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_github_nyckel", "ka_railway_projekt",
-            "ka_railway_nyckel", "ka_appens_ursprung")
+    falt = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_railway_projekt", "ka_railway_nyckel",
+            "ka_appens_ursprung")
     if not getattr(settings, "ka_pa", False) or not all(str(getattr(settings, f, "") or "").strip() for f in falt):
         return None
-    github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_github_nyckel,
+    # En enda dirigentnyckel (planen 2026-12-13, uppgift 1.5): den startar och läser arbetsflöden
+    # i körar-repot och läser det publika repot.
+    github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_korar_nyckel,
                         korar_repo=settings.ka_korar_repo, transport=transport)
     korare = ActionsKorare(settings.ka_korar_repo, settings.ka_korar_nyckel, transport)
     # Agentens eget kostnadstak i uppdraget följer körningens tak i öre (uppgift 1.9), avrundat

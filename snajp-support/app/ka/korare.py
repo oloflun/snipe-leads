@@ -10,14 +10,16 @@ Dokumentationen lästes 2026-12-14 innan modulen byggdes:
   * https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#run-name
     (``run-name`` är körningens namn; i API:t står det i ``display_title``)
   * https://docs.github.com/en/rest/actions/workflow-runs?apiVersion=2022-11-28
-    (``GET .../actions/workflows/{fil}/runs`` med ``event``, ``branch`` och ``per_page`` upp till 100;
-    ``GET .../actions/runs/{id}``; körningens ``display_title``, ``status``, ``conclusion``,
+    (``GET .../actions/workflows/{fil}/runs`` med ``event``, ``branch``, ``per_page`` upp till 100 och
+    ``page``; ``GET .../actions/runs/{id}``; körningens ``display_title``, ``status``, ``conclusion``,
     ``event``, ``head_branch``)
   * https://docs.github.com/en/rest/actions/artifacts?apiVersion=2022-11-28
     (``GET .../actions/artifacts?name=`` med ``expired``, ``size_in_bytes`` och ``workflow_run.id``;
     ``GET .../actions/artifacts/{id}/zip`` svarar 302 med ``Location``, som gäller en minut)
 
-Kontraktet med arbetsflödena i körar-repot (uppgift 1.7 bygger dem efter det här):
+Kontraktet med arbetsflödena står i körar-repots kontraktsfil, och en kopia ligger i
+tests/ka/fixtures/korar_kontrakt.json. Proven i tests/ka/test_korar_kontrakt.py fäller varje indata,
+körningsnamn, artefaktnamn eller fil här som inte står i den. Arbetsflödenas namn gäller.
 
   * ``koda.yml`` tar indata ``korning`` och ``uppdrag`` (uppdraget som JSON-text, formen i
     planens kontrakt). ``granska.yml`` tar ``korning``, ``bas``, ``kodkorning`` och
@@ -25,13 +27,20 @@ Kontraktet med arbetsflödena i körar-repot (uppgift 1.7 bygger dem efter det h
   * ``run-name`` är ``korning``, så att en körning vars startsvar gått förlorat hittas på sitt
     namn. Samtidighetsgruppen är ``korning``, och arbetsflödet avslutar direkt om en artefakt
     för id:t redan finns: en omstart ger aldrig två ändringar.
-  * Resultatet laddas upp som en artefakt med körningens id som namn: ``resultat.json`` och
-    ``andring.patch`` (och ``kunskap.patch`` när ``kunskap_sha256`` är satt) från kodningen,
-    ``utslag.json`` från granskningen. Bilderna hör inte till den artefakten.
+  * Kodningens artefakt heter ``kodning-<korning>`` och bär ``resultat.json`` och ``andring.patch``
+    (och uppdraget och bilderna, som inte läses här). Granskningens heter ``granskning-<korning>``
+    och bär ``utslag.json``. Artefakterna sparas i 90 dagar.
+
+Körningen letas på sitt namn i listan över arbetsflödets körningar, högst `STORSTA_SIDOR` sidor.
+En äldre kodning (en återställning veckor senare) hittas på sin artefakts namn och körningen som
+artefakten pekar på. Har artefakten löpt ut kastas `ArtefaktenHarLoptUt`: filen finns inte längre,
+och dirigenten lämnar återställningen till en människa.
 
 Dirigenten läser bara de fasta fälten. Varje fält utanför kontraktet, en okänd kod eller en
 kontrollsumma som inte stämmer med filen ger ``Kodning("fel")``, och ett utslag utanför den fasta
-formen ger ``Granskning("vantar")``: ingenting släpps på en tvetydighet.
+formen ger ``Granskning("vantar")``: ingenting släpps på en tvetydighet. En ändring där något prov
+har ett annat utfall än ok, eller noll körda, är en fallen kodning (planens kontrakt för
+``resultat.json``): en testkörning som aldrig startade får aldrig se grön ut.
 
 SKRIVEN MOT DOKUMENTATIONEN, INTE PRÖVAD MOT GITHUB. Proven (tests/ka/test_korare.py) ersätter
 http-anropen.
@@ -46,43 +55,58 @@ import math
 import re
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 import httpx
 
 from .motparter import (
     KODNINGENS_KODER,
+    STORSTA_ANTAL_INDATA,
+    STORSTA_INDATA_TECKEN,
+    SYNLIGHETSFRIST,
     Andringspaket,
+    ArtefaktenHarLoptUt,
     Granskning,
     Kodning,
     KorningSaknas,
+    ar_korningen,
     filer_i_diff,
+    korningarnas_lage,
     las_utslag,
+    sok_korningar,
     vyer_for_filer,
 )
+
+__all__ = ["ActionsKorare", "SYNLIGHETSFRIST", "STORSTA_ANTAL_INDATA", "STORSTA_INDATA_TECKEN"]
 
 #: Hur länge ett anrop till GitHub får ta.
 _TIDSTAK = httpx.Timeout(30.0, connect=10.0)
 KODA = "koda.yml"
 GRANSKA = "granska.yml"
-#: En startad körning som ännu inte syns hos GitHub räknas som pågående så här länge efter
-#: starten. Först därefter räknas den som aldrig startad, och dirigenten gör om starten.
-SYNLIGHETSFRIST = timedelta(minutes=3)
-#: Dokumentationens tak för ett arbetsflödes indata.
-STORSTA_ANTAL_INDATA = 25
-STORSTA_INDATA_TECKEN = 65_535
-#: Största artefakt som hämtas, packad och uppackad. Bilderna ligger i en egen artefakt.
+#: Artefakternas namn och filerna som läses ur dem (kontraktet). Allt annat i artefakten lämnas
+#: oläst, även en fil som råkar ligga där.
+KODNINGENS_ARTEFAKT = "kodning-{korning}"
+GRANSKNINGENS_ARTEFAKT = "granskning-{korning}"
+KODNINGENS_FILER: tuple[str, ...] = ("resultat.json", "andring.patch")
+GRANSKNINGENS_FILER: tuple[str, ...] = ("utslag.json",)
+#: Så länge artefakterna sparas (kontraktets `artefakternas_dagar`, arbetsflödenas retention-days).
+ARTEFAKTERNAS_DAGAR = 90
+#: Största artefakt som hämtas, packad och uppackad. Bilderna läses inte.
 STORSTA_ARTEFAKT = 20 * 1024 * 1024
-#: Filerna som läses ur artefakten. Allt annat i den lämnas olästa.
-_ARTEFAKTENS_FILER = ("resultat.json", "andring.patch", "kunskap.patch", "utslag.json")
 #: Fälten i `resultat.json` (planens kontrakt). Varken fler eller färre.
 RESULTATETS_FALT = frozenset({
     "korning", "utfall", "kod", "rubrik", "text", "commitrad", "andring_sha256", "kunskap_sha256", "prov",
     "kostnad_usd", "steg",
 })
-#: Statusar där körningen ännu inte är avslutad. Allt annat än `completed` räknas som pågående.
-_AVSLUTAD = "completed"
+RESULTATETS_UTFALL: tuple[str, ...] = ("andring", "ingen_andring", "fel")
+#: Proven i resultatet och fälten var och en bär (kontraktet). Varken fler eller färre.
+PROVETS_FALT: dict[str, tuple[str, ...]] = {
+    "npm_test": ("utfall", "korda"),
+    "typkontroll": ("utfall",),
+    "invarianter": ("utfall", "korda"),
+}
+PROVUTFALL: tuple[str, ...] = ("ok", "fel", "ej_kort")
 
 _KORNINGS_ID = re.compile(r"[0-9a-f]{32}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -101,22 +125,28 @@ def _ar_tal(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _ar_heltal(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
 def _giltigt_prov(prov: Any) -> bool:
-    """`prov` är ett objekt från provets namn till `{"utfall", "korda"}`. Utfallet bedöms inte
-    här: granskningens första maskin kör proven själv (uppgift 1.7)."""
-    if prov is None:
-        return True
-    if not isinstance(prov, dict) or len(prov) > 20:
+    """`prov` har exakt kontraktets prov, vart och ett med exakt sina fält, ett av kontraktets
+    utfall och ett antal körda som är ett heltal, noll eller mer."""
+    if not isinstance(prov, dict) or set(prov) != set(PROVETS_FALT):
         return False
-    for namn, utfall in prov.items():
-        if not isinstance(namn, str) or len(namn) > 64 or not isinstance(utfall, dict):
+    for namn, falt in PROVETS_FALT.items():
+        utfall = prov[namn]
+        if not isinstance(utfall, dict) or set(utfall) != set(falt) or utfall["utfall"] not in PROVUTFALL:
             return False
-        if set(utfall) - {"utfall", "korda"} or utfall.get("utfall") not in ("ok", "fel"):
-            return False
-        korda = utfall.get("korda", 0)
-        if not isinstance(korda, int) or isinstance(korda, bool) or korda < 0:
+        if "korda" in falt and not (_ar_heltal(utfall["korda"]) and utfall["korda"] >= 0):
             return False
     return True
+
+
+def _proven_gick(prov: dict[str, Any]) -> bool:
+    """Gick varje prov? Utfallet ok, och för ett prov som räknar körda minst ett kört: ett prov
+    med noll körda räknas som fallet (planens kontrakt för `resultat.json`)."""
+    return all(p["utfall"] == "ok" and ("korda" not in p or p["korda"] > 0) for p in prov.values())
 
 
 def _text(x: Any, tak: int, *, kravs: bool) -> bool:
@@ -137,17 +167,21 @@ def tolka_resultat(filer: dict[str, bytes], *, korning: str, ore_per_usd: int) -
     if not isinstance(data, dict) or set(data) != RESULTATETS_FALT or data["korning"] != korning:
         return fel
     utfall, kod = data["utfall"], data["kod"]
-    if utfall not in ("andring", "ingen_andring", "fel") or (kod is not None and kod not in KODNINGENS_KODER):
+    if utfall not in RESULTATETS_UTFALL or (kod is not None and kod not in KODNINGENS_KODER):
         return fel
     if not _ar_tal(data["kostnad_usd"]) or not 0 <= data["kostnad_usd"] <= 10_000:
         return fel
-    if not isinstance(data["steg"], int) or isinstance(data["steg"], bool) or data["steg"] < 0:
+    if not _ar_heltal(data["steg"]) or data["steg"] < 0:
         return fel
     if not _giltigt_prov(data["prov"]):
         return fel
     for namn in ("andring_sha256", "kunskap_sha256"):
         if data[namn] is not None and not (isinstance(data[namn], str) and _SHA256.fullmatch(data[namn])):
             return fel
+    # Kontraktets artefakt bär ingen kunskapsfil (den läggs till i båda repona med uppgift 5.5).
+    # Ett resultat som uppger en ligger utanför kontraktet.
+    if data["kunskap_sha256"] is not None:
+        return fel
     andring = utfall == "andring"
     if not (_text(data["rubrik"], 200, kravs=andring) and _text(data["commitrad"], 200, kravs=andring)
             and _text(data["text"], 20_000, kravs=andring)):
@@ -166,21 +200,23 @@ def tolka_resultat(filer: dict[str, bytes], *, korning: str, ore_per_usd: int) -
         patch.decode("utf-8")
     except UnicodeDecodeError:
         return fel
-    if data["kunskap_sha256"] is not None:
-        kunskap = filer.get("kunskap.patch")
-        if not kunskap or _summa(kunskap) != data["kunskap_sha256"]:
-            return fel
+    if not _proven_gick(data["prov"]):
+        # En ändring vars prov inte gick, eller aldrig kördes, är ingen ändring: en fallen
+        # kodning utan kod, som får ett nytt försök och sedan går till en människa. Kostnaden
+        # är känd ur resultatet och räknas som den är.
+        return Kodning("fel", kostnad_ore=kostnad_ore), None
     return Kodning("klar", andring_sha256=data["andring_sha256"], kostnad_ore=kostnad_ore), data
 
 
-def packa_upp(innehall: bytes) -> dict[str, bytes] | None:
-    """Artefaktens kända filer ur zip-arkivet, eller None för ett trasigt eller för stort arkiv."""
+def packa_upp(innehall: bytes, filer: tuple[str, ...]) -> dict[str, bytes] | None:
+    """Artefaktens filer ur zip-arkivet, bara de som står i `filer`, eller None för ett trasigt
+    eller för stort arkiv."""
     try:
         with zipfile.ZipFile(io.BytesIO(innehall)) as z:
             ut: dict[str, bytes] = {}
             totalt = 0
             for info in z.infolist():
-                if info.filename not in _ARTEFAKTENS_FILER:
+                if info.filename not in filer:
                     continue
                 totalt += info.file_size
                 if totalt > STORSTA_ARTEFAKT:
@@ -197,7 +233,7 @@ def packa_upp(innehall: bytes) -> dict[str, bytes] | None:
 @dataclass
 class ActionsKorare:
     """Startar `koda.yml` och `granska.yml` i det privata körar-repot med körningens id som
-    indata, läser körningens läge och slutsats, och hämtar artefakten med id:t som namn.
+    indata, läser körningens läge och slutsats, och hämtar artefakten med kontraktets namn.
 
     `repo` är körar-repot ("ägare/namn") och `nyckel` dirigentens nyckel, som får starta och
     läsa arbetsflöden där. Nyckeln skickas bara till GitHubs API, aldrig till lagringsadressen
@@ -246,23 +282,29 @@ class ActionsKorare:
     # -- Körningarna ----------------------------------------------------------------------
 
     async def _korningar(self, fil: str, korning: str) -> list[dict[str, Any]]:
-        """Körningarna av `fil` med namnet `korning`, startade genom API:t från huvudgrenen."""
-        data = await self._las(f"/actions/workflows/{fil}/runs",
-                               params={"event": "workflow_dispatch", "branch": self.gren, "per_page": 100,
-                                       "exclude_pull_requests": "true"})
-        korningar = [k for k in (data.get("workflow_runs") or []) if self._ar_var(k, korning)]
+        """Körningarna av `fil` med namnet `korning`, startade genom API:t från huvudgrenen.
+        Högst `STORSTA_SIDOR` sidor läses."""
+
+        async def las_sida(sida: int) -> Any:
+            return await self._las(f"/actions/workflows/{fil}/runs",
+                                   params={"event": "workflow_dispatch", "branch": self.gren, "per_page": 100,
+                                           "page": sida, "exclude_pull_requests": "true"})
+
+        korningar = await sok_korningar(las_sida, korning, self.gren)
         if not korningar and korning in self._korningsid:
             # Listan kan ligga efter: fråga efter körningen som startsvaret namngav.
-            svar = await self._anrop("GET", f"/actions/runs/{self._korningsid[korning]}")
-            if svar.status_code != 404:
-                svar.raise_for_status()
-                if self._ar_var(svar.json(), korning):
-                    korningar = [svar.json()]
+            korningar = [k for k in [await self._korningen(self._korningsid[korning])] if self._ar_var(k, korning)]
         return korningar
 
+    async def _korningen(self, korningsid: int) -> dict[str, Any] | None:
+        svar = await self._anrop("GET", f"/actions/runs/{int(korningsid)}")
+        if svar.status_code == 404:
+            return None
+        svar.raise_for_status()
+        return svar.json()
+
     def _ar_var(self, k: Any, korning: str) -> bool:
-        return (isinstance(k, dict) and k.get("display_title") == korning and k.get("head_branch") == self.gren
-                and k.get("event") == "workflow_dispatch")
+        return ar_korningen(k, korning, self.gren)
 
     async def _starta(self, fil: str, korning: str, indata: dict[str, str]) -> None:
         self._kontrollera_repo()
@@ -286,20 +328,40 @@ class ActionsKorare:
         if isinstance(korningsid, int) and not isinstance(korningsid, bool):
             self._korningsid[korning] = korningsid
 
-    async def _artefakt(self, korning: str, lyckade: set[int]) -> dict[str, bytes] | None:
-        """Artefakten med körningens id som namn, från en av de lyckade körningarna."""
+    async def _artefakt(self, korning: str, namn: str, filer: tuple[str, ...],
+                        lyckade: set[int] | None) -> dict[str, bytes] | None:
+        """Artefakten `namn` (kontraktets namn, med körningens id), bara dess `filer`.
+
+        Med `lyckade` gäller bara en artefakt från en av de körningarna. Utan (körningen syns
+        inte bland listans sidor) prövas körningen artefakten pekar på: den ska vara vår och ha
+        lyckats. Kastar `ArtefaktenHarLoptUt` när artefakten finns men har löpt ut."""
         if korning in self._artefakter:
             return self._artefakter[korning]
-        data = await self._las("/actions/artifacts", params={"name": korning, "per_page": 100})
-        artefakt = next((a for a in (data.get("artifacts") or []) if isinstance(a, dict)
-                         and a.get("name") == korning and a.get("expired") is False
-                         and (a.get("workflow_run") or {}).get("id") in lyckade), None)
-        if artefakt is None or not isinstance(artefakt.get("id"), int):
+        data = await self._las("/actions/artifacts", params={"name": namn, "per_page": 100})
+        artefakter = [a for a in (data.get("artifacts") or []) if isinstance(a, dict) and a.get("name") == namn
+                      and isinstance(a.get("id"), int) and isinstance((a.get("workflow_run") or {}).get("id"), int)]
+        if lyckade is not None:
+            artefakter = [a for a in artefakter if a["workflow_run"]["id"] in lyckade]
+        else:
+            artefakter = [a for a in artefakter if (a["workflow_run"].get("head_branch") or self.gren) == self.gren]
+        giltig = None
+        for a in artefakter:
+            if a.get("expired") is not False:
+                continue
+            if lyckade is None:
+                k = await self._korningen(a["workflow_run"]["id"])
+                if not self._ar_var(k, korning) or k.get("status") != "completed" or k.get("conclusion") != "success":
+                    continue
+            giltig = a
+            break
+        if giltig is None:
+            if any(a.get("expired") is True for a in artefakter):
+                raise ArtefaktenHarLoptUt(korning)
             return None
-        storlek = artefakt.get("size_in_bytes")
+        storlek = giltig.get("size_in_bytes")
         if not isinstance(storlek, int) or storlek > STORSTA_ARTEFAKT:
             return None
-        svar = await self._anrop("GET", f"/actions/artifacts/{artefakt['id']}/zip")
+        svar = await self._anrop("GET", f"/actions/artifacts/{giltig['id']}/zip")
         adress = svar.headers.get("location", "")
         if svar.status_code != 302 or not adress.startswith("https://"):
             return None
@@ -308,14 +370,16 @@ class ActionsKorare:
             hamtad = await klient.get(adress)
         if hamtad.status_code != 200 or len(hamtad.content) > STORSTA_ARTEFAKT:
             return None
-        filer = packa_upp(hamtad.content)
-        if filer is not None:
-            self._artefakter[korning] = filer
-        return filer
+        uppackade = packa_upp(hamtad.content, filer)
+        if uppackade is not None:
+            self._artefakter[korning] = uppackade
+        return uppackade
 
-    async def _lage(self, fil: str, korning: str) -> tuple[str, dict[str, bytes] | None]:
-        """("pagar" | "fel" | "klar", filerna). Kastar `KorningSaknas` när ingen körning syns
-        och synlighetsfristen har gått ut (eller körningen aldrig startats härifrån)."""
+    async def _lage(self, fil: str, korning: str, namn: str,
+                    filer: tuple[str, ...]) -> tuple[str, dict[str, bytes] | None]:
+        """("pagar" | "fel" | "klar", filerna). Kastar `KorningSaknas` när ingen körning och
+        ingen artefakt syns och synlighetsfristen har gått ut (eller körningen aldrig startats
+        härifrån), och `ArtefaktenHarLoptUt` när körningens artefakt har löpt ut."""
         if korning in self._artefakter:
             return "klar", self._artefakter[korning]
         korningar = await self._korningar(fil, korning)
@@ -323,14 +387,20 @@ class ActionsKorare:
             startad = self._startade.get(korning)
             if startad is not None and self.nu() - startad <= SYNLIGHETSFRIST:
                 return "pagar", None
-            raise KorningSaknas(korning)
-        if any(k.get("status") != _AVSLUTAD for k in korningar):
-            return "pagar", None
+            # Bortom listans sidor: en äldre körning hittas på sin artefakt.
+            hittade = await self._artefakt(korning, namn, filer, None)
+            if hittade is None:
+                raise KorningSaknas(korning)
+            return "klar", hittade
+        lage = korningarnas_lage(korningar)
+        if lage != "klar":
+            return lage, None
         lyckade = {k["id"] for k in korningar if k.get("conclusion") == "success" and isinstance(k.get("id"), int)}
-        if not lyckade:
-            return "fel", None
-        filer = await self._artefakt(korning, lyckade)
-        return ("klar", filer) if filer is not None else ("fel", None)
+        hittade = await self._artefakt(korning, namn, filer, lyckade)
+        return ("klar", hittade) if hittade is not None else ("fel", None)
+
+    async def _kodningens_filer(self, korning: str) -> tuple[str, dict[str, bytes] | None]:
+        return await self._lage(KODA, korning, KODNINGENS_ARTEFAKT.format(korning=korning), KODNINGENS_FILER)
 
     # -- Claude ---------------------------------------------------------------------------
 
@@ -348,7 +418,10 @@ class ActionsKorare:
                                            "uppdrag": json.dumps(uppdrag, ensure_ascii=False)})
 
     async def kodningens_lage(self, *, korning: str) -> Kodning:
-        lage, filer = await self._lage(KODA, korning)
+        try:
+            lage, filer = await self._kodningens_filer(korning)
+        except ArtefaktenHarLoptUt:
+            return Kodning("fel")
         if lage == "pagar":
             return Kodning("pagar")
         if filer is None:
@@ -357,8 +430,9 @@ class ActionsKorare:
 
     async def andringen(self, *, korning: str) -> Andringspaket:
         """Ändringsfilen och de tre fria texterna. Kastar `KorningSaknas` så länge ingen giltig
-        ändring finns: grindens tidsgräns tar över om den aldrig kommer."""
-        lage, filer = await self._lage(KODA, korning)
+        ändring finns (grindens tidsgräns tar över om den aldrig kommer), och
+        `ArtefaktenHarLoptUt` när filen inte längre går att hämta."""
+        lage, filer = await self._kodningens_filer(korning)
         resultat = tolka_resultat(filer, korning=korning, ore_per_usd=self.ore_per_usd)[1] if filer else None
         if lage != "klar" or filer is None or resultat is None:
             raise KorningSaknas(korning)
@@ -376,7 +450,11 @@ class ActionsKorare:
                                               "andring_sha256": andring_sha256})
 
     async def granskningens_utslag(self, *, korning: str) -> Granskning:
-        lage, filer = await self._lage(GRANSKA, korning)
+        try:
+            lage, filer = await self._lage(GRANSKA, korning, GRANSKNINGENS_ARTEFAKT.format(korning=korning),
+                                           GRANSKNINGENS_FILER)
+        except ArtefaktenHarLoptUt:
+            return Granskning("vantar")
         if lage != "klar" or filer is None or "utslag.json" not in filer:
             return Granskning("vantar")
         try:

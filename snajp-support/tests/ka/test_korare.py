@@ -17,8 +17,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app.ka import tillstand
 from app.ka.korare import ActionsKorare
-from app.ka.motparter import Granskning, Kodning, KorningSaknas, riktiga_motparter
+from app.ka.motparter import ArtefaktenHarLoptUt, Granskning, Kodning, KorningSaknas, riktiga_motparter
 
 pytestmark = pytest.mark.anyio
 
@@ -34,6 +35,8 @@ START = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
 KODA = "/repos/exempel/korare/actions/workflows/koda.yml"
 GRANSKA = "/repos/exempel/korare/actions/workflows/granska.yml"
 ARTEFAKTER = "/repos/exempel/korare/actions/artifacts"
+#: Ingen artefakt med körningens namn: körningen finns inte heller bortom listans sidor.
+INGA_ARTEFAKTER = {("GET", "api.github.com", ARTEFAKTER): httpx.Response(200, json={"total_count": 0, "artifacts": []})}
 
 
 @pytest.fixture
@@ -84,13 +87,18 @@ def _korning(id_: int = 77, *, namn: str = KORNING, status: str = "completed", s
             "created_at": "2026-12-14T09:00:00Z"}
 
 
+PROV_OK = {"npm_test": {"utfall": "ok", "korda": 412}, "typkontroll": {"utfall": "ok"},
+           "invarianter": {"utfall": "ok", "korda": 96}}
+#: Som körprogrammet skriver proven när agenten avstod (kontraktets `ej_kort`).
+PROV_EJ_KORDA = {"npm_test": {"utfall": "ej_kort", "korda": 0}, "typkontroll": {"utfall": "ej_kort"},
+                 "invarianter": {"utfall": "ej_kort", "korda": 0}}
+
+
 def _resultat(**andrat) -> dict:
     return {
         "korning": KORNING, "utfall": "andring", "kod": None, "rubrik": "F-0046: villkoret i kalendern",
         "text": "Teknisk sammanfattning.", "commitrad": "fix(crm): villkoret i kalendern", "andring_sha256": SUMMA,
-        "kunskap_sha256": None,
-        "prov": {"npm_test": {"utfall": "ok", "korda": 412}, "typkontroll": {"utfall": "ok"}},
-        "kostnad_usd": 3.4, "steg": 87, **andrat,
+        "kunskap_sha256": None, "prov": PROV_OK, "kostnad_usd": 3.4, "steg": 87, **andrat,
     }
 
 
@@ -106,13 +114,20 @@ def _natet_med_artefakt(filer: dict[str, bytes | str], *, korningar: list[dict] 
                         vag: str = KODA, namn: str = KORNING, storlek: int | None = None) -> Natet:
     innehall = _zip(filer)
     korningar = korningar if korningar is not None else [_korning(namn=namn)]
-    return Natet({
-        ("GET", "api.github.com", f"{vag}/runs"): _korningar(*korningar),
-        ("GET", "api.github.com", ARTEFAKTER): lambda r: httpx.Response(200, json={"total_count": 1, "artifacts": [{
-            "id": 5, "name": r.url.params["name"], "expired": False,
+    # Kontraktets artefaktnamn (tests/ka/fixtures/korar_kontrakt.json): kodning-<id>, granskning-<id>.
+    artefakt = f"{'kodning' if vag == KODA else 'granskning'}-{namn}"
+
+    def artefakter(r: httpx.Request) -> httpx.Response:
+        assert r.url.params["name"] == artefakt, "artefakten heter som i kontraktet"
+        return httpx.Response(200, json={"total_count": 1, "artifacts": [{
+            "id": 5, "name": artefakt, "expired": False,
             "size_in_bytes": len(innehall) if storlek is None else storlek,
             "archive_download_url": "https://api.github.com/repos/exempel/korare/actions/artifacts/5/zip",
-            "workflow_run": {"id": 77, "head_branch": "main"}}]}),
+            "workflow_run": {"id": 77, "head_branch": "main"}}]})
+
+    return Natet({
+        ("GET", "api.github.com", f"{vag}/runs"): _korningar(*korningar),
+        ("GET", "api.github.com", ARTEFAKTER): artefakter,
         ("GET", "api.github.com", f"{ARTEFAKTER}/5/zip"): httpx.Response(
             302, headers={"Location": "https://nedladdning.example/artefakt.zip?sig=x"}),
         ("GET", "nedladdning.example", "/artefakt.zip"): httpx.Response(200, content=innehall),
@@ -192,7 +207,8 @@ async def test_en_startad_korning_som_annu_inte_syns_ar_pagande_i_tre_minuter():
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
                    ("POST", "api.github.com", f"{KODA}/dispatches"): httpx.Response(200, json={
                        "workflow_run_id": 77, "run_url": "https://api.github.com/x", "html_url": "https://github.com/x"}),
-                   ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={})})
+                   ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={}),
+                   **INGA_ARTEFAKTER})
     klocka = Klocka()
     korare = _korare(natet, klocka)
     await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
@@ -217,7 +233,8 @@ async def test_en_omstart_efter_fristen_far_en_egen_frist():
 
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
                    ("POST", "api.github.com", f"{KODA}/dispatches"): starta,
-                   ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={})})
+                   ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={}),
+                   **INGA_ARTEFAKTER})
     korare = _korare(natet, klocka)
     await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
     klocka.tid = START + timedelta(minutes=3, seconds=1)
@@ -231,7 +248,7 @@ async def test_en_omstart_efter_fristen_far_en_egen_frist():
 
 async def test_en_korning_som_aldrig_startats_harifran_och_inte_syns_saknas():
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(
-        _korning(namn="annat-id"), _korning(gren="ka/annan"), _korning(handelse="push"))})
+        _korning(namn="annat-id"), _korning(gren="ka/annan"), _korning(handelse="push")), **INGA_ARTEFAKTER})
     with pytest.raises(KorningSaknas):
         await _korare(natet).kodningens_lage(korning=KORNING)
 
@@ -306,15 +323,112 @@ async def test_en_artefakt_som_saknas_eller_ar_for_stor_ger_fel():
 @pytest.mark.parametrize("kod", ["kraver_backenden", "utanfor_uppdraget", "tak_kostnad", "styrforsok"])
 async def test_agentens_kod_foljer_med_utan_andring(kod):
     natet = _natet_med_artefakt(_kodning_filer(
-        _resultat(utfall="ingen_andring", kod=kod, andring_sha256=None, prov={}), diff=None))
+        _resultat(utfall="ingen_andring", kod=kod, andring_sha256=None, prov=PROV_EJ_KORDA), diff=None))
     assert await _korare(natet).kodningens_lage(korning=KORNING) == Kodning("fel", kostnad_ore=3740, kod=kod)
 
 
-async def test_en_kunskapsfil_provas_mot_sin_kontrollsumma():
+async def test_en_kunskapsfil_star_inte_i_kontraktet_och_las_aldrig():
+    """Kontraktets artefakt bär inte `kunskap.patch` (den läggs till i båda repona med uppgift
+    5.5). Ett resultat som uppger en kunskapsfil ligger utanför kontraktet, och filen läses inte
+    även om den ligger i artefakten."""
     kunskap = "diff --git a/docs/hjalp/a.md b/docs/hjalp/a.md\n"
     summa = hashlib.sha256(kunskap.encode("utf-8")).hexdigest()
     natet = _natet_med_artefakt({**_kodning_filer(_resultat(kunskap_sha256=summa)), "kunskap.patch": kunskap})
+    korare = _korare(natet)
+    assert await korare.kodningens_lage(korning=KORNING) == Kodning("fel")
+    natet = _natet_med_artefakt({**_kodning_filer(_resultat()), "kunskap.patch": kunskap})
+    korare = _korare(natet)
+    assert (await korare.kodningens_lage(korning=KORNING)).lage == "klar"
+    assert set(korare._artefakter[KORNING]) == {"resultat.json", "andring.patch"}
+
+
+# -- Proven i resultatet (planens kontrakt: noll körda räknas som fallet) ---------------------
+
+
+@pytest.mark.parametrize("prov", [
+    {**PROV_OK, "npm_test": {"utfall": "fel", "korda": 412}},
+    {**PROV_OK, "typkontroll": {"utfall": "fel"}},
+    {**PROV_OK, "invarianter": {"utfall": "ej_kort", "korda": 0}},
+    {**PROV_OK, "npm_test": {"utfall": "ok", "korda": 0}},                  # en testkörning som aldrig startade
+    {**PROV_OK, "invarianter": {"utfall": "ok", "korda": 0}},
+    PROV_EJ_KORDA,
+])
+async def test_en_andring_med_ett_prov_som_inte_gick_eller_noll_korda_ar_en_fallen_kodning(prov):
+    """Ett resultat med utfallet `andring` där något prov har ett annat utfall än ok, eller noll
+    körda, ger `Kodning("fel")` utan kod: varvet får ett nytt försök och sedan `kodningen_foll`.
+    Kostnaden är känd ur resultatet och följer med."""
+    natet = _natet_med_artefakt(_kodning_filer(_resultat(prov=prov)))
+    korare = _korare(natet)
+    kodning = await korare.kodningens_lage(korning=KORNING)
+    assert kodning == Kodning("fel", kostnad_ore=3740)
+    assert tillstand.skal_for_fallen_kodning({"forsok": 0}, kodning.kod) is None, "ett försök till"
+    assert tillstand.skal_for_fallen_kodning({"forsok": 1}, kodning.kod) == "kodningen_foll"
+    with pytest.raises(KorningSaknas):
+        await korare.andringen(korning=KORNING)
+
+
+@pytest.mark.parametrize("prov", [
+    None, {}, {k: v for k, v in PROV_OK.items() if k != "invarianter"}, {**PROV_OK, "extra": {"utfall": "ok"}},
+    {**PROV_OK, "typkontroll": {"utfall": "ok", "korda": 3}}, {**PROV_OK, "npm_test": {"utfall": "gron", "korda": 1}},
+    {**PROV_OK, "npm_test": {"utfall": "ok", "korda": True}},
+])
+async def test_prov_utanfor_kontraktets_form_ger_fel_utan_kostnad(prov):
+    natet = _natet_med_artefakt(_kodning_filer(_resultat(prov=prov)))
+    assert await _korare(natet).kodningens_lage(korning=KORNING) == Kodning("fel")
+
+
+# -- En äldre körning (återställningen) och en artefakt som löpt ut ---------------------------
+
+
+async def test_korningen_hittas_aven_bortom_forsta_sidan():
+    andra = [_korning(1000 + i, namn=f"annan-{i}") for i in range(100)]
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()))
+    natet.svar[("GET", "api.github.com", f"{KODA}/runs")] = lambda r: (
+        _korningar(*andra) if r.url.params.get("page", "1") == "1" else _korningar(_korning()))
     assert (await _korare(natet).kodningens_lage(korning=KORNING)).lage == "klar"
+    assert {a.url.params.get("page") for a in natet.anrop if a.url.path == f"{KODA}/runs"} >= {"1", "2"}
+
+
+async def test_sokningen_bladdrar_ett_begransat_antal_sidor():
+    andra = [_korning(1000 + i, namn=f"annan-{i}") for i in range(100)]
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(*andra),
+                   ("GET", "api.github.com", ARTEFAKTER): httpx.Response(200, json={"total_count": 0, "artifacts": []})})
+    with pytest.raises(KorningSaknas):
+        await _korare(natet).kodningens_lage(korning=KORNING)
+    sidor = [a for a in natet.anrop if a.url.path == f"{KODA}/runs"]
+    assert len(sidor) == 10
+
+
+async def test_en_aldre_korning_bortom_sidorna_hittas_pa_sin_artefakt():
+    """Återställningen läser en kodning som kan vara veckor gammal. Körningen ligger då bortom
+    listans sidor, och hittas på sin artefakts namn och körningen artefakten pekar på."""
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()), korningar=[])
+    natet.svar[("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77")] = httpx.Response(
+        200, json=_korning())
+    paket = await _korare(natet).andringen(korning=KORNING)
+    assert (paket.sha256, paket.diff) == (SUMMA, DIFF)
+
+
+async def test_en_aldre_artefakt_vars_korning_inte_ar_var_godtas_inte():
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()), korningar=[])
+    natet.svar[("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77")] = httpx.Response(
+        200, json=_korning(gren="ka/annan"))
+    with pytest.raises(KorningSaknas):
+        await _korare(natet).andringen(korning=KORNING)
+
+
+@pytest.mark.parametrize("korningar", [[], [_korning()]])
+async def test_en_artefakt_som_lopt_ut_sags_som_det(korningar):
+    """Artefakterna sparas i 90 dagar (kontraktets `artefakternas_dagar`). En återställning efter
+    det kan inte göras av flödet: köraren säger att artefakten löpt ut, och dirigenten ger
+    `publiceringen_foll` till en människa."""
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()), korningar=korningar)
+    natet.svar[("GET", "api.github.com", ARTEFAKTER)] = httpx.Response(200, json={"total_count": 1, "artifacts": [{
+        "id": 5, "name": f"kodning-{KORNING}", "expired": True, "size_in_bytes": 10,
+        "workflow_run": {"id": 77, "head_branch": "main"}}]})
+    with pytest.raises(ArtefaktenHarLoptUt):
+        await _korare(natet).andringen(korning=KORNING)
+    assert not any(a.url.path.endswith("/zip") for a in natet.anrop)
 
 
 # -- Granskarens utslag ----------------------------------------------------------------------
@@ -348,7 +462,7 @@ async def test_en_granskning_som_inte_lyckats_ger_vantar(status, slutsats):
 
 
 async def test_en_granskning_som_inte_syns_saknas():
-    natet = Natet({("GET", "api.github.com", f"{GRANSKA}/runs"): _korningar()})
+    natet = Natet({("GET", "api.github.com", f"{GRANSKA}/runs"): _korningar(), **INGA_ARTEFAKTER})
     with pytest.raises(KorningSaknas):
         await _korare(natet).granskningens_utslag(korning=GRANSKORNING)
 
@@ -359,12 +473,13 @@ async def test_en_granskning_som_inte_syns_saknas():
 def test_riktiga_motparter_bygger_koraren_ur_korar_installningarna():
     alla = dict(
         ka_pa=True, ka_korar_repo="exempel/korare", ka_korar_nyckel="k", ka_github_repo="exempel/snajp",
-        ka_github_nyckel="n", ka_railway_projekt="p", ka_railway_nyckel="r",
-        ka_appens_ursprung="https://app.snajp.example",
+        ka_railway_projekt="p", ka_railway_nyckel="r", ka_appens_ursprung="https://app.snajp.example",
     )
     byggda = riktiga_motparter(SimpleNamespace(**alla))
     assert isinstance(byggda.claude, ActionsKorare)
     assert (byggda.claude.repo, byggda.claude.nyckel) == ("exempel/korare", "k")
+    # En enda dirigentnyckel: samma nyckel läser det publika repot och startar publiceringen.
+    assert (byggda.github.repo, byggda.github.nyckel, byggda.github.korar_repo) == ("exempel/snajp", "k", "exempel/korare")
     for falt in ("ka_korar_repo", "ka_korar_nyckel"):
         assert riktiga_motparter(SimpleNamespace(**{**alla, falt: ""})) is None
 
@@ -377,3 +492,5 @@ def test_molnrutinernas_installningar_ar_borta():
     assert (s.ka_korar_repo, s.ka_korar_nyckel) == ("", "")
     assert not [f for f in Settings.model_fields if f.startswith("ka_claude_")]
     assert not hasattr(motparter, "ClaudeRutiner")
+    # Planens enda dirigentnyckel är KA_KORAR_NYCKEL: den andra GitHub-nyckeln är borta.
+    assert "ka_github_nyckel" not in Settings.model_fields

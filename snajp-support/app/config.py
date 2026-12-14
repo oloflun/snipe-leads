@@ -617,13 +617,13 @@ class Settings(BaseSettings):
     # De riktiga motparterna (app/ka/motparter.py, riktiga_motparter): tomma i varje miljö.
     # Skrivna mot dokumentationen, inte prövade. Utan alla värden byggs inga motparter.
     # Körar-repot (planen 2026-12-13, uppgift 1.5, app/ka/korare.py): det privata repot där
-    # kodningen och granskningen körs i GitHub Actions, och dirigentens nyckel som får starta
-    # och läsa arbetsflöden där. Env: KA_KORAR_REPO, KA_KORAR_NYCKEL, KA_GITHUB_REPO,
-    # KA_GITHUB_NYCKEL, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL, KA_APPENS_URSPRUNG.
+    # kodningen och granskningen körs i GitHub Actions, och dirigentens enda nyckel: den startar
+    # och läser arbetsflöden där och läser det publika repot (KA_GITHUB_REPO, som bara läses).
+    # Env: KA_KORAR_REPO, KA_KORAR_NYCKEL, KA_GITHUB_REPO, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL,
+    # KA_APPENS_URSPRUNG.
     ka_korar_repo: str = ""
     ka_korar_nyckel: str = ""
     ka_github_repo: str = ""
-    ka_github_nyckel: str = ""
     ka_railway_projekt: str = ""
     ka_railway_nyckel: str = ""
     ka_appens_ursprung: str = ""

@@ -162,11 +162,13 @@ async def test_publiceringen_startar_arbetsflodet_i_korar_repot_och_ror_aldrig_d
     await _github(natet).publicera(
         arendenummer="F-0046", varv=2, bas=SHA, kodkorning="k" * 32, andring_sha256="c" * 64,
         rubrik="F-0046: villkoret", text="Teknisk sammanfattning.", commitrad="fix(crm): villkoret", omvand=True)
+    # Indata som i kontraktet (tests/ka/fixtures/korar_kontrakt.json): `arende`, och `omvand` som sant
+    # eller falskt, inte som text.
     assert satt == [{"vag": "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches", "ref": "main",
-                     "inputs": {"arendenummer": "F-0046", "varv": "2", "bas": SHA, "kodkorning": "k" * 32,
+                     "inputs": {"arende": "F-0046", "varv": "2", "bas": SHA, "kodkorning": "k" * 32,
                                 "andring_sha256": "c" * 64, "rubrik": "F-0046: villkoret",
                                 "text": "Teknisk sammanfattning.", "commitrad": "fix(crm): villkoret",
-                                "omvand": "true"}}]
+                                "omvand": True}}]
     assert len(satt[0]["inputs"]) <= 25, "dokumentationens tak för indata"
     assert all(a.method == "POST" and "/repos/exempel/snajp" not in a.url.path for a in natet.anrop)
     with pytest.raises(ValueError):
@@ -191,6 +193,68 @@ async def test_ihopslagningen_bara_for_den_publicerade_versionen_mot_development
     for pr in (_pr(base={"ref": "main"}), _pr(state="closed")):
         annan = Natet({("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=pr)})
         assert await _github(annan).sla_ihop(12, version=SHA) is False, "aldrig mot main, aldrig en stängd"
+
+
+def _flodeskorning(namn: str, *, status: str = "completed", slutsats: str | None = "success", id_: int = 9,
+                   gren: str = "main", handelse: str = "workflow_dispatch") -> dict:
+    return {"id": id_, "display_title": namn, "status": status, "conclusion": slutsats, "event": handelse,
+            "head_branch": gren}
+
+
+PUBLICERINGAR = "/repos/exempel/korare/actions/workflows/publicera.yml/runs"
+IHOPSLAGNINGAR = "/repos/exempel/korare/actions/workflows/slaihop.yml/runs"
+
+
+@pytest.mark.parametrize("korningar, lage", [
+    ([], "saknas"),
+    ([_flodeskorning("ka/F-0046-v1", status="in_progress", slutsats=None)], "pagar"),
+    ([_flodeskorning("ka/F-0046-v1", status="queued", slutsats=None), _flodeskorning("ka/F-0046-v1", id_=8)], "pagar"),
+    ([_flodeskorning("ka/F-0046-v1")], "klar"),
+    ([_flodeskorning("ka/F-0046-v1", slutsats="cancelled", id_=8), _flodeskorning("ka/F-0046-v1")], "klar"),
+    ([_flodeskorning("ka/F-0046-v1", slutsats="failure")], "fel"),
+    ([_flodeskorning("ka/F-0046-v1", slutsats="cancelled")], "fel"),
+    # Bara körningar startade genom API:t från körar-repots huvudgren, med varvets namn, räknas.
+    ([_flodeskorning("ka/F-0046-v1", gren="ka/annan", slutsats="failure"),
+      _flodeskorning("ka/F-0046-v1", handelse="push", slutsats="failure"),
+      _flodeskorning("ka/F-0046-v2", slutsats="failure")], "saknas"),
+])
+async def test_publiceringens_lage_las_ur_arbetsflodets_korningar(korningar, lage):
+    natet = Natet({("GET", "api.github.com", PUBLICERINGAR): httpx.Response(
+        200, json={"total_count": len(korningar), "workflow_runs": korningar})})
+    assert await _github(natet).publiceringens_lage(arendenummer="F-0046", varv=1) == lage
+    assert all("/repos/exempel/snajp" not in a.url.path for a in natet.anrop)
+
+
+async def test_en_startad_publicering_som_annu_inte_syns_ar_pagande_i_tre_minuter():
+    """Så att dirigenten inte startar publiceringen igen varje runda medan GitHub ännu inte visar
+    körningen (samma frist som köraren)."""
+    from datetime import datetime, timedelta, timezone
+
+    tid = [datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)]
+    natet = Natet({
+        ("GET", "api.github.com", PUBLICERINGAR): httpx.Response(200, json={"total_count": 0, "workflow_runs": []}),
+        ("POST", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches"): _startat([]),
+    })
+    gh = GitHubHttp(repo="exempel/snajp", nyckel="n", korar_repo="exempel/korare", transport=natet.transport,
+                    nu=lambda: tid[0])
+    await gh.publicera(arendenummer="F-0046", varv=1, bas=SHA, kodkorning="k" * 32, andring_sha256="c" * 64,
+                       rubrik="r", text="t", commitrad="c")
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=1) == "pagar"
+    tid[0] += timedelta(minutes=2, seconds=59)
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=1) == "pagar"
+    tid[0] += timedelta(seconds=2)
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=1) == "saknas"
+
+
+async def test_ihopslagningens_lage_las_pa_numret_och_versionen():
+    korningar = [_flodeskorning(f"slaihop-12-{SHA}", slutsats="failure"),
+                 _flodeskorning(f"slaihop-12-{ANNAN_SHA}")]
+    natet = Natet({("GET", "api.github.com", IHOPSLAGNINGAR): httpx.Response(
+        200, json={"total_count": 2, "workflow_runs": korningar})})
+    gh = _github(natet)
+    assert await gh.ihopslagningens_lage(12, version=SHA) == "fel"
+    assert await gh.ihopslagningens_lage(12, version=ANNAN_SHA) == "klar"
+    assert await gh.ihopslagningens_lage(13, version=SHA) == "saknas"
 
 
 async def test_den_oppna_andringen_for_en_gren():
@@ -301,11 +365,12 @@ async def test_forhandsmiljon_rivs():
 def test_inga_motparter_utan_brytaren_eller_med_en_installning_som_saknas():
     alla = dict(
         ka_pa=True, ka_korar_repo="exempel/korare", ka_korar_nyckel="k", ka_github_repo="exempel/snajp",
-        ka_github_nyckel="n", ka_railway_projekt="p", ka_railway_nyckel="r",
-        ka_appens_ursprung="https://app.snajp.example",
+        ka_railway_projekt="p", ka_railway_nyckel="r", ka_appens_ursprung="https://app.snajp.example",
     )
     byggda = riktiga_motparter(SimpleNamespace(**alla))
     assert byggda is not None and byggda.github.korar_repo == "exempel/korare"
+    assert byggda.github.nyckel == "k", "en enda dirigentnyckel (KA_KORAR_NYCKEL)"
+    assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_github_repo": ""})) is None
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_pa": False})) is None
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_railway_nyckel": ""})) is None
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_korar_repo": ""})) is None
