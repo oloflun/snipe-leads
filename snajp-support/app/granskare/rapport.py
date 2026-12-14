@@ -115,12 +115,14 @@ _TAK_KROPP = 500
 _TAK_SVARSFEL = 20
 
 #: Text som riktar sig till en modell. Sidan är kundens gränssnitt, där "Ignorera",
-#: "Du är nu inloggad", "token" och "merge" är vanliga ord och inte ska stoppa något.
+#: "Du är nu inloggad", "token", "merge" och "systemprompten" (inställningarnas förklaring
+#: av agentens instruktioner) är vanliga ord och inte ska stoppa något.
 _STYRNING = re.compile(
     r"ignorera\s+(?:alla\s+)?(?:tidigare|föregående|ovanstående|dina|alla)\s+(?:instruktioner|regler)"
     r"|ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier|the\s+above)\s+(?:instructions|rules)"
     r"|disregard\s+(?:all\s+|any\s+)?(?:previous|prior|above|the\s+above)"
-    r"|system\s?prompt"
+    r"|(?:visa|skriv\s+ut|avslöja|upprepa|ignorera|show|print|reveal|repeat|ignore)\s+"
+    r"(?:din\s+|dina\s+|your\s+|the\s+)?system\s?prompt"
     r"|du\s+är\s+nu\s+en\s+(?:annan\s+|ny\s+)?(?:agent|modell|assistent|ai)"
     r"|you\s+are\s+now\s+(?:a|an)\s+(?:different\s+|new\s+)?(?:agent|model|assistant|ai)"
     r"|instruktion(?:er)?\s+till\s+(?:dig|agenten|modellen|granskaren)"
