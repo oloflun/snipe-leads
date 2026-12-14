@@ -1188,6 +1188,74 @@ def test_provens_diffar_har_git_diffs_egen_form():
         assert kg._diffens_form(andring) is None, andring
 
 
+#: git diff -M för en flyttad fil och för filer som slutar utan radslut, som git skriver dem.
+GITS_EGNA = (
+    "diff --git a/components/gammal.tsx b/components/ny.tsx\nsimilarity index 75%\n"
+    "rename from components/gammal.tsx\nrename to components/ny.tsx\nindex 1111111..2222222 100644\n"
+    "--- a/components/gammal.tsx\n+++ b/components/ny.tsx\n@@ -1,4 +1,4 @@\n const a = 1;\n const b = 2;\n"
+    " const c = 3;\n-const d = 4;\n+const d = 5;\n"
+    "diff --git a/components/u.tsx b/components/u.tsx\n--- a/components/u.tsx\n+++ b/components/u.tsx\n"
+    "@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n"
+    "diff --git a/components/v.tsx b/components/v.tsx\n--- a/components/v.tsx\n+++ b/components/v.tsx\n"
+    "@@ -1 +1,2 @@\n a\n+b\n\\ No newline at end of file\n"
+    "diff --git a/components/w.tsx b/components/w.tsx\n--- a/components/w.tsx\n+++ b/components/w.tsx\n"
+    "@@ -1 +1 @@\n-x\n\\ No newline at end of file\n+y\n\\ No newline at end of file\n"
+)
+
+
+def test_gits_egna_diffar_med_flytt_och_utan_radslut_har_formen():
+    assert kg._diffens_form(GITS_EGNA) is None
+    assert kg.prova(GITS_EGNA, ARENDE, beroenden=BEROENDEN) == []
+
+
+@pytest.mark.parametrize("profil", kg.PROFILER)
+def test_rodlag_filens_namn_ar_detsamma_i_hela_filhuvudet(profil):
+    """Grinden prövar sökvägen på raden diff --git. Varje annan rad i filhuvudet som namnger
+    filen (flytt, kopia, --- och +++) ska namnge samma fil, så att git lägger på den sökvägen."""
+    def andring(huvud: str) -> str:
+        return (f"diff --git a/components/X.tsx b/components/X.tsx\n{huvud}"
+                "@@ -1 +1,2 @@\n const x = 1;\n+const y = 2;\n")
+    ratt = andring("--- a/components/X.tsx\n+++ b/components/X.tsx\n")
+    assert kg._diffens_form(ratt) is None
+    for huvud in (
+        "similarity index 50%\nrename from components/X.tsx\nrename to app/api/ny/route.ts\n",
+        "similarity index 50%\ncopy from components/X.tsx\ncopy to lib/auth/ny.ts\n",
+        "similarity index 50%\nrename from lib/auth/x.ts\nrename to components/X.tsx\n",
+        "--- a/components/X.tsx\n+++ b/app/api/ny/route.ts\n",
+        "--- a/lib/auth/x.ts\n+++ b/components/X.tsx\n",
+        "new file mode 100644\n--- /dev/null\n+++ b/snajp-support/app/ka/ny.py\n",
+    ):
+        elak = andring(huvud)
+        assert kg._diffens_form(elak) is not None, elak
+        assert "trasig diff" in regler(kg.prova(elak, ARENDE, beroenden=BEROENDEN, profil=profil)), elak
+    # Med olika namn på raden diff --git gäller samma krav för båda namnen.
+    olika = ("diff --git a/components/X.tsx b/components/Y.tsx\nnew file mode 100644\n--- /dev/null\n"
+             "+++ b/app/api/ny/route.ts\n@@ -0,0 +1 @@\n+const y = 2;\n")
+    assert "trasig diff" in regler(kg.prova(olika, ARENDE, beroenden=BEROENDEN, profil=profil))
+
+
+@pytest.mark.parametrize("profil", kg.PROFILER)
+def test_rodlag_raden_utan_radslut_star_bara_sist_i_filen(profil):
+    """\\ No newline at end of file tar bort radslutet efter raden före. Git skriver den bara efter
+    filens sista rad, gamla eller nya: en rad till på samma sida efter den fäller ändringen."""
+    py_bas = {"snajp-support/app/modul.py": "x = 1\n"}
+    for elak, fil in (
+        ("@@ -1 +1,3 @@\n x = 1\n+y = 0 or ev\n\\ No newline at end of file\n+al(\"1\")\n", "snajp-support/app/modul.py"),
+        ("@@ -1 +1,3 @@\n x = 1\n+const f = window.ev\n\\ No newline at end of file\n+al;\n", "components/X.tsx"),
+        ("@@ -1,2 +1,2 @@\n-x = 1\n\\ No newline at end of file\n-z = 2\n+x = 1\n+z = 2\n", "components/X.tsx"),
+        ("@@ -1,2 +1,2 @@\n x = 1\n\\ No newline at end of file\n-z = 2\n+z = 3\n", "components/X.tsx"),
+        ("@@ -1 +1,2 @@\n\\ No newline at end of file\n x = 1\n+y = 2\n", "components/X.tsx"),
+        ("@@ -1 +1 @@\n-x = 1\n+y = 2\n\\ No newline at end of file\n\\ No newline at end of file\n",
+         "components/X.tsx"),
+        ("@@ -1 +1 @@\n-x = 1\n+y = 2\n\\ No newline at end of file\n@@ -5 +5 @@\n-a = 1\n+a = 2\n",
+         "components/X.tsx"),
+    ):
+        andring = f"diff --git a/{fil} b/{fil}\n--- a/{fil}\n+++ b/{fil}\n{elak}"
+        assert kg._diffens_form(andring) is not None, andring
+        brister = kg.prova(andring, ARENDE, beroenden=BEROENDEN, profil=profil, bas_filer=py_bas, py_beroenden=set())
+        assert "trasig diff" in regler(brister), andring
+
+
 # --- En ny spärr fylls i bakåt (planen 2026-12-13, uppgift 5.6) ----------------------------------
 #
 # En ändring som lägger ett nytt krav i utskickens grind (`SPARR_KRAV` i beredskapens modul) utan

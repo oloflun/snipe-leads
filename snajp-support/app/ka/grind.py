@@ -1707,12 +1707,32 @@ _HUVUDETS_RADER: tuple[str, ...] = (
     "similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to ",
 )
 _STYCKETS_HUVUD = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+#: Filhuvudets rader som namnger filen, och vilken sida (a eller b på raden diff --git) de namnger.
+_NAMNRADER: tuple[tuple[str, str], ...] = (
+    ("rename from ", "a"), ("copy from ", "a"), ("rename to ", "b"), ("copy to ", "b"),
+)
+
+
+def _namnets_brist(rad: str, a: str, b: str) -> bool:
+    """Sant när en rad i filhuvudet namnger en annan fil än raden `diff --git`. Git tar filens
+    namn ur flyttens och kopians rader och ur `---`/`+++` (fram till en tabb), och grinden prövar
+    namnen på raden `diff --git`: de ska vara samma."""
+    for borjan, sida in _NAMNRADER:
+        if rad.startswith(borjan):
+            return rad[len(borjan):] != (a if sida == "a" else b)
+    for borjan, prefix, namn in (("--- ", "a/", a), ("+++ ", "b/", b)):
+        if rad.startswith(borjan):
+            varde = rad[len(borjan):].split("\t", 1)[0]
+            return varde not in ("/dev/null", prefix + namn)
+    return False
 
 
 def _diffens_form(text: str) -> str | None:
     """None när diffen har git diffs egen form: varje fil börjar med `diff --git`, filhuvudet bär
-    bara kända rader och varje stycke är exakt så långt som dess huvud säger. Då läser grinden
-    samma filer och rader som `git apply` lägger på. Annars skälet."""
+    bara kända rader som namnger samma fil som den raden, varje stycke är exakt så långt som dess
+    huvud säger, och en rad utan radslut (`\\ No newline at end of file`) står bara efter filens
+    sista rad, gamla eller nya. Då läser grinden samma filer och rader som `git apply` lägger på.
+    Annars skälet."""
     rader = text.split("\n")
     if rader and rader[-1] == "":
         rader.pop()
@@ -1720,6 +1740,9 @@ def _diffens_form(text: str) -> str | None:
     while i < n:
         if not rader[i].startswith("diff --git "):
             return f"rad {i + 1} står utanför filernas huvuden och stycken"
+        namnen = re.match(r"diff --git a/(.+?) b/(.+)$", rader[i].removesuffix("\r"))
+        if namnen is None:
+            return f"rad {i + 1} namnger inte filen som git gör"
         i += 1
         binar = False
         while i < n and not rader[i].startswith(("diff --git ", "@@")):
@@ -1727,33 +1750,48 @@ def _diffens_form(text: str) -> str | None:
                 binar = True
             elif not binar and not rader[i].startswith(_HUVUDETS_RADER):
                 return f"rad {i + 1} hör inte till ett filhuvud"
+            elif not binar and _namnets_brist(rader[i].removesuffix("\r"), namnen.group(1), namnen.group(2)):
+                return f"rad {i + 1} namnger en annan fil än filhuvudet"
             i += 1
+        # Filens sista rad, gamla och nya: efter den står inget mer på samma sida.
+        slut_gammal = slut_ny = False
         while i < n and rader[i].startswith("@@"):
             m = _STYCKETS_HUVUD.match(rader[i])
             if m is None:
                 return f"rad {i + 1} är inte ett styckes huvud"
+            if slut_gammal or slut_ny:
+                return f"rad {i + 1}: ett stycke efter filens sista rad"
             gamla = int(m.group(1)) if m.group(1) is not None else 1
             nya = int(m.group(2)) if m.group(2) is not None else 1
             i += 1
-            while gamla > 0 or nya > 0:
+            forra: str | None = None
+            while gamla > 0 or nya > 0 or (i < n and rader[i].startswith("\\")):
                 if i >= n:
                     return "ett stycke är kortare än sitt huvud"
                 rad = rader[i].removesuffix("\r")
                 i += 1
                 if rad.startswith("\\"):
+                    # Tar bort radslutet efter raden före: bara efter filens sista rad.
+                    if forra is None or forra == "\\":
+                        return f"rad {i}: en rad utan radslut som inte följer en rad i stycket"
+                    slut_gammal = slut_gammal or forra in " -"
+                    slut_ny = slut_ny or forra in " +"
+                    forra = "\\"
                     continue
-                if rad == "" or rad.startswith(" "):
-                    gamla, nya = gamla - 1, nya - 1
-                elif rad.startswith("-"):
-                    gamla -= 1
-                elif rad.startswith("+"):
-                    nya -= 1
-                else:
+                sort = " " if rad == "" else rad[0]
+                if sort not in " -+":
                     return f"rad {i} hör inte till något stycke"
+                if (sort in " -" and slut_gammal) or (sort in " +" and slut_ny):
+                    return f"rad {i}: en rad efter filens sista rad"
+                forra = sort
+                if sort == " ":
+                    gamla, nya = gamla - 1, nya - 1
+                elif sort == "-":
+                    gamla -= 1
+                else:
+                    nya -= 1
                 if gamla < 0 or nya < 0:
                     return "ett stycke är längre än sitt huvud"
-            while i < n and rader[i].startswith("\\"):
-                i += 1
     return None
 
 
