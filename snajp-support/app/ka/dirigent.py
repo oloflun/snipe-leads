@@ -38,10 +38,12 @@ varv i rad som slutat i `kodningen_foll` eller `tidsgransen`, räknat efter sena
 återupptagandet) eller när månadens kostnad nått `ka_tak_ore_manad`. Spärren skrivs i
 inställningarna och plattformsadmin aviseras en gång per ny spärr. Med pausen på tas
 inga nya ärenden och inga nya körningar startas (underlaget skrivs inte, kodning och
-granskning startas inte), men det som pågår läses färdigt. Lägena pausen håller
-(`PAUSHALLNA`) eskaleras inte av sin tidsgräns medan pausen gäller, och efter
-återupptagandet räknas gränsen därifrån: en körning vars start pausen hoppade över
-startas då med samma id. En körning som dog utan `resultat.json` (fel utan kod och
+granskning startas inte), men det som pågår läses färdigt. Ett varv vars start pausen
+hoppade över eskaleras inte av sin tidsgräns medan pausen gäller, och efter
+återupptagandet räknas gränsen därifrån: körningen startas då med samma id. En körning
+som startat före pausen står kvar under lägets tidsgräns och eskaleras som vanligt.
+Månadstaket räknar varv som skapats eller ändrats i månaden, så att det aldrig räknar
+för lågt. En körning som dog utan `resultat.json` (fel utan kod och
 utan kostnad, eller en kodning som aldrig svarade före tidsgränsen) räknas med
 körningens hela tak, så att taken och säkringen aldrig räknar för lågt.
 """
@@ -76,8 +78,10 @@ TAK_ORE_MANAD = 150000
 SAKRING_FEL_I_RAD = 3
 #: Skälen som räknas mot säkringen: körningen dog, eller ett läge stod för länge.
 SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen")
-#: Lägena som pausen håller: där startas nästa körning (eller skrivs underlaget som leder
-#: till den). Tidsgränsen eskalerar dem inte medan pausen gäller.
+#: Lägena där pausen kan hålla ett varv: där startas nästa körning (eller skrivs underlaget
+#: som leder till den). Pausen håller bara ett varv vars start den hoppade över
+#: (`Dirigent._pausen_hoppade_over_starten`); en körning som startat före pausen står kvar
+#: under lägets tidsgräns och eskaleras som vanligt (Review Focus 1).
 PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas")
 #: Hur långt bakåt varven läses för säkringen, utöver månadens början.
 SAKRINGENS_FONSTER = timedelta(days=30)
@@ -90,9 +94,17 @@ def manadens_start(nu: datetime) -> datetime:
 
 
 def manadens_kostnad(varv: list[dict[str, Any]], *, nu: datetime) -> int:
-    """Summan av `kostnad_ore` över varv som skapats i den svenska kalendermånaden."""
+    """Summan av `kostnad_ore` över varv som skapats ELLER ändrats i den svenska
+    kalendermånaden. Ett varv som skapades sista dagen i förra månaden och fick sin kostnad
+    efter skiftet räknas alltså med hela sin kostnad: taket får aldrig räkna för lågt,
+    hellre för högt. Ett varv utan tider räknas av samma skäl."""
     start = manadens_start(nu)
-    return sum(int(v.get("kostnad_ore") or 0) for v in varv if (tillstand._tid(v.get("created_at")) or nu) >= start)
+
+    def i_manaden(v: dict[str, Any]) -> bool:
+        tider = [t for t in (tillstand._tid(v.get("created_at")), tillstand._tid(v.get("updated_at"))) if t]
+        return not tider or max(tider) >= start
+
+    return sum(int(v.get("kostnad_ore") or 0) for v in varv if i_manaden(v))
 
 
 def sakringen_har_gatt(varv: list[dict[str, Any]], *, fel_i_rad: int, sedan: Any = None) -> bool:
@@ -211,6 +223,7 @@ class Dirigent:
         grind: Grind | None,
         modell: underlag.Modell | None,
         pausad: bool = False,
+        pausad_at: Any = None,
         aterupptagen: Any = None,
         sparr: str | None = None,
         tak_ore_korning: int = TAK_ORE_KORNING,
@@ -223,7 +236,10 @@ class Dirigent:
         self.modell = modell
         #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.
         self.pausad = pausad
-        #: När pausen senast togs bort: de lägen pausen höll räknar sin tidsgräns därifrån.
+        #: När pausen senast slogs på: ett varv som hamnat i sitt läge därefter fick sin start
+        #: överhoppad. Står kvar efter återupptagandet.
+        self.pausad_at = tillstand._tid(pausad_at)
+        #: När pausen senast togs bort: de varv pausen höll räknar sin tidsgräns därifrån.
         self.aterupptagen = tillstand._tid(aterupptagen)
         #: Säkringen eller månadstaket: inga nya ärenden.
         self.sparr = sparr
@@ -287,10 +303,11 @@ class Dirigent:
         if v["lage"] in tillstand.SLUTLAGEN:
             return
         # Tidsgränsen prövas före lägets hanterare: en körning som aldrig svarar (eller ett
-        # läge vars hanterare fäller rundan) lämnar aldrig ärendet stående. Pausen håller de
-        # lägen där nästa körning startas: där är det en människas paus, inte ett fel.
-        hallen = v["lage"] in PAUSHALLNA
-        if not (self.pausad and hallen) and tillstand.har_passerat_tidsgrans(self._tidsgransens_varv(v), self.nu):
+        # läge vars hanterare fäller rundan) lämnar aldrig ärendet stående. Pausen håller bara
+        # ett varv vars start den hoppade över: där är det en människas paus, inte ett fel.
+        # En körning som startat före pausen eskaleras av sin tidsgräns som vanligt.
+        hallen = self.pausad and self._pausen_hoppade_over_starten(v)
+        if not hallen and tillstand.har_passerat_tidsgrans(self._tidsgransens_varv(v), self.nu):
             falt: dict[str, Any] | None = None
             if v["lage"] == "kodar" and v.get("kodkorning"):
                 # Kodningen svarade aldrig: den räknas med körningens hela tak.
@@ -300,11 +317,28 @@ class Dirigent:
         hanterare = getattr(self, f"_i_{v['lage']}")
         await hanterare(arende, v, varven)
 
-    def _tidsgransens_varv(self, v: dict[str, Any]) -> dict[str, Any]:
-        """Varvet som tidsgränsen prövas mot. Ett läge som pausen höll räknar sin gräns från
-        återupptagandet, inte från när varvet hamnade där."""
+    def _pausen_hoppade_over_starten(self, v: dict[str, Any]) -> bool:
+        """Hoppade pausen över varvets start? I `underlag` går ingen körning: underlaget
+        skrivs av dirigenten själv, och med pausen på skrivs det inte, så där håller pausen
+        alltid. I `kodar` och `granskas` startas körningen i samma runda som varvet hamnar i
+        läget eller får ett nytt körnings-id (och varvet stämplas då). Ett varv som ändrats
+        sedan pausen slogs på fick alltså sin start överhoppad; ett som ändrats före har en
+        körning som startat före pausen. Utan pausens tid hålls inget sådant varv: hellre en
+        eskalering för mycket än ett ärende som står kvar."""
+        if v["lage"] not in PAUSHALLNA:
+            return False
+        if v["lage"] == "underlag":
+            return True
         sedan = tillstand._tid(v.get("updated_at"))
-        if self.aterupptagen is None or v["lage"] not in PAUSHALLNA or (sedan and sedan >= self.aterupptagen):
+        return self.pausad_at is not None and sedan is not None and sedan >= self.pausad_at
+
+    def _tidsgransens_varv(self, v: dict[str, Any]) -> dict[str, Any]:
+        """Varvet som tidsgränsen prövas mot. Ett varv som pausen höll räknar sin gräns från
+        återupptagandet, inte från när varvet hamnade i läget. En körning som startat före
+        pausen får ingen ny tid av att pausen togs bort."""
+        sedan = tillstand._tid(v.get("updated_at"))
+        if self.aterupptagen is None or (sedan and sedan >= self.aterupptagen) \
+                or not self._pausen_hoppade_over_starten(v):
             return v
         return {**v, "updated_at": self.aterupptagen}
 
@@ -652,7 +686,8 @@ async def kor(
     dirigent = Dirigent(
         storage, motparter, nu=nu, avisera=avisera or _avisera_admin,
         grind=grind if grind is not None else las_grind(), modell=modell,
-        pausad=pausad, aterupptagen=installningar.get("aterupptagen_at"), sparr=sparr,
+        pausad=pausad, pausad_at=installningar.get("pausad_at"), aterupptagen=installningar.get("aterupptagen_at"),
+        sparr=sparr,
         tak_ore_korning=int(getattr(settings, "ka_tak_ore_korning", TAK_ORE_KORNING)),
     )
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):

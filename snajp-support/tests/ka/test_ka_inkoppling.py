@@ -191,6 +191,34 @@ async def test_manadens_kostnad_over_taket_stoppar_nya_arenden_och_aviserar_en_g
 
 
 @pytest.mark.anyio
+async def test_ett_varv_fran_forra_manaden_som_far_sin_kostnad_efter_skiftet_raknas():
+    """Varvet skapades sista dagen i förra månaden och fick sin kostnad efter månadsskiftet.
+    Taket får aldrig räkna för lågt: varv som skapats eller ändrats i månaden räknas."""
+    p = Sparrprov()
+    a = await _slutat_varv(p, lage="lost", eskalering=None, kostnad=160000, tid=NU)
+    rad = next(v for v in p.s._ka_varv().values() if v["arende_id"] == a["id"])
+    rad["created_at"] = (d.manadens_start(NU) - timedelta(hours=2)).isoformat()
+    rad["updated_at"] = (d.manadens_start(NU) + timedelta(days=1)).isoformat()
+    assert d.manadens_kostnad(await p.s.list_ka_varv_sedan(sedan=d.manadens_start(NU)), nu=NU) == 160000
+    nytt = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    assert await p.varv(nytt["id"]) == []
+    assert p.sparrar == ["manadstaket"]
+
+
+def test_manadens_kostnad_raknar_varv_skapade_eller_andrade_i_manaden():
+    start = d.manadens_start(NU)
+    fore, efter = (start - timedelta(hours=1)).isoformat(), (start + timedelta(hours=1)).isoformat()
+    varv = [
+        {"kostnad_ore": 1, "created_at": efter, "updated_at": efter},
+        {"kostnad_ore": 10, "created_at": fore, "updated_at": efter},
+        {"kostnad_ore": 100, "created_at": fore, "updated_at": fore},  # helt i förra månaden
+        {"kostnad_ore": 1000},  # utan tider: hellre för högt än för lågt
+    ]
+    assert d.manadens_kostnad(varv, nu=NU) == 1011
+
+
+@pytest.mark.anyio
 async def test_under_taket_tas_arendet():
     p = Sparrprov()
     await _slutat_varv(p, lage="lost", eskalering=None, kostnad=149999, tid=NU - timedelta(days=1))
@@ -316,6 +344,92 @@ async def test_med_pausen_pa_lases_en_pagaende_korning_fardigt_men_granskningen_
     startade = [k for n, k in p.m.claude.anrop if n == "starta_granskning"]
     assert [k["korning"] for k in startade] == [v["granskorning"]]
     assert (await p.varv(a["id"]))[-1]["lage"] == "granskas"
+
+
+async def _kodning_startad(p: Prov) -> tuple[dict, dict, datetime]:
+    """Ett ärende vars kodning startats före pausen: ärendet, varvet och när varvet hamnade i kodar."""
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()  # kodningen startad
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar" and [k["korning"] for n, k in p.m.claude.anrop if n == "starta_kodning"]
+    return a, v, datetime.fromisoformat(v["updated_at"])
+
+
+@pytest.mark.anyio
+async def test_en_kodning_som_startat_fore_pausen_eskaleras_av_tidsgransen_under_pausen():
+    """Review Focus 1: en körning som faktiskt startat står aldrig kvar längre än lägets
+    tidsgräns, inte heller medan pausen gäller."""
+    p = Sparrprov()
+    a, v, start = await _kodning_startad(p)
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": start + timedelta(minutes=5)})
+    await p.kor(nu=start + timedelta(minutes=91))
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"], v["kostnad_ore"]) == ("eskalerad", "tidsgransen", 15000)
+
+
+@pytest.mark.anyio
+async def test_en_granskning_som_startat_fore_pausen_eskaleras_av_tidsgransen_under_pausen():
+    p = Sparrprov()
+    a, v, _ = await _kodning_startad(p)
+    p.koda_klart(a["nummer"], v)
+    await p.kor()  # ändringen klar -> grind
+    await p.kor()  # grinden godkänner -> granskas, granskningen startas
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas" and [n for n, _ in p.m.claude.anrop if n == "starta_granskning"]
+    start = datetime.fromisoformat(v["updated_at"])
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": start + timedelta(minutes=1)})
+    await p.kor(nu=start + timedelta(minutes=61))
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
+
+
+@pytest.mark.anyio
+async def test_ateruppta_ger_inte_en_korning_som_startat_fore_pausen_mer_tid():
+    p = Sparrprov()
+    a, v, start = await _kodning_startad(p)
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": start + timedelta(minutes=10)})
+    await p.kor(nu=start + timedelta(minutes=30))
+    assert (await p.varv(a["id"]))[-1]["lage"] == "kodar"  # inom gränsen: står kvar
+    await p.s.andra_ka_installningar(falt={"pausad": False, "aterupptagen_at": start + timedelta(minutes=60)})
+    await p.kor(nu=start + timedelta(minutes=91))
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "tidsgransen")
+
+
+@pytest.mark.anyio
+async def test_en_ny_kodning_vars_start_pausen_hoppade_over_halls():
+    p = Sparrprov()
+    a, v, start = await _kodning_startad(p)
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": start + timedelta(minutes=1)})
+    forsta = v["kodkorning"]
+    p.m.claude.kodningar[forsta] = Kodning("fel")  # dog utan kod: ett nytt försök, men pausen startar det inte
+    await p.kor(nu=start + timedelta(minutes=2))
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "kodar" and v["kodkorning"] != forsta
+    # Lagringen stämplar med klockan; varvet ändrades i rundan ovan, efter pausen.
+    andra = start + timedelta(minutes=2)
+    p.s._ka_varv()[v["id"]]["updated_at"] = andra.isoformat()
+    await p.kor(nu=andra + timedelta(hours=5))
+    assert (await p.varv(a["id"]))[-1]["lage"] == "kodar"
+    assert [k["korning"] for n, k in p.m.claude.anrop if n == "starta_kodning"] == [forsta]
+    # Efter återupptagandet startas den med samma id, och gränsen räknas därifrån.
+    ater = andra + timedelta(hours=5)
+    await p.s.andra_ka_installningar(falt={"pausad": False, "aterupptagen_at": ater})
+    await p.kor(nu=ater + timedelta(minutes=1))
+    assert [k["korning"] for n, k in p.m.claude.anrop if n == "starta_kodning"] == [forsta, v["kodkorning"]]
+    assert (await p.varv(a["id"]))[-1]["lage"] == "kodar"
+
+
+@pytest.mark.anyio
+async def test_ett_varv_i_underlag_halls_av_pausen_forbi_tidsgransen():
+    p = Sparrprov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()  # tas före pausen: varvet står i underlag
+    v = (await p.varv(a["id"]))[-1]
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": NU})
+    await p.kor(nu=datetime.fromisoformat(v["updated_at"]) + timedelta(hours=5))
+    assert [x["lage"] for x in await p.varv(a["id"])] == ["underlag"]
 
 
 @pytest.mark.anyio

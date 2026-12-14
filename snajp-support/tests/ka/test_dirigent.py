@@ -24,7 +24,7 @@ NU = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
 
 FALT = {
     "rapportor_user_id": "00000000-0000-4000-8000-000000000001", "rapportor_namn": "Kim Berg",
-    "kund_workspace_id": "00000000-0000-4000-8000-0000000000aa", "kund_tenant_slug": "buddy-ab",
+    "kund_workspace_id": "00000000-0000-4000-8000-0000000000aa", "kund_tenant_slug": "exempel-ab",
     "vy": "egen", "roll": "owner", "sida": "/dashboard/leads/kampanjer",
     "gjorde": "Tryckte på Spara i kampanjen Vårutskick.", "hande": "Knappen blev grå.", "vantade": "Att det sparas.",
 }
@@ -160,7 +160,7 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
     # Grenen och anropen bär bara ärendenumret: inget av kundens ord.
     assert v["gren"] == f"ka/{a['nummer'].lower()}-v1"
     anrop = json.dumps(p.m.claude.anrop + p.m.github.anrop + p.m.railway.anrop, ensure_ascii=False, default=str)
-    for ord in ("Vårutskick", "Kim Berg", "buddy-ab", "Knappen blev grå"):
+    for ord in ("Vårutskick", "Kim Berg", "exempel-ab", "Knappen blev grå"):
         assert ord not in anrop
     # Ändringen publicerades en gång, med exakt den kontrollsumma grinden prövade och
     # granskaren godkände, och ihopslagningen startades för den publicerade versionen.

@@ -7,6 +7,56 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Den autonoma supportagenten: val under bygget av fas 1 (agentens val, inte Antons ord)
+
+**Beslutet:** åtta val som bygget av fas 1 krävde och som planen 2026-12-13 inte avgjorde. Inget av
+dem är Antons ord. Allt ligger bakom `KA_PA`, som är av, så inget av valen ändrar vad en kund ser.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. **Pausen ligger i en egen tabell, `ka_installningar` (migration 212).** Pausen gäller alla
+   ärenden, inte ett varv, och ska gå att slå på och av utan driftsättning och stå kvar efter en
+   omladdning. En miljövariabel kräver en omstart, och en kolumn på varven har ingen rad att stå på
+   när inget ärende är öppet. En rad i en egen tabell bär pausen och spärren som dirigenten själv
+   skriver. Planens senare migrationsnummer flyttas därför ett steg.
+2. **Att återuppta agenten nollställer säkringen.** Säkringen stannar agenten tills en människa
+   sett efter, och att återuppta är just det beslutet. Utan nollställning skulle samma varv som
+   löste ut säkringen stoppa agenten igen nästa runda. Varv som slutade före återupptagandet räknas
+   inte längre. Månadstaket nollställs inte: det är pengar, inte ett omdöme.
+3. **En fallen kodning får ett nytt försök per varv, inte per kodning.** En maskin som dör en gång
+   är ofta ett tillfälligt fel; två gånger i samma varv är ett mönster som en människa ska se. Ett
+   försök per kodning skulle ge varje ny kodning efter granskarens nej ett försök till, och låta ett
+   varv kosta fler tak än planen räknat med.
+4. **Agentens eget kostnadstak i uppdraget räknas ur `ka_tak_ore_korning`** (13,63 dollar vid 150
+   kronor och 11 kronor per dollar, i stället för kontraktets avrundade 14). En körning som dör utan
+   resultat räknas av dirigenten med körningens hela tak. Får agenten ett högre tak än det kan en
+   körning kosta mer än dirigenten räknar, och då räknar månadstaket för lågt.
+5. **Säkringen räknar även ärenden som agenten själv avböjt.** Planens ord är tre misslyckade
+   körningar i rad, och en avböjd körning har kostat utan att ge en rättning. Tre avböjda ärenden i
+   rad tyder på att något i uppdraget eller flödet är fel, och då ska en människa se efter innan
+   fler körningar kostar.
+6. **De tre arbetssätts-skillsen ligger kopierade med kontrollsummor och hämtas inte vid
+   körning.** Maskinen ska bara köra det som prövats. En hämtning vid körning kan ge en annan
+   version än den som granskades och gör varje körning beroende av ännu en tjänst. Kontrollsummorna
+   gör en ändrad kopia synlig i proven; ändras källan tas kopian om.
+7. **Pausen håller bara starter den hoppade över.** En körning som startat före pausen står kvar
+   under lägets tidsgräns och eskaleras som vanligt, och återupptagandet ger den ingen ny tid.
+   Planens första granskningspunkt är att ett ärende aldrig står kvar längre än lägets tidsgräns:
+   en körning som redan går kan dö under pausen lika väl som annars. Bara ett varv vars start pausen
+   hoppade över hålls, och dess gräns räknas från återupptagandet, när starten görs.
+8. **Månadstaket räknar varv som skapats eller ändrats i månaden.** Kostnaden skrivs när körningen
+   läses färdigt, och det kan ske efter månadsskiftet för ett varv som skapades dagen före. Räknat
+   bara på när varvet skapades skulle den kostnaden inte räknas alls. Taket får aldrig räkna för
+   lågt, hellre för högt.
+
+**Kostnad:** ingen i drift. Valen 4, 7 och 8 gör taken och tidsgränsen strängare, aldrig lösare.
+
+**I koden:** `snajp-support/app/ka/dirigent.py` (pausen, säkringen, taken och försöken),
+`snajp-support/app/ka/motparter.py` (agentens tak, räknat ur inställningen) och
+`snajp-support/app/ka/korare.py` (uppdraget som bär det), `db/migrations/*_212_ka_installningar.sql`,
+`snajp-support/app/storage/` (inställningarna) och proven i `snajp-support/tests/ka/`. Kopiorna av
+skillsen ligger i körarens eget repo, inte här.
+
 ## 2026-12-13 — Den autonoma supportagenten: körsättet, vad som får lämna EU och ingångarna (Anton)
 
 **Beslutet:** den kodande agenten och granskaren blir Claude-agenter mot Anthropics API (Agent
