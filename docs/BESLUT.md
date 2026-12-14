@@ -7,6 +7,19 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Startsidans Iris-exempel visar vad kunden säljer, bolaget Iris hittade och mejlet (Sebbe)
+
+**Beslutet:** exempelmejlet på startsidan och sökordssidorna är ett städbolag som skriver till ett
+företag med nytt kontor. Raden ovanför säger "Ni säljer kontorsstädning. Iris hittade Fjällvind
+Energi, som öppnar nytt kontor i Östersund." Alla fyra bolagen i leadslistan är tänkbara kunder
+till samma städbolag. Ersätter exemplet om skyddsutrustning till Byggnads AB Norr.
+
+**Resonemanget (Sebbe):** besökaren ska förstå "att Iris hittar nya företagskunder åt er baserat på
+er produkt", med "ett bättre och enklare exempel i perspektiv". Det gamla mejlet sa aldrig vad
+avsändaren sålde, och "researchen bifogas" lät som att researchen skickades till mottagaren.
+
+**I koden:** `IrisUtkastYta` och `IrisListYta` i `components/marketing/ProduktBilder.tsx`.
+
 ## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
 
 **Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett
