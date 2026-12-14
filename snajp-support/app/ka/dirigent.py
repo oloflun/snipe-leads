@@ -469,6 +469,10 @@ class Dirigent:
             # pausen och spärren, och ärendet står i `mottagen`.
             await granskning.granska(self.s, arende, self.m.fangst, settings=self.settings, nu=self.nu,
                                      modell=self.granskningsmodell)
+            # Klassen kan redan ha läst ärendets läge i rundan, innan granskningen fanns (ett
+            # annat ärende på samma sida sorterades först). Läget läses om, så att vyns antal
+            # ur den nya granskningen når jämförelsen.
+            self._lagen.pop(str(arende.get("id")), None)
             self.logg.append(f"{arende['nummer']}: granskad")
             granskningar = await self.s.list_granskningar(arende["id"])
         if not granskningar:

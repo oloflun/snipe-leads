@@ -468,6 +468,24 @@ async def test_en_tom_lista_i_vyn_dar_raderna_finns_ar_en_behorighet_till_en_man
     assert v["bedomning"]["lage"]["behorighet"] == "skiljer"
 
 
+async def test_vyns_antal_nar_jamforelsen_aven_nar_ett_annat_arende_last_laget_forst():
+    # Två kunder på samma sida, båda utan granskning. Klassen läser det andra ärendets läge
+    # medan det första sorteras, innan det andra granskats: det andra ärendets egen
+    # granskning ska ändå nå jämförelsen när det sorteras.
+    fangst = PahittadFangst(svar=pahittad_fangst(svar=[_listsvar(INKORGAR, {"mailboxes": []})]))
+    p = Prov(fangst=fangst)
+    await p.kund()
+    await p.s.create_tenant(slug="provbolag-tva", name="Provbolag Två AB")
+    await _med_inkorgar(p, 2)
+    forsta = await p.arende(sida=INKORGARNAS_SIDA)
+    andra = await p.arende(sida=INKORGARNAS_SIDA, kund_tenant_slug="provbolag-tva",
+                           kund_workspace_id="00000000-0000-4000-8000-0000000000cc")
+    await p.kor()
+    for a in (forsta, andra):
+        [v] = await p.varv(a["id"])
+        assert v["bedomning"]["lage"]["behorighet"] == "skiljer", a["nummer"]
+
+
 async def test_samma_rader_i_vyn_och_databasen_ar_ingen_behorighet():
     fangst = PahittadFangst(svar=pahittad_fangst(svar=[_listsvar(INKORGAR, {"mailboxes": [{}, {}]})]))
     p = Prov(fangst=fangst)
