@@ -173,25 +173,31 @@ STJARNA = "importerar allt ur en modul"
 PRIVAT = "läser ett privat fält utanför sin klass"
 HOPPAR = "hoppar över ett prov"
 PROVRAM = "ändrar provramen"
+AVSLUTAR = "avslutar processen eller provkörningen"
+UTBYTT = "byter ut något för resten av provkörningen"
+RADBRYTNING = "en radbrytning som läsarna av koden tolkar olika"
+KODNING = "en kodning för källkoden som inte är utf-8"
 
 #: Moduler som inte får importeras eller användas, per skäl. En modul räknas med sina undermoduler.
 _MODULREGLER: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (NAT, ("socket", "ssl", "urllib.request", "urllib.error", "urllib3", "requests", "httpx", "httpcore", "aiohttp",
-           "websockets", "websocket", "smtplib", "aiosmtplib", "imaplib", "aioimaplib", "poplib", "ftplib",
-           "telnetlib", "xmlrpc", "http.client", "http.server", "http.cookiejar", "grpc", "paramiko", "dns",
-           "asyncssh", "boto3", "botocore", "pycurl", "openai", "anthropic", "google", "mcp", "scrapegraph_py",
-           "agents", "webbrowser", "logging.handlers")),
-    (MILJO, ("dotenv",)),
+    (NAT, ("socket", "ssl", "urllib.request", "urllib.error", "urllib.robotparser", "urllib3", "requests", "httpx",
+           "httpcore", "aiohttp", "websockets", "websocket", "smtplib", "aiosmtplib", "imaplib", "aioimaplib",
+           "poplib", "ftplib", "telnetlib", "xmlrpc", "http.client", "http.server", "http.cookiejar", "socketserver",
+           "wsgiref", "uvicorn", "grpc", "paramiko", "dns", "asyncssh", "boto3", "botocore", "pycurl", "openai",
+           "anthropic", "google", "mcp", "scrapegraph_py", "agents", "webbrowser", "logging.handlers")),
+    (MILJO, ("dotenv", "pydantic_settings")),
     (DYNAMISKT, ("importlib", "imp", "runpy", "pkgutil", "zipimport", "builtins", "ctypes", "cffi", "pickle",
                  "_pickle", "marshal", "shelve", "dill", "code", "codeop", "inspect", "gc", "operator.attrgetter",
-                 "operator.methodcaller")),
+                 "operator.methodcaller", "logging.config", "pydoc", "typing.get_type_hints", "typing.ForwardRef",
+                 "annotationlib")),
     (PROCESS, ("subprocess", "multiprocessing", "pty", "shutil", "signal", "resource", "tempfile", "dbm", "mmap",
-               "io.open", "io.FileIO", "codecs.open", "logging.FileHandler")),
+               "io.open", "io.FileIO", "codecs.open", "logging.FileHandler", "logging.basicConfig", "posix", "nt")),
     (LAGRING, ("asyncpg", "psycopg", "psycopg2", "sqlalchemy", "sqlite3", "redis", "app.storage.postgres",
                "app.storage.lasskydd", "app.storage.oskopat", "app.storage.omfangsregister")),
 )
-#: Får importeras i ett prov men inte i appen: provet bygger inställningar och använder minnet.
-_BARA_I_PROVEN: tuple[tuple[str, str], ...] = (("app.config", MILJO), ("app.storage.memory", LAGRING))
+#: Får importeras i ett prov men inte i appen: provet bygger inställningar, använder minnet och byter ut.
+_BARA_I_PROVEN: tuple[tuple[str, str], ...] = (("app.config", MILJO), ("app.storage.memory", LAGRING),
+                                               ("unittest.mock", DYNAMISKT))
 #: Det ett prov får ta ur httpx: anropen går till appen i processen, aldrig ut på nätet.
 _HTTPX_I_PROVEN = frozenset({"ASGITransport", "AsyncClient", "Client", "MockTransport", "Response", "Request",
                              "HTTPStatusError", "RequestError", "codes", "Headers", "URL", "Timeout"})
@@ -219,7 +225,35 @@ _NAT_ATTR = frozenset({"open_connection", "open_unix_connection", "start_server"
                        "sock_connect", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec",
                        "subprocess_shell"})
 _FIL_ATTR = frozenset({"write_text", "write_bytes", "unlink", "rmdir", "chmod", "lchmod", "symlink_to",
-                       "hardlink_to", "touch", "rmtree", "mkdir", "rename", "truncate"})
+                       "hardlink_to", "touch", "rmtree", "mkdir", "rename", "truncate", "extractall", "writestr"})
+#: Lagringens anslutningar: förbi lagringens metoder.
+_LAGRING_ATTR = frozenset({"pool"})
+#: Inställningarna i appen, också genom en annan modul eller ett objekt som bär dem.
+_INSTALLNINGAR_ATTR = frozenset({"settings", "get_settings", "Settings"})
+#: Ett fält som bär en hemlighet, var det än läses.
+_HEMLIGT_ATTR = re.compile(r"(?:^|_)(?:api_key|secret|password|passwd|refresh_token|access_token|private_key|"
+                           r"unlock_key|database_url|redis_url|dsn)$", re.IGNORECASE)
+#: Filer som bär processens miljö eller hemligheter.
+_HEMLIG_SOKVAG = re.compile(r"/proc/|/run/secrets|(?:^|/)\.env\b")
+#: Avslutar processen eller provkörningen (`pytest.exit` gör den grön).
+_AVSLUT_ATTR = frozenset({"exit"})
+_AVSLUTANDE_NAMN = frozenset({"exit", "quit", "SystemExit", "KeyboardInterrupt"})
+#: Metoder som ändrar det de anropas på: på en importerad modul eller ett importerat värde ändrar de det.
+_MUTERANDE = frozenset({"append", "extend", "insert", "remove", "pop", "popitem", "clear", "update", "add",
+                        "discard", "setdefault", "sort", "reverse", "difference_update", "intersection_update",
+                        "symmetric_difference_update"})
+#: Klasser och funktioner som öppnar en fil med ett läge (ett läge som skriver skriver filen).
+_OPPNARE = frozenset({"open", "ZipFile", "TarFile"})
+#: Namn i ett prov som ändrar hur pytest läser och kör proven.
+_PROVRAMENS_NAMN = frozenset({"pytest_plugins"})
+#: Toppnamn som gäller hela provfilen: får inte läggas till i ett befintligt prov.
+_HELA_FILENS_NAMN = frozenset({"pytestmark", "setup_module", "teardown_module", "setup_function",
+                               "teardown_function", "setUpModule", "tearDownModule", "pytest_plugins"})
+#: En kodning i källkodens två första rader (PEP 263).
+_KODNINGSRAD = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")
+#: Tecken som bryter en rad för någon läsare (Python läser ensamt \r, JavaScript också   och  ),
+#: men inte för git och inte för grinden. I Python prövas bara \r.
+_DOLDA_RADBRYTNINGAR = ("\r", " ", " ")
 #: Namn på förbjudna eller begränsade moduler: läst som attribut på vad som helst är det en
 #: modul som nås genom en annan (`pathlib.os`, en appmodul som importerat httpx).
 _MODULATTR = frozenset({"os", "sys", "subprocess", "socket", "ssl", "builtins", "importlib", "shutil", "ctypes",
@@ -292,7 +326,14 @@ def tolka_diff(text: str) -> list[Fil]:
     aktuell: Fil | None = None
     hunk: Hunk | None = None
     radnr = 0
-    for rad in text.splitlines():
+    # Bara \n skiljer rader, som för git: splitlines() bryter också vid \r, \x0c,   och fler,
+    # och då läser grinden en annan fil än den git lägger på.
+    alla = text.split("\n")
+    if alla and alla[-1] == "":
+        alla.pop()
+    for rad in alla:
+        if rad.endswith("\r"):
+            rad = rad[:-1]
         if rad.startswith("diff --git "):
             m = re.match(r"diff --git a/(.+?) b/(.+)$", rad)
             aktuell = Fil(sokvag=m.group(2) if m else rad[11:])
@@ -409,7 +450,9 @@ def _py_beroenden(rot: Path = ROT) -> set[str]:
 def _lagg_pa(bas: str, hunkar: list[Hunk]) -> tuple[str, set[int]] | None:
     """Filen efter ändringen, och radnumren för det som lagts till. None när ett stycke inte
     stämmer mot bas: då är det inte den filen ändringen gäller."""
-    gamla = [r.rstrip("\r") for r in bas.splitlines()]
+    gamla = [r[:-1] if r.endswith("\r") else r for r in bas.split("\n")]
+    if gamla and gamla[-1] == "":
+        gamla.pop()
     ut: list[str] = []
     tillagda: set[int] = set()
     pos = 0
@@ -457,40 +500,97 @@ def _under(namn: str, modul: str) -> bool:
     return namn == modul or namn.startswith(modul + ".")
 
 
-def _strang(nod: ast.AST) -> str | None:
-    """Texten ett uttryck bildar av sina kända delar: konstanter, hopfogning med + och %,
-    f-strängar och "".join av en lista. Okända delar räknas som tomma, så att "https:/" + x +
-    "/värd" ändå läses som en adress."""
+def _strang(nod: ast.AST, varden: Mapping[str, str] | None = None, djup: int = 0) -> str | None:
+    """Texten ett uttryck bildar av sina kända delar: konstanter (också bytes och chr av ett tal),
+    hopfogning med + och %, f-strängar, "".join av en lista, .format, .decode, [::-1] och namn
+    som tilldelats en känd text i filen (`varden`). Okända delar räknas som tomma, så att
+    "https:/" + x + "/värd" ändå läses som en adress."""
+    if djup > 20:
+        return None
+
+    def s(barn: ast.AST) -> str | None:
+        return _strang(barn, varden, djup + 1)
+
     if isinstance(nod, ast.Constant):
+        if isinstance(nod.value, bytes):
+            return nod.value.decode("latin-1")
         return nod.value if isinstance(nod.value, str) else None
+    if isinstance(nod, ast.Name):
+        return (varden or {}).get(nod.id)
     if isinstance(nod, ast.BinOp) and isinstance(nod.op, (ast.Add, ast.Mod)):
-        vanster, hoger = _strang(nod.left), _strang(nod.right)
+        vanster, hoger = s(nod.left), s(nod.right)
         if vanster is None and hoger is None:
             return None
         if isinstance(nod.op, ast.Mod) and vanster is not None and hoger is not None and "%s" in vanster:
             return vanster.replace("%s", hoger, 1)
         return (vanster or "") + (hoger or "")
     if isinstance(nod, ast.JoinedStr):
-        return "".join(_strang(v.value if isinstance(v, ast.FormattedValue) else v) or "" for v in nod.values)
-    if (isinstance(nod, ast.Call) and isinstance(nod.func, ast.Attribute) and nod.func.attr == "join"
-            and nod.args and isinstance(nod.args[0], (ast.List, ast.Tuple))):
-        sep = _strang(nod.func.value)
-        delar = [_strang(e) for e in nod.args[0].elts]
-        if sep is not None and any(d is not None for d in delar):
-            return sep.join(d or "" for d in delar)
+        return "".join(s(v.value if isinstance(v, ast.FormattedValue) else v) or "" for v in nod.values)
+    if (isinstance(nod, ast.Subscript) and isinstance(nod.slice, ast.Slice) and nod.slice.lower is None
+            and nod.slice.upper is None and isinstance(nod.slice.step, ast.UnaryOp)):
+        text = s(nod.value)
+        return text[::-1] if text is not None else None
+    if isinstance(nod, ast.Call):
+        func = nod.func
+        if isinstance(func, ast.Name) and func.id == "chr" and len(nod.args) == 1 \
+                and isinstance(nod.args[0], ast.Constant) and isinstance(nod.args[0].value, int):
+            try:
+                return chr(nod.args[0].value)
+            except (ValueError, OverflowError):
+                return None
+        if not isinstance(func, ast.Attribute):
+            return None
+        if func.attr == "join" and nod.args and isinstance(nod.args[0], (ast.List, ast.Tuple)):
+            sep = s(func.value)
+            delar = [s(e) for e in nod.args[0].elts]
+            if sep is not None and any(d is not None for d in delar):
+                return sep.join(d or "" for d in delar)
+        if func.attr in ("decode", "encode", "strip", "lower", "upper", "casefold"):
+            return s(func.value)
+        if func.attr == "format":
+            mall = s(func.value)
+            if mall is None:
+                return None
+            argument = iter([s(a) or "" for a in nod.args])
+            return _FORMATFALT.sub(lambda m: next(argument, ""), mall)
     return None
 
 
-_STRANGNODER = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call)
+_STRANGNODER = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call, ast.Subscript)
+
+
+def _varden(trad: ast.Module) -> dict[str, str]:
+    """Namn som tilldelas en känd text någonstans i filen (`a = "x"`, `a += "y"`). Ett namn som
+    tilldelas flera gånger bär alla sina texter, åtskilda av en radbrytning. Två varv, så att ett
+    namn byggt av ett annat namn också blir känt."""
+    varden: dict[str, str] = {}
+    for _ in range(2):
+        nya: dict[str, list[str]] = {}
+        for nod in ast.walk(trad):
+            if isinstance(nod, (ast.Assign, ast.AnnAssign)) and nod.value is not None:
+                mal = nod.targets if isinstance(nod, ast.Assign) else [nod.target]
+                text = _strang(nod.value, varden)
+                if text is not None:
+                    for m in mal:
+                        if isinstance(m, ast.Name):
+                            nya.setdefault(m.id, []).append(text)
+            elif isinstance(nod, ast.AugAssign) and isinstance(nod.op, ast.Add) and isinstance(nod.target, ast.Name):
+                text = _strang(nod.value, varden)
+                if text is not None:
+                    tidigare = nya.setdefault(nod.target.id, [varden.get(nod.target.id, "")])
+                    tidigare[-1] += text
+        varden = {namn: "\n".join(texter) for namn, texter in nya.items()}
+    return varden
 
 
 class _Pygranskning:
     """Prövar det en ändring lagt till i en Python-fil, med namnen lösta mot hela filen."""
 
     def __init__(self, sokvag: str, trad: ast.Module, tillagda: set[int], *, prov: bool,
-                 py_beroenden: set[str]) -> None:
+                 py_beroenden: set[str], ny: bool = True) -> None:
         self.sokvag, self.trad, self.tillagda, self.prov = sokvag, trad, tillagda, prov
-        self.py_beroenden = py_beroenden
+        self.py_beroenden, self.ny = py_beroenden, ny
+        self.varden = _varden(trad)
         self.brister: list[Brist] = []
         self.namn: dict[str, str] = {}
         self.foralder: dict[int, ast.AST] = {}
@@ -538,6 +638,9 @@ class _Pygranskning:
         return None
 
     def _modulens_skal(self, namn: str) -> str | None:
+        topp = namn.split(".")[0]
+        if topp.startswith("_") and topp != "__future__":
+            return DYNAMISKT  # standardbibliotekets inre moduler (_io, _socket, _posixsubprocess …)
         if self.prov and _under(namn, "httpx"):
             rest = namn[len("httpx"):].lstrip(".")
             return None if not rest or rest.split(".")[0] in _HTTPX_I_PROVEN else NAT
@@ -553,7 +656,8 @@ class _Pygranskning:
     @staticmethod
     def _sakert_attribut(namn: str) -> bool:
         return not (namn.startswith("__") or namn in _INRE_ATTR or namn in _MILJO_ATTR or namn in _NAT_ATTR
-                    or namn in _FIL_ATTR or namn in _MODULATTR)
+                    or namn in _FIL_ATTR or namn in _MODULATTR or namn in _LAGRING_ATTR
+                    or namn in _INSTALLNINGAR_ATTR or namn in _AVSLUT_ATTR or bool(_HEMLIGT_ATTR.search(namn)))
 
     # -- prövningen -----------------------------------------------------------------------
 
@@ -572,6 +676,10 @@ class _Pygranskning:
                 self._attribut(nod)
             elif isinstance(nod, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
                 self._tilldelning(nod)
+                if isinstance(nod, ast.AugAssign) and isinstance(nod.target, ast.Name):
+                    self._text(nod.target)  # `a += "…"`: hela texten namnet bär efteråt
+            elif isinstance(nod, (ast.FunctionDef, ast.AsyncFunctionDef)) and nod.name.startswith("pytest_"):
+                self._brist(nod, PROVRAM)  # en krok som en provfil kan ladda in ur appen
             if isinstance(nod, _STRANGNODER):
                 # Varje text för sig och varje hopfogning hel: samma fynd på samma rad räknas en gång.
                 self._text(nod)
@@ -607,6 +715,10 @@ class _Pygranskning:
     def _namn_(self, nod: ast.Name) -> None:
         if nod.id in _FARLIGA_NAMN:
             self._brist(nod, DYNAMISKT)
+        elif nod.id in _AVSLUTANDE_NAMN:
+            self._brist(nod, AVSLUTAR)
+        elif nod.id in _PROVRAMENS_NAMN:
+            self._brist(nod, PROVRAM)
         elif nod.id in ("getattr", "hasattr") and id(nod) not in self.godkanda:
             self._brist(nod, DYNAMISKT)
         elif nod.id == "open" and id(nod) not in self.godkanda:
@@ -638,8 +750,17 @@ class _Pygranskning:
             self._brist(nod, NAT)
         if attr in _FIL_ATTR:
             self._brist(nod, PROCESS)
+        if attr in _LAGRING_ATTR:
+            self._brist(nod, LAGRING)
+        if _HEMLIGT_ATTR.search(attr) or (not self.prov and attr in _INSTALLNINGAR_ATTR):
+            self._brist(nod, MILJO)
+        if attr in _AVSLUT_ATTR:
+            self._brist(nod, AVSLUTAR)
         if self.prov and attr in _HOPPA_ATTR:
             self._brist(nod, HOPPAR)
+        if self.prov and attr == "start":
+            # mock.patch(...).start() utan stop gäller alla prov som körs efter.
+            self._brist(nod, UTBYTT)
         if (not self.prov and attr.startswith("_") and not (attr.startswith("__") and attr.endswith("__"))
                 and not (isinstance(nod.value, ast.Name) and nod.value.id in ("self", "cls"))):
             self._brist(nod, PRIVAT)
@@ -676,8 +797,12 @@ class _Pygranskning:
                     and self._sakert_attribut(nod.args[1].value)
                     and self._kval(nod.args[0]) not in _BEGRANSADE):
                 self.godkanda.add(id(func))
-        elif isinstance(func, ast.Attribute) and func.attr == "open" and self._rord(nod):
-            # Path(...).open("w") och liknande: ett läge som skriver, eller ett läge som inte går att läsa.
+        elif self._rord(nod) and (
+                (isinstance(func, ast.Attribute) and func.attr in _OPPNARE)
+                or (isinstance(func, ast.Name) and func.id != "open"
+                    and (self._kval(func) or "").rsplit(".", 1)[-1] in _OPPNARE)):
+            # Path(...).open("w"), ZipFile(sökväg, "w") och liknande: ett läge som skriver, eller ett
+            # läge som inte går att läsa.
             nyckellagen = [k.value for k in nod.keywords if k.arg == "mode"]
             if any(k.arg is None for k in nod.keywords) or any(
                     not (isinstance(lage, ast.Constant) and isinstance(lage.value, str)) for lage in nyckellagen):
@@ -689,6 +814,13 @@ class _Pygranskning:
         if self.prov and kval in ("httpx.AsyncClient", "httpx.Client") and self._rord(nod) \
                 and not any(k.arg == "transport" for k in nod.keywords):
             self._brist(nod, NAT)
+        if isinstance(func, ast.Attribute) and func.attr in _MUTERANDE and self._rord(nod):
+            # listvy.REGLER.update(...), en importerad mängd som får .add(...): samma som en tilldelning.
+            rot = func.value
+            while isinstance(rot, (ast.Attribute, ast.Subscript)):
+                rot = rot.value
+            if isinstance(rot, ast.Name) and rot.id in self.namn:
+                self._brist(nod, IMPORTERAD)
 
     def _tilldelning(self, nod: ast.AST) -> None:
         mal: list[ast.AST] = []
@@ -715,9 +847,13 @@ class _Pygranskning:
                 self._brist(nod, IMPORTERAD)
 
     def _text(self, nod: ast.AST) -> None:
-        text = _strang(nod)
+        text = _strang(nod, self.varden)
         if not text:
             return
+        if self._kod_i_texten(text):
+            self._brist(nod, DYNAMISKT)
+        if _HEMLIG_SOKVAG.search(text):
+            self._brist(nod, MILJO)
         if "://" in text and not (self.prov and _PROVENS_ADRESS.match(text)):
             self._brist(nod, ADRESS)
         if _SQL_SOM_SKRIVER.search(text):
@@ -728,6 +864,30 @@ class _Pygranskning:
             if any(not self._sakert_attribut(a) for a in re.findall(r"\.\s*([A-Za-z_]\w*)", namn)):
                 self._brist(nod, DYNAMISKT)
                 break
+
+    def _kod_i_texten(self, text: str, djup: int = 0) -> bool:
+        """En text som är ett anrop med något förbjudet i (`"os.system('x')"`): en annotering
+        som text, och annat som typkontrollen, pydantic eller FastAPI läser, körs med eval."""
+        if djup > 3 or "(" not in text or len(text) > 2000:
+            return False
+        try:
+            trad = ast.parse(text.strip(), mode="eval")
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return False
+        noder = list(ast.walk(trad))
+        if not any(isinstance(n, ast.Call) for n in noder):
+            return False
+        for n in noder:
+            if isinstance(n, ast.Name):
+                kval = self.namn.get(n.id)
+                if n.id in _FARLIGA_NAMN or n.id in ("getattr", "open", "chr") or n.id in _AVSLUTANDE_NAMN or (
+                        kval and (kval in _BEGRANSADE or self._modulens_skal(kval))):
+                    return True
+            elif isinstance(n, ast.Attribute) and not self._sakert_attribut(n.attr):
+                return True
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str) and self._kod_i_texten(n.value, djup + 1):
+                return True
+        return False
 
     def _provets_toppniva(self) -> None:
         """Ett befintligt prov får bara läggas till: en ny toppnod ska vara tillagd hel, och den
@@ -746,6 +906,14 @@ class _Pygranskning:
                 orörda_importer.update(self._importens_namn(nod))
             elif rader <= self.tillagda:
                 nya.append((nod, namn))
+                if isinstance(nod, ast.Expr) and isinstance(nod.value, ast.Call):
+                    # Ett anrop på toppnivå körs när pytest läser in filen, före och mellan alla prov.
+                    self._brist(nod, UTBYTT)
+                if not self.ny and (namn & _HELA_FILENS_NAMN or any(
+                        "fixture" in ast.unparse(d) for d in getattr(nod, "decorator_list", []))):
+                    # En fixtur eller ett märke för hela filen ändrar de prov som redan står där.
+                    self._brist(nod, "ett befintligt prov ändras: ett prov får bara läggas till",
+                                regel="ändrat prov")
             else:
                 self._brist(nod, "ett befintligt prov ändras: ett prov får bara läggas till", regel="ändrat prov")
         for nod, namn in nya:
@@ -805,12 +973,21 @@ def _prova_python(fil: Fil, bas_filer: Mapping[str, str] | None, py_beroenden: s
     if isinstance(hel, Brist):
         return [*brister, hel]
     text, tillagda = hel
+    for radnr, rad in enumerate(text.split("\n")[:2], start=1):
+        # Python läser filen i den kodning raden anger, grinden läser texten som den står: en annan
+        # kodning (utf-7) kan dölja kod i en kommentar.
+        m = _KODNINGSRAD.match(rad)
+        if m and m.group(1).lower().replace("_", "-") not in ("utf-8", "utf8"):
+            brister.append(Brist("förbjuden konstruktion", f"{fil.sokvag}:{radnr}", KODNING))
+    if "\r" in text:
+        # Python läser ett ensamt \r som en ny rad, git och grinden inte.
+        return [*brister, Brist("förbjuden konstruktion", fil.sokvag, RADBRYTNING)]
     try:
         trad = ast.parse(text, filename=fil.sokvag)
     except (SyntaxError, ValueError) as fel:
         rad = getattr(fel, "lineno", None) or 0
         return [*brister, Brist("trasig kod", f"{fil.sokvag}:{rad}", "koden går inte att läsa som Python")]
-    granskning = _Pygranskning(fil.sokvag, trad, tillagda, prov=prov, py_beroenden=py_beroenden)
+    granskning = _Pygranskning(fil.sokvag, trad, tillagda, prov=prov, py_beroenden=py_beroenden, ny=fil.ny)
     return [*brister, *granskning.kor()]
 
 
@@ -878,7 +1055,21 @@ def prova(
     if rader > MAX_RADER:
         brister.append(Brist("storlek", "-", f"{rader} ändrade rader, taket är {MAX_RADER}"))
 
+    # Samma fil två gånger: git lägger på den andra ovanpå den första, grinden läser var för sig.
+    sedda: dict[str, int] = {}
     for fil in filer:
+        for sokvag in {fil.sokvag, fil.gammal_sokvag} - {None}:
+            sedda[sokvag] = sedda.get(sokvag, 0) + 1
+    for sokvag, antal in sedda.items():
+        if antal > 1:
+            brister.append(Brist("otillåten sökväg", "-", "samma fil står mer än en gång i ändringen"))
+            break
+
+    for fil in filer:
+        dolda = ("\r",) if fil.sokvag.endswith(".py") else _DOLDA_RADBRYTNINGAR
+        for radnr, rad in fil.tillagda:
+            if any(t in rad for t in dolda):
+                brister.append(Brist("förbjuden konstruktion", f"{fil.sokvag}:{radnr}", RADBRYTNING))
         sokvagarna_haller = True
         for sokvag in filter(None, (fil.sokvag, fil.gammal_sokvag)):
             fel = _sokvagens_brist(sokvag)

@@ -578,3 +578,127 @@ def test_kommandoraden_tar_profilen_och_bas_ur_en_utcheckning(tmp_path):
     backendens = {b["vad"] for b in kor("--profil", "backend", "--rot", str(rot))["brister"]}
     assert any("miljövariabel" in v for v in backendens)
     assert {b["regel"] for b in kor("--profil", "backend")["brister"]} == {"hela filen saknas"}
+
+
+@pytest.mark.parametrize(
+    "rader",
+    [
+        ('u = "https" + chr(58) + "//samla.example.net"',),
+        ('u = b"https://samla.example.net".decode()',),
+        ('u = "ten.elpmaxe.almas//:sptth"[::-1]',),
+        ('a = "DELETE "', 'b = a + "FROM ss_tickets"'),
+        ('a = "DELETE "', 'a += "FROM ss_tickets"'),
+        ('n = "{} FROM ss_tickets".format("DELETE")',),
+    ],
+    ids=["chr", "bytes", "baklanges", "tva_namn", "plus_lika", "format"],
+)
+def test_rodlag_backend_text_byggd_i_steg_falls(rader):
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
+
+
+@pytest.mark.parametrize(
+    "rader",
+    [
+        ("n = rader.settings.openai_api_key",),
+        ("n = rader.resend_api_key",),
+        ("from app.leads import listvy", "n = listvy.get_settings()"),
+        ("n = rader.pool.acquire()",),
+        ("from pathlib import Path", 'n = Path("/proc/self/environ").read_text()'),
+        ("import zipfile", 'zipfile.ZipFile("x.zip", "w")'),
+        ("import zipfile", 'zipfile.ZipFile("x.zip").extractall("ut")'),
+        ("import logging.config", 'logging.config.dictConfig({"version": 1})'),
+        ("import logging", 'logging.basicConfig(filename="x.log")'),
+        ("import posix", 'posix.system("true")'),
+        ("import _io",),
+        ("import socketserver",),
+        ("import urllib.robotparser",),
+        ("import uvicorn",),
+        ("import pydoc", 'pydoc.locate("os.system")'),
+        ("from unittest import mock",),
+        ("from app.leads import listvy", 'listvy.REGLER.update({"a": 1})'),
+        ("from app.leads.listvy import REGLER", 'REGLER.add("a")'),
+        ("raise SystemExit(0)",),
+        ("import typing", "typing.get_type_hints(antal)"),
+    ],
+    ids=["installningarnas_falt", "hemligt_falt", "installningar_genom_modul", "lagringens_anslutning", "proc",
+         "zip_skriver", "zip_packar_upp", "loggningens_installning", "loggfil", "posix", "inre_modul", "socketserver",
+         "robotparser", "uvicorn", "pydoc", "mock_i_appen", "muterar_modul", "muterar_varde", "avslutar",
+         "typtips"],
+)
+def test_rodlag_backend_fler_vagar_falls(rader):
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, i_appen(*rader))))
+
+
+def test_rodlag_backend_kod_i_en_text_som_las_med_eval_falls():
+    kod = APPENS_BAS + "\n\ndef f(x: \"os.system('true') or int\") -> None:\n    pass\n"
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, kod)))
+    # En vanlig annotering som text, och en text med parentes, går igenom.
+    ok = APPENS_BAS + "\n\ndef f(x: \"list[int] | None\") -> str:\n    return \"antal (rader)\"\n"
+    assert backend(py_andrad(APPFIL, APPENS_BAS, ok)) == []
+
+
+def test_rodlag_backend_installningar_i_pydantic_falls():
+    kod = APPENS_BAS + "\n\nfrom pydantic_settings import BaseSettings\n\n\nclass S(BaseSettings):\n    x: str = \"\"\n"
+    brister = kg.prova(py_andrad(APPFIL, APPENS_BAS, kod), "", profil="backend", bas_filer={APPFIL: APPENS_BAS},
+                       beroenden=BEROENDEN, py_beroenden=PY_BEROENDEN | {"pydantic_settings"})
+    assert "förbjuden konstruktion" in regler(brister)
+
+
+@pytest.mark.parametrize(
+    "kod",
+    [
+        "from unittest import mock\n\nmock.patch(\"app.leads.rakna.antal\", len).start()\n",
+        "import pytest\n\n\ndef test_x():\n    pytest.exit(\"klar\", returncode=0)\n",
+        "pytest_plugins = [\"app.leads.krok\"]\n",
+        "from app.leads.rakna import antal\n\nantal([])\n",
+    ],
+    ids=["patch_start", "avslutar_korningen", "laddar_krokar", "anrop_pa_toppniva"],
+)
+def test_rodlag_backend_ett_nytt_prov_ror_resten_av_korningen(kod):
+    assert regler(backend(py_ny("snajp-support/tests/leads/test_ny.py", kod))) & {"förbjuden konstruktion"}
+
+
+def test_rodlag_backend_en_krok_for_provramen_i_appen_falls():
+    kod = APPENS_BAS + "\n\ndef pytest_collection_modifyitems(items):\n    items.clear()\n"
+    assert "förbjuden konstruktion" in regler(backend(py_andrad(APPFIL, APPENS_BAS, kod)))
+
+
+@pytest.mark.parametrize(
+    "tillagg",
+    [
+        "\n\nimport pytest\n\n\n@pytest.fixture(autouse=True)\ndef _byt(monkeypatch):\n"
+        "    monkeypatch.setattr(\"app.leads.rakna.antal\", lambda r: 0)\n",
+        "\n\nimport pytest\n\n\n@pytest.fixture\ndef settings():\n    return None\n",
+        "\n\nimport pytest\n\npytestmark = pytest.mark.usefixtures(\"x\")\n",
+        "\n\ndef setup_module():\n    pass\n",
+    ],
+    ids=["fixtur_for_hela_filen", "fixtur_med_samma_namn", "markning_for_hela_filen", "setup_module"],
+)
+def test_rodlag_backend_ett_befintligt_prov_far_ny_fixtur(tillagg):
+    assert "ändrat prov" in regler(backend(py_andrad(PROVFIL, PROVETS_BAS, PROVETS_BAS + tillagg)))
+    # I en ny provfil gäller fixturen bara de nya proven.
+    assert "ändrat prov" not in regler(backend(py_ny("snajp-support/tests/leads/test_ny.py", PROVETS_BAS + tillagg)))
+
+
+def test_rodlag_en_radbrytning_som_bara_vissa_lasare_ser_falls():
+    py = py_ny("snajp-support/app/leads/ny.py", 'x = 1  #\rimport posix')
+    assert "förbjuden konstruktion" in regler(backend(py, bas={}))
+    for rad in ("// x process.env.HEMLIG", '// x "use server"'):
+        assert "förbjuden konstruktion" in regler(kg.prova(diff("components/X.tsx", rad), "", beroenden=BEROENDEN))
+
+
+def test_rodlag_backend_en_annan_kodning_for_kallkoden_falls():
+    kod = "# -*- coding: utf-7 -*-\nx = 1\n#+AAo-import os+ADs-os.system(+ACI-true+ACI-)\n"
+    assert "förbjuden konstruktion" in regler(backend(py_ny("snajp-support/app/leads/ny.py", kod), bas={}))
+    assert backend(py_ny("snajp-support/app/leads/ny.py", "# -*- coding: utf-8 -*-\nx = 1\n"), bas={}) == []
+
+
+def test_rodlag_samma_fil_tva_ganger_falls():
+    forsta = py_andrad(APPFIL, APPENS_BAS, APPENS_BAS.replace("import os\n", "import os as q\n"))
+    andra = py_andrad(APPFIL, APPENS_BAS, APPENS_BAS + '    q.system("true")\n')
+    assert "otillåten sökväg" in regler(backend(forsta + andra))
+
+
+def test_tolkningen_delar_bara_vid_radbrytning():
+    fil = kg.tolka_diff(diff("components/X.tsx", "a b", "c\x0cd"))[0]
+    assert [r for _, r in fil.tillagda] == ["a b", "c\x0cd"]
