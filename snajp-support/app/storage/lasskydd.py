@@ -63,13 +63,16 @@ TA_BORT_LASSKYDD = "reset default_transaction_read_only"
 async def _las_upp(conn: Any) -> None:
     """Anslutningen tillbaka till poolen utan skyddet. Står en transaktion öppen rullas den
     tillbaka vid återlämningen, och då skulle också återställningen rullas tillbaka: en
-    sådan anslutning, och en där återställningen inte går, stängs i stället."""
+    sådan anslutning, och en där återställningen inte går, stängs i stället. Också när
+    återställningen avbryts (`CancelledError`): då stängs den och avbrottet går vidare."""
     try:
         if conn.is_in_transaction():
             raise RuntimeError("öppen transaktion")
         await conn.execute(TA_BORT_LASSKYDD)
-    except Exception:  # noqa: BLE001 - en skrivskyddad anslutning får aldrig gå tillbaka till poolen
+    except BaseException as fel:  # noqa: BLE001 - en skrivskyddad anslutning får aldrig gå tillbaka till poolen
         conn.terminate()
+        if not isinstance(fel, Exception):
+            raise
 
 
 class _SkyddadAnskaffning:
@@ -92,10 +95,14 @@ class _SkyddadAnskaffning:
         return conn
 
     async def __aexit__(self, *fel: Any) -> Any:
-        if self._skyddad is not None:
-            conn, self._skyddad = self._skyddad, None
-            await _las_upp(conn)
-        return await self._inre.__aexit__(*fel)
+        # Anslutningen lämnas alltid tillbaka, också när upplåsningen avbryts.
+        try:
+            if self._skyddad is not None:
+                conn, self._skyddad = self._skyddad, None
+                await _las_upp(conn)
+        finally:
+            utfall = await self._inre.__aexit__(*fel)
+        return utfall
 
     def __await__(self):
         return self._hamta().__await__()
@@ -129,10 +136,12 @@ class SkyddadPool:
         return _SkyddadAnskaffning(self, self._inre.acquire(timeout=timeout))
 
     async def release(self, conn: Any, *, timeout: float | None = None) -> None:
-        if id(conn) in self._skyddade:
-            self._skyddade.discard(id(conn))
-            await _las_upp(conn)
-        await self._inre.release(conn, timeout=timeout)
+        try:
+            if id(conn) in self._skyddade:
+                self._skyddade.discard(id(conn))
+                await _las_upp(conn)
+        finally:
+            await self._inre.release(conn, timeout=timeout)
 
     async def execute(self, query: str, *args: Any, timeout: float | None = None) -> str:
         async with self.acquire() as conn:

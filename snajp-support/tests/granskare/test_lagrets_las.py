@@ -326,6 +326,26 @@ async def test_postgres_en_anslutning_med_oppen_transaktion_gar_aldrig_tillbaka_
     assert lasskydd.TA_BORT_LASSKYDD not in pool.satser
 
 
+async def test_postgres_en_avbruten_upplasning_stanger_anslutningen_och_lamnar_tillbaka_den(marke):
+    """Avbryts återställningen (begäran avbryts) stängs anslutningen ändå, och den lämnas
+    tillbaka till poolen: varken en skrivskyddad anslutning eller en förlorad plats."""
+    pool = _Pool()
+    lager = _postgres(pool)
+    riktig = pool.anslutning.execute
+
+    async def avbryt_vid_upplasning(sats, *a, **kw):
+        if sats == lasskydd.TA_BORT_LASSKYDD:
+            raise asyncio.CancelledError()
+        return await riktig(sats, *a, **kw)
+
+    pool.anslutning.execute = avbryt_vid_upplasning
+    with pytest.raises(asyncio.CancelledError):
+        async with lager.pool.acquire() as conn:
+            await conn.execute("select 1")
+    assert pool.anslutning.stangd is True
+    assert pool.satser[-1] == "release"
+
+
 def test_poolen_skyddas_en_gang():
     pool = _Pool()
     skyddad = lasskydd.skyddad_pool(pool)
