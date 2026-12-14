@@ -6519,21 +6519,28 @@ class PostgresStorage:
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         # Postgres vägrar NUL i text, och ett mejl med NUL stoppade annars
         # hämtningen (granskningen av P2 2026-12-05, läst men inte provad).
-        provider_message_id, from_email, from_name, subject, body_text = (
-            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text)
+        provider_message_id, from_email, from_name, subject, body_text, autentisering = (
+            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text, autentisering)
         )
+        # Äktheten (migration 221) skrivs bara när den skickas (brytaren
+        # MEJLINGANG_PA). Utan den är frågan densamma som före migrationen.
+        med_akthet = autentisering is not None or fran_styrkt is not None
+        kolumner = ", autentisering, fran_styrkt" if med_akthet else ""
+        varden = ", $14, $15" if med_akthet else ""
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                """
+                f"""
                 insert into ss_emails
                   (tenant_id, provider, provider_message_id, from_email, from_name,
                    subject, body_text, received_at, is_test, automatutskick, mailbox_id,
-                   last_i_brevladan, besvarat_i_brevladan)
+                   last_i_brevladan, besvarat_i_brevladan{kolumner})
                 values ($1, $2, $3, $4, $5, $6, $7, coalesce($8::timestamptz, now()), $9, $10,
-                        $11::uuid, $12, $13)
+                        $11::uuid, $12, $13{varden})
                 on conflict (tenant_id, provider_message_id) do nothing
                 returning *
                 """,
@@ -6550,6 +6557,7 @@ class PostgresStorage:
                 mailbox_id,
                 bool(last_i_brevladan),
                 bool(besvarat_i_brevladan),
+                *((autentisering, fran_styrkt) if med_akthet else ()),
             )
         return _row(record)
 

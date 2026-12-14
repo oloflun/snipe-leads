@@ -4,7 +4,9 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from ..config import get_settings
 from ..storage.base import Storage
+from . import akthet
 from .models import InboundEmail
 
 logger = logging.getLogger("snajp-support.ingest")
@@ -19,7 +21,14 @@ def _received_at_for_storage(value: str | datetime | None) -> datetime | None:
 async def ingest_email(
     storage: Storage, tenant_id: str, inbound: InboundEmail, *, is_test: bool = False
 ) -> dict[str, Any] | None:
-    """Sparar ett inkommande mail. Returnerar mailraden, eller None vid dublett."""
+    """Sparar ett inkommande mail. Returnerar mailraden, eller None vid dublett.
+
+    Med brytaren MEJLINGANG_PA sparas avsändarens äkthet med mejlet: den
+    översta raden Authentication-Results och om DMARC eller SPF styrkt
+    From-domänen (akthet.py, migration 221). Av: raden sparas som förut."""
+    extra: dict[str, Any] = {}
+    if get_settings().mejlingang_pa:
+        extra = {"autentisering": akthet.att_spara(inbound), "fran_styrkt": akthet.fran_styrkt(inbound)}
     email = await storage.save_email(
         tenant_id,
         provider=inbound.provider,
@@ -34,6 +43,7 @@ async def ingest_email(
         mailbox_id=inbound.mailbox_id,
         last_i_brevladan=inbound.last_i_brevladan,
         besvarat_i_brevladan=inbound.besvarat_i_brevladan,
+        **extra,
     )
     if email is None:
         logger.info("Dublett hoppad: %s", inbound.provider_message_id)

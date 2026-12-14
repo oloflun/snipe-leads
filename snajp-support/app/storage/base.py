@@ -2630,12 +2630,18 @@ class Storage(Protocol):
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         """Sparar ett inkommande mail. Returnerar None vid dublett (dedupe).
         `last_i_brevladan` (migration 150): mejlet var läst på servern när det
         hämtades, så en människa har öppnat det; det kvalificeras som vanligt
         men skickas aldrig av sig självt. `besvarat_i_brevladan`: det var
-        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast."""
+        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast.
+        `autentisering` och `fran_styrkt` (migration 221, email_pipeline/akthet.py):
+        den översta raden Authentication-Results och om DMARC eller SPF styrkt
+        From-domänen. Skickas bara med brytaren MEJLINGANG_PA; utan dem sparas
+        raden som förut, och frågan rör inte kolumnerna."""
         ...
 
     async def delete_emails_by_provider(self, tenant_id: str, provider: str) -> int:

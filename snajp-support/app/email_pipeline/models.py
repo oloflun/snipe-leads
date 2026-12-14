@@ -45,7 +45,8 @@ class InboundEmail:
     # Huvudena Authentication-Results i mejlets ordning (överst först, den
     # mottagarservern själv satte). Svarsmottagningen skickar ett mejl till en
     # Snajp-adress vidare bara när den översta godkänt DMARC eller SPF för
-    # From-domänen (svarsmottagning.fran_styrkt). Sparas inte på mejlraden.
+    # From-domänen (akthet.fran_styrkt). Med MEJLINGANG_PA sparas den översta
+    # raden och utfallet på mejlraden (migration 221, akthet.att_spara).
     autentisering: list[str] = field(default_factory=list)
     # Mejlet bär Snajps eget märke: huvudet X-Snajp-Notis, eller kopians
     # Message-ID-märke i In-Reply-To eller References (ett autosvar på en kopia
