@@ -432,12 +432,14 @@ async def kontrollera(
             continue
 
         # 1. Godkända mejl vars tid passerat med mer än en timme, och som inte väntar med
-        # flit: på sändfönstret, kallmejlens fönster, takten eller dagstaket.
-        ok, forfallna = await las_om(lambda: storage.list_due_send_queue(tid, nu - FORSENING))
+        # flit: på sändfönstret, kallmejlens fönster, takten eller dagstaket. Kön läses bara
+        # när fönstret varit öppet: posterna kommer hela, och utanför fönstret väntar de med flit.
+        ok, forfallna = (await las_om(lambda: storage.list_due_send_queue(tid, nu - FORSENING))
+                         if fonstret else (True, []))
         if ok:
             sena = sum(1 for r in forfallna or []
                        if scheduler.godkannande(r) is not None and (kallt or r.get("trad_svarad_at")))
-            if sena and fonstret:
+            if sena:
                 ok, flit = await las_om(lambda: vantar_med_flit(storage, tid, nu))
                 if not ok:
                     olast.append(f"sändarens tak och takt ({slug or tid})")

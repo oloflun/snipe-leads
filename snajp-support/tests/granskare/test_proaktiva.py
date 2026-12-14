@@ -745,3 +745,20 @@ async def test_godkanda_mejl_som_star_trots_att_inget_haller_dem_ar_fortfarande_
     await kor(s)
     [a] = kontroll(await proaktiva(s), "godkanda_sena")
     assert a["lage"]["forsenade"] == 1
+
+
+@pytest.mark.anyio
+async def test_utanfor_fonstret_lases_inte_de_forfallna_posterna(monkeypatch):
+    """Posterna kommer hela ur kön: utanför sändfönstret väntar de med flit och läses inte."""
+    s = MemoryStorage()
+    ko(s, kund(s, 1), planerad=NU - timedelta(hours=2), gate=GODKANT)
+    lasta: list[str] = []
+    original = s.list_due_send_queue
+
+    async def raknad(tenant_id, nu):
+        lasta.append(tenant_id)
+        return await original(tenant_id, nu)
+
+    monkeypatch.setattr(s, "list_due_send_queue", raknad)
+    await kor(s, nu=SEN_EFTERMIDDAG + timedelta(hours=3))  # tisdag 19:30 i Stockholm
+    assert lasta == [] and kontroll(await proaktiva(s), "godkanda_sena") == []
