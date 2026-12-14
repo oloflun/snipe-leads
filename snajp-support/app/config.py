@@ -612,7 +612,7 @@ class Settings(BaseSettings):
     hjalp_lagesbild_nyckel: str = ""
     # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
     # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
-    # GitHub och Railway är inställda, och dirigenten är inte inkopplad i uppstarten. Env: KA_PA.
+    # GitHub och Railway är inställda och KA_POLL_SEKUNDER är över noll. Env: KA_PA.
     ka_pa: bool = False
     # De riktiga motparterna (app/ka/motparter.py, riktiga_motparter): tomma i varje miljö.
     # Skrivna mot dokumentationen, inte prövade. Utan alla värden byggs inga motparter.
@@ -627,6 +627,17 @@ class Settings(BaseSettings):
     ka_railway_projekt: str = ""
     ka_railway_nyckel: str = ""
     ka_appens_ursprung: str = ""
+    # Inkopplingen, taken och säkringen (planen 2026-12-13, uppgift 1.9, app/jobs/ka_dirigent.py).
+    # Dirigenten startas i uppstarten bara när KA_PA är sann, KA_POLL_SEKUNDER är över noll och
+    # alla riktiga motparter finns: 0 = inget jobb. Taken räknas i öre: en körnings tak (också
+    # agentens eget tak i uppdraget, och det en körning som dog utan resultat räknas med) och
+    # månadens tak över alla varv. Säkringen: så många varv i rad som slutat i kodningen_foll
+    # eller tidsgransen gör att inga nya ärenden tas. Env: KA_POLL_SEKUNDER, KA_TAK_ORE_KORNING,
+    # KA_TAK_ORE_MANAD, KA_SAKRING_FEL_I_RAD.
+    ka_poll_sekunder: int = 0
+    ka_tak_ore_korning: int = 15000
+    ka_tak_ore_manad: int = 150000
+    ka_sakring_fel_i_rad: int = 3
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)

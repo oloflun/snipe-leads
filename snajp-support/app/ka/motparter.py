@@ -168,6 +168,7 @@ class Motparter:
 # ===========================================================================================
 
 import hashlib  # noqa: E402
+import math  # noqa: E402
 import re  # noqa: E402
 from typing import Any  # noqa: E402
 
@@ -481,8 +482,14 @@ def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | No
         return None
     github = GitHubHttp(repo=settings.ka_github_repo, nyckel=settings.ka_github_nyckel,
                         korar_repo=settings.ka_korar_repo, transport=transport)
+    korare = ActionsKorare(settings.ka_korar_repo, settings.ka_korar_nyckel, transport)
+    # Agentens eget kostnadstak i uppdraget följer körningens tak i öre (uppgift 1.9), avrundat
+    # nedåt, så att en körning aldrig får kosta mer än dirigenten räknar en död körning med.
+    tak_ore = int(getattr(settings, "ka_tak_ore_korning", 0) or 0)
+    if tak_ore > 0:
+        korare.tak_kostnad_usd = math.floor(tak_ore * 100 / korare.ore_per_usd) / 100
     return Motparter(
-        claude=ActionsKorare(settings.ka_korar_repo, settings.ka_korar_nyckel, transport),
+        claude=korare,
         github=github,
         railway=RailwayHttp(projekt=settings.ka_railway_projekt, nyckel=settings.ka_railway_nyckel,
                             repo=settings.ka_github_repo, appens_ursprung=settings.ka_appens_ursprung,

@@ -311,11 +311,16 @@ def test_inga_motparter_utan_brytaren_eller_med_en_installning_som_saknas():
     assert riktiga_motparter(SimpleNamespace(**{**alla, "ka_korar_repo": ""})) is None
 
 
-def test_standardinstallningarna_ger_inga_motparter_och_uppstarten_kopplar_inte_in_dem():
+def test_standardinstallningarna_ger_inga_motparter_och_uppstarten_kopplar_in_dem_bara_genom_grinden():
     from pathlib import Path
 
     from app.config import Settings
+    from app.jobs.ka_dirigent import starta_ka_dirigent
 
     assert riktiga_motparter(Settings()) is None
+    assert starta_ka_dirigent(SimpleNamespace(), Settings()) is None
+    # Uppstarten bygger inga motparter själv och kör aldrig dirigenten direkt: bara jobbets
+    # grind (uppgift 1.9) gör det, bakom KA_PA, KA_POLL_SEKUNDER och motparternas inställningar.
     main = (Path(__file__).resolve().parents[2] / "app" / "main.py").read_text(encoding="utf-8")
     assert "riktiga_motparter" not in main and "ka.dirigent" not in main
+    assert "starta_ka_dirigent(app.state, settings)" in main

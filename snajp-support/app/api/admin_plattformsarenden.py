@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from .adminlogg import ADMIN_RUBRIK, _uuid
 from .deps import kraev_uuid, require_master_key
 from .plattformsarenden import adminvy, varv_per_arende
-from .schemas import PlattformsarendeStatus, PlattformsarendeStatusRequest
+from .schemas import KaPausRequest, PlattformsarendeStatus, PlattformsarendeStatusRequest
 from ..demoforfragan import ar_demoforfragan
 from ..leads.stoppat_utskick import ar_stoppat_utskick
 
@@ -148,3 +148,55 @@ async def stoppa_kodande_agenten(request: Request, arende_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Ärendet finns inte.")
     arende = await request.app.state.storage.hamta_plattformsarende(arende_id)
     return adminvy(arende, utfall["varv"])
+
+
+async def _ka_lage(request: Request) -> dict:
+    """Dirigentens läge för plattformsadmin: pausen, spärren och månadens kostnad mot taket.
+    Bara tider, heltal och fasta koder."""
+    from datetime import datetime, timezone
+
+    from ..config import get_settings
+    from ..ka.dirigent import manadens_kostnad, manadens_start
+
+    storage = request.app.state.storage
+    settings = get_settings()
+    nu = datetime.now(timezone.utc)
+    inst = await storage.hamta_ka_installningar()
+    varv = await storage.list_ka_varv_sedan(sedan=manadens_start(nu))
+    return {
+        "pa": bool(settings.ka_pa),
+        "pausad": bool(inst.get("pausad")),
+        "pausad_at": inst.get("pausad_at"),
+        "aterupptagen_at": inst.get("aterupptagen_at"),
+        "sparr": inst.get("sparr"),
+        "sparr_at": inst.get("sparr_at"),
+        "manadens_kostnad_ore": manadens_kostnad(varv, nu=nu),
+        "tak_ore_manad": int(settings.ka_tak_ore_manad),
+        "tak_ore_korning": int(settings.ka_tak_ore_korning),
+    }
+
+
+@router.get("/ka/lage")
+async def kodande_agentens_lage(request: Request) -> dict:
+    """Den kodande agentens paus, spärr och månadskostnad (planen 2026-12-13, uppgift 1.9).
+    Läses ur databasen, så att läget står kvar efter en omladdning."""
+    return await _ka_lage(request)
+
+
+@router.post("/ka/paus")
+async def pausa_kodande_agenten(request: Request, payload: KaPausRequest) -> dict:
+    """Plattformsadmin pausar eller återupptar dirigenten. Sparas i databasen och läses av
+    dirigenten varje runda, så att ingen driftsättning behövs. Med pausen på tas inga nya
+    ärenden och inga nya körningar startas; det som pågår läses färdigt. Återupptagandet
+    stämplar tiden: säkringen räknar bara varv som slutat därefter."""
+    from datetime import datetime, timezone
+
+    admin = _uuid(request.headers.get(ADMIN_RUBRIK))
+    nu = datetime.now(timezone.utc)
+    falt = (
+        {"pausad": True, "pausad_av": f"admin:{admin}" if admin else "plattformsadmin", "pausad_at": nu}
+        if payload.pausad
+        else {"pausad": False, "aterupptagen_at": nu}
+    )
+    await request.app.state.storage.andra_ka_installningar(falt=falt)
+    return await _ka_lage(request)

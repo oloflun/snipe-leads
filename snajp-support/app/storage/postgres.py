@@ -8879,6 +8879,49 @@ class PostgresStorage:
             )
         return [self._ka_varv_ut(r) for r in rader]
 
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_VARV_KOLUMNER} from ka_varv where updated_at >= $1::timestamptz "
+                "order by updated_at, id",
+                sedan,
+            )
+        return [self._ka_varv_ut(r) for r in rader]
+
+    # -- Dirigentens inställningar (migration 212) -----------------------------
+    #
+    # En enda rad (id = true). Samma radskydd som varven: bara backendens roll utan
+    # tenant-kontext.
+
+    _KA_INSTALLNINGAR_KOLUMNER = "pausad, pausad_av, pausad_at, aterupptagen_at, sparr, sparr_at, updated_at"
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD
+
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(f"select {self._KA_INSTALLNINGAR_KOLUMNER} from ka_installningar where id")
+        return _row(rad) if rad is not None else dict(KA_INSTALLNINGAR_STANDARD)
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_FALT, kontrollera_ka_installningar
+
+        kontrollera_ka_installningar(falt)
+        namn = [n for n in KA_INSTALLNINGAR_FALT if n in falt]  # fasta namn, aldrig ur anroparen
+        varden = [falt[n] for n in namn]
+        kolumner = "".join(f", {n}" for n in namn)
+        platser = "".join(f", ${i}" for i in range(1, len(namn) + 1))
+        satt = "".join(f"{n} = excluded.{n}, " for n in namn)
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into ka_installningar (id{kolumner}) values (true{platser})
+                on conflict (id) do update set {satt}updated_at = now()
+                returning {self._KA_INSTALLNINGAR_KOLUMNER}
+                """,
+                *varden,
+            )
+        return _row(rad)
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

@@ -462,6 +462,13 @@ async def lifespan(app: FastAPI):
 
         gallring_task = asyncio.create_task(run_gallring(app.state))
 
+    # Den kodande agentens dirigent (planen 2026-12-13, uppgift 1.9): bara när KA_PA är
+    # sann, KA_POLL_SEKUNDER är över noll och alla riktiga motparter är inställda. Pausen
+    # och taken läses av dirigenten varje runda. Se app/jobs/ka_dirigent.py.
+    from .jobs.ka_dirigent import starta_ka_dirigent
+
+    ka_task = starta_ka_dirigent(app.state, settings)
+
     # Vertex-tokenen hämtas och hålls färsk utanför händelseloopen (H7): utan
     # det blockerade det första kundanropet efter varje deploy, och sedan ett
     # i timmen, hela api:t medan tokenen förnyades. Se agent/llm.py.
@@ -479,7 +486,7 @@ async def lifespan(app: FastAPI):
     uppgifter = [
         t
         for t in (poller_task, send_scheduler_task, stadare_task, trial_task, kontomejl_task, gallring_task, vertex_task,
-                  webhook_task, stadjobb_task, *chat_worker_tasks, *leads_worker_tasks)
+                  webhook_task, stadjobb_task, ka_task, *chat_worker_tasks, *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:

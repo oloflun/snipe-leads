@@ -1322,6 +1322,15 @@ class PlattformsarendeStatusRequest(BaseModel):
         return varde
 
 
+class KaPausRequest(BaseModel):
+    """POST /api/admin/ka/paus — plattformsadmin pausar eller återupptar den kodande
+    agentens dirigent (planen 2026-12-13, uppgift 1.9). Bara sant eller falskt."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    pausad: bool
+
+
 class KbForslagChattRequest(BaseModel):
     """POST /api/kb/forslag — text ur Hjälprutans samtal som ett väntande
     förslag i kundens egen kunskapsbas. Samma längder som KbArticle; förslaget

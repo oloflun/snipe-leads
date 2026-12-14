@@ -11,9 +11,9 @@ Kontrollsumman prövas igen när publiceringen startas. Ihopslagningen startas f
 huvudrepots kontroller är gröna och förhandsmiljön svarar.
 
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
-OCH motparter. Inga riktiga motparter är byggda; testerna kör de påhittade
-(``pahittade.py``). Jobbet är inte inkopplat i backendens uppstart: det görs när
-L6 till L8 finns och Anton sagt ja.
+OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
+(``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
+``KA_POLL_SEKUNDER`` är över noll och alla riktiga motparter är inställda.
 
 Bara ärenden som en kund skapat (``kalla = 'kund'``) tas, aldrig systemets egna,
 aldrig en demoförfrågan (``demoforfragan.far_lamnas_till_agent``), aldrig ett
@@ -30,6 +30,20 @@ startanropet görs. Faller anropet, eller känner köraren inte id:t
 (`motparter.KorningSaknas`), görs samma start om nästa runda med samma id, så att
 samma start två gånger blir en körning. En kodning som dog utan kod får ett försök
 till med en ny körning (`forsok`); en kod från agenten går direkt till en människa.
+
+Taken, säkringen och pausen (planen 2026-12-13, uppgift 1.9). Varje runda läser
+dirigentens inställningar ur databasen (migration 212). Kan de inte läsas görs
+ingenting den rundan. Inga nya ärenden tas när säkringen gått (`ka_sakring_fel_i_rad`
+varv i rad som slutat i `kodningen_foll` eller `tidsgransen`, räknat efter senaste
+återupptagandet) eller när månadens kostnad nått `ka_tak_ore_manad`. Spärren skrivs i
+inställningarna och plattformsadmin aviseras en gång per ny spärr. Med pausen på tas
+inga nya ärenden och inga nya körningar startas (underlaget skrivs inte, kodning och
+granskning startas inte), men det som pågår läses färdigt. Lägena pausen håller
+(`PAUSHALLNA`) eskaleras inte av sin tidsgräns medan pausen gäller, och efter
+återupptagandet räknas gränsen därifrån: en körning vars start pausen hoppade över
+startas då med samma id. En körning som dog utan `resultat.json` (fel utan kod och
+utan kostnad, eller en kodning som aldrig svarade före tidsgränsen) räknas med
+körningens hela tak, så att taken och säkringen aldrig räknar för lågt.
 """
 
 from __future__ import annotations
@@ -38,7 +52,7 @@ import importlib.util
 import logging
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
@@ -53,7 +67,61 @@ TAK_PER_KUND_DYGN = 3
 _SVERIGE = ZoneInfo("Europe/Stockholm")
 
 Avisera = Callable[[dict[str, Any], str], Awaitable[None]]
+AviseraSparr = Callable[[str], Awaitable[None]]
 Grind = Callable[..., list[Any]]
+
+#: Standardtaken när inställningarna inte bär dem (config.py, uppgift 1.9).
+TAK_ORE_KORNING = 15000
+TAK_ORE_MANAD = 150000
+SAKRING_FEL_I_RAD = 3
+#: Skälen som räknas mot säkringen: körningen dog, eller ett läge stod för länge.
+SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen")
+#: Lägena som pausen håller: där startas nästa körning (eller skrivs underlaget som leder
+#: till den). Tidsgränsen eskalerar dem inte medan pausen gäller.
+PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas")
+#: Hur långt bakåt varven läses för säkringen, utöver månadens början.
+SAKRINGENS_FONSTER = timedelta(days=30)
+
+
+def manadens_start(nu: datetime) -> datetime:
+    """Den svenska kalendermånadens början, som tid i UTC."""
+    lokal = nu.astimezone(_SVERIGE)
+    return lokal.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def manadens_kostnad(varv: list[dict[str, Any]], *, nu: datetime) -> int:
+    """Summan av `kostnad_ore` över varv som skapats i den svenska kalendermånaden."""
+    start = manadens_start(nu)
+    return sum(int(v.get("kostnad_ore") or 0) for v in varv if (tillstand._tid(v.get("created_at")) or nu) >= start)
+
+
+def sakringen_har_gatt(varv: list[dict[str, Any]], *, fel_i_rad: int, sedan: Any = None) -> bool:
+    """Har de `fel_i_rad` senast avslutade varven alla eskalerats med ett av
+    `SAKRINGENS_SKAL`? Ett stoppat varv är en människas beslut och räknas inte; varv som
+    slutade före `sedan` (senaste återupptagandet) räknas inte. Noll eller mindre: av."""
+    if fel_i_rad <= 0:
+        return False
+    grans = tillstand._tid(sedan)
+    forst = datetime.min.replace(tzinfo=timezone.utc)
+    avslutade = sorted(
+        (v for v in varv if v.get("lage") in tillstand.SLUTLAGEN and v.get("lage") != "stoppad"
+         and (grans is None or (tillstand._tid(v.get("updated_at")) or forst) >= grans)),
+        key=lambda v: tillstand._tid(v.get("updated_at")) or forst,
+    )
+    sista = avslutade[-fel_i_rad:]
+    return len(sista) == fel_i_rad and all(
+        v.get("lage") == "eskalerad" and v.get("eskalering") in SAKRINGENS_SKAL for v in sista
+    )
+
+
+def sparr_for(varv: list[dict[str, Any]], *, nu: datetime, installningar: dict[str, Any], settings: Any) -> str | None:
+    """Spärren som gäller nu: `sakringen`, `manadstaket` eller None."""
+    fel_i_rad = int(getattr(settings, "ka_sakring_fel_i_rad", SAKRING_FEL_I_RAD))
+    if sakringen_har_gatt(varv, fel_i_rad=fel_i_rad, sedan=installningar.get("aterupptagen_at")):
+        return "sakringen"
+    if manadens_kostnad(varv, nu=nu) >= int(getattr(settings, "ka_tak_ore_manad", TAK_ORE_MANAD)):
+        return "manadstaket"
+    return None
 
 
 def gren_for(nummer: str, varv: int) -> str:
@@ -104,6 +172,29 @@ async def _avisera_admin(arende: dict[str, Any], kod: str) -> None:
     )
 
 
+#: Spärrens förklaring i aviseringen. Fasta texter, inga ärenden och inga kunders ord.
+_SPARRENS_SKAL = {
+    "sakringen": "För många varv i rad slutade i kodningen_foll eller tidsgransen.",
+    "manadstaket": "Månadens kostnad har nått taket (KA_TAK_ORE_MANAD).",
+}
+
+
+async def _avisera_sparr(kod: str) -> None:
+    """Prioriterat mejl till plattformsadmin när dirigenten slutar ta nya ärenden."""
+    from ..config import get_settings
+    from ..notifications.prioriterat_mejl import skicka_prioriterat
+
+    bas = (get_settings().publik_bas_url or "").strip().rstrip("/")
+    await skicka_prioriterat(
+        "Den kodande agenten tar inga nya ärenden",
+        tenant_id="",
+        vad="Dirigenten tar inga nya felrapporter förrän spärren släpper. Pågående varv drivs vidare.",
+        varfor=f"Kod: {kod}. {_SPARRENS_SKAL.get(kod, '')} Pausa eller återuppta agenten i Felrapporter.",
+        lank=f"{bas}/admin" if bas else "",
+        nyckel=f"ka-sparr:{kod}",
+    )
+
+
 def _dag(varde: Any) -> str | None:
     t = tillstand._tid(varde)
     return t.astimezone(_SVERIGE).date().isoformat() if t else None
@@ -119,6 +210,10 @@ class Dirigent:
         avisera: Avisera,
         grind: Grind | None,
         modell: underlag.Modell | None,
+        pausad: bool = False,
+        aterupptagen: Any = None,
+        sparr: str | None = None,
+        tak_ore_korning: int = TAK_ORE_KORNING,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -126,6 +221,13 @@ class Dirigent:
         self.avisera = avisera
         self.grind = grind
         self.modell = modell
+        #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.
+        self.pausad = pausad
+        #: När pausen senast togs bort: de lägen pausen höll räknar sin tidsgräns därifrån.
+        self.aterupptagen = tillstand._tid(aterupptagen)
+        #: Säkringen eller månadstaket: inga nya ärenden.
+        self.sparr = sparr
+        self.tak_ore_korning = int(tak_ore_korning)
         self.logg: list[str] = []
 
     # -- Övergången ---------------------------------------------------------------
@@ -185,15 +287,32 @@ class Dirigent:
         if v["lage"] in tillstand.SLUTLAGEN:
             return
         # Tidsgränsen prövas före lägets hanterare: en körning som aldrig svarar (eller ett
-        # läge vars hanterare fäller rundan) lämnar aldrig ärendet stående.
-        if tillstand.har_passerat_tidsgrans(v, self.nu):
-            await self.overga(arende, v, "lagets_tidsgrans")
+        # läge vars hanterare fäller rundan) lämnar aldrig ärendet stående. Pausen håller de
+        # lägen där nästa körning startas: där är det en människas paus, inte ett fel.
+        hallen = v["lage"] in PAUSHALLNA
+        if not (self.pausad and hallen) and tillstand.har_passerat_tidsgrans(self._tidsgransens_varv(v), self.nu):
+            falt: dict[str, Any] | None = None
+            if v["lage"] == "kodar" and v.get("kodkorning"):
+                # Kodningen svarade aldrig: den räknas med körningens hela tak.
+                falt = {"kostnad_ore": int(v.get("kostnad_ore") or 0) + self.tak_ore_korning}
+            await self.overga(arende, v, "lagets_tidsgrans", falt=falt)
             return
         hanterare = getattr(self, f"_i_{v['lage']}")
         await hanterare(arende, v, varven)
 
+    def _tidsgransens_varv(self, v: dict[str, Any]) -> dict[str, Any]:
+        """Varvet som tidsgränsen prövas mot. Ett läge som pausen höll räknar sin gräns från
+        återupptagandet, inte från när varvet hamnade där."""
+        sedan = tillstand._tid(v.get("updated_at"))
+        if self.aterupptagen is None or v["lage"] not in PAUSHALLNA or (sedan and sedan >= self.aterupptagen):
+            return v
+        return {**v, "updated_at": self.aterupptagen}
+
     async def _ta(self, arende: dict[str, Any], tagna_idag: dict[str, int]) -> None:
         if arende.get("status") != "mottagen" or arende.get("besok_av_admin"):
+            return
+        if self.pausad or self.sparr:
+            self.logg.append(f"{arende['nummer']}: tas inte ({'pausad' if self.pausad else self.sparr})")
             return
         kund = str(arende.get("kund_workspace_id"))
         if tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
@@ -204,6 +323,8 @@ class Dirigent:
             self.logg.append(f"{arende['nummer']} v1: tagen")
 
     async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        if self.pausad:
+            return  # underlaget leder till en ny körning: det skrivs när pausen tagits bort
         indata = dict(arende)
         if int(v["varv"]) > 1:
             kommentarer = [h.get("meddelande") for h in arende.get("handelser") or []
@@ -231,7 +352,12 @@ class Dirigent:
         return v.get("bas") or await self.m.github.grenens_topp("main")
 
     async def _skicka_kodning(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
-        """Startar varvets kodning, allt ur varvet. Samma anrop görs om när starten föll."""
+        """Startar varvets kodning, allt ur varvet. Samma anrop görs om när starten föll. Med
+        pausen på startas ingenting: körningens id står på varvet, och köraren känner det inte,
+        så samma start görs efter återupptagandet."""
+        if self.pausad:
+            self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen startas inte, agenten är pausad")
+            return
         await self.m.claude.starta_kodning(
             korning=v["kodkorning"], arendenummer=arende["nummer"], varv=int(v["varv"]), bas=v["bas"],
             underlag=v.get("underlag") or {},
@@ -239,7 +365,11 @@ class Dirigent:
         )
 
     async def _skicka_granskning(self, v: dict[str, Any]) -> None:
-        """Startar varvets granskning, allt ur varvet. Samma anrop görs om när starten föll."""
+        """Startar varvets granskning, allt ur varvet. Samma anrop görs om när starten föll.
+        Med pausen på startas ingenting, som för kodningen."""
+        if self.pausad:
+            self.logg.append(f"v{v['varv']}: granskningen startas inte, agenten är pausad")
+            return
         await self.m.claude.starta_granskning(
             korning=v["granskorning"], bas=v["bas"], kodkorning=v["kodkorning"], andring_sha256=v["andring_sha256"],
         )
@@ -263,8 +393,12 @@ class Dirigent:
             await self._skicka_kodning(arende, v)
             return
         kostnad: dict[str, Any] = {}
-        if kodning.lage != "pagar" and kodning.kostnad_ore > 0:
-            kostnad = {"kostnad_ore": int(v.get("kostnad_ore") or 0) + int(kodning.kostnad_ore)}
+        ore = int(kodning.kostnad_ore) if kodning.lage != "pagar" else 0
+        if kodning.lage == "fel" and kodning.kod is None and ore <= 0:
+            # Körningen dog utan resultat.json: den räknas med körningens hela tak.
+            ore = self.tak_ore_korning
+        if ore > 0:
+            kostnad = {"kostnad_ore": int(v.get("kostnad_ore") or 0) + ore}
         if kodning.lage == "fel":
             skal = tillstand.skal_for_fallen_kodning(v, kodning.kod)
             if skal is not None:
@@ -475,10 +609,11 @@ async def kor(
     avisera: Avisera | None = None,
     grind: Grind | None = None,
     modell: underlag.Modell | None = None,
+    avisera_sparr: AviseraSparr | None = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
-    Gör ingenting när KA_PA är av eller motparter saknas."""
+    Gör ingenting när KA_PA är av, motparter saknas eller inställningarna inte går att läsa."""
     from ..config import get_settings
     from ..demoforfragan import far_lamnas_till_agent
 
@@ -486,6 +621,14 @@ async def kor(
     if not getattr(settings, "ka_pa", False) or motparter is None:
         return []
     nu = nu or datetime.now(timezone.utc)
+    try:
+        installningar = await storage.hamta_ka_installningar()
+    except Exception:  # noqa: BLE001 - utan pausen vet dirigenten inte om den får arbeta
+        log.warning("Dirigenten: inställningarna gick inte att läsa, rundan hoppas över.", exc_info=True)
+        return []
+    pausad = bool(installningar.get("pausad"))
+    sparr = await _las_sparr(storage, installningar, nu=nu, settings=settings,
+                             avisera_sparr=avisera_sparr or _avisera_sparr)
     arenden = [
         # Bara kundens egna, öppna ärenden ur frågan, inte de 200 senaste av alla:
         # systemets ärenden (stoppade utskick) trängde förut ut kundens rapporter ur
@@ -509,6 +652,8 @@ async def kor(
     dirigent = Dirigent(
         storage, motparter, nu=nu, avisera=avisera or _avisera_admin,
         grind=grind if grind is not None else las_grind(), modell=modell,
+        pausad=pausad, aterupptagen=installningar.get("aterupptagen_at"), sparr=sparr,
+        tak_ore_korning=int(getattr(settings, "ka_tak_ore_korning", TAK_ORE_KORNING)),
     )
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
         try:
@@ -518,6 +663,36 @@ async def kor(
         except Exception:  # noqa: BLE001 - ett ärende får aldrig fälla rundan
             log.warning("Dirigenten: %s kunde inte drivas vidare.", a.get("nummer"), exc_info=True)
     return dirigent.logg
+
+
+async def _las_sparr(
+    storage: Any, installningar: dict[str, Any], *, nu: datetime, settings: Any, avisera_sparr: AviseraSparr,
+) -> str | None:
+    """Spärren som gäller den här rundan, räknad ur alla ärendens varv sedan månadens början
+    (och säkringens fönster). En ny spärr skrivs i inställningarna och aviseras en gång; en
+    spärr som inte längre gäller tas bort. Går varven inte att läsa tas inga nya ärenden
+    den rundan: taken kan inte prövas, och en fallen läsning får aldrig släppa en spärr."""
+    try:
+        sedan = min(manadens_start(nu), nu - SAKRINGENS_FONSTER)
+        sparr = sparr_for(await storage.list_ka_varv_sedan(sedan=sedan), nu=nu, installningar=installningar,
+                          settings=settings)
+    except Exception:  # noqa: BLE001 - utan taken tas inga nya ärenden
+        log.warning("Dirigenten: taken gick inte att räkna, inga nya ärenden den här rundan.", exc_info=True)
+        return installningar.get("sparr") or "taken_okanda"
+    if sparr == installningar.get("sparr"):
+        return sparr
+    try:
+        await storage.andra_ka_installningar(falt={"sparr": sparr, "sparr_at": nu if sparr else None})
+    except Exception:  # noqa: BLE001 - spärren gäller ändå den här rundan
+        log.warning("Dirigenten: spärren %s kunde inte sparas.", sparr, exc_info=True)
+        return sparr
+    if sparr:
+        log.warning("Dirigenten tar inga nya ärenden: %s.", sparr)
+        try:
+            await avisera_sparr(sparr)
+        except Exception:  # noqa: BLE001 - aviseringen får aldrig fälla flödet
+            log.warning("Aviseringen om spärren %s kunde inte skickas.", sparr, exc_info=True)
+    return sparr
 
 
 async def stoppa(storage: Any, arende_id: str, *, av: str) -> dict[str, Any] | None:

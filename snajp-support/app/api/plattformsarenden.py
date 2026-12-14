@@ -87,6 +87,10 @@ def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
             "har_underlag": v.get("underlag") is not None,
             "forhandsvisning_url": v.get("forhandsvisning_url"),
             "eskalering": v.get("eskalering"),
+            # Körningens kostnad och antal nya starter (uppgift 1.9): en död körning räknas
+            # med hela taket, så att talet aldrig visar för lite.
+            "kostnad_ore": int(v.get("kostnad_ore") or 0),
+            "forsok": int(v.get("forsok") or 0),
             "created_at": v.get("created_at"),
             "updated_at": v.get("updated_at"),
         }

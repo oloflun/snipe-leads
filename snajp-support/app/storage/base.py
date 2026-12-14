@@ -3406,6 +3406,25 @@ class Storage(Protocol):
         """Varven för ärendena, ordnade på ärende och varvnummer."""
         ...
 
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        """Alla ärendens varv som ändrats sedan `sedan`, också stängda ärendens, för
+        dirigentens tak och säkring (planen 2026-12-13, uppgift 1.9). Ordnade på updated_at."""
+        ...
+
+    # -- Dirigentens inställningar (migration 212, planen 2026-12-13 uppgift 1.9) ---
+    #
+    # En enda rad som plattformsadmin ändrar utan driftsättning: pausen, och spärren som
+    # dirigenten själv skriver när säkringen gått eller månadens tak nåtts.
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        """Raden, eller `KA_INSTALLNINGAR_STANDARD` när ingen finns."""
+        ...
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        """Skriver fälten (`KA_INSTALLNINGAR_FALT`), skapar raden om den saknas och stämplar
+        updated_at. Okända fält och en okänd spärr ger ValueError. Svarar med hela raden."""
+        ...
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,
@@ -3706,6 +3725,29 @@ def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
         raise ValueError(f"Okända fält på ett varv: {sorted(okanda)}")
     if "lage" in falt and falt["lage"] not in LAGEN:
         raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
+
+
+#: Fälten i dirigentens inställningar som `andra_ka_installningar` får skriva (migration 212).
+KA_INSTALLNINGAR_FALT: tuple[str, ...] = (
+    "pausad", "pausad_av", "pausad_at", "aterupptagen_at", "sparr", "sparr_at",
+)
+#: Spärrarna dirigenten skriver: säkringen gick, eller månadens tak är nått.
+KA_SPARRAR: tuple[str, ...] = ("sakringen", "manadstaket")
+#: Inställningarna när ingen rad finns: inte pausad, ingen spärr.
+KA_INSTALLNINGAR_STANDARD: dict[str, Any] = {
+    "pausad": False, "pausad_av": None, "pausad_at": None, "aterupptagen_at": None,
+    "sparr": None, "sparr_at": None, "updated_at": None,
+}
+
+
+def kontrollera_ka_installningar(falt: dict[str, Any]) -> None:
+    okanda = set(falt) - set(KA_INSTALLNINGAR_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i dirigentens inställningar: {sorted(okanda)}")
+    if falt.get("sparr") is not None and falt["sparr"] not in KA_SPARRAR:
+        raise ValueError(f"Okänd spärr: {falt['sparr']!r}")
+    if "pausad" in falt and not isinstance(falt["pausad"], bool):
+        raise ValueError("pausad ska vara sant eller falskt.")
 
 #: Ärendenumrets tecken: inga som förväxlas när de läses upp eller skrivs av
 #: (0/O, 1/I/L, 2/Z, 5/S, 8/B, G/6). 22^4 ≈ 234 000 nummer.

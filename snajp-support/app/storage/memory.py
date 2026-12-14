@@ -6374,6 +6374,31 @@ class MemoryStorage:
         rader = [copy.deepcopy(v) for v in self._ka_varv().values() if v["arende_id"] in ider]
         return sorted(rader, key=lambda v: (v["arende_id"], v["varv"]))
 
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        grans = _tid(sedan)
+        rader = [copy.deepcopy(v) for v in self._ka_varv().values()
+                 if grans is None or (_tid(v["updated_at"]) or grans) >= grans]
+        forst = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
+
+    # -- Dirigentens inställningar (migration 212) -----------------------------
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD
+
+        return copy.deepcopy(self.__dict__.get("ka_installningar_rad") or KA_INSTALLNINGAR_STANDARD)
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD, kontrollera_ka_installningar
+
+        kontrollera_ka_installningar(falt)
+        rad = self.__dict__.setdefault("ka_installningar_rad", copy.deepcopy(KA_INSTALLNINGAR_STANDARD))
+        rad.update(copy.deepcopy(falt))
+        rad["updated_at"] = _now()
+        return copy.deepcopy(rad)
+
     async def skapa_kb_forslag(
         self,
         tenant_id: str,

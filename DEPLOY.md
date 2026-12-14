@@ -705,9 +705,10 @@ planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
 **Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
 `snajp-support/app/ka/motparter.py` (`GitHubHttp`, `RailwayHttp`, `riktiga_motparter`; köraren
 `ActionsKorare` i `korare.py` sedan 2026-12-14) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
-De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
-fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
-är av eller ett värde nedan saknas. Inget är satt i någon miljö.
+De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Sedan
+2026-12-14 (uppgift 1.9) startar uppstarten jobbet `snajp-support/app/jobs/ka_dirigent.py`, men
+bara när `KA_PA` är sann, `KA_POLL_SEKUNDER` är över noll och `riktiga_motparter` ger motparter,
+vilket den inte gör så länge `KA_PA` är av eller ett värde nedan saknas. Inget är satt i någon miljö.
 
 Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
 
@@ -735,7 +736,11 @@ att ingenting startas.
 
 En körning som dog utan resultat räknas med körningens hela tak, så att månadstaket och säkringen
 aldrig räknar för lågt. Pausen ("Pausa agenten" i adminens Felrapporter) är ingen variabel: den
-sparas i databasen och läses varje runda, så att den går att slå på utan driftsättning.
+sparas i databasen (tabellen `ka_installningar`, migration 212) och läses varje runda, så att den
+går att slå på utan driftsättning. Med pausen på tas inga nya ärenden och inga nya körningar
+startas, men det som pågår läses färdigt. Att återuppta agenten nollställer säkringen: den räknar
+bara varv som slutat efter återupptagandet. Månadstaket släpper först när månaden byts eller
+taket höjs. Spärren och månadens kostnad syns i samma yta (`GET /api/admin/ka/lage`).
 
 API-nyckeln till Anthropic och nyckeln som publicerar i det publika repot ligger **aldrig hos
 Railway**. De ligger i körar-repots miljöer hos GitHub, bundna till dess huvudgren: API-nyckeln
