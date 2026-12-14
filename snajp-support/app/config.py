@@ -661,12 +661,12 @@ class Settings(BaseSettings):
     # AV som standard i varje miljö. Av: ett ärende i kategorin backend går till en människa
     # (`kraver_backenden`), som förut. På: backend stryks ur det som alltid eskaleras, ärendet
     # når den kodande agenten med profilen `backend`, och grinden prövar ändringen med
-    # backendprofilen (scripts/ka_grind.py). Env: KA_BACKEND_PA.
+    # backendprofilen (app/ka/grind.py). Env: KA_BACKEND_PA.
     ka_backend_pa: bool = False
     # Kunskapsfilen (den autonoma supportagenten, uppgift 5.5, app/ka/kunskap.py). AV som standard
     # i varje miljö. Av: en kunskapsfil bredvid rättningen prövas inte och publiceras aldrig;
     # rättningen går som förut. På: dirigenten prövar den i kunskapsfilens grind
-    # (scripts/ka_grind.py:prova_kunskap) och publicerar den efter granskarens ja som en egen
+    # (app/ka/grind.py:prova_kunskap) och publicerar den efter granskarens ja som en egen
     # ändringsbegäran som alltid väntar på en människa. Env: KA_KUNSKAP_PA.
     ka_kunskap_pa: bool = False
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).

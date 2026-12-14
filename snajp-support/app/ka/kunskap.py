@@ -5,7 +5,7 @@
 väg bredvid rättningen och påverkar den aldrig:
 
   1. **Grinden.** När rättningen prövas prövas också kunskapsfilen, i sin egen grind
-     (`scripts/ka_grind.py:prova_kunskap`): bara de tre filerna, och i dem bara ändrad text och nya
+     (`app/ka/grind.py:prova_kunskap`): bara de tre filerna, och i dem bara ändrad text och nya
      poster, läst i filernas syntaxträd. Fyra ord i följd ur ärendet eller underlaget fäller den.
      Utfallet står på varvet (`ka_varv.kunskap`, migration 222) som `godkand` eller `falld`. En
      fälld kunskapsfil fäller inte rättningen: den publiceras bara aldrig.

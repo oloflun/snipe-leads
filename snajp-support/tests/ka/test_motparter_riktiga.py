@@ -417,7 +417,13 @@ async def test_filens_innehall_laser_kunskapsfilens_filer_men_inget_annat_utanfo
     natet = Natet({("GET", "api.github.com", f"/repos/exempel/snajp/contents/{facit}"):
                    lambda r: httpx.Response(200, content=b"X = 1\n")})
     assert await _github(natet).filens_innehall(facit, ref=SHA) == "X = 1\n"
-    for fel_sokvag in ("scripts/ka_grind.py", "scripts/hjalp_sokprov.py/../x.py", "scripts/hjalp_sokprov.pyc"):
+    # Facits frågor (kontraktets version 4) läses också.
+    fragor = "snajp-support/tests/sokfragor.py"
+    natet.svar[("GET", "api.github.com", f"/repos/exempel/snajp/contents/{fragor}")] = \
+        lambda r: httpx.Response(200, content=b"HJALPFRAGOR = []\n")
+    assert await _github(natet).filens_innehall(fragor, ref=SHA) == "HJALPFRAGOR = []\n"
+    for fel_sokvag in ("scripts/ka_grind.py", "scripts/hjalp_sokprov.py/../x.py", "scripts/hjalp_sokprov.pyc",
+                       "snajp-support/tests/sokfragor.pyc", "snajp-support/tests/sokfragor.py/../x.py"):
         with pytest.raises(ValueError):
             await _github(natet).filens_innehall(fel_sokvag, ref=SHA)
-    assert len(natet.anrop) == 1
+    assert len(natet.anrop) == 2

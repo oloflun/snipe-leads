@@ -34,11 +34,12 @@ VYFIL = "components/crm/app/OversiktVy.tsx"
 VY = "oversikt"
 
 
-def diff_for(sokvag: str, rad: str) -> str:
-    """En enhetlig diff som lägger till en rad i filen."""
+def diff_for(sokvag: str, *rader: str) -> str:
+    """En enhetlig diff som lägger till raderna i filen, i git diffs egen form (styckets huvud
+    räknar raderna)."""
     return (
-        f"diff --git a/{sokvag} b/{sokvag}\n--- a/{sokvag}\n+++ b/{sokvag}\n@@ -1,1 +1,2 @@\n"
-        f" const a = 1;\n+{rad}\n"
+        f"diff --git a/{sokvag} b/{sokvag}\n--- a/{sokvag}\n+++ b/{sokvag}\n@@ -1,1 +1,{1 + len(rader)} @@\n"
+        " const a = 1;\n" + "".join(f"+{rad}\n" for rad in rader)
     )
 
 
@@ -229,7 +230,8 @@ async def test_grinden_faller_en_andring_som_bar_kundens_ord_och_eskalerar_utan_
     await p.kor()
     await p.kor()
     p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1],
-                 diff=REN_DIFF + "+// Kunden: Tryckte på Spara i kampanjen Vårutskick\n")
+                 diff=diff_for(VYFIL, "const avstangd = sparar || !andrad; // v1",
+                               "// Kunden: Tryckte på Spara i kampanjen Vårutskick"))
     await p.kor()
     await p.kor()
     v = (await p.varv(a["id"]))[-1]

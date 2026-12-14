@@ -1,7 +1,7 @@
 """Dirigenten: vanlig kod som driver ärendet mellan lägena (planen 2026-12-04, del L9).
 
 Ingen modell fattar ett beslut här. Dirigenten läser motparternas utfall i fast form
-(``motparter.py``), prövar ändringen med grinden (``scripts/ka_grind.py``, med
+(``motparter.py``), prövar ändringen med grinden (``grind.py``, med
 ärendets råa text som bara dirigenten har), och flyttar varvet ett steg i
 tillståndsmaskinen (``tillstand.py``). Ingen agents ord räcker för att släppa
 något: grinden prövar ändringsfilen hos köraren, och ändringen publiceras först när
@@ -101,17 +101,15 @@ körningens hela tak, så att taken och säkringen aldrig räknar för lågt.
 
 from __future__ import annotations
 
-import importlib.util
 import logging
-import sys
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, spar
 from . import kunskap, ordlista, overlamning, tillstand, underlag
+from . import grind as grindens_regler
 from .motparter import (
     BACKENDENS_PYTHON,
     Andringspaket,
@@ -246,33 +244,16 @@ def ny_korning() -> str:
     return uuid.uuid4().hex
 
 
-def _grindens_modul() -> Any:
-    """scripts/ka_grind.py som modul, eller None när skriptet saknas (en miljö utan repots rot)."""
-    fil = Path(__file__).resolve().parents[3] / "scripts" / "ka_grind.py"
-    if not fil.exists():
-        return None
-    spec = importlib.util.spec_from_file_location("ka_grind", fil)
-    if spec is None or spec.loader is None:
-        return None
-    modul = importlib.util.module_from_spec(spec)
-    # Dataklasserna i skriptet slår upp sin modul: den måste finnas under namnet.
-    sys.modules["ka_grind"] = modul
-    spec.loader.exec_module(modul)
-    return modul
-
-
 def las_grind() -> Grind | None:
-    """`prova` ur scripts/ka_grind.py, samma regler som i CI. None när skriptet saknas
-    (en miljö utan repots rot): då fäller grinden varje ändring."""
-    modul = _grindens_modul()
-    return modul.prova if modul is not None else None
+    """`prova` ur grinden (`app/ka/grind.py`), samma regler som i CI och i api-tjänstens avbild.
+    Typen tillåter None: en dirigent utan grind fäller varje ändring."""
+    return grindens_regler.prova
 
 
 def las_kunskapens_grind() -> Grind | None:
-    """`prova_kunskap` ur scripts/ka_grind.py (uppgift 5.5). None när skriptet saknas: då fälls
+    """`prova_kunskap` ur grinden (`app/ka/grind.py`, uppgift 5.5). En dirigent utan den fäller
     varje kunskapsfil."""
-    modul = _grindens_modul()
-    return getattr(modul, "prova_kunskap", None) if modul is not None else None
+    return grindens_regler.prova_kunskap
 
 
 def _arendetext(arende: dict[str, Any]) -> str:
@@ -409,7 +390,7 @@ class Dirigent:
         #: Aviseringen när en ändring väntar på en människas merge (uppgift 5.3). Utan egen: `avisera`.
         self.avisera_vantar = avisera_vantar or avisera
         self.grind = grind
-        #: Kunskapsfilens grind (uppgift 5.5, `scripts/ka_grind.py:prova_kunskap`). None fäller varje.
+        #: Kunskapsfilens grind (uppgift 5.5, `grind.py:prova_kunskap`). None fäller varje.
         self.kunskapens_grind = kunskapens_grind
         self.modell = modell
         #: Pausen ur inställningarna: inga nya ärenden, inga nya körningar.

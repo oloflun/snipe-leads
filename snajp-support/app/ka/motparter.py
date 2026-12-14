@@ -54,11 +54,12 @@ def publiceringens_namn(arendenummer: str, varv: int) -> str:
 
 #: Kunskapsfilens tillägg till publiceringens namn och gren (kontraktets `namntillagg`, uppgift 5.5).
 KUNSKAPENS_TILLAGG = "-kunskap"
-#: Kunskapsfilens filer (kontraktets `kunskap.filer`): hjälpartiklarna, deras källistor och facit.
-#: Grinden (`scripts/ka_grind.py:KUNSKAPENS_FILER`) och publiceringen godtar inga andra.
+#: Kunskapsfilens filer (kontraktets `kunskap.filer`, version 4): hjälpartiklarna, deras källistor
+#: och facit (frågorna i snajp-support/tests/sokfragor.py, som scripts/hjalp_sokprov.py läser).
+#: Grinden (`app/ka/grind.py:KUNSKAPENS_FILER`) och publiceringen godtar inga andra.
 KUNSKAPENS_FILER: tuple[str, ...] = (
     "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py",
-    "snajp-support/app/tenants/snajp_hjalp_crm.py",
+    "snajp-support/app/tenants/snajp_hjalp_crm.py", "snajp-support/tests/sokfragor.py",
 )
 
 
@@ -400,7 +401,7 @@ BACKENDENS_PYTHON = re.compile(r"^snajp-support/(?:[\w-]+/)*[\w-]+\.py$")
 
 def filer_i_diff(diff: str) -> list[str]:
     """Filerna en enhetlig diff rör, i diffens ordning: den nya sökvägen och, vid en flytt, den
-    gamla. Samma tolkning som grindens (`scripts/ka_grind.py:tolka_diff`), så att dirigenten
+    gamla. Samma tolkning som grindens (`app/ka/grind.py:tolka_diff`), så att dirigenten
     räknar vyerna själv ur ändringsfilen och aldrig tar dem ur agentens eller körarens uppgift."""
     ut: list[str] = []
     for rad in diff.splitlines():

@@ -184,10 +184,12 @@ class Manus:
         """Körningen är klar och har lämnat sin ändring som fil hos köraren."""
         self.kodningar += 1
         nummer = self.arende["nummer"]
-        diff = (f"diff --git a/{VYFIL} b/{VYFIL}\n--- a/{VYFIL}\n+++ b/{VYFIL}\n@@ -1,1 +1,2 @@\n"
-                f" const a = 1;\n+const avstangd = sparar || !andrad; // {self.namn} r{self.kodningar}\n")
+        # Git diffs egen form: styckets huvud räknar varje tillagd rad, också kundens ord.
+        tillagda = [f"const avstangd = sparar || !andrad; // {self.namn} r{self.kodningar}"]
         if self.kundens_ord:
-            diff += f"+// {self.kundens_ord}\n"
+            tillagda.append(f"// {self.kundens_ord}")
+        diff = (f"diff --git a/{VYFIL} b/{VYFIL}\n--- a/{VYFIL}\n+++ b/{VYFIL}\n@@ -1,1 +1,{1 + len(tillagda)} @@\n"
+                " const a = 1;\n" + "".join(f"+{r}\n" for r in tillagda))
         summa = kontrollsumma(diff)
         w.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=summa, kostnad_ore=KOSTNAD)
         w.m.claude.paket[v["kodkorning"]] = Andringspaket(

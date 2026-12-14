@@ -1,4 +1,4 @@
-"""Grinden för den kodande agentens ändringar (scripts/ka_grind.py, planen 2026-12-04 del L3).
+"""Grinden för den kodande agentens ändringar (snajp-support/app/ka/grind.py, planen 2026-12-04 del L3).
 
 Rödlagsfallen ur planens "Klart när": en ändring som rör inloggningen, lägger till en
 främmande värd, lägger till ett beroende eller bär ärendets text ska fällas. Därtill
@@ -16,11 +16,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+#: Kommandoraden: ett tunt omslag kring grindens modul i appen.
 SKRIPT = ROOT / "scripts" / "ka_grind.py"
+GRINDEN = ROOT / "snajp-support" / "app" / "ka" / "grind.py"
 
 
 def _modul():
-    spec = importlib.util.spec_from_file_location("ka_grind", SKRIPT)
+    spec = importlib.util.spec_from_file_location("ka_grind", GRINDEN)
     modul = importlib.util.module_from_spec(spec)
     sys.modules["ka_grind"] = modul
     spec.loader.exec_module(modul)
@@ -40,7 +42,7 @@ def diff(sokvag: str, *rader: str, gammal: str | None = None) -> str:
     a = gammal or sokvag
     kropp = "\n".join(f"+{r}" for r in rader)
     return (
-        f"diff --git a/{a} b/{sokvag}\n--- a/{a}\n+++ b/{sokvag}\n@@ -10,2 +10,{len(rader) + 1} @@\n"
+        f"diff --git a/{a} b/{sokvag}\n--- a/{a}\n+++ b/{sokvag}\n@@ -10,1 +10,{len(rader) + 1} @@\n"
         f" const x = 1;\n{kropp}\n"
     )
 
@@ -190,6 +192,25 @@ def test_kommandoraden_skriver_aldrig_ut_arendets_text(tmp_path):
     assert svar["godkand"] is False
     for ord in ("Vårutskick", "kim.berg", "tryckte", "070"):
         assert ord not in ut.stdout + ut.stderr
+
+
+def test_kommandoraden_ar_ett_tunt_omslag_kring_appens_grind():
+    """Reglerna bor i snajp-support/app/ka/grind.py, som api-tjänstens avbild bär. Skriptet läser
+    in modulen och har inga egna regler: samma funktioner, ingen egen definition utom inläsningen."""
+    import ast
+
+    spec = importlib.util.spec_from_file_location("ka_grind_omslaget", SKRIPT)
+    omslaget = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(omslaget)
+    assert Path(omslaget.grind.__file__).resolve() == GRINDEN.resolve()
+    assert (omslaget.main, omslaget.prova, omslaget.prova_kunskap) == (
+        omslaget.grind.main, omslaget.grind.prova, omslaget.grind.prova_kunskap)
+    trad = ast.parse(SKRIPT.read_text(encoding="utf-8"))
+    definitioner = {n.name for n in trad.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    assert definitioner <= {"_grinden"}, definitioner
+    assert not any(isinstance(n, ast.Assign) and isinstance(n.value, (ast.List, ast.Dict, ast.Set, ast.Tuple))
+                   for n in trad.body)
+    assert len(SKRIPT.read_text(encoding="utf-8").splitlines()) < 60
 
 
 # --- Backendprofilen (planen 2026-12-13, uppgift 5.1) ------------------------------
@@ -998,9 +1019,9 @@ def test_rodlag_en_artikel_som_tas_bort_eller_en_kalla_utanfor_webben_falls():
 
 def test_rodlag_kunskapsfilen_utanfor_sina_filer_eller_som_ny_fil_falls():
     annan = (
-        "diff --git a/snajp-support/tests/sokfragor.py b/snajp-support/tests/sokfragor.py\n"
-        "--- a/snajp-support/tests/sokfragor.py\n+++ b/snajp-support/tests/sokfragor.py\n"
-        "@@ -1,1 +1,2 @@\n \"\"\"Frågor som kunder ställer, och artikeln som ska hittas.\n+x = 1\n"
+        "diff --git a/snajp-support/tests/test_snajp_hjalp_kb.py b/snajp-support/tests/test_snajp_hjalp_kb.py\n"
+        "--- a/snajp-support/tests/test_snajp_hjalp_kb.py\n+++ b/snajp-support/tests/test_snajp_hjalp_kb.py\n"
+        "@@ -1,1 +1,2 @@\n \"\"\"Hjälpens sökning.\n+x = 1\n"
     )
     assert "otillåten fil" in regler(kunskap(annan))
     flytt = ("diff --git a/snajp-support/app/main.py b/snajp-support/app/tenants/snajp_hjalp_crm.py\n"
@@ -1012,6 +1033,84 @@ def test_rodlag_kunskapsfilen_utanfor_sina_filer_eller_som_ny_fil_falls():
     assert "hela filen saknas" in regler(kg.prova_kunskap(ny_artikel(), KUNSKAPENS_ARENDE, bas_filer={}))
     dubbel = ny_artikel() + ny_artikel()
     assert "otillåten sökväg" in regler(kunskap(dubbel))
+
+
+# Facit: hjälpagentens frågor i snajp-support/tests/sokfragor.py (kontraktets version 4). Bara nya
+# poster i HJALPFRAGOR släpps, var och en (sidan, frågan, artikeln) som text.
+
+KUNSKAP_FRAGOR = "snajp-support/tests/sokfragor.py"
+SISTA_FRAGAN = '    ("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),\n]\n'
+
+
+def ny_fraga(*poster: str) -> str:
+    """Kunskapsfilen som lägger posterna sist i HJALPFRAGOR."""
+    return bytt(KUNSKAP_FRAGOR, SISTA_FRAGAN, SISTA_FRAGAN[:-2] + "".join(f"    {p}\n" for p in poster) + "]\n")
+
+
+def test_facit_ar_fragorna_i_sokfragor():
+    assert KUNSKAP_FRAGOR in kg.KUNSKAPENS_FILER
+    assert kg.KUNSKAPENS_FILER[KUNSKAP_FRAGOR] == ("HJALPFRAGOR",)
+
+
+def test_kunskapsfilen_lagger_nya_fragor_i_facit():
+    assert kunskap(ny_fraga('("/dashboard/leads/kampanjer", "Hur kopierar jag en kampanj?", _KAMP),')) == []
+    # Två nya poster, och en artikel med sin titel som text.
+    tva = ny_fraga('("/dashboard/leads/kampanjer", "Hur kopierar jag en kampanj?", _KAMP),',
+                   '("/settings", "Var hittar jag mina inställningar?", "Inställningar"),')
+    assert kunskap(tva) == []
+    # Facit och artikeln i samma kunskapsfil.
+    assert kunskap(ny_artikel() + ny_fraga('("/dashboard/exempel", "Var finns exempelsidan?", '
+                                           '"Snajp CRM: Exempelsidan"),')) == []
+
+
+@pytest.mark.parametrize("fore, efter", [
+    # En befintlig fråga ändras, eller pekar på en annan artikel.
+    ('("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),', '("/settings", "Hur ändrar jag lösenordet?", _LOSEN),'),
+    ('("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),', '("/settings", "Hur ändrar jag mitt lösenord?", _MENY),'),
+    # En fråga stryks.
+    ('    ("/settings", "Hur byter jag lösenord?", _LOSEN),\n', ""),
+    # En fråga flyttas: ordningen är en ändrad post.
+    ('    ("/settings", "Hur byter jag lösenord?", _LOSEN),\n    ("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),\n',
+     '    ("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),\n    ("/settings", "Hur byter jag lösenord?", _LOSEN),\n'),
+    # En artikels titel ändras, och de publika frågorna, som facit inte får röra.
+    ('_LOSEN = "Byta eller återställa lösenordet"', '_LOSEN = "Byta lösenordet"'),
+    ('    ("Finns det bindningstid?", "Uppstartsavgift och bindningstid"),\n',
+     '    ("Finns det bindningstid?", "Uppstartsavgift och bindningstid"),\n    ("Vad kostar det?", "Priser och paket"),\n'),
+    # Ny kod: en sats, en import och listans typ.
+    ('_LOSEN = "Byta eller återställa lösenordet"\n', '_LOSEN = "Byta eller återställa lösenordet"\n_NY = "Ny"\n'),
+    ("from __future__ import annotations\n", "from __future__ import annotations\n\nimport os\n"),
+    ("HJALPFRAGOR: list[tuple[str, str, str]] = [", "HJALPFRAGOR: list = ["),
+])
+def test_rodlag_facit_far_bara_nya_poster(fore, efter):
+    assert "ändrar kod" in regler(kunskap(bytt(KUNSKAP_FRAGOR, fore, efter)))
+
+
+@pytest.mark.parametrize("post", [
+    '("/settings", "Hur?", str(_LOSEN)),',                     # ett anrop
+    '("/settings", "Hur?"),',                                  # fel form: två delar
+    '("/settings", "Hur?", _LOSEN, "x"),',                     # fel form: fyra delar
+    '["/settings", "Hur?", _LOSEN],',                          # en lista, inte en post
+    '("/settings", ("Hur?",), _LOSEN),',                       # en tupel i posten
+    '("/settings", "Hur?", True),',                            # inte text
+    '("/settings", "Hur?", HJALPFRAGOR),',                     # ett namn som inte är en text
+    '("/settings", f"{__name__}", _LOSEN),',                   # en f-sträng av ett namn som inte är text
+    '*PUBLIKA_FRAGOR,',                                         # en uppackning
+])
+def test_rodlag_en_ny_post_i_facit_som_inte_ar_tre_texter_falls(post):
+    assert "ändrar kod" in regler(kunskap(ny_fraga(post))), post
+
+
+def test_rodlag_en_ny_fraga_med_kundens_ord_falls():
+    elak = ny_fraga('("/dashboard/leads/kampanjer", "Knappen blir grå och inget sparas?", _KAMP),')
+    assert "kundens ord" in regler(kunskap(elak))
+    delad = ny_fraga('("/dashboard/leads/kampanjer", "Knappen blir " "grå och inget sparas?", _KAMP),')
+    assert "kundens ord" in regler(kunskap(delad))
+    # Med en escapesekvens står orden inte i raden, men i frågans värde.
+    dold = ny_fraga('("/dashboard/leads/kampanjer", "Knappen blir gr\\xe5 och inget sparas?", _KAMP),')
+    assert "kundens ord" in regler(kunskap(dold))
+    # En artikels titel som redan stod i facit är inte ny text, även om kunden citerat den.
+    citat = f"{KUNSKAPENS_ARENDE}\nJag läste Byta eller återställa lösenordet"
+    assert kunskap(ny_fraga('("/settings", "Var byter jag det?", _LOSEN),'), citat) == []
 
 
 def test_kunskapsfilen_har_git_diffs_egen_form():
@@ -1058,6 +1157,33 @@ def test_rodlag_andringen_bar_ett_filhuvud_for_varje_fil():
     assert "trasig diff" not in regler(kg.prova(REN, ARENDE, beroenden=BEROENDEN))
     assert "trasig diff" in regler(kg.prova(utan + REN, ARENDE, beroenden=BEROENDEN))
     assert "trasig diff" in regler(kg.prova(REN + utan, ARENDE, beroenden=BEROENDEN))
+
+
+@pytest.mark.parametrize("profil", kg.PROFILER)
+def test_rodlag_ett_stycke_som_inte_ar_sa_langt_som_sitt_huvud_falls(profil):
+    """Huvudgrinden kräver git diffs egen form som kunskapsgrinden: git lägger bara på så många
+    rader som styckets huvud säger, så ett längre eller kortare stycke är en annan fil för grinden
+    än för git."""
+    huvud = "diff --git a/components/X.tsx b/components/X.tsx\n--- a/components/X.tsx\n+++ b/components/X.tsx\n"
+    ratt = huvud + "@@ -10,1 +10,2 @@\n const x = 1;\n+const y = 2;\n"
+    assert kg.prova(ratt, ARENDE, beroenden=BEROENDEN, profil=profil) == []
+    langre = huvud + "@@ -10,1 +10,2 @@\n const x = 1;\n+const y = 2;\n+const z = 3;\n"
+    kortare = huvud + "@@ -10,1 +10,3 @@\n const x = 1;\n+const y = 2;\n"
+    okant = huvud + "@@ -10,1 +10,2 @@ function x\n const x = 1;\n+const y = 2;\n*inte en rad i ett stycke\n"
+    for elak in (langre, kortare, okant, ratt.replace("--- a/", "similar a/")):
+        assert "trasig diff" in regler(kg.prova(elak, ARENDE, beroenden=BEROENDEN, profil=profil)), elak
+    # Också i backendens Python, där grinden bygger ihop filen: den ska vara samma fil som git ger.
+    py = py_andrad(APPFIL, APPENS_BAS, i_appen("n = 1"))
+    assert backend(py) == []
+    sista = py.rstrip("\n").rsplit("\n", 1)[-1]
+    assert "trasig diff" in regler(backend(py + sista + "\n"))
+
+
+def test_provens_diffar_har_git_diffs_egen_form():
+    """Provens egna ändringar ska vara sådana git ger, annars prövar de en annan regel än sin egen."""
+    for andring in (REN, diff("components/X.tsx", "a", "b", "c"), py_andrad(APPFIL, APPENS_BAS, i_appen("n = 1")),
+                    ny_artikel()):
+        assert kg._diffens_form(andring) is None, andring
 
 
 # --- En ny spärr fylls i bakåt (planen 2026-12-13, uppgift 5.6) ----------------------------------

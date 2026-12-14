@@ -162,6 +162,56 @@ async def test_ett_for_stort_paket_kapas_bakifran_sa_att_starten_ryms():
     assert skickat["svar"] == stort["svar"][:len(skickat["svar"])]
 
 
+#: Linux största sträng i en miljövariabel (MAX_ARG_STRLEN): köraren får uppdraget i UPPDRAG.
+LINUX_STRANG_BYTE = 131_072
+
+
+def test_uppdragets_tak_i_byte_ryms_i_en_miljovariabel_med_god_marginal():
+    """Namnet, likhetstecknet och nollbyten räknas också; taket lämnar minst en femtedel fri."""
+    from app.ka.korare import UPPDRAGETS_TAK_BYTE
+
+    assert UPPDRAGETS_TAK_BYTE + len(b"UPPDRAG=") + 1 <= LINUX_STRANG_BYTE * 0.8
+
+
+async def test_ett_paket_med_mycket_aao_kapas_i_byte_och_inte_bara_i_tecken():
+    """GitHub räknar tecken, men köraren bär uppdraget i en miljövariabel som räknas i byte. Ett
+    paket där nästan allt är åäö (två byte var, tre för €) ryms i tecknen men inte i byten."""
+    from app.ka.korare import UPPDRAGETS_TAK_BYTE
+
+    for tecken in ("å", "€"):
+        satt: list = []
+        natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                       ("POST", "api.github.com", f"{KODA}/dispatches"): _startande(satt)})
+        stort = _paket(200, storlek=300)
+        for svar in stort["svar"]:
+            svar["kropp"] = tecken * 300
+        await _korare(natet).starta_kodning(korning=KORNING, arendenummer="F-AC3K", varv=1, bas=BAS, underlag={},
+                                            svarspaket=stort)
+        [start] = satt
+        uppdrag = start["inputs"]["uppdrag"]
+        assert len(uppdrag.encode("utf-8")) <= UPPDRAGETS_TAK_BYTE, tecken
+        assert sum(len(k) + len(v) for k, v in start["inputs"].items()) <= STORSTA_INDATA_TECKEN
+        skickat = json.loads(uppdrag)["svarspaket"]
+        assert 0 < len(skickat["svar"]) < 200 and skickat["svar"] == stort["svar"][:len(skickat["svar"])]
+        # Flest möjliga: ett svar till hade inte rymts i byten.
+        med_ett_till = {**json.loads(uppdrag), "svarspaket": {**stort, "svar": stort["svar"][:len(skickat["svar"]) + 1]}}
+        assert len(json.dumps(med_ett_till, ensure_ascii=False).encode("utf-8")) > UPPDRAGETS_TAK_BYTE
+
+
+def test_kapningen_raknar_byte_och_ger_null_nar_inget_ryms_i_byten():
+    uppdrag = {"korning": KORNING, "svarspaket": None}
+    paket = _paket(50, storlek=100)
+    for svar in paket["svar"]:
+        svar["kropp"] = "ö" * 100
+    hela = json.dumps({**uppdrag, "svarspaket": paket}, ensure_ascii=False)
+    assert len(hela.encode("utf-8")) > len(hela)
+    text = _med_svarspaket(uppdrag, paket, tak=len(hela), tak_byte=len(hela.encode("utf-8")) - 1)
+    assert len(json.loads(text)["svarspaket"]["svar"]) == 49
+    assert json.loads(_med_svarspaket(uppdrag, paket, tak=len(hela), tak_byte=len(hela.encode("utf-8"))))[
+        "svarspaket"] == paket
+    assert json.loads(_med_svarspaket(uppdrag, paket, tak=len(hela), tak_byte=60))["svarspaket"] is None
+
+
 def test_kapningen_tar_flest_mojliga_svar_och_null_nar_inget_ryms():
     uppdrag = {"korning": KORNING, "svarspaket": None}
     paket = _paket(50, storlek=100)

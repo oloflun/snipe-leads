@@ -93,6 +93,10 @@ KODNINGENS_FILER: tuple[str, ...] = ("resultat.json", "andring.patch", "kunskap.
 GRANSKNINGENS_FILER: tuple[str, ...] = ("utslag.json",)
 #: Så länge artefakterna sparas (kontraktets `artefakternas_dagar`, arbetsflödenas retention-days).
 ARTEFAKTERNAS_DAGAR = 90
+#: Uppdragets största storlek i byte (utf-8). Köraren bär uppdraget i miljövariabeln UPPDRAG
+#: (koda.yml), och Linux tar högst 131 072 byte per sträng i miljön, namnet medräknat. GitHubs tak
+#: räknas i tecken, och ett tecken som å är två byte: taket lämnar god marginal under Linux.
+UPPDRAGETS_TAK_BYTE = 100_000
 #: Största artefakt som hämtas, packad och uppackad. Bilderna läses inte.
 STORSTA_ARTEFAKT = 20 * 1024 * 1024
 #: Fälten i `resultat.json` (planens kontrakt). Varken fler eller färre.
@@ -114,29 +118,34 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def _med_svarspaket(uppdrag: dict[str, Any], svarspaket: dict[str, Any], *, tak: int) -> str:
+def _med_svarspaket(uppdrag: dict[str, Any], svarspaket: dict[str, Any], *, tak: int,
+                    tak_byte: int = UPPDRAGETS_TAK_BYTE) -> str:
     """Uppdraget som text, med så mycket av svarspaketet som ryms i arbetsflödets indata.
 
-    GitHub tar högst 65 535 tecken indata. Ryms inte hela paketet tas svar bort bakifrån, så att
-    sidans första anrop följer med. Ryms inte ens paketet utan svar blir fältet `null`: ett för
-    stort paket hindrar aldrig starten."""
+    GitHub tar högst 65 535 tecken indata (`tak`, i tecken), och köraren bär uppdraget i en
+    miljövariabel som räknas i byte (`tak_byte`, utf-8). Ryms inte hela paketet i båda tas svar
+    bort bakifrån, så att sidans första anrop följer med. Ryms inte ens paketet utan svar blir
+    fältet `null`: ett för stort paket hindrar aldrig starten."""
     svar = svarspaket.get("svar") if isinstance(svarspaket.get("svar"), list) else []
 
     def text(antal: int) -> str:
         return json.dumps({**uppdrag, "svarspaket": {**svarspaket, "svar": svar[:antal]}}, ensure_ascii=False)
 
-    if len(text(len(svar))) <= tak:
+    def ryms(t: str) -> bool:
+        return len(t) <= tak and len(t.encode("utf-8")) <= tak_byte
+
+    if ryms(text(len(svar))):
         return text(len(svar))
-    if len(text(0)) > tak:
+    if not ryms(text(0)):
         return json.dumps(uppdrag, ensure_ascii=False)
-    ryms, ryms_inte = 0, len(svar)
-    while ryms_inte - ryms > 1:
-        mitt = (ryms + ryms_inte) // 2
-        if len(text(mitt)) <= tak:
-            ryms = mitt
+    ryms_ja, ryms_inte = 0, len(svar)
+    while ryms_inte - ryms_ja > 1:
+        mitt = (ryms_ja + ryms_inte) // 2
+        if ryms(text(mitt)):
+            ryms_ja = mitt
         else:
             ryms_inte = mitt
-    return text(ryms)
+    return text(ryms_ja)
 
 
 def _nu() -> datetime:

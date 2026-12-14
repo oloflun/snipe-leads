@@ -310,3 +310,36 @@ async def test_ett_varv_som_slutar_fore_granskarens_ja_avbryter_kunskapsfilen():
     await _kor(p)
     assert (await p.varv(a["id"]))[-1]["kunskap"]["lage"] == "avbruten"
     assert _kunskapens_publiceringar(p) == []
+
+
+FACIT = "snajp-support/tests/sokfragor.py"
+FACIT_BAS = (ROT / FACIT).read_bytes().decode("utf-8")
+SISTA_FRAGAN = '    ("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),\n'
+
+
+def facitfil(ny: str) -> str:
+    """En kunskapsfil som byter facits sista fråga mot `ny`, som git skriver den."""
+    import difflib
+
+    assert FACIT_BAS.count(SISTA_FRAGAN) == 1
+    rader = difflib.unified_diff(FACIT_BAS.splitlines(keepends=True),
+                                 FACIT_BAS.replace(SISTA_FRAGAN, ny).splitlines(keepends=True),
+                                 f"a/{FACIT}", f"b/{FACIT}")
+    return f"diff --git a/{FACIT} b/{FACIT}\n" + "".join(rader)
+
+
+@pytest.mark.anyio
+async def test_facit_far_en_ny_fraga_men_ingen_andrad():
+    """Kontraktets version 4: facit är frågorna i sokfragor.py. Dirigenten läser filen hel på bas,
+    och grinden släpper bara en ny fråga sist i HJALPFRAGOR."""
+    ny = SISTA_FRAGAN + '    ("/dashboard/leads/kampanjer", "Hur kopierar jag en kampanj?", _KAMP),\n'
+    p = Prov()
+    p.m.github.filer[FACIT] = FACIT_BAS
+    a, v = await _till_granskningen(p, kunskapsfil() + facitfil(ny))
+    assert v["kunskap"]["lage"] == "godkand" and v["kunskap"]["brister"] == []
+    assert sorted(p.m.github.lasta_filer) == sorted([(CRM, v["bas"]), (FACIT, v["bas"])])
+    andrad = SISTA_FRAGAN.replace("_LOSEN", "_MENY")
+    p = Prov()
+    p.m.github.filer[FACIT] = FACIT_BAS
+    a, v = await _till_granskningen(p, facitfil(andrad))
+    assert v["kunskap"]["lage"] == "falld" and {b["regel"] for b in v["kunskap"]["brister"]} == {"ändrar kod"}

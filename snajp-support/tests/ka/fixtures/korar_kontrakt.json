@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "bildkrav": {
     "utan_bilder": { "profil": "backend", "bara_under": ["snajp-support/"] }
   },
@@ -112,7 +112,8 @@
     "fil": "kunskap.patch",
     "summa": "kunskap_sha256",
     "filer": [
-      "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py", "snajp-support/app/tenants/snajp_hjalp_crm.py"
+      "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py", "snajp-support/app/tenants/snajp_hjalp_crm.py",
+      "snajp-support/tests/sokfragor.py"
     ]
   },
   "utslag": {
