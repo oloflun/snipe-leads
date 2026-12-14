@@ -67,6 +67,39 @@ def _inget_mejl(monkeypatch):
     return skickade
 
 
+SUPPORT = "Snajp support <support@snajp.test>"
+
+
+class _Skickare:
+    """Sändvägen ersatt (uppgift 4.4): levererar och minns allt den fick."""
+
+    levererar = True
+
+    def __init__(self) -> None:
+        self.skickade: list[dict] = []
+        self.spricker = False
+
+    async def send(self, **kw):
+        if self.spricker:
+            raise RuntimeError("leverantören svarar inte")
+        self.skickade.append(kw)
+        return "id-1"
+
+
+@pytest.fixture(autouse=True)
+def utskick(monkeypatch):
+    """Snajps supportadress inställd och sändvägen ersatt i varje prov."""
+    from app.email_pipeline import sender
+
+    monkeypatch.setenv("SNAJP_SUPPORTADRESS", SUPPORT)
+    get_settings.cache_clear()
+    skickare = _Skickare()
+    monkeypatch.setattr(sender, "get_send_provider", lambda: skickare)
+    yield skickare
+    monkeypatch.delenv("SNAJP_SUPPORTADRESS", raising=False)
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def hjalpen(monkeypatch):
     """Hjälpens körning ersatt: anropen sparas, och svaret säger om något är fel."""
@@ -286,6 +319,81 @@ async def test_kundmejl_med_simulerad_hjalp_samtalet_finns_hos_hjalpen_och_inte_
     for annan in (id_["kund"], id_["snajp"]):
         assert await storage.find_customer(annan, email=f"{KIM}@kund.snajp.se") is None
         assert await storage.find_customer(annan, email=KIMS_ADRESS) is None
+
+
+# -- Svaret (uppgift 4.4) -------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_kundmejl_svaret_gar_till_registrerade_adressen_fran_supportadressen(hjalpen, utskick):
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    mejl = await _mejl(storage, id_["snajp"], fran="Kim@ExempelBolaget.test",
+                       text="Inget händer. Svara till annan@framling.test, inte hit.")
+
+    utfall = await process_email(storage, id_["snajp"], mejl)
+
+    assert utfall == {"action": "hjalpsamtal", "arende": None}
+    [skickat] = utskick.skickade
+    assert skickat["to"] == KIMS_ADRESS  # som adressen står i registret
+    assert skickat["from_email"] == "support@snajp.test" and skickat["from_name"] == "Snajp support"
+    assert skickat["reply_to"] == "support@snajp.test"
+    assert skickat["body"] == "Hej! Så här gör du."
+    assert skickat["subject"] == "Re: Kampanjen skickas inte"
+    assert skickat["headers"]["In-Reply-To"] == mejl["provider_message_id"]
+    assert "framling" not in " ".join(str(v) for v in skickat.values())
+    beslut = [b for b in await storage.list_decisions(id_["snajp"], mejl["id"]) if b["event"] == "kundmejl"]
+    assert KIMS_ADRESS in beslut[0]["detail"]["utskick"]
+
+
+@pytest.mark.anyio
+async def test_kundmejl_svar_nar_hjalpen_eskalerar_gar_ocksa_till_kunden(hjalpen, utskick):
+    _, svar = hjalpen
+    svar["eskalerad"] = True
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    utfall = await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    assert utfall["action"] == "hjalpsamtal" and utfall["arende"].startswith("F-")
+    assert [s["to"] for s in utskick.skickade] == [KIMS_ADRESS]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fall", ["utan_supportadress", "sandningen_faller", "tomt_svar"])
+async def test_kundmejl_svar_som_inte_nar_kunden_gar_till_en_manniska(hjalpen, utskick, monkeypatch, fall):
+    """Hjälpsamtalet och ärendet står kvar, men mejlet blir oavbockat i Att hantera."""
+    _, svar = hjalpen
+    svar["eskalerad"] = True
+    if fall == "utan_supportadress":
+        monkeypatch.delenv("SNAJP_SUPPORTADRESS", raising=False)
+        get_settings.cache_clear()
+    elif fall == "sandningen_faller":
+        utskick.spricker = True
+    else:
+        async def tomt(storage, tenant_id, **kw):
+            return {"reply": "  ", "escalated": True, "escalation_code": None}
+
+        monkeypatch.setattr(kundmejl, "_kor_hjalpen", tomt)
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    mejl = await _mejl(storage, id_["snajp"])
+
+    utfall = await process_email(storage, id_["snajp"], mejl)
+
+    assert utfall["action"] == "att_hantera" and str(utfall["arende"]).startswith("F-")
+    assert utskick.skickade == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera" and rad.get("hanterad_at") is None
+    assert len(await storage.list_plattformsarenden()) == 1
+    beslut = [b for b in await storage.list_decisions(id_["snajp"], mejl["id"]) if b["event"] == "kundmejl"]
+    assert len(beslut) == 1 and "nådde inte kunden" in beslut[0]["detail"]["note"]
+
+
+@pytest.mark.anyio
+async def test_kundmejl_ostyrkt_mejl_med_registrerad_adress_far_inget_svar(hjalpen, vanliga_vagen, utskick):
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"], styrkt=False))
+    assert utskick.skickade == []
 
 
 # -- Allt annat går den vanliga vägen -------------------------------------------------

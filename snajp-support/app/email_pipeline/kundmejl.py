@@ -17,11 +17,11 @@ hit i stället:
    med användaren som rapportör, så att det syns under Mina ärenden för just den
    användaren och ingen annan (`api/plattformsarenden.py` filtrerar på rapportören).
    Ett svar i samma tråd blir en händelse på det öppna ärendet i stället för ett nytt.
-3. Mejlet i Snajps inkorg går till Att hantera, avbockat: det är besvarat av hjälpen,
+3. Hjälpens svar går till kunden (uppgift 4.4, `sender.skicka_kundsvar`): bara till
+   adressen som den står i registret, aldrig till en adress som bara stod i mejlet, och
+   från Snajps supportadress (inställningen `SNAJP_SUPPORTADRESS`).
+4. Mejlet i Snajps inkorg går till Att hantera, avbockat: det är besvarat av hjälpen,
    men syns för den som vill se det.
-
-Svaret till kunden går bara till den registrerade adressen (uppgift 4.4, `sender.py`);
-här skickas inget till kunden.
 
 ## Vem som räknas som kund
 
@@ -45,6 +45,8 @@ Saknar hjälpens kund avtal, är dess dygnsbudget eller användarens tak i hjäl
 slut (`rate_limit_db`, samma räknare) eller faller körningen går mejlet
 till Att hantera, oavbockat, så att en människa läser det. Det går aldrig tillbaka till
 Snajps vanliga väg: kundens mejl ska inte få ett utkast skrivet under Snajps egna regler.
+Samma sak när svaret inte når kunden (supportadressen saknas, sändningen faller, spärren
+för begränsad behandling): samtalet och ett ärende står kvar, men mejlet blir oavbockat.
 """
 
 from __future__ import annotations
@@ -257,16 +259,52 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         )
         return {"action": "att_hantera"}
 
+    # Svaret till kunden (uppgift 4.4): bara till adressen i registret och från Snajps
+    # supportadress, båda prövade i sender.skicka_kundsvar. Går det inte ut har kunden
+    # inget svar, och mejlet står kvar oavbockat i Att hantera för en människa.
+    utskick, skickat = await _skicka_svaret(storage, tenant_id, email, anvandare, svar)
+    detalj = {
+        "user_id": str(anvandare["user_id"]),
+        "hjalp_ticket_id": svar.get("ticket_id"),
+        "hjalp_customer_id": svar.get("customer_id"),
+        "fel": fel,
+        "arende": nummer,
+        "utskick": utskick,
+    }
+    if not skickat:
+        await storage.update_email(tenant_id, email_id, status="att_hantera")
+        await storage.log_decision(
+            tenant_id, email_id=email_id, event="kundmejl",
+            detail={"note": "Från en registrerad kund, men svaret nådde inte kunden: till Att hantera.",
+                    **detalj},
+        )
+        return {"action": "att_hantera", "arende": nummer}
+
     await storage.update_email(tenant_id, email_id, status="att_hantera", hanterad=True)
     await storage.log_decision(
         tenant_id, email_id=email_id, event="kundmejl",
-        detail={
-            "note": "Från en registrerad kund: besvarat i hjälpsamtalet.",
-            "user_id": str(anvandare["user_id"]),
-            "hjalp_ticket_id": svar.get("ticket_id"),
-            "hjalp_customer_id": svar.get("customer_id"),
-            "fel": fel,
-            "arende": nummer,
-        },
+        detail={"note": "Från en registrerad kund: besvarat i hjälpsamtalet.", **detalj},
     )
     return {"action": "hjalpsamtal", "arende": nummer}
+
+
+async def _skicka_svaret(
+    storage: Storage, tenant_id: str, email: dict[str, Any], anvandare: dict[str, Any], svar: dict[str, Any]
+) -> tuple[str, bool]:
+    """Hjälpens svar till kunden. (Noteringen för beslutsloggen, om mejlet räknas som
+    besvarat.) Kastar aldrig: ett svar som inte gick ut är ett utfall, inte ett fel."""
+    from .sender import SandningsFel, skicka_kundsvar
+
+    text = str(svar.get("reply") or "").strip()
+    if not text:
+        return "Hjälpen gav inget svar att skicka.", False
+    try:
+        notering = await skicka_kundsvar(
+            storage, email, user_id=str(anvandare["user_id"]), tenant_id=tenant_id, content=text)
+    except SandningsFel as orsak:
+        logger.warning("Kundsvaret på mejlet %s gick inte ut (%s).", email["id"], type(orsak).__name__)
+        return str(orsak), False
+    except Exception as orsak:  # noqa: BLE001 — en människa svarar i stället
+        logger.exception("Kundsvaret på mejlet %s föll (%s).", email["id"], type(orsak).__name__)
+        return "Svaret kunde inte skickas.", False
+    return notering, True
