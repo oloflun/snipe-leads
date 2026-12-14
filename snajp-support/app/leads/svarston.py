@@ -268,7 +268,8 @@ INRIKTNING: dict[str, Inriktning] = {
         "Talar underlaget för dem (de är till exempel mindre än dem ni säljer till): håll med.",
         (
             ("svar", "Svara på just invändningen och ställ en kort fråga om hur de gör i dag."),
-            ("lagt", "Ingen produkt alls: säg att det är helt okej och fråga om du får höra av dig längre fram."),
+            ("lagt", "Ingen produkt alls: släpp ämnet vänligt, med ord som passar just deras svar, och fråga om du får "
+             "höra av dig längre fram."),
         ),
     ),
     "inte_nu": Inriktning(
