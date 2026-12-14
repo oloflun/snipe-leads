@@ -473,7 +473,7 @@ function overlamning(skal: string, granskning: string | null): { varv: Record<st
   const handelser: Handelse[] = [];
   // "Fortfarande": en tidigare rättning nådde main, och kunden ser felet igen.
   if (skal === "kunde_inte_aterskapa") handelser.push({ tid: iso(2.5), typ: "status", status: "i_main", meddelande: "Rättningen är ute i Snajp.", synlig_for_kund: true, aktor: "plattformsadmin" });
-  handelser.push({ tid: iso(1), typ: "status", status: "undersoks", meddelande: `Den kodande agenten eskalerade (${skal}).`, synlig_for_kund: false, aktor: "system" });
+  handelser.push({ tid: iso(1), typ: "status", status: "undersoks", meddelande: `${sorterad ? "Sorteringen lämnade över" : "Den kodande agenten eskalerade"} (${skal}).`, synlig_for_kund: false, aktor: "system" });
   const sorteradKategori = sorterad?.kategori ?? (skal === "kraver_backenden" ? "backend" : "granssnitt");
   const rapport =
     granskning === "ingen" || granskning === "olast"

@@ -402,6 +402,23 @@ const T = {
   handelser: { sv: "Förlopp", en: "Progress" }
 } satisfies Record<string, Localized>;
 
+/** Ärendenumret som backenden skriver i händelsen `till_snajp`, och inget annat. */
+const ARENDENUMMER = /^[A-Z]{1,3}-[0-9A-Z]{1,12}$/;
+
+/**
+ * Händelsen `till_snajp` (byggloggens K5): ett besked på sidan sa inte vad kunden skulle
+ * göra härnäst, och det är anmält som ett fel i produkten. Backenden lämnar bara numret,
+ * meningen runt det står här på kundens språk. Allt annat i fältet visas aldrig.
+ */
+function tillSnajp(meddelande: string | null): Localized | null {
+  const nummer = meddelande?.trim() ?? "";
+  if (!ARENDENUMMER.test(nummer)) return null;
+  return {
+    sv: `Ett besked på sidan sa inte vad du skulle göra härnäst. Det är ett fel hos oss, och vi har anmält det som ärende ${nummer}.`,
+    en: `A message on the page did not say what to do next. That is an issue on our side, and we have reported it as case ${nummer}.`
+  };
+}
+
 /** Försöket i den kodande agentens flöde (planen 2026-12-04 del L4). */
 function kaForsok(n: number, av: number): Localized {
   return {
@@ -807,6 +824,10 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
   const testadress = sakerTestadress(arende.testversion_url);
   const handelser = arende.handelser
     .map((h) => {
+      if (h.typ === "till_snajp") {
+        const anmalt = tillSnajp(h.meddelande);
+        return anmalt ? { tid: h.tid, rad: text(anmalt) } : null;
+      }
       const ord = statusord(h.status);
       const rad = h.meddelande?.trim() || (ord ? `${text(T.andradesTill)}: ${text(ord)}` : "");
       return rad ? { tid: h.tid, rad } : null;

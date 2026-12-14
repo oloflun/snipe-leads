@@ -24,7 +24,8 @@ import { cn } from "@/lib/utils";
  *   lasroll   samma kort för läsrollen: knappen avstängd, förklaringen synlig
  *   fel       felkortet med de tre fälten och det som skickas med
  *   kvitto    ett kvitterat ärende
- *   arenden   Mina ärenden med ett ärende i varje kundläge
+ *   arenden   Mina ärenden med ett ärende i varje kundläge (F-0043 bär händelsen
+ *             `till_snajp`: ett besked utan nästa steg, anmält som ärende F-0090)
  *   agent     Mina ärenden med den kodande agentens förlopp i varje steg (planen
  *             2026-12-04 del L4): taget, kodar, i förhandsvisningen, löst, återställs
  *             och eskalerat
@@ -93,6 +94,8 @@ const ARENDEN: Arende[] = [
   ]),
   arende("F-0043", "undersoks", "Exempel: bytte språk till engelska.", [
     { tid: iso(2000), typ: "skapad", status: "mottagen", meddelande: null },
+    // Sorteringen såg ett besked utan nästa steg (byggloggens K5): bara numret kommer från backenden.
+    { tid: iso(1900), typ: "till_snajp", status: "mottagen", meddelande: "F-0090" },
     { tid: iso(1800), typ: "status", status: "undersoks", meddelande: null }
   ], { sida: "/dashboard" }),
   arende("F-0042", "i_main", "Exempel: laddade upp en PDF i kunskapsbasen.", [

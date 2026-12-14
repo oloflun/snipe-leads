@@ -25,9 +25,14 @@ export const metadata = { robots: { index: false, follow: false } };
  * `?demo=1` (adminens demovy), `?demo=yta`
  * (demoarbetsyta), `?produkter=support` (arbetsytans produkter) och
  * `?tillagg=saknas` (arbetsytan saknar tillägget) och `?listtillagg=saknas` (utan Leadslistor).
+ * `?granskare=1` visar granskarens session (K2): kundens sidor som rapportören ser dem, med
+ * `&roll=agare|admin|saljare|lasare` för rapportörens roll (ägaren som standard), skrivskyddat och
+ * utan inloggning. En vy granskaren inte får öppna (`/admin?granskare=1`) visar proxyns 404.
  * Testkundens läge (steg 7 C) läses i webbläsaren, inte här: `?testlage=1` (testläge med körningar
  * kvar i dag) och `?testlage=slut` (taket nått), se svar/testlage.ts. Utan parametern svarar
  * förhandsvisningen som för en vanlig kund.
+ * Svarspaketet (uppgift 3.4) läses också i webbläsaren: `?svarspaket=exempel|exempel-tom|exempel-fel`
+ * (sidan Bolag) eller `?svarspaket=/sokvag/paket.json`, se svar/svarspaket.ts.
  */
 export default async function Page({
   params,
@@ -56,7 +61,8 @@ export default async function Page({
         insynTom: ett("insyn") === "tom",
         demo: ett("demo") === "1" ? "vy" : ett("demo") === "yta" ? "yta" : null,
         produkter: produkter != null ? produkter.split(",").filter(Boolean) : null,
-        utanListtillagg: ett("listtillagg") === "saknas"
+        utanListtillagg: ett("listtillagg") === "saknas",
+        granskare: ett("granskare") === "1"
       }}
     />
   );

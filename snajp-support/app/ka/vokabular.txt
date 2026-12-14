@@ -198,6 +198,7 @@ anledning
 anlitas
 anmäl
 anmälan
+anmält
 anmärka
 anmärker
 anmärkning
@@ -2602,6 +2603,7 @@ härifrån
 härleda
 härledda
 härlett
+härnäst
 häv
 hävd
 hävs
@@ -6128,6 +6130,7 @@ svarscachen
 svarsfrekvens
 svarsfrist
 svarslöften
+svarspaketet
 svarsspråk
 svarssökväg
 svarstid
