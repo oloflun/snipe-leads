@@ -188,6 +188,11 @@ async def test_anvandare_for_adress_i_postgres_utan_kund_eller_traff_ger_inget()
     assert await lager.anvandare_for_adress("kim@exempelbolaget.test") is None
     # En tom eller uppenbart felaktig adress når aldrig databasen.
     lager, anslutning = _pg([_pgrad(1, KUND_A, YTA_A)])
-    for adress in ("", "   ", "kim", "Kim Exempel <kim@exempelbolaget.test>"):
+    for adress in (
+        "", "   ", "kim", "Kim Exempel <kim@exempelbolaget.test>",
+        # Utan mellanslag fångas hakar och listor av teckenkontrollen i anvandaradress.
+        "<kim@exempelbolaget.test>", "kim@exempelbolaget.test;",
+        "kim@exempel\tbolaget.test",
+    ):
         assert await lager.anvandare_for_adress(adress) is None, adress
     assert anslutning.anrop == []
