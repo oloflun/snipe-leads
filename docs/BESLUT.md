@@ -7,6 +7,19 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Vårt team finns helt på engelska (Sebbe)
+
+**Beslutet:** /vart-team följer besökarens språkval i sin helhet. Titlarna på engelska är "Founder &
+CEO" och "Founder & CTO". Den svenska texten är oförändrad.
+
+**Resonemanget:** grundarnas citat var tvåspråkiga men resten av sidan var på svenska, så den blandade
+språk i engelskt läge. Regeln om två språk gäller varje sida, men testet läste aldrig den här.
+
+**I koden:** `components/marketing/VartTeam.tsx` (innehållet), `components/marketing/TillStartsidan.tsx`
+(länken hem i innehållssidornas sidhuvud, också på /faq och /boka-demo), `lib/team.ts` (`roll`).
+INV-COPY-001 läser nu `app/vart-team` och `lib/team.ts`. Metadatan är kvar på svenska: den läses av
+sökmotorer och renderas utan språkval. /faq och /boka-demo har fortfarande svensk text i rubrik och ingress.
+
 ## 2026-12-14 — Grundarna med egna ord på Vårt team (Sebbe)
 
 **Beslutet:** Under namn och titel på Sebastians och Antons kort på /vart-team står ett citat

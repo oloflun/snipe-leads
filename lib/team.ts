@@ -61,7 +61,7 @@ export type Teammedlem = {
   /** Stabil nyckel för React och för ankare. Ändra inte när fälten fylls i. */
   id: string;
   namn: string;
-  roll: string;
+  roll: Localized;
   /** Tom sträng = utelämnas. Se resonemanget ovan. */
   bio: string;
   /** Personens egna ord, eller null = utelämnas. */
@@ -74,7 +74,7 @@ export const TEAM: Teammedlem[] = [
   {
     id: "sebastian-bergman",
     namn: "Sebastian Bergman",
-    roll: "Grundare & VD",
+    roll: { sv: "Grundare & VD", en: "Founder & CEO" },
     bio: "",
     citat: {
       sv: "Jag har suttit på båda sidor av bordet: som säljare som missat leads, och som kund som fått tråkiga massmejl. Efter 10+ år av försäljning mot företag vet jag vad som får en kund att svara, och det har vi byggt in i Snajp. Det är vårt svar på hur B2B-försäljning borde fungera.",
@@ -85,7 +85,7 @@ export const TEAM: Teammedlem[] = [
   {
     id: "anton-lundin",
     namn: "Anton Lundin",
-    roll: "Grundare & Teknikchef",
+    roll: { sv: "Grundare & Teknikchef", en: "Founder & CTO" },
     bio: "",
     citat: {
       sv: "Jag har över 5 år av erfarenhet av att bygga tekniska lösningar och system åt företag. Med en djup förståelse för hur system hänger ihop vet jag vad som krävs för att göra något som inte bara fungerar, utan som också är enkelt och smidigt att använda. Det är den förståelsen som ligger bakom Snajp.",
@@ -120,5 +120,5 @@ export function initialer(namn: string): string {
  * alltså en varning som ingen kan släcka och därför ingen läser.
  */
 export function teametArIfyllt(): boolean {
-  return TEAM.every((m) => ![m.namn, m.roll].some((f) => f.includes("[")));
+  return TEAM.every((m) => ![m.namn, m.roll.sv, m.roll.en].some((f) => f.includes("[")));
 }

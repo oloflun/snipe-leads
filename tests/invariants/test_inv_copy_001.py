@@ -55,6 +55,8 @@ YTOR = [
     *sorted((ROOT / "app" / "villkor").rglob("*.tsx")),
     *sorted((ROOT / "app" / "angerratt").rglob("*.tsx")),
     *sorted((ROOT / "app" / "cookies").rglob("*.tsx")),
+    *sorted((ROOT / "app" / "vart-team").rglob("*.tsx")),
+    ROOT / "lib" / "team.ts",
     *sorted((ROOT / "components" / "marketing").rglob("*.tsx")),
     *sorted((ROOT / "components" / "crm").rglob("*.tsx")),
     *sorted((ROOT / "components" / "auth").rglob("*.tsx")),
