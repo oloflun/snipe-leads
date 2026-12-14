@@ -6,7 +6,7 @@
 - **Svaren** nämner mötet, veckan och kundens egen möteslängd. Invändningar sägs inte emot.
 - **Uppföljningarna** lovade i första provet saker ingen angett, till exempel att det tar en kvart att komma igång. Sådant stoppas nu före kön (`svarston.loften_utan_stod`, `namn_utan_stod`). Sista omgången: inget fel i tolv utkast.
 - **Anton, före en massomskrivning:** Snajps erbjudande i databasen säger ännu "tre månader" (beslutet är två, 2026-11-30). 3 011 av 3 093 väntande utkast i speglingen hålls därför av spärren. Kör `snajp_malgrupp.py --env main` och sedan `provperiod_i_utkast.py --env main`, torrkörning först.
-- **De cirka 1 440 väntande uppföljningarna är inte omskrivna.** 24 är provade i `development`, men synken skriver över dem inom 48 timmar. Resten görs i `main` efter mergen och efter att erbjudandet rättats. Skapa om utkast lämnar dessutom tråden utanför autopiloten (`dagstak.markera_manuell`).
+- **De cirka 1 440 väntande uppföljningarna är inte omskrivna.** 24 är provade i `development`, men synken skriver över dem inom 48 timmar. Resten görs i `main` efter mergen och efter att erbjudandet rättats. Skicka då `behall_autopilot: true` till `processa-om` (`adab46a9`), annars slutar autopiloten följa upp trådarna. Undantaget gäller när Anton godkänt PR 147.
 - **Kvar efter mergen:** Sebbe trycker "Skriv om" på det väntande svaret i skarp miljö. Väntande uppföljningar behåller den äldre texten tills de skrivs om.
 - **Inte gjort:** pris är inte provat, på Sebbes ord, och hela backendsviten är inte körd efter de sista rättningarna.
 - Logg: `session-logs/2026-12-14-session-log-3.md`.

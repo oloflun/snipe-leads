@@ -37,7 +37,7 @@ Iris svarsutkast och uppföljningar är omskrivna så att de låter som en avsla
 - Efter mergen öppnar Sebbe Dannes konversation i skarp miljö och trycker "Skriv om", eftersom väntande utkast inte skrivs om av sig själva.
 - Sebbe bad efter loggens första version om en omskrivning av de väntande uppföljningarna (cirka 1 440). 24 skrevs om i development (98925847 och 73e41f9b rättade det provet visade). Resten väntar: synken skriver över development inom 48 timmar, och i main saknas koden tills PR 147 är mergad.
 - Snajps erbjudande i databasen säger "tre månader" i stället för två. Anton kör `snajp_malgrupp.py --env main` och `provperiod_i_utkast.py --env main` innan något skrivs om i mängd, annars håller spärren de nya utkasten också.
-- Skapa om utkast markerar tråden som följd upp av kunden, så autopiloten skriver ingen andra uppföljning. Före en massomskrivning behöver Anton säga om det ska gälla då också.
+- Skapa om utkast markerar tråden som följd upp av kunden, så autopiloten skriver ingen andra uppföljning. Undantaget `behall_autopilot` är byggt (adab46a9) och provat i development; Anton tar ställning till det i PR 147.
 - En uppföljning kan fråga "Ska jag skicka tre färdiga exempel?". Svarar bolaget ja måste någon ta fram dem.
 - Hela backendsviten är inte körd lokalt efter de sista rättningarna, bara leads-, agent- och invarianttesterna.
 
