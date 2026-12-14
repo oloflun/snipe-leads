@@ -252,6 +252,20 @@ def test_ett_namn_slapps_aldrig_genom_bojning_eller_sammansattning():
         assert {"okant_namn", "okant_ord"} & set(traffar), (ord_, traffar)
 
 
+@pytest.mark.parametrize("ord_", ["nordin", "hansen", "sundin", "hedin", "nord", "ola", "eva"])
+def test_korta_stammar_och_delar_slapper_inget_namn(ord_):
+    """Namn som bara går igenom om en stam eller en del får vara kortare än i
+    `_MINSTA_STAM` och `_MINSTA_DEL`: gränserna håller dem ute."""
+    _maskat, traffar, _m = _maska_och_kontrollera(_underlag(f"Kontakten {ord_} syns inte."))
+    assert {"okant_namn", "okant_ord"} & set(traffar), (ord_, traffar)
+
+
+@pytest.mark.parametrize("ord_", ["sv3ns5on", "t0rnblad", "h0lm", "gunv0r"])
+def test_ett_namn_med_siffror_inuti_stoppar(ord_):
+    _maskat, traffar, _m = _maska_och_kontrollera(_underlag(f"Kontakten {ord_} syns inte."))
+    assert {"okant_namn", "okant_ord"} & set(traffar), (ord_, traffar)
+
+
 def test_vokabularen_bar_inget_namn():
     v = u.vokabular()
     assert len(v) > 1000

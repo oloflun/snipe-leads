@@ -208,6 +208,8 @@ _MINSTA_STAM = 5
 _MINSTA_DEL = 4
 #: En bokstavsföljd: ett ord i kontrollen. Siffror, platshållare och skiljetecken delar ord.
 _BOKSTAVER = re.compile(r"[^\W\d_]+")
+#: Ett ord med både bokstäver och siffror ("sv3ns5on"): läses också med siffrorna borttagna.
+_BLANDAT = re.compile(r"(?=[^\W_]*[^\W\d_])(?=[^\W_]*\d)[^\W_]+")
 #: En sifferföljd: siffror med upp till tre tecken emellan som inte är en radbrytning eller
 #: två bokstäver i följd. "07.01.23", "07/01/23", "07 01 23" och "07o01o23" blir en följd.
 _SIFFERFOLJD = re.compile(r"\d+(?:(?:[^\w\n]|_|[^\W\d_](?![^\W\d_])){1,3}\d+)*")
@@ -507,6 +509,14 @@ def _okanda_ord(text: str) -> list[str]:
         kod = "okant_namn" if ord_ != lag or _namnlikt(lag) else "okant_ord"
         if kod not in koder:
             koder.append(kod)
+    # Ett ord med siffror inuti ("sv3ns5on") läses också utan siffrorna: bitarna mellan
+    # siffrorna kan vara kända var för sig fast ordet inte är det.
+    for m in _BLANDAT.finditer(text):
+        bokstaver = "".join(_BOKSTAVER.findall(m.group()))
+        if len(bokstaver) >= _MINSTA_DEL and not _kant(bokstaver.lower()):
+            kod = "okant_namn" if bokstaver != bokstaver.lower() or _namnlikt(bokstaver.lower()) else "okant_ord"
+            if kod not in koder:
+                koder.append(kod)
     return koder
 
 
