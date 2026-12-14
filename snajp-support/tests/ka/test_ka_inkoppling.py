@@ -427,8 +427,11 @@ async def test_ett_varv_i_underlag_halls_av_pausen_forbi_tidsgransen():
     a = await p.s.skapa_plattformsarende(FALT)
     await p.kor()  # tas före pausen: varvet står i underlag
     v = (await p.varv(a["id"]))[-1]
-    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": NU})
-    await p.kor(nu=datetime.fromisoformat(v["updated_at"]) + timedelta(hours=5))
+    tagen = datetime.fromisoformat(v["updated_at"])
+    # Pausen slås på efter att varvet hamnat i underlag: underlaget skrivs aldrig under pausen,
+    # så varvet hålls även när det stämplades före pausen.
+    await p.s.andra_ka_installningar(falt={"pausad": True, "pausad_at": tagen + timedelta(minutes=1)})
+    await p.kor(nu=tagen + timedelta(hours=5))
     assert [x["lage"] for x in await p.varv(a["id"])] == ["underlag"]
 
 
