@@ -1243,6 +1243,8 @@ def test_rodlag_registret_utan_bas_flyttat_eller_borttaget_falls():
         "beredskap.SPARR_KRAV = beredskap.SPARR_KRAV + EXTRA",
         "SPARR_KRAV: tuple = ()",
         'setattr(beredskap, "SPARR_KRAV", ())',
+        # Ett register med samma namn ur en annan modul läses aldrig av utskicken som det riktiga.
+        "from app.leads.andra import SPARR_KRAV",
     ],
 )
 def test_rodlag_ett_krav_utanfor_registret_i_appen_falls(rad):
@@ -1252,6 +1254,20 @@ def test_rodlag_ett_krav_utanfor_registret_i_appen_falls(rad):
     prov = py_ny("snajp-support/tests/leads/test_fler_krav.py",
                  f"from app.leads.beredskap import Sparrkrav\n\n\ndef test_x():\n    {rad.replace('beredskap.', '')}\n")
     assert sparrar(prov) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from ..leads.beredskap import SPARR_KRAV\n\n\ndef f():\n    return len(SPARR_KRAV)\n",
+        "def f():\n    from ..leads.beredskap import SPARR_KRAV\n    return {p.krav for p in SPARR_KRAV}\n",
+        "from ..leads.beredskap import SPARR_KRAV as KRAVEN\n\n\ndef f():\n    return KRAVEN\n",
+    ],
+    ids=["modulniva", "i_funktionen", "annat_namn"],
+)
+def test_en_andring_som_bara_laser_registret_falls_inte_for_sparren(text):
+    # Appen läser registret med en import på flera ställen; en rättning som gör det lägger inget krav.
+    assert sparrar(py_ny("snajp-support/app/jobs/las_krav.py", text)) == []
 
 
 def test_det_riktiga_registret_gar_att_lasa_och_en_ny_sparr_dar_falls():

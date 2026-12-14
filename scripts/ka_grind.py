@@ -1288,10 +1288,15 @@ def _krav_utanfor_registret(fil: Fil, bas_filer: Mapping[str, str] | None) -> li
         trad = ast.parse(text)
     except (SyntaxError, ValueError):
         return []
+    # Att importera registret ur beredskapens modul är en läsning, som appen gör på flera ställen:
+    # det lägger inget krav. Registret ändras bara genom en bindning eller ett nytt krav.
+    lasningar = {id(a) for n in ast.walk(trad) if isinstance(n, ast.ImportFrom)
+                 and (n.module or "").split(".")[-1] == "beredskap" for a in n.names}
     ut: list[Brist] = []
     for nod in ast.walk(trad):
         start = getattr(nod, "lineno", None)
-        if start is None or not tillagda.intersection(range(start, (getattr(nod, "end_lineno", None) or start) + 1)):
+        if id(nod) in lasningar or start is None or not tillagda.intersection(
+                range(start, (getattr(nod, "end_lineno", None) or start) + 1)):
             continue
         skapar = isinstance(nod, ast.Call) and (
             (isinstance(nod.func, ast.Name) and nod.func.id == SPARRENS_KLASS)
