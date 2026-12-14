@@ -652,6 +652,11 @@ class Settings(BaseSettings):
     ka_tak_ore_korning: int = 15000
     ka_tak_ore_manad: int = 150000
     ka_sakring_fel_i_rad: int = 3
+    # Maskningen i två nivåer (den autonoma supportagenten, uppgift 3.1 till 3.3,
+    # app/ka/ordlista.py och app/ka/underlag.py). AV som standard i varje miljö. På: dirigenten
+    # läser kundens ordlista, det kända i underlaget byts mot platshållare och kontrollen efter
+    # maskningen är strikt. Av: underlaget skrivs och kontrolleras som förut. Env: KA_MASKNING_PA.
+    ka_maskning_pa: bool = False
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
     # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och

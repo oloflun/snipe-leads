@@ -81,7 +81,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import klass, miljolage, spar
-from . import overlamning, tillstand, underlag
+from . import ordlista, overlamning, tillstand, underlag
 from .motparter import (
     Andringspaket,
     ArtefaktenHarLoptUt,
@@ -521,7 +521,9 @@ class Dirigent:
                 indata["lage"]["kunde_inte_lasas"] = [*indata["lage"].get("kunde_inte_lasas", []), "tidigare"]
             else:
                 indata["tidigare"] = tidigare
-        res = await underlag.skriv_underlag(indata, modell=self.modell)
+        # Maskningen (uppgift 3.1 till 3.3, `KA_MASKNING_PA`): kundens ordlista, bara med brytaren på.
+        lista = await ordlista.las(self.s, arende) if getattr(self.settings, "ka_maskning_pa", False) is True else None
+        res = await underlag.skriv_underlag(indata, modell=self.modell, ordlista=lista)
         if res.underlag is None:
             await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
             return

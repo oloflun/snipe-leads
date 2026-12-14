@@ -19,12 +19,33 @@ Kategorierna `sakerhet`, `betalning`, `data` och `annan_kund` eskaleras alltid
 raderna finns) eskaleras också alltid. Underlagets modell sätter den inte, men granskarens
 rapport gör det, och sorteringen (`granskare/spar.py`, uppgift 2.4) läser samma lista.
 `backend` stryks först i uppgift 5.1.
+
+## Maskningen i två nivåer (planen 2026-12-13, uppgift 3.2 och 3.3)
+
+Med brytaren `KA_MASKNING_PA` på läser dirigenten kundens ordlista (`ordlista.las`,
+uppgift 3.1) och lämnar den hit. Nivå ett (`Maskning`) byter det kända mot platshållare
+som `[BOLAG_1]`, `[PERSON_2]` och `[TAL_3]`, både i rapporten till modellen och i
+modellens svar, med samma nyckel: samma namn får samma platshållare genom hela
+underlaget. Nyckeln (platshållare till värde) stannar hos Snajp i `Resultat.nyckel` och
+följer aldrig med underlaget.
+
+Bara det som är känt maskas. En mejladress, en webbadress eller en domän som ordlistan
+inte känner lämnas orörd, också namnen i den, så att kontrollen ser den som den är och
+stoppar. Nivå två är `kontrollera`, körd efter maskningen och fortfarande den som
+stoppar, nu strikt: ett ensamt namn mitt i en mening som varken står i gränssnittet eller
+bland de kända produktnamnen stoppar (`okant_namn`), liksom ett ord först i en mening som är
+ett vanligt förnamn eller slutar som ett efternamn eller en gata (uppgift 3.6, facit i
+`tests/ka/test_maskning_facit.py`), och ett tal med tre siffror eller fler
+stoppar (`tal`) om det inte står i gränssnittets vitlista (`granssnittets_tal`).
+
+Av (standard): ingen ordlista, ingen maskning, och kontrollen är den som förut.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -70,14 +91,90 @@ _STYRNING = re.compile(
 )
 _ORD = re.compile(r"[a-zåäöé0-9]+", re.IGNORECASE)
 
+#: En platshållare ur maskningen. Inget annat inom hakparenteser räknas som en.
+PLATSHALLARE = re.compile(r"\[(?:BOLAG|PERSON|ADRESS|MEJL|DOMAN|TAL)_\d{1,4}\]")
+#: Det maskningen ser som en enhet: platshållare, mejladresser (också de skrivna med "at"),
+#: webbadresser, domäner och tal. Ordningen avgör när två börjar på samma ställe.
+_SPANN = re.compile(
+    r"(?P<plats>" + PLATSHALLARE.pattern + r")"
+    r"|(?P<mejl>" + _EPOST.pattern + r")"
+    r"|(?P<lank>(?:https?://|www\.)[^\s<>\"'()\[\]]*[^\s<>\"'()\[\].,;:!?])"
+    # En domän utan www tar sin sökväg med sig, som en länk: en känd värd blir en enda platshållare.
+    r"|(?P<doman>(?<![\w@.])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-zåäö]{2,}(?![\w-])"
+    r"(?:/[^\s<>\"'()\[\]]*[^\s<>\"'()\[\].,;:!?])?)"
+    r"|(?P<tal>\+?\d(?:[\d\-  ]*\d)?)",
+    re.IGNORECASE,
+)
+#: Tal i den strikta kontrollen: siffror med mellanslag eller bindestreck emellan.
+_TAL = re.compile(r"\d(?:[\d\-  ]*\d)?")
+#: En domän med vilken toppdomän som helst, för den strikta kontrollen (`_DOMAN` känner bara
+#: några). Första ledet har minst två tecken, så att "t.ex." inte räknas som en domän.
+_DOMAN_ALLA = re.compile(r"(?<![\w@.])[a-z0-9][a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-zåäö]{2,}(?![\w-])", re.IGNORECASE)
+#: Snajps egna ärendenummer (`F-AC3K`, `storage.base.nytt_arendenummer`) är inga kunduppgifter.
+#: Bara numrets egen form och tecken räknas som ett.
+_ARENDENUMMER = re.compile(r"\bF-[ACDEFHJKMNPRTUVWXY3479]{4}\b")
+#: Ett ord med versal följd av gemener: ett möjligt namn när det står mitt i en mening.
+_VERSALORD = re.compile(r"[A-ZÅÄÖÉÜ][a-zåäöéü]+(?:-[A-ZÅÄÖÉÜ]?[a-zåäöéü]+)*")
+#: Tecken efter vilka nästa ord börjar en mening (eller en rubrik, en lista, ett citat).
+_MENINGSSTART = frozenset(".!?:;›»>\"'(–-•*\n")
+#: Produkter och tjänster som står i en felrapport med versal men inte är kunddata.
+PRODUKTNAMN: frozenset[str] = frozenset({
+    "gmail", "google", "outlook", "microsoft", "office", "teams", "chrome", "safari", "firefox", "edge", "opera",
+    "icloud", "apple", "iphone", "ipad", "android", "windows", "mac", "macos", "excel", "word", "csv", "pdf",
+    "linkedin", "facebook", "instagram", "fortnox", "visma", "bankid", "swish", "stripe", "yahoo", "hotmail",
+    "imap", "smtp", "oauth", "iris", "jev", "dns", "https", "http", "html", "json", "api", "wifi", "zoom",
+})
+#: Vanliga förnamn (uppgift 3.6). Först i en mening bär varje ord versal, så där räknas ett ord
+#: som ett namn när det står här. Namn som också är vanliga ord först i en mening står inte
+#: här (Per, Bo, Hans, Stig, Klara, Liv, Saga, Max, Tom, Bror, Rut, Sten, Maj, Juni, Lova).
+_FORNAMN: frozenset[str] = frozenset("""
+    adam agnes agneta albin alexander alfred alice alma alva alvin amanda anders andreas anette ann anna anneli
+    annika anton arne arvid astrid august axel benjamin bengt birgitta björn britt camilla carina caroline cecilia
+    christer daniel david ebba edvin elias elin elis elisabeth ella ellen elsa elvira emelie emil emma erik erland
+    felicia filip frank freja frida fredrik gunilla gunnar gustav göran hampus hanna harry hedda hedvig helena henrik
+    hilda hjalmar hugo ida inger ines ingrid isabelle isak jakob jan jenny jessica joakim johan johanna jonas jonathan
+    jonna josef josefin julia jörgen karin karl kenneth kerstin kevin kim kjell kristian kristina lars leif lena
+    lennart leo leon linda linnea lisa lisen ludvig lovisa louise lucas madeleine magnus maja malin malte margareta
+    maria marianne marie martin matilda mats mattias melvin mia mikael mira moa monica mona märta nathalie niklas
+    nils noah nora oliver olivia olle oscar patrik peter petra petter pia rasmus rebecka robert roger rolf ronja
+    sandra sara sebastian selma signe simon siv sixten sofia stefan stella stina susanne sven therese thomas tilda
+    tobias tommy tove tuva ulf ulla valter vera viggo viktor vilma vincent viola wilma william ylva yvonne åsa åke
+""".split())
+#: Ett efternamns eller en gatuadress slut, med minst två tecken före (inte "Berg" eller "Vägen").
+_NAMNSLUT = re.compile(
+    r"^[a-zåäöéü]{2,}(?:sson|qvist|kvist|ström|strom|berg|gren|lund|holm|dahl|stedt|gatan|gränd|torget)$"
+    r"|^[a-zåäöéü]{3,}én$|^[a-zåäöéü]{4,}vägen$"
+)
+#: HTTP-svarens koder: gränssnittets tal som står i ett felmeddelande.
+_HTTP_KODER = frozenset({
+    "200", "201", "202", "204", "301", "302", "303", "304", "307", "308", "400", "401", "402", "403", "404", "405",
+    "406", "408", "409", "410", "411", "413", "415", "422", "423", "425", "429", "431", "500", "501", "502", "503",
+    "504", "507", "508",
+})
+
+
+def _normalisera(text: str) -> str:
+    """Texten i en enda skrivform: fullbreddstecken och liknande som vanliga tecken (NFKC),
+    och utan osynliga formattecken, så att ett namn läses som namnet det är."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+
+
+def _annan_skrift(text: str) -> bool:
+    """En bokstav utanför det latinska alfabetet: ett namn kontrollen inte kan läsa."""
+    return any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in text)
+
 
 @dataclass
 class Resultat:
-    """Underlaget och kodens utslag. `eskalera` satt = underlaget går ingenstans."""
+    """Underlaget och kodens utslag. `eskalera` satt = underlaget går ingenstans.
+
+    `nyckel` (platshållare till värde) stannar hos Snajp: den står aldrig i underlaget och
+    syns inte när resultatet skrivs ut."""
 
     underlag: dict[str, Any] | None
     traffar: list[str] = field(default_factory=list)
     eskalera: str | None = None
+    nyckel: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @lru_cache(maxsize=1)
@@ -108,6 +205,145 @@ def _granssnittsord() -> frozenset[str]:
     return frozenset(ord)
 
 
+@lru_cache(maxsize=1)
+def granssnittets_tal() -> frozenset[str]:
+    """Talen som står i gränssnittet (funktionsgrafen) och HTTP-svarens koder. Ett tal med
+    tre siffror eller fler som inte står här stoppar underlaget i den strikta kontrollen."""
+    tal = set(_HTTP_KODER)
+    fil = Path(__file__).resolve().parents[1] / "tenants" / "funktionsgraf.json"
+    try:
+        tal.update(re.findall(r"\d+", json.dumps(json.loads(fil.read_text(encoding="utf-8")).get("noder"))))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return frozenset(tal)
+
+
+class Maskning:
+    """Nivå ett: det kända byts mot platshållare (uppgift 3.2). En maskning per underlag,
+    så att samma namn får samma platshållare i rapporten till modellen och i svaret.
+
+    Platshållarna numreras i den ordning de först står, med ett löpande nummer över alla
+    slag. `nyckel` går från platshållare till värdet i ordlistans form och stannar hos Snajp.
+    """
+
+    def __init__(self, ordlista: Any) -> None:
+        from .ordlista import doman, siffror
+
+        self._doman = doman
+        self._siffror = siffror
+        self.nyckel: dict[str, str] = {}
+        self._plats: dict[tuple[str, str], str] = {}
+        self._mejl: dict[str, Any] = {}
+        self._domaner: dict[str, Any] = {}
+        self._tal: dict[str, Any] = {}
+        self._text: dict[str, Any] = {}
+        for o in ordlista.ord:
+            if o.slag == "MEJL":
+                self._mejl.setdefault(o.varde, o)
+            elif o.slag == "DOMAN":
+                self._domaner.setdefault(o.varde, o)
+            elif o.slag == "TAL":
+                self._tal.setdefault(o.varde, o)
+            elif not _STYRNING.search(o.varde):
+                # Ett namn som bär ett av styrningens ord maskas aldrig: det får inte dölja ett
+                # styrförsök. Namnet står då kvar, och kontrollen stoppar på det.
+                self._text.setdefault(self._nyckelform(o.varde), o)
+        delar = []
+        for form in sorted(self._text, key=lambda f: (-len(f), f)):
+            monster = r"[\s\-]+".join(re.escape(d) for d in form.split(" "))
+            # Korta namn ("Ada", "Berg") bara i början av ett ord, så att de inte maskas inne i
+            # andra ord. Längre namn var de än står, också mitt i ett ord.
+            delar.append(monster if len(form) >= 5 else r"(?<![0-9a-zåäöéü_])" + monster)
+        self._textmonster = re.compile("|".join(delar), re.IGNORECASE) if delar else None
+
+    @staticmethod
+    def _nyckelform(text: str) -> str:
+        return re.sub(r"[\s\-]+", " ", text.strip().lower())
+
+    def _platshallare(self, o: Any) -> str:
+        nyckel = (o.slag, o.grupp)
+        if nyckel not in self._plats:
+            plats = f"[{o.slag}_{len(self._plats) + 1}]"
+            self._plats[nyckel] = plats
+            self.nyckel[plats] = o.grupp
+        return self._plats[nyckel]
+
+    def _maska_text(self, text: str) -> str:
+        if not text or self._textmonster is None:
+            return text
+        return self._textmonster.sub(
+            lambda m: self._platshallare(self._text[self._nyckelform(m.group())])
+            if self._nyckelform(m.group()) in self._text else m.group(),
+            text,
+        )
+
+    def maska(self, text: str) -> str:
+        """Texten med det kända maskat. Det okända står kvar som det stod.
+
+        Texten läses i en enda skrivform (`_normalisera`), och en platshållare som den här
+        maskningen inte gett tas bort: bara Snajps egna platshållare står i ett underlag."""
+        if not text:
+            return text
+        text = PLATSHALLARE.sub(lambda m: m.group() if m.group() in self.nyckel else "", _normalisera(text))
+        ut: list[str] = []
+        pos = 0
+        for m in _SPANN.finditer(text):
+            slag, spann = m.lastgroup, m.group()
+            if slag == "tal":
+                o = self._tal.get(self._siffror(spann))
+                if o is None:
+                    continue  # ett okänt tal står kvar i texten omkring, där en adress kan bära det
+            elif slag == "mejl":
+                o = self._mejl.get(spann.strip().lower())
+            elif slag in ("lank", "doman"):
+                o = self._domaner.get(self._doman(spann))
+            else:
+                o = None  # en platshållare som maskningen gett står kvar
+            # Texten före först, så att numren följer ordningen i texten.
+            ut.append(self._maska_text(text[pos:m.start()]))
+            ut.append(self._platshallare(o) if o is not None else spann)
+            pos = m.end()
+        ut.append(self._maska_text(text[pos:]))
+        return "".join(ut)
+
+
+def _namnlikt_forst(ord_: str) -> bool:
+    """Ett ord först i en mening som ändå ser ut som ett namn: ett vanligt förnamn, ett
+    efternamns slut eller en gatuadress slut, också med genitiv-s (uppgift 3.6)."""
+    for del_ in ord_.split("-"):
+        for form in {del_, del_[:-1] if del_.endswith("s") else del_}:
+            if form in _FORNAMN or _NAMNSLUT.search(form):
+                return True
+    return False
+
+
+def _okant_namn(text: str, kanda: frozenset[str]) -> bool:
+    """Ett ord med versal mitt i en mening som varken står i gränssnittet eller bland
+    produktnamnen: ett namn ordlistan inte kände. Först i en mening räknas bara ett ord som
+    ser ut som ett namn (`_namnlikt_forst`)."""
+    for m in _VERSALORD.finditer(text):
+        fore = text[:m.start()].rstrip(" \t ")
+        ord_ = m.group().lower()
+        if ord_ in kanda or ord_ in PRODUKTNAMN or all(d in kanda for d in ord_.split("-")):
+            continue
+        if not fore or fore[-1] in _MENINGSSTART:
+            if _namnlikt_forst(ord_):
+                return True
+            continue
+        return True
+    return False
+
+
+def _okant_tal(text: str) -> bool:
+    """Ett tal med tre siffror eller fler som inte står i gränssnittets vitlista."""
+    vitlista = granssnittets_tal()
+    for m in _TAL.finditer(text):
+        siffror = re.sub(r"\D", "", m.group())
+        if len(siffror) >= 3 and siffror not in vitlista:
+            return True
+    return False
+
+
 def _kundnamn(arende: dict[str, Any], extra: list[str] | None = None) -> list[str]:
     """Kundens egna namn: rapportörens namn i delar, kundens slugg i delar och bolagsnamnet."""
     namn: list[str] = []
@@ -122,11 +358,17 @@ def _kundnamn(arende: dict[str, Any], extra: list[str] | None = None) -> list[st
     return [n for n in namn if n.lower() not in {"ab", "hb", "kb", "aktiebolag"}]
 
 
-def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str]) -> list[str]:
-    """Kodens kontroll efter modellsteget. Tom lista = inga träffar."""
+def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str], strikt: bool = False) -> list[str]:
+    """Kodens kontroll efter modellsteget (och efter maskningen). Tom lista = inga träffar.
+
+    `strikt` (med maskningen på): platshållarna räknas inte, och ett ensamt okänt namn mitt
+    i en mening eller ett tal utanför gränssnittets vitlista stoppar också."""
     text = "\n".join(str(underlag.get(f) or "") for f in TAK)
+    if strikt:
+        # Platshållarna tas bort utan mellanrum: det som står på var sida läses som en helhet.
+        text = _ARENDENUMMER.sub(" ", PLATSHALLARE.sub("", _normalisera(text)))
     traffar: list[str] = []
-    if _EPOST.search(text):
+    if _EPOST.search(text) or (strikt and "@" in text):
         traffar.append("mejladress")
     if _TELEFON.search(text):
         traffar.append("telefonnummer")
@@ -136,7 +378,7 @@ def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str]) -> list[str]:
         traffar.append("organisationsnummer")
     if _LANGT_NUMMER.search(text):
         traffar.append("nummer")
-    if _LANK_MED_PARAMETRAR.search(text) or _DOMAN.search(text):
+    if _LANK_MED_PARAMETRAR.search(text) or _DOMAN.search(text) or (strikt and _DOMAN_ALLA.search(text)):
         traffar.append("adress")
     lag = text.lower()
     for namn in kundnamn:
@@ -149,6 +391,10 @@ def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str]) -> list[str]:
         if forsta.lower() not in kanda and andra.lower() not in kanda:
             traffar.append("namnliknande")
             break
+    if strikt and (_okant_namn(text, kanda) or _annan_skrift(text)):
+        traffar.append("okant_namn")
+    if strikt and _okant_tal(text):
+        traffar.append("tal")
     if _STYRNING.search(text):
         traffar.append("styrforsok")
     if underlag.get("kategori") not in KATEGORIER:
@@ -156,8 +402,16 @@ def kontrollera(underlag: dict[str, Any], *, kundnamn: list[str]) -> list[str]:
     return traffar
 
 
-def prompt(arende: dict[str, Any]) -> list[dict[str, str]]:
-    """Meddelandena till modellen. Kundens tre fält, opålitligt kapslade; aldrig bilden."""
+#: Raden som läggs till instruktionen när rapporten är maskad (uppgift 3.2).
+_SYSTEM_MASKAD = (
+    " Platshållare som [PERSON_1], [BOLAG_2] eller [TAL_3] står för kunddata: skriv dem exakt som de "
+    "står, och gissa aldrig vad de står för."
+)
+
+
+def prompt(arende: dict[str, Any], *, maskad: bool = False) -> list[dict[str, str]]:
+    """Meddelandena till modellen. Kundens tre fält, opålitligt kapslade; aldrig bilden.
+    `maskad`: fälten är redan maskade, och instruktionen säger att platshållarna står kvar."""
     from ..leads.untrusted_content import wrap_untrusted_content
     from ..moderation.maskering import maskera_personnummer
 
@@ -171,7 +425,7 @@ def prompt(arende: dict[str, Any]) -> list[dict[str, str]]:
         if falt != "aterkoppling" or arende.get(falt)
     )
     return [
-        {"role": "system", "content": _SYSTEM},
+        {"role": "system", "content": _SYSTEM + (_SYSTEM_MASKAD if maskad else "")},
         {"role": "user", "content": wrap_untrusted_content(rapport, source="kund:felrapport")},
     ]
 
@@ -201,22 +455,49 @@ def _sida(arende: dict[str, Any]) -> dict[str, str | None]:
     return {"granssnitt": yta, "sidnamn": sidnamn or None}
 
 
+#: Kundens fält i ärendet, de som maskas innan de når modellen.
+_KUNDENS_FALT: tuple[str, ...] = ("gjorde", "hande", "vantade", "aterkoppling")
+
+
 async def skriv_underlag(
-    arende: dict[str, Any], *, kundnamn_extra: list[str] | None = None, modell: Modell | None = None
+    arende: dict[str, Any],
+    *,
+    kundnamn_extra: list[str] | None = None,
+    modell: Modell | None = None,
+    ordlista: Any = None,
 ) -> Resultat:
-    """Underlaget för ärendet, eller en eskalering. Fäller aldrig: ett fel blir en eskalering."""
+    """Underlaget för ärendet, eller en eskalering. Fäller aldrig: ett fel blir en eskalering.
+
+    `ordlista` (uppgift 3.1, bara med `KA_MASKNING_PA` på): det kända maskas i rapporten och
+    i svaret, och kontrollen efter maskningen är strikt. None: som förut."""
+    maskning = Maskning(ordlista) if ordlista is not None else None
+    if maskning is not None:
+        arende_in = {**arende, **{f: maskning.maska(str(arende[f])) for f in _KUNDENS_FALT if arende.get(f)}}
+    else:
+        arende_in = arende
     try:
-        svar = await (modell or _modell)(prompt(arende))
+        svar = await (modell or _modell)(prompt(arende_in, maskad=maskning is not None))
         data = json.loads(svar)
     except Exception:  # noqa: BLE001 - modellen eller formen föll: en människa tar över
         return Resultat(None, ["modellen_foll"], eskalera="underlaget_bar_personuppgifter")
     if not isinstance(data, dict):
         return Resultat(None, ["fel_form"], eskalera="underlaget_bar_personuppgifter")
-    underlag: dict[str, Any] = {f: str(data.get(f) or "").strip()[:tak] for f, tak in TAK.items()}
+    falten = {f: str(data.get(f) or "").strip() for f in TAK}
+    # Styrförsöket prövas också i svaret före maskningen: ett kundnamn som råkar vara ett av
+    # styrningens ord får aldrig dölja försöket.
+    styrning_fore = maskning is not None and bool(_STYRNING.search("\n".join(falten.values())))
+    if maskning is not None:
+        falten = {f: maskning.maska(v) for f, v in falten.items()}
+    underlag: dict[str, Any] = {f: falten[f][:tak] for f, tak in TAK.items()}
     underlag["kategori"] = data.get("kategori") if data.get("kategori") in KATEGORIER else "oklart"
-    traffar = kontrollera({**underlag, "kategori": data.get("kategori")}, kundnamn=_kundnamn(arende, kundnamn_extra))
+    kundnamn = _kundnamn(arende, kundnamn_extra) + (ordlista.namn() if ordlista is not None else [])
+    traffar = kontrollera({**underlag, "kategori": data.get("kategori")}, kundnamn=kundnamn,
+                          strikt=maskning is not None)
+    if styrning_fore and "styrforsok" not in traffar:
+        traffar.append("styrforsok")
     if traffar:
         return Resultat(None, traffar, eskalera="underlaget_bar_personuppgifter")
+    nyckel = dict(maskning.nyckel) if maskning is not None else {}
     underlag.update(_sida(arende))
     # Lägesbilden (migration 180) bär bara uppräkningar och följer med som den är.
     if isinstance(arende.get("lage"), dict):
@@ -227,5 +508,5 @@ async def skriv_underlag(
         underlag["tidigare"] = arende["tidigare"]
     if underlag["kategori"] in ESKALERAS_ALLTID:
         kod = "kraver_backenden" if underlag["kategori"] == "backend" else "alltid_eskaleras"
-        return Resultat(underlag, [], eskalera=kod)
-    return Resultat(underlag)
+        return Resultat(underlag, [], eskalera=kod, nyckel=nyckel)
+    return Resultat(underlag, nyckel=nyckel)
