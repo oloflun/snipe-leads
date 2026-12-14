@@ -18,6 +18,7 @@ import asyncio
 import logging
 from typing import Any
 
+from .. import omfang
 from ..ka import dirigent
 
 logger = logging.getLogger("snajp-support.ka-dirigent")
@@ -55,4 +56,4 @@ def starta_ka_dirigent(app_state: Any, settings: Any) -> asyncio.Task | None:
         logger.warning("KA_PA och KA_POLL_SEKUNDER är satta men en motparts inställning saknas: dirigenten startas inte.")
         return None
     app_state.ka_motparter = motparter
-    return asyncio.create_task(run_ka_dirigent(app_state))
+    return asyncio.create_task(omfang.bakgrund(run_ka_dirigent(app_state)))
