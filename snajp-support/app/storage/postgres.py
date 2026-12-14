@@ -8605,8 +8605,11 @@ class PostgresStorage:
         a.id, a.nummer, a.status, a.rapportor_user_id, a.rapportor_namn,
         a.kund_workspace_id, a.kund_tenant_slug, a.vy, a.roll, a.besok_av_admin,
         a.sida, a.gjorde, a.hande, a.vantade, (a.bild is not null) as har_bild,
-        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla
+        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla,
+        coalesce(a.ingang, case when a.kalla = 'kund' then 'hjalpruta' else 'system' end) as ingang
     """
+    # Ingången (migration 221): en rad som skrevs av kod före migrationen saknar den och får
+    # den ur källan, samma regel som migrationens ifyllnad och `plattformsarendets_ingang`.
 
     async def _plattformsarenden_med_handelser(
         self, conn, arenden: list[asyncpg.Record]
@@ -8635,10 +8638,13 @@ class PostgresStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas innan något skrivs (migration 221, villkoret håller samma regel).
+        ingang = plattformsarendets_ingang(aktor, ingang)
         async with self.pool.acquire() as conn:
             for forsok in range(8):
                 try:
@@ -8648,9 +8654,9 @@ class PostgresStorage:
                             insert into plattformsarenden
                               (nummer, rapportor_user_id, rapportor_namn, kund_workspace_id,
                                kund_tenant_slug, vy, roll, besok_av_admin, sida, gjorde, hande,
-                               vantade, bild, lage, kalla)
+                               vantade, bild, lage, kalla, ingang)
                             values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                                    $14::jsonb, $15)
+                                    $14::jsonb, $15, $16)
                             returning id
                             """,
                             nytt_arendenummer(),
@@ -8669,6 +8675,8 @@ class PostgresStorage:
                             json.dumps(falt["lage"]) if falt.get("lage") else None,
                             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
                             "kund" if aktor == "kund" else "system",
+                            # Ingången (migration 221, uppgift 4.6).
+                            ingang,
                         )
                         await conn.execute(
                             """

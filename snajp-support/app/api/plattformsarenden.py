@@ -169,6 +169,8 @@ def adminvy(
             "granskning_kunde_inte_lasas": bool(granskning_kunde_inte_lasas),
             # Källan (migration 183) och den kodande agentens spår (planen del L4).
             "kalla": arende.get("kalla") or "system",
+            # Ingången (migration 221, uppgift 4.6): hjälpruta, mejl, chatt eller system.
+            "ingang": arende.get("ingang") or ("hjalpruta" if arende.get("kalla") == "kund" else "system"),
             "ka_varv": kavy_admin(varv),
             "rapportor_user_id": arende["rapportor_user_id"],
             "rapportor_namn": arende.get("rapportor_namn"),
@@ -273,7 +275,9 @@ async def skapa_arende(
     går efter svaret och bär bara numret och en länk."""
     falt = payload.model_dump()
     falt["bild"] = _validera_bild(payload.bild)
-    arende = await request.app.state.storage.skapa_plattformsarende(falt)
+    # Ingången (uppgift 4.6): hjälprutan eller chatten på startsidan, aldrig mejl eller system.
+    ingang = falt.pop("ingang")
+    arende = await request.app.state.storage.skapa_plattformsarende(falt, ingang=ingang)
     uppgift = asyncio.create_task(omfang.bakgrund(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"])))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)

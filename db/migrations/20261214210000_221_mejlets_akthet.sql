@@ -1,5 +1,6 @@
 -- 221: avsändarens äkthet sparas med mejlet (planen för den autonoma supportagenten,
--- uppgift 4.1; brytaren MEJLINGANG_PA).
+-- uppgift 4.1; brytaren MEJLINGANG_PA), och ärendet bär sin ingång (uppgift 4.6,
+-- sist i filen).
 --
 -- ## Varför
 --
@@ -36,3 +37,33 @@ comment on column public.ss_emails.autentisering is
   'Den översta raden Authentication-Results, satt av mottagarservern. Migration 221.';
 comment on column public.ss_emails.fran_styrkt is
   'Sant när DMARC eller SPF godkänts för From-domänen. Null: inte prövat. Migration 221.';
+
+-- ## Ärendets ingång (uppgift 4.6, samma migration)
+--
+-- plattformsarenden.ingang: var ärendet kom in. 'hjalpruta' är rapporten i appens
+-- hjälpruta, 'chatt' samma ruta i chatten på startsidan (4.5), 'mejl' bron i Snajps
+-- inkorg (4.3) och 'system' systemets egna ärenden. Dirigenten tar ärenden från
+-- kundens tre ingångar (snajp-support/app/ka/dirigent.py, KUNDINGANGAR) och aldrig
+-- systemets. Villkoret knyter kundens tre till källan 'kund' och 'system' till källan
+-- 'system', så att ett systemärende aldrig kan se ut att komma från en kund.
+--
+-- Befintliga rader får ingången ur källan: ett kundärende före migrationen kom alltid
+-- ur hjälprutan. Kolumnen saknar standardvärde, eftersom det beror på källan; en rad
+-- som skrivs av kod före den här migrationen är null, och lagringen läser då
+-- ingången ur källan efter samma regel. Radskyddet och rättigheterna från 156 gäller
+-- kolumnen och ändras inte.
+
+alter table public.plattformsarenden add column if not exists ingang text;
+
+update public.plattformsarenden
+   set ingang = case when kalla = 'kund' then 'hjalpruta' else 'system' end
+ where ingang is null;
+
+alter table public.plattformsarenden drop constraint if exists plattformsarenden_ingang_check;
+alter table public.plattformsarenden add constraint plattformsarenden_ingang_check
+  check (ingang is null
+      or (ingang in ('hjalpruta', 'mejl', 'chatt') and kalla = 'kund')
+      or (ingang = 'system' and kalla = 'system'));
+
+comment on column public.plattformsarenden.ingang is
+  'Var ärendet kom in: hjalpruta, mejl, chatt eller system. Migration 221.';

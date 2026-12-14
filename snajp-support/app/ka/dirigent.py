@@ -97,6 +97,8 @@ log = logging.getLogger(__name__)
 
 #: Nya ärenden som tas per kund (arbetsyta) och svensk kalenderdag.
 TAK_PER_KUND_DYGN = 3
+#: Ingångarna dirigenten tar ärenden från (uppgift 4.6, migration 221): kundens tre.
+KUNDINGANGAR = frozenset({"hjalpruta", "mejl", "chatt"})
 _SVERIGE = ZoneInfo("Europe/Stockholm")
 
 Avisera = Callable[[dict[str, Any], str], Awaitable[None]]
@@ -856,7 +858,8 @@ async def kor(
         # systemets ärenden (stoppade utskick) trängde förut ut kundens rapporter ur
         # fönstret (granskningen 2026-12-06, M2).
         a for a in await storage.list_plattformsarenden(limit=200, kalla="kund", oppna=True)
-        if a.get("kalla") == "kund" and far_lamnas_till_agent(a) and a.get("status") != "stangd"
+        if a.get("kalla") == "kund" and a.get("ingang") in KUNDINGANGAR
+        and far_lamnas_till_agent(a) and a.get("status") != "stangd"
     ]
     if not arenden:
         return []

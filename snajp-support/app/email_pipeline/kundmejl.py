@@ -204,8 +204,9 @@ async def _arende(
         gjorde=gjorde, hande=hande, vantade="",
     ).model_dump()
     # Kunden skrev mejlet: ärendet är kundens (kalla 'kund'), som en rapport ur
-    # hjälprutan, och den första händelsen syns i Mina ärenden.
-    arende = await storage.skapa_plattformsarende(falt, aktor="kund", synlig_for_kund=True)
+    # hjälprutan, och den första händelsen syns i Mina ärenden. Ingången är mejlet (uppgift 4.6).
+    falt.pop("ingang", None)
+    arende = await storage.skapa_plattformsarende(falt, aktor="kund", synlig_for_kund=True, ingang="mejl")
     uppgift = asyncio.create_task(omfang.bakgrund(_mejla_om_arende(arende["nummer"], arende["id"], hjalp)))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)

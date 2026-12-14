@@ -6267,10 +6267,13 @@ class MemoryStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas först (migration 221): en som inte stämmer sparar ingenting.
+        ingang = plattformsarendets_ingang(aktor, ingang)
         lager = self._plattformsarenden()
         tagna = {rad["nummer"] for rad in lager.values()}
         nummer = nytt_arendenummer()
@@ -6303,6 +6306,8 @@ class MemoryStorage:
             "lage": dict(falt["lage"]) if falt.get("lage") else None,
             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
             "kalla": "kund" if aktor == "kund" else "system",
+            # Ingången (migration 221, uppgift 4.6): hjälpruta, mejl, chatt eller system.
+            "ingang": ingang,
             "created_at": nu,
             "updated_at": nu,
             "_ordning": len(lager),

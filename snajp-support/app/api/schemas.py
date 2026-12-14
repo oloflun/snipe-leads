@@ -1254,6 +1254,10 @@ class PlattformsarendeRequest(BaseModel):
     #: Samma lägesbild som chatten (migration 180), så att den som rättar felet
     #: ser paket, tillägg, roll och vad som var valt på sidan.
     lage: HjalpLage | None = None
+    #: Ärendets ingång (migration 221, uppgift 4.6). Den här vägen tar bara rutans två:
+    #: hjälprutan i appen och samma ruta i chatten på startsidan. Mejlbron och systemet
+    #: skapar sina ärenden i lagringen och kan aldrig anges härifrån.
+    ingang: Literal["hjalpruta", "chatt"] = "hjalpruta"
 
     @field_validator("lage", mode="wrap")
     @classmethod

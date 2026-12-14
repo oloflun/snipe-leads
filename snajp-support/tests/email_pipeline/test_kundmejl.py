@@ -232,6 +232,7 @@ async def test_kundmejl_fel_blir_arende_i_mina_arenden_for_ratt_anvandare_och_in
         assert arende["kund_tenant_slug"] == "exempelbolaget-1a2b"
         assert arende["roll"] == "owner"
         assert arende["kalla"] == "kund"
+        assert arende["ingang"] == "mejl"  # uppgift 4.6
         assert arende["hande"] == "Jag trycker på Skicka men inget händer."
         # Snajp får veta numret, under hjälpens kund.
         assert _inget_mejl == [{"nummer": arende["nummer"], "arende_id": arende["id"], "tenant_id": id_["hjalp"]}]

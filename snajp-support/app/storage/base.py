@@ -3337,14 +3337,17 @@ class Storage(Protocol):
     # (app/api/plattformsarenden.py) filtrerar alltid på rapportören.
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
         """Sparar en ny felrapport med status 'mottagen', ett unikt nummer
         (`nytt_arendenummer`) och händelsen 'skapad'. `falt` bär kolumnerna
         ur PlattformsarendeRequest. `aktor` och `synlig_for_kund` gäller den
         första händelsen: Hjälprutans rapporter skapas av kunden, synkens
-        (app/crm/supportrapport.py) av 'system' och internt. Returnerar
-        ärendet med `handelser`."""
+        (app/crm/supportrapport.py) av 'system' och internt. `ingang`
+        (migration 221, uppgift 4.6) avgörs av `plattformsarendets_ingang`;
+        en som inte stämmer med `aktor` ger ValueError innan något sparas.
+        Returnerar ärendet med `handelser`."""
         ...
 
     async def hitta_oppet_plattformsarende(
@@ -3813,6 +3816,24 @@ PLATTFORMSARENDE_STATUSAR = (
 
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
+
+#: Ärendets ingång (migration 221, planen för den autonoma supportagenten uppgift 4.6), spegel
+#: av check-villkoret: hjälprutan i appen, mejlbron i Snajps inkorg (4.3), samma ruta i chatten
+#: på startsidan (4.5), och systemets egna ärenden. De tre första har källan 'kund'.
+PLATTFORMSARENDE_INGANGAR = ("hjalpruta", "mejl", "chatt", "system")
+
+
+def plattformsarendets_ingang(aktor: str, ingang: str | None) -> str:
+    """Ingången ett nytt ärende sparas med. Utan uppgift: hjälprutan för kundens ärenden
+    (så skapades varje kundärende före migration 221) och 'system' för systemets. En ingång
+    som inte finns, eller som inte stämmer med källan, ger ValueError: ett systemärende kan
+    aldrig se ut att komma från en kund, och tvärtom."""
+    kund = aktor == "kund"
+    if ingang is None:
+        return "hjalpruta" if kund else "system"
+    if ingang not in PLATTFORMSARENDE_INGANGAR or (ingang == "system") == kund:
+        raise ValueError(f"ingang={ingang!r} passar inte ett ärende som skapats av {aktor!r}.")
+    return ingang
 
 #: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183, körningarnas fält
 #: från migration 211, sorteringens bedömning från migration 215).

@@ -399,3 +399,32 @@ async def test_adminvyn_ser_allt_kunden_bara_det_synliga():
         assert kund["handelser"][-1]["meddelande"] == "Rättat i Snajp."
         assert all(set(h) == {"tid", "typ", "status", "meddelande"} for h in kund["handelser"])
         assert "hande" not in kund and "rapportor_namn" not in kund
+
+
+@pytest.mark.anyio
+async def test_arendet_bar_sin_ingang_och_vagen_tar_bara_rutans_tva():
+    """Uppgift 4.6: hjälprutan i appen och samma ruta i chatten på startsidan skapar ärenden
+    genom den här vägen. Mejlbron och systemet skapar sina i lagringen, aldrig härifrån."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        utan = await c.post("/api/plattformsarenden", headers=h, json=rapport())
+        chatt = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang="chatt"))
+        ruta = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang="hjalpruta"))
+        assert {utan.status_code, chatt.status_code, ruta.status_code} == {201}, (utan.text, chatt.text, ruta.text)
+        # Kvittot är detsamma som förut, utan ingången.
+        assert set(chatt.json()) == {"id", "nummer", "status", "created_at"}
+
+        for ogiltig in ("mejl", "system", "telefon", ""):
+            nej = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang=ogiltig))
+            assert nej.status_code == 422, (ogiltig, nej.text)
+
+        admin = {a["id"]: a for a in (await c.get("/api/admin/plattformsarenden", headers=MASTER)).json()["arenden"]}
+        assert admin[utan.json()["id"]]["ingang"] == "hjalpruta"
+        assert admin[ruta.json()["id"]]["ingang"] == "hjalpruta"
+        assert admin[chatt.json()["id"]]["ingang"] == "chatt"
+        assert len(admin) == 3  # de avvisade sparades aldrig
+        assert all(a["kalla"] == "kund" for a in admin.values())
+
+        # Kunden ser ingen ingång i Mina ärenden: vyn är densamma som förut.
+        kund = (await c.get(f"/api/plattformsarenden?rapportor={ANNA}", headers=h)).json()["arenden"]
+        assert len(kund) == 3 and all("ingang" not in a for a in kund)
