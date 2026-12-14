@@ -91,6 +91,8 @@ def test_filen_bar_inget_som_ser_ut_som_ett_namn():
     [
         (["Kontakta Ragnvald på kontoret."], {"kontakta", "på", "kontoret"}),  # egennamn mitt i en mening
         (["Foto: Ragnvald Ek."], {"foto"}),  # inte heller efter ett kolon
+        # eller efter en förkortning med punkt
+        (["Skriv t.ex. Ragnvald eller e.g. Torvald, bl.a. Ingvald."], {"skriv", "ex", "eller", "bl"}),
         (["Svensson ringde.", "Lisa svarade."], {"ringde", "svarade"}),  # ser ut som namn
         (["Exportera som CSV.", "Ring 070-123 45 67, mejla ada@exempel.se"],
          {"exportera", "som", "csv", "ring", "mejla", "ada", "exempel", "se"}),

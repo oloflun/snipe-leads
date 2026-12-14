@@ -4178,7 +4178,6 @@ noll
 nollställs
 none
 nor
-nordform
 normal
 normally
 normalt

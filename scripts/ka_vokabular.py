@@ -59,6 +59,12 @@ _ORD = re.compile(r"[^\W\d_]+")
 #: Där en mening börjar: en versal där är ingen egennamnssignal. Inte efter kolon eller
 #: parentes, där ett namn ofta står ("Foto: ...").
 _MENINGSSLUT = frozenset(".!?›»•*|\n")
+#: En förkortning med punkt sist ("t.ex.", "e.g."): punkten avslutar ingen mening, och ett
+#: namn står ofta direkt efter den.
+_FORKORTNING_MED_PUNKT = re.compile(
+    r"(?<![^\W\d_])(?:t\.\s?ex|e\.\s?g|bl\.\s?a|i\.\s?e|s\.\s?k|ex|dvs|d\.v\.s|inkl|exkl|ca|jfr|resp|kl|nr|st|vs)\.$",
+    re.IGNORECASE,
+)
 #: En förkortning med versaler ("CSV", "GDPR") är inget namn.
 _FORKORTNING = re.compile(r"^[A-ZÅÄÖ]{2,6}$")
 
@@ -145,7 +151,8 @@ def vokabular(texter: Iterable[str]) -> list[str]:
                 continue
             lag = ord_.lower()
             fore = text[:m.start()].rstrip(" \t ")
-            if ord_ == lag or not fore or fore[-1] in _MENINGSSLUT or _FORKORTNING.match(ord_):
+            meningsstart = not fore or (fore[-1] in _MENINGSSLUT and not _FORKORTNING_MED_PUNKT.search(fore))
+            if ord_ == lag or meningsstart or _FORKORTNING.match(ord_):
                 gemen.add(lag)
             else:
                 versal.add(lag)
