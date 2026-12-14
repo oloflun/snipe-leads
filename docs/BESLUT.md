@@ -11,6 +11,7 @@ möjligt), vad det betyder i koden.
 
 **Beslutet:** Under namn och titel på Sebastians och Antons kort på /vart-team står ett citat
 i jag-form, kursivt, gråtonat och med talstreck före. Båda texterna är skrivna av Sebbe i beställningen.
+Typsnittet är brödtextens (Geist), inte rubrikernas seriff: Sebbe ändrade det samma dag.
 
 **Resonemanget (Sebbe):** texterna ska läsas som riktiga beskrivningar som personen själv säger:
 vad var och en har med sig, och hur det ligger bakom Snajp. Ersätter beslutet 2026-11-17 att korten
