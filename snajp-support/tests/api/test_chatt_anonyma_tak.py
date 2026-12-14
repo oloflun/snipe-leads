@@ -454,3 +454,35 @@ async def test_demochatten_behaller_kundens_tak_i_llm_anrop(monkeypatch):
             # En kunds chatt räknas på sina egna tak i frågor och rörs inte av det.
             kund = await client.post("/api/chat", headers={"X-API-Key": DEMO_KEY}, json=_fraga(SESSION_B))
             assert kund.status_code == 202
+
+
+async def test_anonyma_vagens_marke_utan_klientadress_ger_de_anonyma_taken(monkeypatch):
+    """Next-vägen märker varje fråga med X-Snajp-Anonym, också när kantproxyn inte gav
+    någon adress och frågan saknar chattsession. Den räknas då som anonym: på kundens
+    chattak i frågor, inte på kundens vanliga tak i LLM-anrop (som här är noll)."""
+    monkeypatch.setattr(rate_limit_db, "TENANT_HOURLY_LLM_CALLS", 0)
+    async with app.router.lifespan_context(app):
+        async with await _klient() as client:
+            svar = await client.post(
+                "/api/chat", headers={"X-API-Key": DEMO_KEY, "X-Snajp-Anonym": "1"}, json={"message": "hej"}
+            )
+            assert svar.status_code == 202
+
+
+async def test_anonyma_vagens_marke_utan_klientadress_stoppas_av_kundens_chattak(monkeypatch):
+    monkeypatch.setattr(rate_limit_db, "CHATT_KUND_TIMME", 0)
+    async with app.router.lifespan_context(app):
+        async with await _klient() as client:
+            svar = await client.post(
+                "/api/chat", headers={"X-API-Key": DEMO_KEY, "X-Snajp-Anonym": "1"}, json={"message": "hej"}
+            )
+            assert svar.status_code == 429
+            assert svar.json()["detail"]["kod"] == "tak_kund"
+
+            # En inloggad fråga med samma nyckel går på sina egna tak, som förut.
+            inloggad = await client.post(
+                "/api/chat",
+                headers={"X-API-Key": DEMO_KEY, "X-Snajp-User": "user-1", "X-Snajp-Roll": "agare"},
+                json={"message": "hej"},
+            )
+            assert inloggad.status_code == 202

@@ -24,17 +24,21 @@ async def ingest_email(
     """Sparar ett inkommande mail. Returnerar mailraden, eller None vid dublett.
 
     Med brytaren MEJLINGANG_PA sparas avsändarens äkthet med mejlet: den
-    översta raden Authentication-Results och om DMARC eller SPF styrkt
-    From-domänen (akthet.py, migration 221). Bara en översta rad som en betrodd
-    server skrivit räknas (MEJLINGANG_BETRODDA); utan betrodda servrar är inget
-    mejl styrkt. Av: raden sparas som förut."""
+    översta raden Authentication-Results och om den styrker From-domänen enligt
+    brons regel, DMARC eller en DKIM-signatur av From-domänen
+    (akthet.styrkt_for_bron, migration 221). Flaggan läses bara av bron
+    (kundmejl.py). Bara en översta rad som en betrodd server skrivit räknas
+    (MEJLINGANG_BETRODDA); utan betrodda servrar är inget mejl styrkt. Av: raden
+    sparas som förut."""
     extra: dict[str, Any] = {}
     installningar = get_settings()
     if installningar.mejlingang_pa:
         betrodda = installningar.mejlingang_betrodda_servrar()
         extra = {
             "autentisering": akthet.att_spara(inbound),
-            "fran_styrkt": akthet.fran_styrkt(inbound, betrodda=betrodda),
+            "fran_styrkt": akthet.styrkt_for_bron(
+                inbound.from_email, inbound.autentisering, betrodda=betrodda
+            ) is not None,
         }
     email = await storage.save_email(
         tenant_id,

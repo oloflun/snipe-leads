@@ -31,7 +31,9 @@ Bara när ALLT detta håller, annars går mejlet den vanliga vägen, oförändra
 - brytaren är på och mejlet ligger i Snajps egen inkorg (kunden `SNAJPS_SLUG`);
 - avsändaren är styrkt (uppgift 4.1): flaggan på mejlraden är sann OCH den sparade
   raden Authentication-Results styrker From-domänen när den prövas om här, och den är
-  skriven av en betrodd server (`MEJLINGANG_BETRODDA`; tom lista = inget är styrkt);
+  skriven av en betrodd server (`MEJLINGANG_BETRODDA`; tom lista = inget är styrkt).
+  Bron kräver `dmarc=pass` för From-domänen eller `dkim=pass` signerat av just
+  From-domänen (`akthet.styrkt_for_bron`); `spf=pass` ensam räcker inte;
 - avsändaren är en registrerad användare (uppgift 4.2, `anvandare_for_adress`) hos en
   annan kund än Snajp och hjälpen;
 - mejlet är inget automatutskick och inte redan besvarat i brevlådan;
@@ -45,7 +47,9 @@ Snajps egna notiser prövas före bron i processorn och går före den.
 
 Saknar hjälpens kund avtal, är dess dygnsbudget eller användarens tak i hjälprutan
 slut (`rate_limit_db`, samma räknare) eller faller körningen går mejlet
-till Att hantera, oavbockat, så att en människa läser det. Det går aldrig tillbaka till
+till Att hantera, oavbockat, så att en människa läser det. Är mejlet ett svar i
+tråden till ett öppet ärende blir det ändå händelsen kundsvar där, en gång: föll
+skrivningen av ärendet självt prövas den inte igen. Det går aldrig tillbaka till
 Snajps vanliga väg: kundens mejl ska inte få ett utkast skrivet under Snajps egna regler.
 Samma sak när svaret inte når kunden (supportadressen saknas, sändningen faller, spärren
 för begränsad behandling, ett simulerat utskick eller ett testmejl): samtalet och ett
@@ -106,14 +110,15 @@ def _amne(subject: object) -> str:
 
 
 def _styrkt(email: dict[str, Any]) -> bool:
-    """Flaggan från ingest räcker inte ensam: raden den byggde på prövas om, och
+    """Flaggan från ingest räcker inte ensam: raden den byggde på prövas om med
+    brons regel (DMARC, eller DKIM signerat av From-domänen; aldrig SPF ensam), och
     bara en rad som en betrodd server skrivit räknas (MEJLINGANG_BETRODDA). Utan
     betrodda servrar är inget mejl styrkt."""
     if email.get("fran_styrkt") is not True:
         return False
     rad = email.get("autentisering")
     betrodda = get_settings().mejlingang_betrodda_servrar()
-    return bool(rad) and akthet.styrkt_av(email.get("from_email"), [rad], betrodda=betrodda) is not None
+    return bool(rad) and akthet.styrkt_for_bron(email.get("from_email"), [rad], betrodda=betrodda) is not None
 
 
 async def _tenant_med_slug(storage: Storage, slug: str) -> str | None:
@@ -259,6 +264,9 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
 
     # Samma tak som hjälprutan (api/chat.py): hjälpens kund och användarens id.
     tak = rate_limit_db.scopes_for(hjalp, str(anvandare["user_id"]))
+    # Ärendet prövas en gång per mejl, aldrig två: faller anropet efter att händelsen
+    # skrivits ska det inte skrivas igen (hellre en händelse som saknas än två).
+    arende_provat = False
     try:
         if await avtal_saknas(storage, hjalp):
             raise RuntimeError("hjälpens kund saknar avtal")
@@ -272,16 +280,27 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         fel = ar_fel(svar)
         # Ett svar i samma tråd som ett öppet ärende blir alltid händelsen kundsvar,
         # också när hjälpen svarar själv; ett nytt ärende bara när något är fel.
+        arende_provat = True
         nummer = await _arende(storage, anvandare, hjalp, amne=amne, text=text, skapa=fel)
     except Exception as orsak:  # noqa: BLE001 — också budgeten och taket: en människa läser mejlet
         logger.warning("Hjälpen kunde inte ta kundmejlet %s (%s); till Att hantera.", email_id, type(orsak).__name__)
+        # Kundens svar i tråden hamnar ändå på det öppna ärendet (avtal, budget, tak,
+        # fel), så att ett ärende i behover_mer inte står kvar där. Inget nytt ärende:
+        # hjälpen har inte bedömt något.
+        nummer = None
+        if not arende_provat:
+            try:
+                nummer = await _arende(storage, anvandare, hjalp, amne=amne, text=text, skapa=False)
+            except Exception as fel_i_arendet:  # noqa: BLE001 — mejlet går ändå till en människa
+                logger.warning("Kundsvaret på mejlet %s kunde inte skrivas på ärendet (%s).",
+                               email_id, type(fel_i_arendet).__name__)
         await storage.update_email(tenant_id, email_id, status="att_hantera")
         await storage.log_decision(
             tenant_id, email_id=email_id, event="kundmejl",
             detail={"note": "Från en registrerad kund, men hjälpen kunde inte svara: till Att hantera.",
-                    "user_id": str(anvandare["user_id"]), "fel": None, "arende": None},
+                    "user_id": str(anvandare["user_id"]), "fel": None, "arende": nummer},
         )
-        return {"action": "att_hantera"}
+        return {"action": "att_hantera", "arende": nummer} if nummer else {"action": "att_hantera"}
 
     # Svaret till kunden (uppgift 4.4): bara till adressen i registret och från Snajps
     # supportadress, båda prövade i sender.skicka_kundsvar. Går det inte ut har kunden

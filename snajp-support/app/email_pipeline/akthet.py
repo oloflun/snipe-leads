@@ -15,6 +15,12 @@ bär `dmarc=pass` med `header.from` på From-domänen, eller `spf=pass` med
 Allt annat, också ett mejl helt utan huvudet och ett där bara DKIM godkänts,
 räknas aldrig som styrkt.
 
+Bron från mejl till hjälpsamtal (`kundmejl.py`) har en strängare regel,
+`styrkt_for_bron`: `dmarc=pass` med `header.from` på just From-domänen, eller
+`dkim=pass` med `header.d` på just From-domänen. `spf=pass` räcker inte där.
+Den regeln avgör också flaggan som sparas med mejlet, eftersom bara bron läser
+den. Svarsmottagningen för leadssvar använder `fran_styrkt` som förut.
+
 Bara det översta huvudet läses: det är mottagarserverns eget, och rader längre
 ner kan avsändaren ha skrivit själv. Kommentarer inom parentes läses inte. En
 rad utan authserv-id är ingen servers. Den som vet vilken server som sätter
@@ -37,6 +43,12 @@ from ..leads import avsandare as avsandarval
 
 #: Mekanismerna som styrker From-domänen, och vilken egenskap som bär domänen.
 STYRKER = {"dmarc": "header.from", "spf": "smtp.mailfrom"}
+
+#: Mekanismerna som styrker From-domänen för bron till hjälpsamtalet (styrkt_for_bron),
+#: i den ordning de prövas. DKIM:s egenskap är den signerande domänen.
+BRON_STYRKER = ("dmarc", "dkim")
+
+_EGENSKAP = {**STYRKER, "dkim": "header.d"}
 
 #: Längsta översta raden som sparas med mejlet (samma tal som checken i migration 221).
 MAXLANGD = 2000
@@ -81,10 +93,14 @@ def _authserv_id(forsta_delen: str) -> str:
     return ord_[0].strip().lower() if ord_ else ""
 
 
-def styrkt_av(
-    from_email: object, autentisering: Iterable[object] | None, *, betrodda: Iterable[str] | None = None
-) -> str | None:
-    """`dmarc` eller `spf` när den mekanismen styrker From-domänen, annars None.
+def _godkanda(
+    from_email: object, autentisering: Iterable[object] | None, betrodda: Iterable[str] | None
+) -> tuple[str, list[tuple[str, str]]] | None:
+    """From-domänen och de godkända resultaten på den översta raden, som par
+    (mekanism, domänen egenskapen bär): dmarc med header.from, spf med
+    smtp.mailfrom, dkim med header.d. None när raden inte går att lita på: den
+    saknas, går inte att läsa entydigt, saknar authserv-id, är skriven av en
+    server som inte är betrodd, eller bär dmarc eller spf mer än en gång.
 
     `betrodda`: servrarna (authserv-id) som får ha skrivit den översta raden.
     None prövar inte vem som skrev den; en tom mängd godtar ingen."""
@@ -102,21 +118,58 @@ def styrkt_av(
     if betrodda is not None and _authserv_id(delar[0]) not in {str(b).strip().lower() for b in betrodda}:
         return None
     # En mekanism som står mer än en gång avgör inget: servern skriver sitt utfall en gång.
+    # DKIM är undantaget: ett mejl kan bära flera signaturer, och servern skriver en rad per signatur.
     mekanismer = [m.group(1).lower() for d in delar[1:] if (m := re.match(r"\s*(dmarc|spf)\s*=", d, re.I))]
     if len(mekanismer) != len(set(mekanismer)):
         return None
+    godkanda: list[tuple[str, str]] = []
     for del_ in delar[1:]:
-        m = re.match(r"\s*(dmarc|spf)\s*=\s*([a-z]+)(.*)$", del_, re.I | re.S)
+        m = re.match(r"\s*(dmarc|spf|dkim)\s*=\s*([a-z]+)(.*)$", del_, re.I | re.S)
         if not m or m.group(2).lower() != "pass":
             continue
         mekanism = m.group(1).lower()
-        v = re.search(rf"(?:^|\s){re.escape(STYRKER[mekanism])}\s*=\s*([^\s;]+)", m.group(3), re.I)
+        v = re.search(rf"(?:^|\s){re.escape(_EGENSKAP[mekanism])}\s*=\s*([^\s;]+)", m.group(3), re.I)
         styrkt = avsandarval._idna(v.group(1).rsplit("@", 1)[-1]) if v else None
         # En domän utan punkt (en toppdomän ensam) styrker ingenting.
-        if not styrkt or "." not in styrkt:
+        if styrkt and "." in styrkt:
+            godkanda.append((mekanism, styrkt))
+    return doman, godkanda
+
+
+def styrkt_av(
+    from_email: object, autentisering: Iterable[object] | None, *, betrodda: Iterable[str] | None = None
+) -> str | None:
+    """`dmarc` eller `spf` när den mekanismen styrker From-domänen, annars None.
+
+    `betrodda`: servrarna (authserv-id) som får ha skrivit den översta raden.
+    None prövar inte vem som skrev den; en tom mängd godtar ingen."""
+    utfall = _godkanda(from_email, autentisering, betrodda)
+    if utfall is None:
+        return None
+    doman, godkanda = utfall
+    for mekanism, styrkt in godkanda:
+        if mekanism not in STYRKER:
             continue
         if styrkt == doman or doman.endswith("." + styrkt) or styrkt.endswith("." + doman):
             return mekanism
+    return None
+
+
+def styrkt_for_bron(
+    from_email: object, autentisering: Iterable[object] | None, *, betrodda: Iterable[str] | None = None
+) -> str | None:
+    """Brons strängare regel (kundmejl.py): `dmarc` när dmarc=pass gäller just
+    From-domänen, `dkim` när en godkänd signatur är gjord av just From-domänen
+    (header.d), annars None. spf=pass räcker aldrig här: SPF styrker bara
+    kuvertets domän, som på en delad tjänst kan skilja sig från From. En
+    underdomän eller överdomän räknas inte. Samma krav på raden som styrkt_av."""
+    utfall = _godkanda(from_email, autentisering, betrodda)
+    if utfall is None:
+        return None
+    doman, godkanda = utfall
+    for onskad in BRON_STYRKER:
+        if any(mekanism == onskad and styrkt == doman for mekanism, styrkt in godkanda):
+            return onskad
     return None
 
 

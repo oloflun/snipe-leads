@@ -185,6 +185,68 @@ def test_de_betrodda_servrarna_lases_som_en_lista(monkeypatch):
         get_settings.cache_clear()
 
 
+# -- Brons strängare regel: DMARC, eller DKIM signerad av From-domänen ------------
+#
+# Bron från mejl till hjälpsamtal (kundmejl.py) godtar inte spf=pass: SPF styrker
+# bara kuvertets domän, och på en delad domän kan From skilja sig från den. Bron
+# kräver dmarc=pass för From-domänen, eller dkim=pass där den signerande domänen
+# (header.d) är just From-domänen. Allt annat går till en människa som förut.
+
+BRON_EJ_STYRKTA = {
+    "bara-spf": ["mx.test; spf=pass smtp.mailfrom=bageriet.test"],
+    "spf-och-dmarc-fail": ["mx.test; spf=pass smtp.mailfrom=bageriet.test; dmarc=fail header.from=bageriet.test"],
+    "dkim-annan-doman": ["mx.test; dkim=pass header.d=utskicket.test; spf=pass smtp.mailfrom=bageriet.test"],
+    "dkim-underdoman": ["mx.test; dkim=pass header.d=studs.bageriet.test"],
+    "dkim-overdoman": ["mx.test; dkim=pass header.d=test"],
+    "dkim-bara-header-i": ["mx.test; dkim=pass header.i=@bageriet.test"],
+    "dkim-fail": ["mx.test; dkim=fail header.d=bageriet.test"],
+    "dkim-i-kommentar": ["mx.test; dkim=pass (header.d=bageriet.test) header.d=angripare.test"],
+    "dmarc-underdoman": ["mx.test; dmarc=pass header.from=studs.bageriet.test"],
+    "dmarc-tva-ganger": ["mx.test; dmarc=pass header.from=bageriet.test; dmarc=fail header.from=bageriet.test"],
+    "forfalskad-langre-ner": ["mx.test; spf=pass smtp.mailfrom=bageriet.test", "mx.test; dkim=pass header.d=bageriet.test"],
+    "utan-authserv-id": ["dkim=pass header.d=bageriet.test"],
+    "saknas": [],
+}
+
+BRON_STYRKTA = {
+    "dmarc": (["mx.test; spf=fail smtp.mailfrom=x.test; dmarc=pass header.from=bageriet.test"], "dmarc"),
+    "dkim": (["mx.test; dkim=pass header.i=@bageriet.test header.d=bageriet.test; spf=softfail smtp.mailfrom=x.test"], "dkim"),
+    "dkim-bland-flera": (["mx.test; dkim=pass header.d=utskicket.test; dkim=pass header.d=Bageriet.TEST"], "dkim"),
+}
+
+
+@pytest.mark.parametrize("autentisering", list(BRON_EJ_STYRKTA.values()), ids=list(BRON_EJ_STYRKTA))
+def test_bron_godtar_inte_spf_ensam_eller_en_annan_signerande_doman(autentisering):
+    assert akthet.styrkt_for_bron(FRAN, autentisering) is None
+
+
+@pytest.mark.parametrize("autentisering,mekanism", list(BRON_STYRKTA.values()), ids=list(BRON_STYRKTA))
+def test_bron_godtar_dmarc_eller_dkim_fran_fran_domanen(autentisering, mekanism):
+    assert akthet.styrkt_for_bron(FRAN, autentisering) == mekanism
+
+
+def test_bron_provar_vem_som_skrev_den_oversta_raden():
+    rad = ["mx.test; dkim=pass header.d=bageriet.test"]
+    assert akthet.styrkt_for_bron(FRAN, rad, betrodda={"MX.test"}) == "dkim"
+    assert akthet.styrkt_for_bron(FRAN, rad, betrodda={"mx.annan.test"}) is None
+    assert akthet.styrkt_for_bron(FRAN, rad, betrodda=set()) is None
+
+
+def test_svarsmottagningens_regel_ar_oforandrad():
+    """Svaren på leadsutskick går som förut: spf=pass för From-domänen räcker där."""
+    assert akthet.fran_styrkt(_mejl(list(BRON_EJ_STYRKTA["bara-spf"]))) is True
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("namn,styrkt", [("bara-spf", False), ("dkim", True), ("dmarc", True)])
+async def test_ingestens_flagga_foljer_brons_regel(brytaren, namn, styrkt):
+    """Flaggan på mejlraden läses bara av bron, och följer därför brons regel."""
+    brytaren(True)
+    rad =BRON_STYRKTA[namn][0] if namn in BRON_STYRKTA else BRON_EJ_STYRKTA[namn]
+    sparad = await ingest_email(MemoryStorage(), KUND, _mejl(list(rad)))
+    assert sparad["fran_styrkt"] is styrkt
+
+
 @pytest.mark.anyio
 async def test_aktheten_hamnar_inte_i_beslutsloggen(brytaren):
     brytaren(True)

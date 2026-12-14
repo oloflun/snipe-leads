@@ -484,9 +484,14 @@ async def chat(
     # X-Snajp-Klient-Ip sätts av Next-proxyn ur kantproxyns huvuden. Som
     # X-Snajp-User kräver den tenantens nyckel för att nå hit, så den som kan
     # förfalska den kan redan anropa oss direkt.
+    # X-Snajp-Anonym sätts av samma Next-väg på varje fråga, också när kantproxyn
+    # inte gav någon adress och frågan saknar chattsession: en sådan fråga till en
+    # registrerad kund räknas då på kundens anonyma chattak, inte på dess vanliga tak.
     session = _sessionsidentitet(payload.customer_email)
     anonym = not x_snajp_user and (
-        session is not None or request.headers.get("x-snajp-klient-ip") is not None
+        session is not None
+        or request.headers.get("x-snajp-klient-ip") is not None
+        or request.headers.get("x-snajp-anonym") is not None
     )
     # Testläget (app/testlage.py): chattwidgeten på kundens egen sajt och
     # kundens chattlänkar (den anonyma chatten) svarar inte. Testchatten inne i

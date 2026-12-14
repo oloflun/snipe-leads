@@ -16,8 +16,9 @@
 -- ss_emails.autentisering: den översta raden Authentication-Results, den som
 -- mottagarservern själv satte, som en rad och högst 2000 tecken. Null när mejlet
 -- saknar huvudet eller sparades med brytaren av.
--- ss_emails.fran_styrkt: sant när DMARC eller SPF godkänts för From-domänen,
--- falskt annars. Null när mejlet sparades med brytaren av.
+-- ss_emails.fran_styrkt: sant när DMARC godkänts för From-domänen, eller en
+-- DKIM-signatur av just From-domänen (brons regel, akthet.styrkt_for_bron; SPF
+-- ensam räcker inte), falskt annars. Null när mejlet sparades med brytaren av.
 --
 -- Koden skriver kolumnerna bara med MEJLINGANG_PA på; av är frågan densamma som
 -- före migrationen. Radskyddet och rättigheterna på ss_emails gäller kolumnerna
@@ -36,7 +37,7 @@ alter table public.ss_emails add constraint ss_emails_autentisering_check
 comment on column public.ss_emails.autentisering is
   'Den översta raden Authentication-Results, satt av mottagarservern. Migration 221.';
 comment on column public.ss_emails.fran_styrkt is
-  'Sant när DMARC eller SPF godkänts för From-domänen. Null: inte prövat. Migration 221.';
+  'Sant när DMARC, eller DKIM signerad av From-domänen, godkänts för From-domänen. Null: inte prövat. Migration 221.';
 
 -- ## Ärendets ingång (uppgift 4.6, samma migration)
 --
