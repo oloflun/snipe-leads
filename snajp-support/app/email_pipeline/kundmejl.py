@@ -16,7 +16,8 @@ hit i stället:
 2. När hjälpen bedömer att något är fel (`ar_fel`) blir det också ett plattformsärende
    med användaren som rapportör, så att det syns under Mina ärenden för just den
    användaren och ingen annan (`api/plattformsarenden.py` filtrerar på rapportören).
-   Ett svar i samma tråd blir en händelse på det öppna ärendet i stället för ett nytt.
+   Ett svar i samma tråd blir en händelse på det öppna ärendet i stället för ett nytt,
+   alltid, också när hjälpen svarar själv.
 3. Hjälpens svar går till kunden (uppgift 4.4, `sender.skicka_kundsvar`): bara till
    adressen som den står i registret, aldrig till en adress som bara stod i mejlet, och
    från Snajps supportadress (inställningen `SNAJP_SUPPORTADRESS`).
@@ -29,7 +30,8 @@ Bara när ALLT detta håller, annars går mejlet den vanliga vägen, oförändra
 
 - brytaren är på och mejlet ligger i Snajps egen inkorg (kunden `SNAJPS_SLUG`);
 - avsändaren är styrkt (uppgift 4.1): flaggan på mejlraden är sann OCH den sparade
-  raden Authentication-Results styrker From-domänen när den prövas om här;
+  raden Authentication-Results styrker From-domänen när den prövas om här, och den är
+  skriven av en betrodd server (`MEJLINGANG_BETRODDA`; tom lista = inget är styrkt);
 - avsändaren är en registrerad användare (uppgift 4.2, `anvandare_for_adress`) hos en
   annan kund än Snajp och hjälpen;
 - mejlet är inget automatutskick och inte redan besvarat i brevlådan;
@@ -46,7 +48,9 @@ slut (`rate_limit_db`, samma räknare) eller faller körningen går mejlet
 till Att hantera, oavbockat, så att en människa läser det. Det går aldrig tillbaka till
 Snajps vanliga väg: kundens mejl ska inte få ett utkast skrivet under Snajps egna regler.
 Samma sak när svaret inte når kunden (supportadressen saknas, sändningen faller, spärren
-för begränsad behandling): samtalet och ett ärende står kvar, men mejlet blir oavbockat.
+för begränsad behandling, ett simulerat utskick eller ett testmejl): samtalet och ett
+ärende står kvar, men mejlet blir oavbockat. Ett mejl utan ämne och text från en styrkt
+kund går också till en människa.
 """
 
 from __future__ import annotations
@@ -102,11 +106,14 @@ def _amne(subject: object) -> str:
 
 
 def _styrkt(email: dict[str, Any]) -> bool:
-    """Flaggan från ingest räcker inte ensam: raden den byggde på prövas om."""
+    """Flaggan från ingest räcker inte ensam: raden den byggde på prövas om, och
+    bara en rad som en betrodd server skrivit räknas (MEJLINGANG_BETRODDA). Utan
+    betrodda servrar är inget mejl styrkt."""
     if email.get("fran_styrkt") is not True:
         return False
     rad = email.get("autentisering")
-    return bool(rad) and akthet.styrkt_av(email.get("from_email"), [rad]) is not None
+    betrodda = get_settings().mejlingang_betrodda_servrar()
+    return bool(rad) and akthet.styrkt_av(email.get("from_email"), [rad], betrodda=betrodda) is not None
 
 
 async def _tenant_med_slug(storage: Storage, slug: str) -> str | None:
@@ -163,16 +170,19 @@ async def _mejla_om_arende(nummer: str, arende_id: str, hjalp: str) -> None:
 
 
 async def _arende(
-    storage: Storage, anvandare: dict[str, Any], hjalp: str, *, amne: str, text: str
+    storage: Storage, anvandare: dict[str, Any], hjalp: str, *, amne: str, text: str, skapa: bool
 ) -> str | None:
-    """Ärendet med användaren som rapportör, eller en händelse på det öppna ärendet
-    för samma tråd. Numret, eller None när kunden saknar slug."""
+    """En händelse på det öppna ärendet för samma tråd, alltid när det finns ett,
+    och annars, när `skapa` är sant (hjälpen bedömer att något är fel), ett nytt
+    ärende med användaren som rapportör. Numret, eller None när inget ärende berörs
+    eller kunden saknar slug."""
     from ..api.schemas import PlattformsarendeRequest
 
     kund = await storage.get_tenant(str(anvandare["tenant_id"])) or {}
     slug = kund.get("slug")
     if not slug:
-        logger.info("Kundmejlet fick inget ärende: kunden saknar slug (tenant %s).", anvandare["tenant_id"])
+        if skapa:
+            logger.info("Kundmejlet fick inget ärende: kunden saknar slug (tenant %s).", anvandare["tenant_id"])
         return None
     gjorde = (amne or text)[:_FALTTAK]
     hande = text[:_FALTTAK]
@@ -196,6 +206,8 @@ async def _arende(
             return oppet["nummer"]
     else:
         logger.warning("Kundmejlets ärende bytte status under skrivningen tre gånger.")
+        return None
+    if not skapa:
         return None
 
     falt = PlattformsarendeRequest(
@@ -234,7 +246,16 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
     amne = _amne(email.get("subject"))
     text = str(email.get("body_text") or "").strip() or amne
     if not text:
-        return None
+        # Styrkt och från en registrerad kund, men inget att fråga hjälpen om. Det går
+        # inte heller den vanliga vägen (kundens mejl får inget utkast under Snajps
+        # regler): en människa läser det.
+        await storage.update_email(tenant_id, email_id, status="att_hantera")
+        await storage.log_decision(
+            tenant_id, email_id=email_id, event="kundmejl",
+            detail={"note": "Från en registrerad kund, men utan ämne och text: till Att hantera.",
+                    "user_id": str(anvandare["user_id"]), "fel": None, "arende": None},
+        )
+        return {"action": "att_hantera"}
 
     # Samma tak som hjälprutan (api/chat.py): hjälpens kund och användarens id.
     tak = rate_limit_db.scopes_for(hjalp, str(anvandare["user_id"]))
@@ -249,7 +270,9 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         )
         await rate_limit_db.record(storage, tak, sum(1 for steg in (svar.get("step_log") or []) if "skill" in steg))
         fel = ar_fel(svar)
-        nummer = await _arende(storage, anvandare, hjalp, amne=amne, text=text) if fel else None
+        # Ett svar i samma tråd som ett öppet ärende blir alltid händelsen kundsvar,
+        # också när hjälpen svarar själv; ett nytt ärende bara när något är fel.
+        nummer = await _arende(storage, anvandare, hjalp, amne=amne, text=text, skapa=fel)
     except Exception as orsak:  # noqa: BLE001 — också budgeten och taket: en människa läser mejlet
         logger.warning("Hjälpen kunde inte ta kundmejlet %s (%s); till Att hantera.", email_id, type(orsak).__name__)
         await storage.update_email(tenant_id, email_id, status="att_hantera")
@@ -293,8 +316,10 @@ async def _skicka_svaret(
     storage: Storage, tenant_id: str, email: dict[str, Any], anvandare: dict[str, Any], svar: dict[str, Any]
 ) -> tuple[str, bool]:
     """Hjälpens svar till kunden. (Noteringen för beslutsloggen, om mejlet räknas som
-    besvarat.) Kastar aldrig: ett svar som inte gick ut är ett utfall, inte ett fel."""
-    from .sender import SandningsFel, skicka_kundsvar
+    besvarat.) Kastar aldrig: ett svar som inte gick ut är ett utfall, inte ett fel.
+    Ett simulerat utskick och ett testmejl har inte nått kunden och räknas inte som
+    besvarade."""
+    from .sender import NOT_SIMULERAT, NOT_TESTMEJL, SandningsFel, skicka_kundsvar
 
     text = str(svar.get("reply") or "").strip()
     if not text:
@@ -308,4 +333,4 @@ async def _skicka_svaret(
     except Exception as orsak:  # noqa: BLE001 — en människa svarar i stället
         logger.exception("Kundsvaret på mejlet %s föll (%s).", email["id"], type(orsak).__name__)
         return "Svaret kunde inte skickas.", False
-    return notering, True
+    return notering, notering not in (NOT_SIMULERAT, NOT_TESTMEJL)

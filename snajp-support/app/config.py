@@ -679,6 +679,12 @@ class Settings(BaseSettings):
     # avsändarens äkthet sparas med varje mottaget mejl (uppgift 4.1, app/email_pipeline/
     # akthet.py, migration 221). Av: mejlraden sparas som förut. Env: MEJLINGANG_PA.
     mejlingang_pa: bool = False
+    # De servrar (authserv-id, t.ex. mx.google.com) vars översta rad Authentication-Results
+    # får styrka en avsändare, kommaseparerade (fas 4, email_pipeline/akthet.py:styrkt_av).
+    # Läses i ingest och i brons omprövning (email_pipeline/kundmejl.py). Tom som standard:
+    # då räknas inget mejl som styrkt, och inget går genom bron; allt går den vanliga vägen.
+    # Env: MEJLINGANG_BETRODDA.
+    mejlingang_betrodda: str = ""
     # Snajps supportadress (uppgift 4.4, email_pipeline/sender.py:skicka_kundsvar): avsändaren
     # och svarsadressen på hjälpens svar till en kund som mejlat Snajp, t.ex.
     # "Snajp support <support@...>" eller bara adressen. Adressen står aldrig i koden. Tom eller
@@ -1198,6 +1204,13 @@ class Settings(BaseSettings):
             f"personuppgifter, oavsett vilken värd den kör på — det var "
             f"precis så den bortglömda Render-stacken kunde köra DeepSeek "
             f"mot skarp data utan att någon spärr sa ifrån."
+        )
+
+    def mejlingang_betrodda_servrar(self) -> frozenset[str]:
+        """MEJLINGANG_BETRODDA som en mängd authserv-id, utan blanksteg och i gemener.
+        Tom mängd = ingen server är betrodd (akthet.styrkt_av godtar då ingen rad)."""
+        return frozenset(
+            s.strip().lower() for s in (self.mejlingang_betrodda or "").split(",") if s.strip()
         )
 
     def vertex_regioner(self) -> list[str]:

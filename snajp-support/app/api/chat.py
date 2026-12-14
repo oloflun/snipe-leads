@@ -368,6 +368,14 @@ def _sessionsidentitet(customer_email: str | None) -> str | None:
     return varde if varde.endswith("@session.snajp.se") and len(varde) > len("@session.snajp.se") else None
 
 
+def _fran_anonyma_vagen(headers, x_snajp_user: str | None) -> bool:
+    """Bär frågan den anonyma Next-vägens märken (X-Snajp-Klient-Ip eller
+    X-Snajp-Demochatt) utan en inloggad användare (X-Snajp-User)?"""
+    if x_snajp_user:
+        return False
+    return headers.get("x-snajp-klient-ip") is not None or headers.get("x-snajp-demochatt") is not None
+
+
 async def _dott_i_kon(jobs, job_id: str) -> bool:
     """Sant för ett jobb som stått köat längre än KOTID_GRANS_S."""
     jobb = await jobs.get(job_id)
@@ -474,6 +482,17 @@ async def chat(
         await testlage.kraev_ej_testlage(
             request.app.state.storage, tenant["tenant_id"], slug=testlage.slug_ur(tenant)
         )
+    # En fråga från den anonyma vägen bär bara en chattsession eller ingen adress,
+    # samma regel som Next-vägen (app/api/snajp-support/chat/route.ts) och läsvägen
+    # /api/chat/samtal. Agentens kontext laddas utifrån adressen, så att webbens väg
+    # inte får vara den enda grinden. Den anonyma vägen känns igen på huvudena bara
+    # den sätter; kundens egen integration och de inloggade vägarna rörs inte.
+    if (
+        _fran_anonyma_vagen(request.headers, x_snajp_user)
+        and (payload.customer_email or "").strip()
+        and session is None
+    ):
+        raise HTTPException(status_code=422, detail="Bara chattsessioner kan fråga här.")
     ip_id = (
         rate_limit_db.chatt_ip_id(tenant["tenant_id"], request.headers.get("x-snajp-klient-ip"))
         if anonym

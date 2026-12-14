@@ -43,15 +43,18 @@ def anyio_backend():
 
 @pytest.fixture(autouse=True)
 def brytaren(monkeypatch):
-    """MEJLINGANG_PA på i varje prov utom där provet slår av den."""
+    """MEJLINGANG_PA på i varje prov utom där provet slår av den, och servern som
+    skriver TOPPRAD betrodd (MEJLINGANG_BETRODDA)."""
 
-    def satt(pa: bool) -> None:
+    def satt(pa: bool, betrodda: str = "mx.exempel.test") -> None:
         monkeypatch.setenv("MEJLINGANG_PA", "true" if pa else "false")
+        monkeypatch.setenv("MEJLINGANG_BETRODDA", betrodda)
         get_settings.cache_clear()
 
     satt(True)
     yield satt
     monkeypatch.delenv("MEJLINGANG_PA", raising=False)
+    monkeypatch.delenv("MEJLINGANG_BETRODDA", raising=False)
     get_settings.cache_clear()
 
 
@@ -152,9 +155,9 @@ async def _miljo(storage: MemoryStorage) -> dict[str, str]:
 
 async def _mejl(storage: MemoryStorage, tenant_id: str, *, fran: str = KIMS_ADRESS, styrkt: bool | None = True,
                 autentisering: str | None = TOPPRAD, amne: str = "Kampanjen skickas inte",
-                text: str = "Jag trycker på Skicka men inget händer.", **andra) -> dict:
+                text: str = "Jag trycker på Skicka men inget händer.", provider: str = "imap", **andra) -> dict:
     return await storage.save_email(
-        tenant_id, provider="imap", provider_message_id=f"<{uuid.uuid4()}@exempel.test>", from_email=fran,
+        tenant_id, provider=provider, provider_message_id=f"<{uuid.uuid4()}@exempel.test>", from_email=fran,
         from_name="Kim Exempel", subject=amne, body_text=text, autentisering=autentisering,
         fran_styrkt=styrkt, **andra,
     )
@@ -549,3 +552,112 @@ async def test_kundmejl_bokfor_hjalpens_steg_pa_anvandaren(hjalpen, monkeypatch)
 
     sedan = datetime.now(timezone.utc) - timedelta(hours=1)
     assert await storage.count_rate_events(scope_kind="user", scope_id=KIM, kind=tak.event_kind, since=sedan) == 2
+
+
+# -- Resterna efter fas 4 ------------------------------------------------------------
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("betrodda", ["", "mx.annan.test"])
+async def test_kundmejl_bara_en_betrodd_server_kan_styrka_avsandaren(brytaren, hjalpen, vanliga_vagen, betrodda):
+    """Omprövningen i bron godtar bara en översta rad som en betrodd server skrivit
+    (MEJLINGANG_BETRODDA). Utan någon betrodd server går inget mejl genom bron."""
+    brytaren(True, betrodda=betrodda)
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    utfall = await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    assert utfall == {"action": "ej_relaterat"}
+    assert vanliga_vagen == ["klassa"] and hjalpen[0] == []
+
+
+@pytest.mark.anyio
+async def test_kundmejl_flera_betrodda_servrar_och_versaler(brytaren, hjalpen, vanliga_vagen):
+    brytaren(True, betrodda="mx.annan.test, MX.Exempel.test")
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    utfall = await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    assert utfall == {"action": "hjalpsamtal", "arende": None} and vanliga_vagen == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fall", ["simulerat", "testmejl"])
+async def test_kundmejl_simulerat_eller_testmejl_ar_inget_svar_som_natt_kunden(hjalpen, utskick, fall):
+    """Ett simulerat utskick (ingen sändväg som levererar) och ett testmejl når aldrig
+    kunden: mejlet står kvar oavbockat i Att hantera för en människa."""
+    andra: dict = {}
+    if fall == "simulerat":
+        utskick.levererar = False
+    else:
+        andra["provider"] = "mock"
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    mejl = await _mejl(storage, id_["snajp"], **andra)
+
+    utfall = await process_email(storage, id_["snajp"], mejl)
+
+    assert utfall == {"action": "att_hantera", "arende": None}
+    assert utskick.skickade == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera" and rad.get("hanterad_at") is None
+    beslut = [b for b in await storage.list_decisions(id_["snajp"], mejl["id"]) if b["event"] == "kundmejl"]
+    assert len(beslut) == 1 and "nådde inte kunden" in beslut[0]["detail"]["note"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("amne,text", [("", ""), ("Re:  ", "   \n ")])
+async def test_kundmejl_tomt_mejl_fran_styrkt_kund_gar_till_en_manniska(hjalpen, vanliga_vagen, utskick, amne, text):
+    """Ett styrkt mejl från en registrerad användare utan ämne och utan text går
+    aldrig den vanliga vägen (klassning och Snajps utkast): en människa läser det."""
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    mejl = await _mejl(storage, id_["snajp"], amne=amne, text=text)
+
+    utfall = await process_email(storage, id_["snajp"], mejl)
+
+    assert utfall == {"action": "att_hantera"}
+    assert vanliga_vagen == [] and hjalpen[0] == [] and utskick.skickade == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera" and rad.get("hanterad_at") is None
+    assert await storage.list_plattformsarenden() == []
+    beslut = [b for b in await storage.list_decisions(id_["snajp"], mejl["id"]) if b["event"] == "kundmejl"]
+    assert len(beslut) == 1 and beslut[0]["detail"]["user_id"] == KIM
+
+
+@pytest.mark.anyio
+async def test_kundmejl_svar_i_traden_blir_kundsvar_aven_nar_hjalpen_svarar_sjalv(hjalpen):
+    """Ett svar i samma tråd som ett öppet ärende ger alltid händelsen kundsvar,
+    också när hjälpen inte eskalerar. Ärendet i behover_mer går till undersoks."""
+    _, svar = hjalpen
+    svar["eskalerad"] = True
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    forsta = await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    arende = (await storage.list_plattformsarenden())[0]
+    assert await storage.andra_plattformsarende(
+        arende["id"], status="behover_mer",
+        handelse={"typ": "status", "meddelande": "Vilken kampanj?", "synlig_for_kund": True,
+                  "aktor": "plattformsadmin"},
+    ) is not None
+
+    svar["eskalerad"] = False  # hjälpen svarar själv på kundens svar
+    andra = await process_email(storage, id_["snajp"], await _mejl(
+        storage, id_["snajp"], amne="SV: Kampanjen skickas inte", text="Den som heter Vår."))
+
+    assert andra == {"action": "hjalpsamtal", "arende": forsta["arende"]}
+    arenden = await storage.list_plattformsarenden()
+    assert len(arenden) == 1
+    assert arenden[0]["status"] == "undersoks"
+    sista = arenden[0]["handelser"][-1]
+    assert sista["typ"] == "kundsvar" and sista["meddelande"] == "Den som heter Vår."
+    assert sista["synlig_for_kund"] is True and sista["aktor"] == "kund"
+
+
+@pytest.mark.anyio
+async def test_kundmejl_utan_fel_och_utan_oppet_arende_skapas_inget(hjalpen):
+    """Händelsen kräver ett öppet ärende i tråden: utan det, och utan fel, inget ärende."""
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    await process_email(storage, id_["snajp"], await _mejl(storage, id_["snajp"]))
+    await process_email(storage, id_["snajp"], await _mejl(
+        storage, id_["snajp"], amne="SV: Kampanjen skickas inte", text="Tack, nu gick det."))
+    assert await storage.list_plattformsarenden() == []

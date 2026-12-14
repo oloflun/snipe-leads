@@ -870,6 +870,28 @@ Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GR
 samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen
 blir en överlämning.
 
+### Ingångarna: `MEJLINGANG_PA`, `MEJLINGANG_BETRODDA`, `SNAJP_SUPPORTADRESS` och `CHATT_HJALP_PA` (av) ▸ Anton
+
+Kundens ingångar till hjälpen (planen 2026-12-13, fas 4): ett mejl till Snajps egna adresser från en
+registrerad användare blir ett hjälpsamtal under användarens egen identitet
+(`snajp-support/app/email_pipeline/kundmejl.py`), och chatten i hörnet på startsidan ger en inloggad
+kund hjälprutan (`lib/snajp/startchatt.ts`). Inget är satt i någon miljö, och förvalen gör att
+allt är som förut. Värdena står aldrig här.
+
+Tjänsten `api`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `MEJLINGANG_PA` | av | Brytaren för mejlvägen. På: avsändarens äkthet sparas med varje mottaget mejl (`email_pipeline/akthet.py`), och ett styrkt mejl i Snajps egen inkorg från en registrerad användare hos en kund går till hjälpen i stället för till klassningen. Bara `1` och `true` räknas som på. Migrationen `221` (mejlets äkthet och ärendets ingång) ska vara körd först |
+| `MEJLINGANG_BETRODDA` | tom | De servrar (authserv-id, kommaseparerade) vars översta rad Authentication-Results får styrka en avsändare, både när mejlet tas emot och när bron prövar om det. Ska vara den server som sätter huvudet i Snajps inkorg. Tom: inget mejl räknas som styrkt och inget går till hjälpen, allt går den vanliga vägen |
+| `SNAJP_SUPPORTADRESS` | tom | Snajps supportadress, `Namn <adress>` eller bara adressen: avsändare och svarsadress på hjälpens svar till kunden. Domänen måste vara verifierad hos sändleverantören. Tom eller ogiltig: inget svar skickas, och mejlet står kvar oavbockat i Att hantera för en människa |
+
+Tjänsten `web` (läses när sidan körs, inte vid bygget):
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `CHATT_HJALP_PA` | av | Chatten i hörnet på marknadssidorna. På: en inloggad kund får hjälprutan, alla andra den publika chatten med en länk till inloggningen. Av: hörnet är som förut och ingen session läses. Bara `1` och `true` räknas som på |
+
 ## Säljfakta ur kundens webbplats: `KB_SALJ_DIREKT_TILLAGG` (på) och `KB_SKANNING_JS` (på) ▸ Anton
 
 Byggt 2026-12-05 (P7, `docs/plan-buddy/p7.md`). Båda sätts på tjänsten `api` och läses vid varje

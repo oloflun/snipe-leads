@@ -25,10 +25,17 @@ async def ingest_email(
 
     Med brytaren MEJLINGANG_PA sparas avsändarens äkthet med mejlet: den
     översta raden Authentication-Results och om DMARC eller SPF styrkt
-    From-domänen (akthet.py, migration 221). Av: raden sparas som förut."""
+    From-domänen (akthet.py, migration 221). Bara en översta rad som en betrodd
+    server skrivit räknas (MEJLINGANG_BETRODDA); utan betrodda servrar är inget
+    mejl styrkt. Av: raden sparas som förut."""
     extra: dict[str, Any] = {}
-    if get_settings().mejlingang_pa:
-        extra = {"autentisering": akthet.att_spara(inbound), "fran_styrkt": akthet.fran_styrkt(inbound)}
+    installningar = get_settings()
+    if installningar.mejlingang_pa:
+        betrodda = installningar.mejlingang_betrodda_servrar()
+        extra = {
+            "autentisering": akthet.att_spara(inbound),
+            "fran_styrkt": akthet.fran_styrkt(inbound, betrodda=betrodda),
+        }
     email = await storage.save_email(
         tenant_id,
         provider=inbound.provider,

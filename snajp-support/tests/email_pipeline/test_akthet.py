@@ -33,8 +33,9 @@ def anyio_backend():
 
 @pytest.fixture
 def brytaren(monkeypatch):
-    def satt(pa: bool) -> None:
+    def satt(pa: bool, betrodda: str = "mx.test") -> None:
         monkeypatch.setenv("MEJLINGANG_PA", "true" if pa else "false")
+        monkeypatch.setenv("MEJLINGANG_BETRODDA", betrodda)
         get_settings.cache_clear()
 
     yield satt
@@ -157,6 +158,31 @@ async def test_med_brytaren_pa_sparas_aktheten_med_mejlet(brytaren):
 
     utan = await ingest_email(storage, KUND, _mejl([], mid="<c@bageriet.test>"))
     assert utan["fran_styrkt"] is False and utan["autentisering"] is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("betrodda,styrkt", [
+    ("", False),  # förvalet: ingen server är betrodd, inget mejl räknas som styrkt
+    ("mx.annan.test", False),
+    (" MX.test , mx.annan.test ", True),
+])
+async def test_ingesten_godtar_bara_en_rad_som_en_betrodd_server_skrivit(brytaren, betrodda, styrkt):
+    brytaren(True, betrodda=betrodda)
+    rad = await ingest_email(MemoryStorage(), KUND, _mejl(list(STYRKTA["dmarc"][0])))
+    assert rad["fran_styrkt"] is styrkt
+    assert rad["autentisering"] == STYRKTA["dmarc"][0][0]  # raden sparas ändå, för den som läser
+
+
+def test_de_betrodda_servrarna_lases_som_en_lista(monkeypatch):
+    monkeypatch.delenv("MEJLINGANG_BETRODDA", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().mejlingang_betrodda_servrar() == frozenset()
+        monkeypatch.setenv("MEJLINGANG_BETRODDA", " MX.Google.com,, mx.annan.test ")
+        get_settings.cache_clear()
+        assert get_settings().mejlingang_betrodda_servrar() == frozenset({"mx.google.com", "mx.annan.test"})
+    finally:
+        get_settings.cache_clear()
 
 
 @pytest.mark.anyio
