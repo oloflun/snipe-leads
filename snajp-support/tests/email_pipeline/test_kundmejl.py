@@ -830,6 +830,79 @@ async def test_kundmejl_kundsvar_nar_hjalpen_faller_skrivs_efter_att_mejlet_lagt
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("faller", ["avbockningen", "beslutsloggen"])
+async def test_kundmejl_omkort_efter_skickat_svar_ger_inget_andra_mejl_och_inget_andra_kundsvar(
+        hjalpen, utskick, monkeypatch, faller):
+    """Svaret har gått ut och händelsen kundsvar är skriven, men skrivningen efteråt faller
+    (avbockningen av mejlet eller beslutsloggen). En ny körning av samma mejl, med mejlet
+    som det lästes in eller som det står nu, skickar inget andra svar och skriver ingen
+    andra händelse. Mejlet står oavbockat i Att hantera, där en människa ser det."""
+    _, svar = hjalpen
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    arende = await _oppet_arende(storage, id_, svar)
+    fore = len(utskick.skickade)
+    verklig_uppdatering, verklig_logg = storage.update_email, storage.log_decision
+
+    async def avbockning_faller(*a, **k):
+        if k.get("hanterad") is True:
+            raise RuntimeError("databasen svarar inte")
+        return await verklig_uppdatering(*a, **k)
+
+    async def loggen_faller(*a, **k):
+        if k.get("event") == "kundmejl":
+            raise RuntimeError("databasen svarar inte")
+        return await verklig_logg(*a, **k)
+
+    if faller == "avbockningen":
+        monkeypatch.setattr(storage, "update_email", avbockning_faller)
+    else:
+        monkeypatch.setattr(storage, "log_decision", loggen_faller)
+    mejl = await _mejl(storage, id_["snajp"], amne="SV: Kampanjen skickas inte", text="Den som heter Vår.")
+    try:
+        await process_email(storage, id_["snajp"], mejl)
+    except RuntimeError:
+        pass  # om felet når processorn spelar ingen roll: det som räknas är omkörningen
+    assert len(utskick.skickade) == fore + 1
+    (efter_forsta,) = await storage.list_plattformsarenden()
+    assert [h["meddelande"] for h in _kundsvar(efter_forsta)] == ["Den som heter Vår."]
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera"
+    if faller == "avbockningen":
+        assert rad.get("hanterad_at") is None
+
+    # Omkörningar: mejlet som det lästes in (status new), och som det står nu.
+    monkeypatch.setattr(storage, "update_email", verklig_uppdatering)
+    monkeypatch.setattr(storage, "log_decision", verklig_logg)
+    for igen in (mejl, rad):
+        await process_email(storage, id_["snajp"], igen)
+
+    assert len(utskick.skickade) == fore + 1, "kunden fick ett andra mejl"
+    (efter,) = await storage.list_plattformsarenden()
+    assert efter["id"] == arende["id"]
+    assert [h["meddelande"] for h in _kundsvar(efter)] == ["Den som heter Vår."], "en andra kundsvar-händelse"
+
+
+@pytest.mark.anyio
+async def test_kundmejl_redan_hos_en_manniska_kors_inte_genom_bron_igen(hjalpen, utskick, vanliga_vagen):
+    """Ett mejl som bron redan lagt i Att hantera (hjälpen föll, eller en tidigare körning)
+    går inte genom hjälpen en gång till, och inte heller den vanliga vägen."""
+    anrop, svar = hjalpen
+    svar["kastar"] = True
+    storage = MemoryStorage()
+    id_ = await _miljo(storage)
+    mejl = await _mejl(storage, id_["snajp"])
+    assert (await process_email(storage, id_["snajp"], mejl))["action"] == "att_hantera"
+    assert len(anrop) == 1
+    svar["kastar"] = False
+
+    assert (await process_email(storage, id_["snajp"], mejl))["action"] == "att_hantera"
+    assert len(anrop) == 1 and utskick.skickade == [] and vanliga_vagen == []
+    rad = await storage.get_email(id_["snajp"], mejl["id"])
+    assert rad["status"] == "att_hantera" and rad.get("hanterad_at") is None
+
+
+@pytest.mark.anyio
 async def test_kundmejl_utan_fel_och_utan_oppet_arende_skapas_inget(hjalpen):
     """Händelsen kräver ett öppet ärende i tråden: utan det, och utan fel, inget ärende."""
     storage = MemoryStorage()

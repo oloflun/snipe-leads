@@ -55,6 +55,13 @@ Samma sak när svaret inte når kunden (supportadressen saknas, sändningen fall
 för begränsad behandling, ett simulerat utskick eller ett testmejl): samtalet och ett
 ärende står kvar, men mejlet blir oavbockat. Ett mejl utan ämne och text från en styrkt
 kund går också till en människa.
+
+## En körning till av samma mejl
+
+Bron tar mejlet (oavbockat i Att hantera) innan hjälpen körs, och bockar av det först när
+svaret nått kunden. Körs mejlet om, till exempel för att en skrivning föll efter att
+svaret gått ut, ser bron i lagret att mejlet redan är taget och gör ingenting: kunden får
+inget andra svar och ärendet ingen andra händelse kundsvar.
 """
 
 from __future__ import annotations
@@ -90,6 +97,10 @@ VY = "egen"
 
 #: Svarsprefix som tas bort från ämnet, så att ett svar i samma tråd hittar ärendet.
 _SVARSPREFIX = re.compile(r"^\s*(?:(?:re|sv|vs|aw|fw|fwd|vb)\s*:\s*)+", re.IGNORECASE)
+
+#: Mejlets lägen där bron ännu inte tagit det. Allt annat är redan taget (av bron, eller
+#: av en människa), och en omkörning gör ingenting.
+_OBEHANDLAD = frozenset({"new", "failed"})
 
 #: Fältens tak i PlattformsarendeRequest.
 _FALTTAK = 4000
@@ -248,6 +259,14 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
     from ..budget import kontrollera_support_budget
 
     anvandare, hjalp = vem["anvandare"], vem["hjalp"]
+    # En omkörning av ett mejl som bron redan tagit (svaret skickat, eller mejlet hos en
+    # människa) gör ingenting: inget andra svar till kunden och ingen andra händelse på
+    # ärendet. Läget läses i lagret, aldrig ur mejlet som det lästes in.
+    nu = await storage.get_email(tenant_id, email_id) or {}
+    if nu.get("status") not in _OBEHANDLAD:
+        logger.info("Mejlet %s är redan taget av bron (status %s); ingen ny körning.", email_id, nu.get("status"))
+        return {"action": "att_hantera"}
+
     amne = _amne(email.get("subject"))
     text = str(email.get("body_text") or "").strip() or amne
     if not text:
@@ -267,6 +286,12 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
     # Ärendet prövas en gång per mejl, aldrig två: faller anropet efter att händelsen
     # skrivits ska det inte skrivas igen (hellre en händelse som saknas än två).
     arende_provat = False
+    # Mejlet tas FÖRE hjälpen, ärendet och svaret: det läggs oavbockat i Att hantera, och
+    # bockas av först när svaret nått kunden. Faller något efter det här, också
+    # skrivningarna efter ett skickat svar, står mejlet hos en människa och en ny körning
+    # gör ingenting (ovan). Faller själva skrivningen här är ingenting gjort, och mejlet
+    # står kvar som nytt.
+    await storage.update_email(tenant_id, email_id, status="att_hantera")
     try:
         if await avtal_saknas(storage, hjalp):
             raise RuntimeError("hjälpens kund saknar avtal")
@@ -286,10 +311,7 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         logger.warning("Hjälpen kunde inte ta kundmejlet %s (%s); till Att hantera.", email_id, type(orsak).__name__)
         # Kundens svar i tråden hamnar ändå på det öppna ärendet (avtal, budget, tak,
         # fel), så att ett ärende i behover_mer inte står kvar där. Inget nytt ärende:
-        # hjälpen har inte bedömt något. Mejlet läggs i Att hantera först: faller den
-        # skrivningen står mejlet kvar som nytt utan händelse, och en ny körning av
-        # samma mejl skriver den en gång.
-        await storage.update_email(tenant_id, email_id, status="att_hantera")
+        # hjälpen har inte bedömt något. Mejlet ligger redan i Att hantera (taget ovan).
         nummer = None
         if not arende_provat:
             try:
@@ -317,20 +339,26 @@ async def bro(storage: Storage, tenant_id: str, email: dict[str, Any]) -> dict[s
         "utskick": utskick,
     }
     if not skickat:
-        await storage.update_email(tenant_id, email_id, status="att_hantera")
-        await storage.log_decision(
-            tenant_id, email_id=email_id, event="kundmejl",
-            detail={"note": "Från en registrerad kund, men svaret nådde inte kunden: till Att hantera.",
-                    **detalj},
-        )
+        # Mejlet ligger redan oavbockat i Att hantera (taget ovan).
+        await _bokfor(storage, tenant_id, email_id, avbocka=False, detail={
+            "note": "Från en registrerad kund, men svaret nådde inte kunden: till Att hantera.", **detalj})
         return {"action": "att_hantera", "arende": nummer}
 
-    await storage.update_email(tenant_id, email_id, status="att_hantera", hanterad=True)
-    await storage.log_decision(
-        tenant_id, email_id=email_id, event="kundmejl",
-        detail={"note": "Från en registrerad kund: besvarat i hjälpsamtalet.", **detalj},
-    )
+    await _bokfor(storage, tenant_id, email_id, avbocka=True, detail={
+        "note": "Från en registrerad kund: besvarat i hjälpsamtalet.", **detalj})
     return {"action": "hjalpsamtal", "arende": nummer}
+
+
+async def _bokfor(storage: Storage, tenant_id: str, email_id: str, *, avbocka: bool, detail: dict[str, Any]) -> None:
+    """Avbockningen och beslutsloggen efter svaret. Kastar aldrig: svaret har redan gått
+    (eller inte), och ett fel här får inte göra att mejlet körs om. Faller avbockningen
+    står mejlet oavbockat i Att hantera, där en människa ser det."""
+    try:
+        if avbocka:
+            await storage.update_email(tenant_id, email_id, status="att_hantera", hanterad=True)
+        await storage.log_decision(tenant_id, email_id=email_id, event="kundmejl", detail=detail)
+    except Exception as orsak:  # noqa: BLE001 — se ovan
+        logger.warning("Kundmejlet %s kunde inte bokföras efter svaret (%s).", email_id, type(orsak).__name__)
 
 
 async def _skicka_svaret(
