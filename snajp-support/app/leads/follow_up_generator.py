@@ -130,7 +130,7 @@ _VINKLAR: dict[int, str] = {
     1: (
         "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Om bolaget\" eller \"Ur deras egna "
         "sidor\", och vad den har med produkten att göra. Finns ingen ny sak: ett konkret exempel på vad produkten "
-        "gör i just deras sorts vardag. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "gör, ur underlaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -466,6 +466,7 @@ def _stilfynd(
     andra: list[str],
     sekvens: int = 1,
     max_uppfoljningar: int = 2,
+    underlag: str | None = None,
 ) -> list[str]:
     """Ton- och stilgrindens fynd på en uppföljning, som text till omskrivningen.
     Samma markörer som första mejlet (app/leads/stilkontroll.py), erbjudandet
@@ -487,8 +488,19 @@ def _stilfynd(
     if not amne_i_kod:
         fynd += stil.amne_fynd(str(utkast.get("subject") or ""), bolag=bolag, produkt=produkt)
     return [a.beskrivning for a in stil.i_uppfoljning(fynd)] + [
-        f.text for f in svarston.granska(body, _krav(sekvens, max_uppfoljningar))
+        f.text for f in _tonfynd(body, sekvens, max_uppfoljningar, underlag)
     ]
+
+
+def _tonfynd(text: str, sekvens: int, max_uppfoljningar: int, underlag: str | None) -> list[svarston.Fynd]:
+    """Tonfiltret, och påståenden som inte står i underlaget. Provet med
+    Geminis text 2026-12-14: tre av sex uppföljningar lovade något ingen
+    angett (uppstart på en kvart, exempel från en påhittad ort, godkännande
+    "i efterhand")."""
+    fynd = svarston.granska(text, _krav(sekvens, max_uppfoljningar))
+    if underlag is not None:
+        fynd += svarston.loften_utan_stod(text, underlag) + svarston.namn_utan_stod(text, underlag)
+    return fynd
 
 
 async def _en_uppfoljning(
@@ -596,7 +608,9 @@ async def _en_uppfoljning(
         f"Skriv uppföljningsmejlet enligt uppdraget ovan, högst {_krav(sekvens, max_uppf).max_ord} ord och kortare än "
         "det förra mejlet. Skriv som en människa som kom att tänka på en sak, inte som en påminnelse: nämn inte att de "
         "inte svarat. Påstå ingenting som inte står i underlaget, och gissa aldrig hur deras vardag ser ut (ingen "
-        "arbetsbelastning, inget \"fullt upp\"). Ämnesraden är två till fem ord, utan bolagets namn och utan "
+        "arbetsbelastning, inget \"fullt upp\"). Börja inte med hur många anställda de har: det vet de. Korta "
+        "meningar, högst tjugo ord var, med ord man säger högt: \"hittar nya kunder åt er\", inte \"effektiviserar "
+        "prospekteringen\". Ämnesraden är två till fem ord, utan bolagets namn och utan "
         "produkten. Skriv ingen hälsningsfras sist: signaturen läggs på automatiskt. "
         "Returnera JSON: subject (svenska, ren text), body (svenska, ren text)."
     )
@@ -653,9 +667,17 @@ async def _en_uppfoljning(
         if r.get("thread_id") != thread_id
     ]
 
+    # Allt uppföljningen får hämta fakta ur: samma sak som prompten visar.
+    underlag = "\n".join([
+        context_pack, skickat, str(prospekt.get("lagesbeskrivning") or ""), *citat, produkttext, str(villkor or ""),
+        *(erbjudande.amnen if erbjudande else ()), tenant_name, company_name, str(mottagare or ""), namn,
+        str(installningar.get("profil") or ""),
+    ])
+
     def fynd_i(utkast: dict[str, Any]) -> list[str]:
         return _stilfynd(utkast, villkor=villkor, produkt=produktnamn, bolag=company_name,
-                         amne_i_kod=amne_i_kod, andra=andra, sekvens=sekvens, max_uppfoljningar=max_uppf)
+                         amne_i_kod=amne_i_kod, andra=andra, sekvens=sekvens, max_uppfoljningar=max_uppf,
+                         underlag=underlag)
 
     # Högst EN omskrivning (Sebbe 2026-12-13; förut upp till tre): versionen med
     # minst fynd köas, vid lika den senaste, och kvarvarande fynd tvingar
@@ -712,7 +734,7 @@ async def _en_uppfoljning(
     # Prövas på modellens råa text: strip_markdown tar bort "[namn]" och lämnar
     # en trasig mening efter sig.
     ratext = str(basta.get("body") or "")
-    tonstopp = [f.text for f in svarston.granska(ratext, _krav(sekvens, max_uppf)) if f.hart] if body else []
+    tonstopp = [f.text for f in _tonfynd(ratext, sekvens, max_uppf, underlag) if f.hart] if body else []
 
     utfall: dict[str, Any] = {
         "thread_id": thread_id,

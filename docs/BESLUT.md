@@ -7,6 +7,24 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Uppföljningarna får bara lova det som står i underlaget (Sebbe)
+
+**Beslutet:** uppföljningarna går genom samma löftesspärr som svarsutkasten, och därtill en spärr
+för orter, kunder och verktyg som ingen har angett. Ett sådant påstående skrivs om en gång, och
+står det kvar når uppföljningen aldrig kön.
+
+**Resonemanget:** Sebbe bad om ett prov av uppföljningarna med riktig text. Sex påhittade bolag i
+development gav tre uppföljningar med något ingen hade sagt: "det tar ungefär en kvart att komma
+igång", "tre färdiga exempel på företag i Göteborg" och att mejlen godkänns "i efterhand". Det
+första var kopierat ur instruktionens eget exempel, så exemplen handlar nu om en fönsterputsare:
+då syns det direkt om modellen lånar ur dem. Inget av felen fanns i någon av de 1 444
+uppföljningar och svar som väntade i development.
+
+**Kostnad:** noll extra anrop när texten håller. Annars det enda omtag som redan fanns.
+
+**I koden:** `svarston.loften_utan_stod` och `namn_utan_stod`, `follow_up_generator._tonfynd`,
+`agent-core/overlays/leads-followup.md`.
+
 ## 2026-12-14 — Samma mjuka scroll på hela Snajp, och mjukscrollen stänger aldrig av sig själv (Sebbe)
 
 **Beslutet:**

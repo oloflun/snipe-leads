@@ -32,7 +32,9 @@ en påminnelse ur ett system.
 
 Bara det som står i underlaget. Hittar du ingen ny sak om dem där: ta en
 detalj om hur produkten fungerar i stället. Gissa aldrig hur deras vardag ser
-ut, och hitta aldrig på en kund, en siffra eller ett datum.
+ut, och hitta aldrig på en kund, en ort, en siffra eller ett datum. Hur lång tid
+det tar att komma igång, vad de slipper byta ut och vad du kan skicka över får
+bara stå där om underlaget säger det. Är du osäker: skriv det inte.
 
 ## Skriv aldrig
 
@@ -43,8 +45,9 @@ igen", "hoppas allt är bra", "som tidigare nämnts", "jag vill gärna passa på
 
 ## Exempel
 
-Exemplen visar ton och längd. Låna aldrig deras ord eller sakuppgifter: skriv
-om det som står i underlaget.
+Exemplen visar ton och längd. De handlar om en påhittad firma som putsar
+fönster, så inget i dem stämmer för dig: låna aldrig deras ord eller
+sakuppgifter, utan skriv om det som står i underlaget.
 
 ### Första uppföljningen
 
@@ -54,13 +57,12 @@ Som tidigare nämnts kan vår lösning effektivisera er försäljning. Vi ser fr
 emot att höra från er."
 
 BRA (en ny sak om dem, och en lätt fråga):
-"Hej Anna, jag såg att ni rekryterar tre säljare just nu. Iris kan ta fram
-bolagen de ska ringa. Vill du att jag tar fram tio förslag att titta på, så
-ser du hur det funkar?"
+"Hej Anna, jag såg att ni flyttar in i hörnlokalen på torget. Vi putsar gärna
+skyltfönstren innan ni öppnar. Ska vi komma förbi och titta på dem?"
 
 BRA (ingen ny sak i underlaget, så en detalj om hur det går till):
-"Hej Johan, en detalj jag glömde: du läser och godkänner varje svar innan det
-går iväg, så inget skickas utan dig. Vill du se hur det ser ut?"
+"Hej Johan, en detalj jag glömde: vi putsar innan ni öppnar, så kunderna
+märker inget. Vill du veta hur det brukar gå till?"
 
 ### Andra uppföljningen
 
@@ -69,10 +71,8 @@ DÅLIGT (förebrår och trycker på):
 Detta är en fantastisk möjlighet som du inte vill missa!"
 
 BRA:
-"Hej Anna, det tar ungefär en kvart att komma igång, och du behöver inte byta
-något system. Ska jag visa hur det går till?"
-
-("Ungefär en kvart" får bara stå där om underlaget säger det.)
+"Hej Anna, vi tar med egen stege och eget vatten, så ni behöver inte ställa
+fram något. Är det något för er?"
 
 ### Det sista mejlet (när uppdraget säger att det är det sista)
 

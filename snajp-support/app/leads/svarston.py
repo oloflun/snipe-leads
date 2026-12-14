@@ -455,9 +455,16 @@ class Fynd:
 _LOFTEN = re.compile(
     r"\b\w*(?:katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund)\w*\b"
     r"|\b(?:ingen|inga)\s+(?:minimi\w*|undre\s+gräns|nedre\s+gräns|bindningstid|startavgift\w*|uppsägningstid)\b"
-    r"|\b(?:alla\s+storlekar|oavsett\s+storlek|gratis|utan\s+kostnad|kostnadsfri\w*)\b",
+    r"|\b(?:alla\s+storlekar|oavsett\s+storlek|gratis|utan\s+kostnad|kostnadsfri\w*)\b"
+    r"|\bi\s+efterhand\b|\bbyta\s+(?:\w+\s+){0,2}system\w*",
     re.IGNORECASE,
 )
+#: Hur lång tid det tar att komma igång, i ord (siffror tar grounding_gate).
+_STARTTID = re.compile(r"\b(?:kvart|halvtimme|halvtimma|timme|timma|dag|vecka|minuter)\b", re.IGNORECASE)
+_START = re.compile(r"\b(?:igång|installera\w*|sätta\s+upp|uppstart\w*)\b", re.IGNORECASE)
+#: Ett egennamn inne i en mening: versal efter gemen eller komma.
+_EGENNAMN = re.compile(r"(?<=[a-zåäö0-9,] )[A-ZÅÄÖ][a-zåäöé]{2,}\b")
+_ALLTID_KANDA = frozenset({"sverige", "sveriges", "norden"})
 _LOFTESSTAM = re.compile(
     r"katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund|kostnadsfri", re.IGNORECASE
 )
@@ -473,6 +480,25 @@ def loften_utan_stod(text: str, underlag: str) -> list[Fynd]:
         stam = _LOFTESSTAM.search(ord_)
         if (stam.group(0).lower() if stam else ord_) not in kallan:
             ut.append(Fynd(f"\"{ord_}\" står inte i underlaget: lova inget som inte finns där", True))
+    for mening in meningar(text):
+        tid = _STARTTID.search(mening)
+        if tid and _START.search(mening) and not any(
+            tid.group(0).lower() in k.lower() and _START.search(k) for k in re.split(r"(?<=[.!?])\s+|\n", underlag)
+        ):
+            ut.append(Fynd(f"\"{mening}\": hur lång tid det tar att komma igång står inte i underlaget", True))
+    return ut
+
+
+def namn_utan_stod(text: str, underlag: str) -> list[Fynd]:
+    """Orter, kunder och verktyg som inte står i underlaget (provet
+    2026-12-14: "tre färdiga exempel på företag i Göteborg" till ett bolag
+    vars ort ingen visste)."""
+    kallan = underlag.lower()
+    ut: list[Fynd] = []
+    for m in _EGENNAMN.finditer(" ".join(brodtext(text).split())):
+        namn = m.group(0).lower()
+        if namn not in _ALLTID_KANDA and namn not in kallan and namn.removesuffix("s") not in kallan:
+            ut.append(Fynd(f"\"{m.group(0)}\" står inte i underlaget: nämn ingen ort, kund eller verktyg som inte finns där", True))
     return ut
 
 

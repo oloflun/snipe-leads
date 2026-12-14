@@ -182,6 +182,24 @@ def test_ett_lofte_ur_underlaget_gar_igenom():
     assert svarston.loften_utan_stod(text, "Kostnadsfri genomgång av portalen. Katalog skickas på begäran.") == []
 
 
+@pytest.mark.parametrize("text", [
+    "Det tar ungefär en kvart att komma igång med agenten.", "Du behöver inte byta några system.",
+    "Du godkänner förslagen i efterhand.",
+])
+def test_uppfoljningens_loften_maste_sta_i_underlaget(text):
+    """Provet 2026-12-14: modellen lånade overlayens exempel som om det gällde kunden."""
+    fynd = svarston.loften_utan_stod(f"Hej Per,\n\n{text}", "Du godkänner varje mejl innan det skickas.")
+    assert fynd and all(f.hart for f in fynd)
+    assert svarston.loften_utan_stod(f"Hej Per,\n\n{text}", text) == []
+
+
+def test_en_ort_ingen_angett_falls():
+    text = "Hej Sara,\n\nSka jag visa hur Iris hittar företag i Göteborg? Vi finns i hela Sverige."
+    fynd = svarston.namn_utan_stod(text, "Iris hittar nya kunder.")
+    assert [f.hart for f in fynd] == [True] and "Göteborg" in fynd[0].text
+    assert svarston.namn_utan_stod(text, "Iris hittar nya kunder. Kunden finns i Göteborg.") == []
+
+
 def test_invandningen_varderas_inte():
     assert "Det låter klokt" in _fynd("Hej Olle,\n\nDet är fullt förståeligt att ni tvekar. Hur gör ni i dag?", dagar=None)
     assert _fynd("Hej Olle,\n\nSkönt att ni har något som funkar! Är det något ni saknar i det i dag?", dagar=None) == ""
