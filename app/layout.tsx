@@ -11,6 +11,7 @@ import { KANONISK_ORIGIN } from "@/lib/kanonisk";
 import { DELNING } from "@/lib/seo";
 import { Felfangare } from "@/components/Felrapportor";
 import { InstalleraApp } from "@/components/InstalleraApp";
+import { MjukScroll } from "@/components/MjukScroll";
 import { ChattKnappPaSidan } from "@/components/snajp/ChattKnapp";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -151,6 +152,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               där är kundens egen widget chatten. */}
           {tenant ? null : <ChattKnappPaSidan />}
         </LocaleProvider>
+        {/* Samma mjuka scroll på hela Snajp, också i arbetsytan. Inte på kundens domän. */}
+        {tenant ? null : <MjukScroll />}
         {/* Oväntade svar på anrop från webbläsaren når Snajp direkt (lib/felrapport.ts). */}
         <Felfangare />
         {/* Inte på kundens domän. Där är vi supportchatten på deras sajt, och

@@ -7,6 +7,50 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Samma mjuka scroll på hela Snajp, och mjukscrollen stänger aldrig av sig själv (Sebbe)
+
+**Beslutet:**
+1. Mjukscrollen ligger alltid på. Säkringen från 2026-11-23, som lämnade över till webbläsarens
+   scroll när bildrutor tappades, är borttagen. Det ersätter punkt 1 i det beslutet.
+2. Samma takt överallt: de publika sidorna, demon, CRM:et, dashboarden och adminytan. Hjulet ska
+   fungera i varje flik som går att scrolla.
+3. Hjältebilden på produkt- och startsidorna står still i sin sektion när man scrollar. Övriga
+   foton glider som förut, men räknas av webbläsarens egen scrolltidslinje i stället för av GSAP.
+4. Startsidan har en textlänk "Om oss" nere till vänster, till Vårt team. Ingen knappruta.
+
+**Resonemanget (Sebbe):** scrollen fungerade perfekt förut och hade blivit hackig, även på första
+bilden. Det ska vara samma mjuka scroll på hela sidan, i alla flikar, också i arbetsytan, där han
+var tvungen att dra i rullningslisten för att komma ned.
+
+**Vad mätningen på snajp.se visade.** Det var säkringen som var hacket. En upptagen stund medan
+sidan laddade räckte för att den skulle slå till, och valet mindes för hela besöket: sidan gick
+sedan i steg om 100 px per hjulsteg medan GSAP flyttade hjältebilden upp till 103 px i otakt med
+den. I arbetsytan var felet ett annat: Lenis levde kvar efter sidbytet från startsidan, stoppade
+hjulet och försökte rulla fönstret, som står still där. Hjulet gav 0 px.
+
+**Att pröva (Anton):** hjältebildens långsammare glidning är borta, och hustakten (lerp 0,075,
+hjul 0,6) gäller nu även i produkten: ett hjulsteg är 60 px mot webbläsarens 100.
+
+**Kostnad:** noll i drift. Allt körs i besökarens webbläsare.
+
+**I koden:** `components/MjukScroll.tsx` (monteras i layouten), `lib/mjukscroll.ts` (vem som äger
+scrollen per sida), `smooth-scroll.js` (Lenis, fönstret), `lib/hjulscroll.ts` (allt som rullar
+inuti en sida), `useLandingMotion.ts` (`glid`), `Startsida.tsx` (Om oss). Kundernas inbäddade
+chattar (`/embed`, `/chat`) och kundernas egna domäner rörs inte.
+
+## 2026-12-14 — Startsidans Iris-exempel visar vad kunden säljer, bolaget Iris hittade och mejlet (Sebbe)
+
+**Beslutet:** exempelmejlet på startsidan och sökordssidorna är ett städbolag som skriver till ett
+företag med nytt kontor. Raden ovanför säger "Ni säljer kontorsstädning. Iris hittade Fjällvind
+Energi, som öppnar nytt kontor i Östersund." Alla fyra bolagen i leadslistan är tänkbara kunder
+till samma städbolag. Ersätter exemplet om skyddsutrustning till Byggnads AB Norr.
+
+**Resonemanget (Sebbe):** besökaren ska förstå "att Iris hittar nya företagskunder åt er baserat på
+er produkt", med "ett bättre och enklare exempel i perspektiv". Det gamla mejlet sa aldrig vad
+avsändaren sålde, och "researchen bifogas" lät som att researchen skickades till mottagaren.
+
+**I koden:** `IrisUtkastYta` och `IrisListYta` i `components/marketing/ProduktBilder.tsx`.
+
 ## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
 
 **Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett
@@ -4782,6 +4826,8 @@ redan kopplats som kund behåller sin kund-slug och är inte märkt som testyta.
 ---
 
 ## 2026-11-23 — Startsidan: mjukscrollen lämnar över när den inte håller takten (Claude på Sebastians uppdrag, inte bekräftat av Anton)
+
+*Punkt 1 ersatt 2026-12-14: mjukscrollen lämnar aldrig över (se överst).*
 
 **Beslut.** På grenen `buddy-demo-prep`:
 1. Mjukscrollen (Lenis, Antons hustakt 2026-09-25) står kvar som den är, men lämnar
