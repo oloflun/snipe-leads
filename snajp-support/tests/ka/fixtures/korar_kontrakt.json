@@ -44,7 +44,7 @@
       "run_name": "ka/{arende}-v{varv}",
       "samtidighet": "ka/{arende}-v{varv}",
       "indata": {
-        "arende": { "typ": "string", "kravs": true, "monster": "^F-[0-9]{1,8}$" },
+        "arende": { "typ": "string", "kravs": true, "monster": "^F-[A-Z0-9]{4,8}$" },
         "varv": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,3}$" },
         "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
         "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },

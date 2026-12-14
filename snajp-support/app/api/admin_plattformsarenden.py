@@ -238,17 +238,13 @@ async def pausa_kodande_agenten(request: Request, payload: KaPausRequest) -> dic
     stämplar tiden: säkringen räknar bara varv som slutat därefter."""
     from datetime import datetime, timezone
 
+    from ..ka.dirigent import pausens_falt
+
     admin = _uuid(request.headers.get(ADMIN_RUBRIK))
     storage = request.app.state.storage
-    nu = datetime.now(timezone.utc)
-    falt: dict = (
-        {"pausad": True, "pausad_av": f"admin:{admin}" if admin else "plattformsadmin", "pausad_at": nu}
-        if payload.pausad
-        else {"pausad": False, "aterupptagen_at": nu}
+    falt = pausens_falt(
+        await storage.hamta_ka_installningar(), pausad=payload.pausad, nu=datetime.now(timezone.utc),
+        av=f"admin:{admin}" if admin else "plattformsadmin",
     )
-    if not payload.pausad and (await storage.hamta_ka_installningar()).get("sparr") == "sakringen":
-        # Återupptagandet nollställer säkringen, så dess spärr tas bort direkt och ytan visar
-        # inte en spärr som inte längre gäller. Månadstaket står kvar: dirigenten släpper det.
-        falt.update({"sparr": None, "sparr_at": None})
     await storage.andra_ka_installningar(falt=falt)
     return await _ka_lage(request)

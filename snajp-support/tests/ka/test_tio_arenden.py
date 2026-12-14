@@ -287,18 +287,16 @@ class Varld:
         """Som "Pausa agenten" i Felrapporter (`admin_plattformsarenden.pausa_kodande_agenten`)."""
         self.k.fram(seconds=1)
         self.pauser.append([self.k.tid, None])
-        await self.s.andra_ka_installningar(falt={"pausad": True, "pausad_av": "plattformsadmin",
-                                                  "pausad_at": self.k.tid})
+        await self.s.andra_ka_installningar(falt=d.pausens_falt(
+            await self.s.hamta_ka_installningar(), pausad=True, nu=self.k.tid))
 
     async def ateruppta(self) -> None:
         """Som att återuppta agenten i Felrapporter: säkringens spärr tas bort direkt."""
         self.k.fram(seconds=1)
         if self.pauser and self.pauser[-1][1] is None:
             self.pauser[-1][1] = self.k.tid
-        falt: dict[str, Any] = {"pausad": False, "aterupptagen_at": self.k.tid}
-        if (await self.s.hamta_ka_installningar()).get("sparr") == "sakringen":
-            falt.update({"sparr": None, "sparr_at": None})
-        await self.s.andra_ka_installningar(falt=falt)
+        await self.s.andra_ka_installningar(falt=d.pausens_falt(
+            await self.s.hamta_ka_installningar(), pausad=False, nu=self.k.tid))
 
     async def kund_godkanner(self, *nummer: int) -> None:
         """Kundens ja i hjälprutan."""
@@ -501,11 +499,6 @@ async def _alla(w: Varld, lagen: dict[int, str]) -> bool:
     return all([await w.lage(i) == lage for i, lage in lagen.items()])
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Dirigenten minns bara den senaste pausens början och det senaste återupptagandet. Ett "
-    "återupptagande efter säkringen, utan paus, ger därför en kodning som startade efter en "
-    "tidigare paus ny tid (Dirigent._tidsgransens_varv). Rättas i dirigenten; då går provet och "
-    "markeringen tas bort."))
 @pytest.mark.anyio
 async def test_aterupptagandet_efter_sakringen_ger_ingen_pagaende_kodning_ny_tid(monkeypatch):
     klocka = Klocka(START)

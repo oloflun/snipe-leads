@@ -105,6 +105,7 @@ async def test_med_brytaren_pollen_och_motparterna_startas_jobbet():
         # dirigentens räkning aldrig skiljer sig åt uppåt.
         korare = state.ka_motparter.claude
         assert korare.tak_kostnad_usd * korare.ore_per_usd <= 15000
+        await asyncio.sleep(0)  # jobbet hinner börja, så att avbrottet inte lämnar en ostartad coroutine
     finally:
         uppgift.cancel()
         await asyncio.gather(uppgift, return_exceptions=True)
@@ -534,6 +535,42 @@ async def test_ateruppta_tar_bort_sakringens_sparr_direkt_men_inte_manadstaket()
             await s.andra_ka_installningar(falt={"sparr": "manadstaket", "sparr_at": NU})
             ater = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": False})).json()
             assert ater["sparr"] == "manadstaket"
+
+
+@pytest.mark.anyio
+async def test_ett_nytt_tryck_pa_pausa_flyttar_inte_pausens_borjan():
+    from tests.api.test_plattformsarenden import MASTER, _klient
+
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            forsta = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": True})).json()["pausad_at"]
+            await app.state.storage.andra_ka_installningar(falt={"pausad_at": NU})
+            andra = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": True})).json()
+            assert forsta and andra["pausad"] is True
+            assert (await app.state.storage.hamta_ka_installningar())["pausad_at"] == NU
+
+
+@pytest.mark.anyio
+async def test_ateruppta_utan_paus_avslutar_ingen_paus():
+    """Agenten stod på säkringen, inte på pausen: en tidigare paus början får inte stå kvar,
+    annars räknas en körning som startat efter den som hållen och får ny tid."""
+    from tests.api.test_plattformsarenden import MASTER, _klient
+
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        async with _klient() as c:
+            s = app.state.storage
+            await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": True})
+            ater = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": False})).json()
+            # En riktig paus som tar slut behåller sin början: varven den höll räknar därifrån.
+            assert ater["pausad"] is False and (await s.hamta_ka_installningar())["pausad_at"] is not None
+            await s.andra_ka_installningar(falt={"sparr": "sakringen", "sparr_at": NU})
+            igen = (await c.post("/api/admin/ka/paus", headers=MASTER, json={"pausad": False})).json()
+            assert igen["sparr"] is None and igen["aterupptagen_at"]
+            assert (await s.hamta_ka_installningar())["pausad_at"] is None
 
 
 @pytest.mark.anyio

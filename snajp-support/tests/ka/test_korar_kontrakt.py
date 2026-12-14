@@ -288,9 +288,6 @@ def test_resultatets_och_utslagets_form_ar_kontraktets():
     assert {"resultat.json", "andring.patch"} <= set(FLODEN["koda"]["artefakt"]["filer"])
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Kontraktets mönster för arende tar bara siffror efter F-, men ärendenumren har bokstäver "
-    "(storage.base.nytt_arendenummer). Rättas i körar-repot; då går provet och markeringen tas bort."))
 def test_arendenumren_passar_kontraktets_monster():
     from app.storage.base import nytt_arendenummer
 

@@ -167,6 +167,35 @@ def sparr_for(varv: list[dict[str, Any]], *, nu: datetime, installningar: dict[s
     return None
 
 
+def pausens_falt(installningar: dict[str, Any], *, pausad: bool, nu: datetime, av: str = "plattformsadmin") -> dict[str, Any]:
+    """Fälten som ett tryck på Pausa eller Återuppta skriver i `ka_installningar`.
+
+    Dirigenten minns en paus som dess början (`pausad_at`) och det senaste återupptagandet
+    (`aterupptagen_at`), och räknar ur dem vilka varv pausen höll. Två tryck får därför inte
+    flytta en paus som de inte hör till:
+
+    - Pausa medan pausen redan gäller flyttar inte pausens början. Annars räknas varv som
+      pausen höll som startade före den, och eskaleras av tidsgränsen fast deras start
+      hoppades över.
+    - Återuppta utan paus (agenten stod på säkringen) avslutar ingen paus. Pausens början
+      nollas, så att en körning som startat efter en tidigare paus inte räknas som hållen
+      och får ny tid från återupptagandet.
+
+    Återupptagandet tar bort säkringens spärr direkt och stämplar tiden: säkringen räknar
+    bara varv som slutat därefter. Månadstaket står kvar: dirigenten släpper det."""
+    if pausad:
+        falt: dict[str, Any] = {"pausad": True, "pausad_av": av}
+        if not installningar.get("pausad"):
+            falt["pausad_at"] = nu
+        return falt
+    falt = {"pausad": False, "aterupptagen_at": nu}
+    if not installningar.get("pausad"):
+        falt["pausad_at"] = None
+    if installningar.get("sparr") == "sakringen":
+        falt.update({"sparr": None, "sparr_at": None})
+    return falt
+
+
 def gren_for(nummer: str, varv: int) -> str:
     """Grenen bär bara ärendenumret och varvet: repot är publikt. Den heter som publiceringens
     arbetsflöde pushar den, `ka/<ärende>-v<varv>` med ärendenumret som det är (kontraktet med
