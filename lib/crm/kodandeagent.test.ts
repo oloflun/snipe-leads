@@ -19,7 +19,8 @@ const LAGE: Agentlage = {
   manadens_kostnad_ore: 32000,
   tak_ore_manad: 150000,
   tak_ore_korning: 15000,
-  backend: null
+  backend: null,
+  kunskap: null
 };
 
 const ren = (s: string) => s.replace(/\s/g, " ");
@@ -73,12 +74,38 @@ test("räknaren (uppgift 5.4): backend saknas eller är null utan backendspåret
   assert.equal(lasAgentlage(utan)?.backend, null);
   assert.equal(lasAgentlage({ ...LAGE, backend: null })?.backend, null);
   assert.deepEqual(lasAgentlage({ ...LAGE, backend: { ihopslagna: 3, utan_andring: 2 } })?.backend, { ihopslagna: 3, utan_andring: 2 });
-  // Ett trasigt tal är ett trasigt svar: hellre ingen panel än ett tal som inte stämmer.
-  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 2, utan_andring: 3 } }), null);
-  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: -1, utan_andring: 0 } }), null);
-  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 1.5, utan_andring: 0 } }), null);
-  assert.equal(lasAgentlage({ ...LAGE, backend: { ihopslagna: 1 } }), null);
-  assert.equal(lasAgentlage({ ...LAGE, backend: 4 }), null);
+});
+
+/** Trasiga räknartal: fel ordning, negativa, brutna, ett som saknas, inget objekt. */
+const TRASIGA: unknown[] = [
+  { ihopslagna: 2, utan_andring: 3 },
+  { ihopslagna: -1, utan_andring: 0 },
+  { ihopslagna: 1.5, utan_andring: 0 },
+  { ihopslagna: 1 },
+  4,
+  "3 av 2"
+];
+
+test("ett trasigt tal för backend eller kunskap släpper bara den raden, aldrig läget eller pausknappen", () => {
+  const pausad = { ...LAGE, pausad: true, pausad_at: "2026-12-14T10:00:00Z" };
+  for (const trasigt of TRASIGA) {
+    for (const falt of ["backend", "kunskap"] as const) {
+      const lage = lasAgentlage({ ...pausad, backend: { ihopslagna: 3, utan_andring: 2 }, kunskap: { ihopslagna: 1, utan_andring: 1 }, [falt]: trasigt });
+      assert.ok(lage, `${falt}: ${JSON.stringify(trasigt)} fällde hela läget`);
+      assert.equal(lage[falt], null, `${falt}: ${JSON.stringify(trasigt)}`);
+      // Den andra raden och resten av läget står kvar, och knappen återupptar som förut.
+      const annan = falt === "backend" ? "kunskap" : "backend";
+      assert.notEqual(lage[annan], null, `${annan} försvann med ${falt}`);
+      assert.equal(lage.pausad, true);
+      assert.deepEqual(pausatgard(lage), { slag: "ateruppta", pausad: false });
+    }
+  }
+});
+
+test("kunskapsfilens räknare (uppgift 5.5): saknas eller null när den är av, annars två heltal i ordning", () => {
+  assert.equal(lasAgentlage(LAGE)?.kunskap, null);
+  assert.equal(lasAgentlage({ ...LAGE, kunskap: null })?.kunskap, null);
+  assert.deepEqual(lasAgentlage({ ...LAGE, kunskap: { ihopslagna: 4, utan_andring: 1 } })?.kunskap, { ihopslagna: 4, utan_andring: 1 });
 });
 
 test("räknarens tal i lägesraden: orörda av ihopslagna, i adminens mall", () => {
