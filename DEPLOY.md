@@ -883,7 +883,7 @@ Tjänsten `api`:
 
 | Variabel | Förval | Vad |
 |---|---|---|
-| `MEJLINGANG_PA` | av | Brytaren för mejlvägen. På: avsändarens äkthet sparas med varje mottaget mejl (`email_pipeline/akthet.py`), och ett styrkt mejl i Snajps egen inkorg från en registrerad användare hos en kund går till hjälpen i stället för till klassningen. Bara `1` och `true` räknas som på. Migrationen `221` (mejlets äkthet och ärendets ingång) ska vara körd först |
+| `MEJLINGANG_PA` | av | Brytaren för mejlvägen. På: avsändarens äkthet sparas med varje mottaget mejl (`email_pipeline/akthet.py`), och ett styrkt mejl i Snajps egen inkorg från en registrerad användare hos en kund går till hjälpen i stället för till klassningen. Styrkt betyder här `dmarc=pass` för just From-domänen, eller `dkim=pass` med `header.d` på just From-domänen (`akthet.styrkt_for_bron`); `spf=pass` ensam räcker inte, och ett sådant mejl går den vanliga vägen. Bara `1` och `true` räknas som på. Migrationen `221` (mejlets äkthet och ärendets ingång) ska vara körd först |
 | `MEJLINGANG_BETRODDA` | tom | De servrar (authserv-id, kommaseparerade) vars översta rad Authentication-Results får styrka en avsändare, både när mejlet tas emot och när bron prövar om det. Ska vara den server som sätter huvudet i Snajps inkorg. Tom: inget mejl räknas som styrkt och inget går till hjälpen, allt går den vanliga vägen |
 | `SNAJP_SUPPORTADRESS` | tom | Snajps supportadress, `Namn <adress>` eller bara adressen: avsändare och svarsadress på hjälpens svar till kunden. Domänen måste vara verifierad hos sändleverantören. Tom eller ogiltig: inget svar skickas, och mejlet står kvar oavbockat i Att hantera för en människa |
 

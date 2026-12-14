@@ -2654,8 +2654,9 @@ class Storage(Protocol):
         men skickas aldrig av sig självt. `besvarat_i_brevladan`: det var
         dessutom besvarat från brevlådan, och då skrivs inget AI-utkast.
         `autentisering` och `fran_styrkt` (migration 221, email_pipeline/akthet.py):
-        den översta raden Authentication-Results och om DMARC eller SPF styrkt
-        From-domänen. Skickas bara med brytaren MEJLINGANG_PA; utan dem sparas
+        den översta raden Authentication-Results och om den styrker From-domänen
+        enligt brons regel (DMARC, eller DKIM signerat av just From-domänen;
+        akthet.styrkt_for_bron). Skickas bara med brytaren MEJLINGANG_PA; utan dem sparas
         raden som förut, och frågan rör inte kolumnerna."""
         ...
 
