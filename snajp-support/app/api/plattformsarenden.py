@@ -54,9 +54,11 @@ def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     """Den kodande agentens förlopp som kunden ser det (planen 2026-12-04 del L4): bara
     vilket försök det är, hur många som finns, och om rättningen ligger i en
     förhandsvisning. Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
-    ärende som en människa stoppat (då är det hennes besked som gäller)."""
+    ärende som en människa stoppat (då är det hennes besked som gäller). Ett varv i skuggläget
+    (uppgift 6.1) syns aldrig för kunden: det räknas som om det inte fanns."""
     from ..ka import tillstand
 
+    varv = [v for v in varv or [] if not tillstand.ar_skugga(v)]
     if not varv or tillstand.ar_stoppat(varv):
         return None
     aktuellt = tillstand.aktuellt(varv) or {}
@@ -129,6 +131,10 @@ def kavy_admin(varv: list[dict[str, Any]] | None, *, repo: str | None = None) ->
             # Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran, inget annat.
             "kunskap": _kunskapens_vy(v.get("kunskap"), repo),
             "eskalering": v.get("eskalering"),
+            # Skuggläget (uppgift 6.1): varvet publicerades aldrig och syns inte för kunden. Utfallet
+            # är det som skulle ha publicerats, eller hur varvet slutade: bara koder och tal.
+            "skugga": v.get("skugga") is True,
+            "skuggans_utfall": v.get("skuggans_utfall"),
             # Körningens kostnad och antal nya starter (uppgift 1.9): en död körning räknas
             # med hela taket, så att talet aldrig visar för lite.
             "kostnad_ore": int(v.get("kostnad_ore") or 0),

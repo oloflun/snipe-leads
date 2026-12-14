@@ -114,10 +114,20 @@ export const KA_LAGEN = [
   "aterstalld",
   "eskalerad",
   "stoppad",
-  "utgangen"
+  "utgangen",
+  "skuggad"
 ] as const;
 export type KaLage = (typeof KA_LAGEN)[number];
-export const KA_SLUTLAGEN: readonly KaLage[] = ["lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen"];
+export const KA_SLUTLAGEN: readonly KaLage[] = [
+  "lost",
+  "nytt_varv",
+  "aterstalls",
+  "aterstalld",
+  "eskalerad",
+  "stoppad",
+  "utgangen",
+  "skuggad"
+];
 
 /** Eskaleringens koder (tillstand.ESKALERINGSSKAL). */
 export const KA_ESKALERINGAR = [
@@ -166,6 +176,10 @@ export type KaVarv = {
   /** Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran. Null utan kunskapsfil; saknas i äldre svar. */
   kunskap?: KaKunskap | null;
   eskalering: string | null;
+  /** Skuggläget (uppgift 6.1): varvet publicerades aldrig och syns inte för kunden. Saknas i äldre svar. */
+  skugga?: boolean;
+  /** Det som skulle ha publicerats, eller hur ett skuggat varv slutade: bara koder och tal. Saknas i äldre svar. */
+  skuggans_utfall?: Record<string, string | number | boolean | string[] | null> | null;
   /** Varvets körningar i öre; en död körning räknas med hela taket (uppgift 1.9). Saknas i äldre svar. */
   kostnad_ore?: number;
   /** Nya starter efter en körning som dog (uppgift 1.3). Saknas i äldre svar. */

@@ -6423,7 +6423,7 @@ class MemoryStorage:
         return self.__dict__.setdefault("ka_varv_lager", {})
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
@@ -6441,7 +6441,8 @@ class MemoryStorage:
             "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
             "kostnad_ore": 0, "eskalering": None, "bas": None, "kodkorning": None, "granskorning": None,
             "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None, "bedomning": None,
-            "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None, "created_at": nu, "updated_at": nu,
+            "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None,
+            "skugga": skugga is True, "skuggans_utfall": None, "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
         return copy.deepcopy(rad)

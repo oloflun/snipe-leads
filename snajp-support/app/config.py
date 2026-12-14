@@ -669,6 +669,13 @@ class Settings(BaseSettings):
     # (app/ka/grind.py:prova_kunskap) och publicerar den efter granskarens ja som en egen
     # ändringsbegäran som alltid väntar på en människa. Env: KA_KUNSKAP_PA.
     ka_kunskap_pa: bool = False
+    # Skuggläget (den autonoma supportagenten, uppgift 6.1, app/ka/dirigent.py). AV som standard i
+    # varje miljö. På: varje nytt varv skapas i skuggläget och går till och med granskarens utslag.
+    # Ingenting publiceras, kundens status rörs inte, kunden får ingen händelse och ingen människa
+    # aviseras; det som skulle ha publicerats sparas på varvet som koder och tal
+    # (`ka_varv.skuggans_utfall`, migration 223). Läget står på varvet från starten, så att en
+    # brytare som slås om mitt i ett varv inte ändrar det. Env: KA_SKUGGA.
+    ka_skugga: bool = False
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
     # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
@@ -709,7 +716,7 @@ class Settings(BaseSettings):
     snajp_supportadress: str = ""
 
     @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
-                     mode="before")
+                     "ka_skugga", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

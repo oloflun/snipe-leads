@@ -3425,10 +3425,12 @@ class Storage(Protocol):
     # ur `aktor`: bara ett ärende som kunden skapade kan tas av dirigenten.
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
     ) -> dict[str, Any] | None:
         """Ett nytt varv för ärendet. None när ärendet saknas eller varvet redan finns
-        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma."""
+        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma.
+        `skugga` (migration 223, uppgift 6.1): varvet går i skuggläget. Sätts bara här och
+        ändras aldrig: `andra_ka_varv` kan inte skriva det."""
         ...
 
     async def andra_ka_varv(
@@ -3881,9 +3883,45 @@ KA_VARV_FALT: tuple[str, ...] = (
     "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
     "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
     "bedomning", "ihopslagen_version", "ihopslagen_at",
+    # Skuggläget (migration 223, uppgift 6.1): vad som skulle ha publicerats. Markeringen `skugga`
+    # står inte här: den sätts när varvet skapas (`skapa_ka_varv`) och ändras aldrig.
+    "skuggans_utfall",
 )
 #: jsonb-kolumnerna bland dem, och kunskapsfilen, som bara `andra_ka_kunskap` skriver (migration 222).
-KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning", "kunskap")
+KA_VARV_JSONB: tuple[str, ...] = (
+    "underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning", "kunskap", "skuggans_utfall",
+)
+#: Skuggans utfall (migration 223, uppgift 6.1): bara de här fälten, och bara koder och tal.
+KA_SKUGGANS_FALT: tuple[str, ...] = (
+    "utfall", "skal", "profil", "filer", "tillagda", "borttagna", "vyer", "bilder", "granskarvarv", "kostnad_ore",
+    "forsok", "kunskapsfil", "kraver_manniskans_merge", "brister", "besked_utan_nasta_steg", "delas_av",
+)
+
+
+def _ar_kod(varde: Any) -> bool:
+    """En fast kod: gemena a–z, siffror och understreck, högst 64 tecken. Aldrig fri text."""
+    return isinstance(varde, str) and 0 < len(varde) <= 64 and all(t in "abcdefghijklmnopqrstuvwxyz0123456789_" for t in varde)
+
+
+def kontrollera_skuggans_utfall(utfall: Any) -> None:
+    """Skuggans utfall (migration 223): None, eller ett objekt med en kod i `utfall` och i övrigt
+    bara kända fält vars värden är sant/falskt, heltal från noll, koder eller listor med koder.
+    Så kan inget av kundens ord eller ändringens fria texter sparas där."""
+    if utfall is None:
+        return
+    if not isinstance(utfall, dict) or not _ar_kod(utfall.get("utfall")):
+        raise ValueError("Skuggans utfall saknar en kod i utfall.")
+    okanda = set(utfall) - set(KA_SKUGGANS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i skuggans utfall: {sorted(okanda)}")
+    for namn, varde in utfall.items():
+        if isinstance(varde, bool) or varde is None or _ar_kod(varde):
+            continue
+        if isinstance(varde, int) and varde >= 0:
+            continue
+        if isinstance(varde, list) and len(varde) <= 50 and all(_ar_kod(x) for x in varde):
+            continue
+        raise ValueError(f"Skuggans utfall bär något annat än koder och tal i {namn!r}.")
 #: Kunskapsfilens lägen (migration 222, uppgift 5.5): fälld eller godkänd av grinden, under
 #: publicering, öppen och väntande på en människa, ihopslagen eller stängd av henne, en publicering
 #: som föll, och avbruten (varvet slutade innan kunskapsfilen publicerades).
@@ -3916,6 +3954,8 @@ def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
         raise ValueError(f"Okända fält på ett varv: {sorted(okanda)}")
     if "lage" in falt and falt["lage"] not in LAGEN:
         raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
+    if "skuggans_utfall" in falt:
+        kontrollera_skuggans_utfall(falt["skuggans_utfall"])
 
 
 #: Fälten i dirigentens inställningar som `andra_ka_installningar` får skriva (migration 212).

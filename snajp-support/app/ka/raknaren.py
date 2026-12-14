@@ -24,6 +24,9 @@ Vad som räknas:
 
 Ett varv utan publicerad version räknas som ihopslaget men aldrig som orört: okänt är inte
 agentens.
+
+Ett varv i skuggläget (uppgift 6.1) räknas aldrig, varken backendens eller kunskapsfilens: det
+publiceras aldrig, och ett tal därifrån hade sagt något om flödet som inte hänt.
 """
 
 from __future__ import annotations
@@ -31,14 +34,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Iterable
 
-from .tillstand import _tid
+from .tillstand import _tid, ar_skugga
 
 
 def ar_ihopslagen_backendandring(v: dict[str, Any]) -> bool:
     """Är varvet en rättning i backendens profil som slagits ihop?"""
     grind = v.get("grind_utslag") or {}
     return (
-        v.get("slag", "rattning") == "rattning"
+        not ar_skugga(v)
+        and v.get("slag", "rattning") == "rattning"
         and isinstance(grind, dict) and grind.get("profil") == "backend"
         and bool(v.get("ihopslagen_version"))
     )
@@ -78,7 +82,7 @@ def kunskapens_ihopslagningar(
     ihopslagna = utan_andring = 0
     for v in varv:
         k = v.get("kunskap")
-        if not isinstance(k, dict) or k.get("lage") != "ihopslagen" or not k.get("ihopslagen_version"):
+        if ar_skugga(v) or not isinstance(k, dict) or k.get("lage") != "ihopslagen" or not k.get("ihopslagen_version"):
             continue
         nar = _tid(k.get("ihopslagen_at"))
         if nar is None or (fran is not None and nar < fran) or (slut is not None and nar > slut):

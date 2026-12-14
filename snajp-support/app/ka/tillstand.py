@@ -8,6 +8,7 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
        ▼                           ▼                       ▼                        ▼
     eskalerad                  eskalerad               eskalerad          kodar / eskalerad
     granskas ──granskare_ja──▶ publiceras ──publicerad──▶ forhandsvisning
+    granskas ──granskare_ja (varvet i skuggläget)──▶ skuggad
                                    │ publicering_fel, merge_fel (konflikt med development)
                                    ▼
                                eskalerad
@@ -40,6 +41,11 @@ stänger den (en människa tar ärendet, `andringsbegaran_stangd`). Gränsen dä
 skälet är eget (`vantade_for_lange`): en människa som inte hunnit är ingen körning som dog, och
 säkringen räknar bara `tidsgransen`.
 
+Skuggläget (uppgift 6.1, `KA_SKUGGA`). Ett varv som skapats i skuggläget (`skugga` på varvet) går
+samma väg till och med granskarens utslag, men granskarens ja leder till slutläget `skuggad` i
+stället för publiceringen. Kundens status rörs aldrig av ett sådant varv (`KUNDSTATUS` är None
+för `skuggad`, och dirigenten skriver ingen status för ett skuggat varv i något läge).
+
 Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
 kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
 `aterstalld`, som eskaleras till en människa.
@@ -70,6 +76,8 @@ AKTIVA: tuple[str, ...] = (
 MANNISKANS_TID = timedelta(days=7)
 SLUTLAGEN: tuple[str, ...] = (
     "lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen",
+    # Skuggläget (uppgift 6.1): granskaren sa ja, och ingenting publicerades.
+    "skuggad",
 )
 LAGEN: tuple[str, ...] = AKTIVA + SLUTLAGEN
 
@@ -158,6 +166,11 @@ def _tid(varde: Any) -> datetime | None:
     return None
 
 
+def ar_skugga(varv: dict[str, Any] | None) -> bool:
+    """Skapades varvet i skuggläget (uppgift 6.1)? Bara ett uttryckligt sant räknas."""
+    return isinstance(varv, dict) and varv.get("skugga") is True
+
+
 def har_gatt_ut(varv: dict[str, Any], nu: datetime) -> bool:
     """Har varvet väntat på kundens svar i sju dagar?"""
     sedan = _tid(varv.get("updated_at"))
@@ -200,6 +213,10 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
 
     if handelse == "lagets_tidsgrans" and lage in TIDSGRANSER:
         return Overgang("eskalerad", eskalera=TIDSGRANSENS_SKAL.get(lage, "tidsgransen"))
+
+    if (lage, handelse) == ("granskas", "granskare_ja") and ar_skugga(varv):
+        # Skuggläget (uppgift 6.1): flödet slutar vid granskarens utslag.
+        return Overgang("skuggad")
 
     tabell: dict[tuple[str, str], Overgang] = {
         ("underlag", "underlag_klart"): Overgang("kodar"),
@@ -275,6 +292,8 @@ KUNDSTATUS: dict[str, str | None] = {
     "eskalerad": "undersoks",
     "stoppad": None,
     "utgangen": "stangd",
+    # Skuggläget (uppgift 6.1): kundens status rörs inte.
+    "skuggad": None,
 }
 
 

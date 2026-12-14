@@ -285,7 +285,8 @@ def kort(
         return None
     varv = list(varv or [])
     aktuellt = tillstand.aktuellt(varv)
-    if aktuellt is None or aktuellt.get("lage") not in OVERLAMNAT:
+    # Ett varv i skuggläget (uppgift 6.1) lämnar aldrig över något: en människa har ärendet som förut.
+    if aktuellt is None or aktuellt.get("lage") not in OVERLAMNAT or tillstand.ar_skugga(aktuellt):
         return None
     skal = str(aktuellt.get("eskalering") or "")
     bed = aktuellt.get("bedomning") if isinstance(aktuellt.get("bedomning"), Mapping) else None
@@ -314,7 +315,7 @@ async def kort_for(
     if not granskare_pa(settings):
         return None
     aktuellt = tillstand.aktuellt(list(varv or []))
-    if aktuellt is None or aktuellt.get("lage") not in OVERLAMNAT:
+    if aktuellt is None or aktuellt.get("lage") not in OVERLAMNAT or tillstand.ar_skugga(aktuellt):
         return None
     try:
         granskningar = await storage.list_granskningar(str(arende["id"]))

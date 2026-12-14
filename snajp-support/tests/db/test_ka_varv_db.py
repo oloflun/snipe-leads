@@ -1,5 +1,5 @@
 """Mot en riktig Postgres, som approllen snajp_app: den kodande agentens varv och
-dirigentens inställningar (migration 211, 212, 215, 219 och 220).
+dirigentens inställningar (migration 211, 212, 215, 219, 220 och 223).
 
 * Varvets nya fält (211: bas, körningarna, kontrollsumman, försöken, ändringsbegäran
   mot main och läget publiceras) och sorteringens bedömning (215) skrivs och läses
@@ -240,6 +240,67 @@ async def test_lage_vantar_manniska_tas_av_databasen_och_ett_okant_lage_falls():
         with pytest.raises(asyncpg.exceptions.CheckViolationError):
             async with pool.acquire() as conn:
                 await conn.execute("update ka_varv set lage = 'vantar_pa_nagon' where id = $1::uuid", varv["id"])
+    finally:
+        await pool.close()
+        if arende_id:
+            await agare.execute("delete from plattformsarenden where id = $1::uuid", arende_id)
+        await agare.close()
+
+
+async def _skuggfoljd(lager, arende_id: str) -> list:
+    """Skugglägets följd (migration 223, uppgift 6.1), samma anrop mot båda lagren."""
+    logg: list = []
+    vanligt = await lager.skapa_ka_varv(arende_id, varv=1)
+    logg.append((vanligt["skugga"], vanligt["skuggans_utfall"]))
+    skuggat = await lager.skapa_ka_varv(arende_id, varv=2, lage="granskas", skugga=True)
+    logg.append((skuggat["skugga"], skuggat["lage"]))
+    utfall = {"utfall": "hade_publicerats", "profil": "granssnitt", "filer": 2, "tillagda": 5, "borttagna": 1,
+              "vyer": ["oversikt"], "bilder": 2, "kunskapsfil": False, "kraver_manniskans_merge": False}
+    nytt = await lager.andra_ka_varv(skuggat["id"], falt={"lage": "skuggad", "skuggans_utfall": utfall},
+                                     kraver_lage=("granskas",))
+    logg.append((nytt["lage"], nytt["skugga"], nytt["skuggans_utfall"]))
+    # Markeringen går inte att skriva om, och utfallet tar bara koder och tal.
+    for fel in ({"skugga": False}, {"skuggans_utfall": {"utfall": "Fri text"}}, {"skuggans_utfall": {"filer": 1}}):
+        try:
+            await lager.andra_ka_varv(skuggat["id"], falt=fel)
+            logg.append("släpptes")
+        except ValueError:
+            logg.append("vägrat")
+    nollad = await lager.andra_ka_varv(skuggat["id"], falt={"skuggans_utfall": None})
+    logg.append(nollad["skuggans_utfall"])
+    listan = await lager.list_ka_varv(arende_ids=[arende_id])
+    logg.append([(v["varv"], v["skugga"], v["lage"]) for v in listan])
+    return logg
+
+
+@pytest.mark.anyio
+async def test_skugglaget_skrivs_och_lases_och_lagren_svarar_lika():
+    """Migration 223 (uppgift 6.1): markeringen sätts när varvet skapas, läget skuggad och utfallet
+    skrivs och läses som approllen, och minnet svarar lika. Databasen fäller ett utfall som inte är
+    ett objekt och ett okänt läge, också förbi lagrets prövning."""
+    from app.storage.memory import MemoryStorage
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=1)
+    arende_id = None
+    try:
+        lager = PostgresStorage(pool)
+        arende_id = (await lager.skapa_plattformsarende(_falt("kund-test")))["id"]
+        pg = await _skuggfoljd(lager, arende_id)
+        minne = MemoryStorage()
+        i_minnet = await _skuggfoljd(minne, (await minne.skapa_plattformsarende(_falt("kund-test")))["id"])
+        assert pg == i_minnet
+        assert pg[2][0:2] == ("skuggad", True) and pg[2][2]["vyer"] == ["oversikt"]
+        assert pg[3:6] == ["vägrat", "vägrat", "vägrat"] and pg[6] is None
+        assert await agare.fetchval(
+            "select skuggans_utfall is null from ka_varv where arende_id = $1::uuid and varv = 2", arende_id)
+        async with pool.acquire() as conn:
+            varv_id = await conn.fetchval("select id from ka_varv where arende_id = $1::uuid and varv = 1", arende_id)
+            with pytest.raises(asyncpg.exceptions.CheckViolationError):
+                await conn.execute("update ka_varv set skuggans_utfall = '[1]'::jsonb where id = $1", varv_id)
+            with pytest.raises(asyncpg.exceptions.CheckViolationError):
+                await conn.execute("update ka_varv set lage = 'skuggat' where id = $1", varv_id)
     finally:
         await pool.close()
         if arende_id:

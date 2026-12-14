@@ -28,6 +28,18 @@ rättningen i sin egen grind när rättningen gått igenom sin, och publiceras e
 som en egen ändringsbegäran som alltid väntar på en människa. Dess läge står för sig på varvet,
 så att rättningen aldrig väntar på den, och den läses varje runda, också när ärendet stängts.
 
+Skuggläget (uppgift 6.1, `KA_SKUGGA`). Med brytaren på skapas varje nytt varv i skuggläget
+(`skugga` på varvet, satt när varvet skapas). Ett sådant varv går till och med granskarens utslag:
+underlaget, kodningen, grinden och granskningen körs som vanligt. Granskarens ja leder till
+slutläget `skuggad`, och ingenting publiceras (`_publicera` vägrar också ett skuggat varv).
+Dirigenten skriver aldrig kundens status eller en händelse på ärendet för ett skuggat varv, och
+ingen människa aviseras. Sorteringen skapar inget systemärende och ställer ingen kontrollfråga i
+skuggläget. Kunskapsfilen prövas inte och publiceras aldrig. Det som skulle ha publicerats sparas
+på varvet som koder och tal (`skuggans_utfall`): utfallet, profilen, antal filer och rader, vyerna,
+bilderna och om en människa hade behövt slå ihop. Ett skuggat varv räknas inte mot kundens tak
+för dygnet och aldrig av räknaren (uppgift 5.4). Kostnaden är verklig och räknas mot månadens
+tak, och en körning som dör räknas mot säkringen som annars.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -244,6 +256,31 @@ def ny_korning() -> str:
     return uuid.uuid4().hex
 
 
+def skugga_pa(settings: Any) -> bool:
+    """Är skuggläget på (`KA_SKUGGA`, uppgift 6.1)? Bara ett uttryckligt ja räknas."""
+    return getattr(settings, "ka_skugga", False) is True
+
+
+def _rader_i_diff(diff: str) -> tuple[int, int]:
+    """Tillagda och borttagna rader i en enhetlig diff, utan filhuvudena."""
+    tillagda = borttagna = 0
+    for rad in diff.splitlines():
+        if rad.startswith("+") and not rad.startswith("+++"):
+            tillagda += 1
+        elif rad.startswith("-") and not rad.startswith("---"):
+            borttagna += 1
+    return tillagda, borttagna
+
+
+def _skuggans_tal(v: dict[str, Any], skriv: dict[str, Any]) -> dict[str, int]:
+    """Varvets tal efter skrivningen: granskarvarv, kostnad och nya starter."""
+    def tal(namn: str) -> int:
+        varde = skriv.get(namn, v.get(namn))
+        return max(0, int(varde or 0))
+
+    return {"granskarvarv": tal("granskarvarv"), "kostnad_ore": tal("kostnad_ore"), "forsok": tal("forsok")}
+
+
 def las_grind() -> Grind | None:
     """`prova` ur grinden (`app/ka/grind.py`), samma regler som i CI och i api-tjänstens avbild.
     Typen tillåter None: en dirigent utan grind fäller varje ändring."""
@@ -407,6 +444,9 @@ class Dirigent:
         self.granskare = granskare
         #: Tjänstens inställningar: miljöns läge (uppgift 2.5) läser låsen ur dem.
         self.settings = settings
+        #: `KA_SKUGGA` (uppgift 6.1): nya varv skapas i skuggläget. Ett varv som redan finns
+        #: behåller sitt läge (`tillstand.ar_skugga`).
+        self.skugga = skugga_pa(settings)
         #: Rapportens modell (uppgift 2.3). None: repots klient för bilder, Vertex i EU.
         self.granskningsmodell = granskningsmodell
         #: Granskningar rundan får starta än (K3, `GRANSKARE_PER_RUNDA`). Aldrig under en, så
@@ -432,10 +472,23 @@ class Dirigent:
         skriv = {"lage": o.lage, **o.falt, **(falt or {})}
         if kod:
             skriv["eskalering"] = kod
+        skugga = tillstand.ar_skugga(varv)
+        if skugga and o.lage in tillstand.SLUTLAGEN and "skuggans_utfall" not in skriv:
+            # Skuggläget (uppgift 6.1): hur varvet slutade, som koder och tal.
+            skriv["skuggans_utfall"] = {"utfall": o.lage, **({"skal": kod} if kod else {}),
+                                        **_skuggans_tal(varv, skriv)}
         nytt = await self.s.andra_ka_varv(varv["id"], falt=skriv, kraver_lage=(varv["lage"],))
         if nytt is None:
             return None  # någon annan hann före: inget mer i den här rundan
-        self.logg.append(f"{arende['nummer']} v{varv['varv']}: {varv['lage']} --{handelse}--> {o.lage}")
+        self.logg.append(f"{arende['nummer']} v{varv['varv']}: {varv['lage']} --{handelse}--> {o.lage}"
+                         + (" (skuggläget)" if skugga else ""))
+        if skugga:
+            # Ett skuggat varv rör aldrig ärendet: ingen status, ingen händelse, inget nytt varv och
+            # ingen avisering. Det som skulle ha hänt står på varvet.
+            if o.lage in tillstand.SLUTLAGEN:
+                log.info("Skuggläget: %s v%s slutade i %s (%s).", arende.get("nummer"), varv.get("varv"), o.lage,
+                         (nytt.get("skuggans_utfall") or {}).get("utfall"))
+            return nytt
         if o.nytt_varv:
             nummer, slag = o.nytt_varv
             await self.s.skapa_ka_varv(arende["id"], varv=nummer, slag=slag, lage=tillstand.startlage(slag))
@@ -501,7 +554,10 @@ class Dirigent:
 
     async def _kunskapen(self, arende: dict[str, Any], v: dict[str, Any], *, far_starta: bool) -> None:
         """Ett steg för varvets kunskapsfil, om den väntar (uppgift 5.5). Med pausen startas ingen
-        publicering. Ett fel här fäller aldrig rättningen."""
+        publicering. Ett fel här fäller aldrig rättningen. Ett skuggat varv har ingen kunskapsfil att
+        driva (uppgift 6.1): den publiceras aldrig."""
+        if tillstand.ar_skugga(v):
+            return
         if not kunskap.kunskap_pa(self.settings) or (v.get("kunskap") or {}).get("lage") not in kunskap.VANTANDE:
             return
         try:
@@ -551,12 +607,14 @@ class Dirigent:
         if self.granskare and not await self._sortera(arende):
             return
         kund = str(arende.get("kund_workspace_id"))
-        if tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
+        # Skuggläget (uppgift 6.1) räknas inte mot kundens tak: taket gäller rättningar kunden får.
+        if not self.skugga and tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
             self.logg.append(f"{arende['nummer']}: kundens tak för dygnet är nått")
             return
-        if await self.s.skapa_ka_varv(arende["id"], varv=1):
-            tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
-            self.logg.append(f"{arende['nummer']} v1: tagen")
+        if await self.s.skapa_ka_varv(arende["id"], varv=1, skugga=self.skugga):
+            if not self.skugga:
+                tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
+            self.logg.append(f"{arende['nummer']} v1: tagen" + (" i skuggläget" if self.skugga else ""))
 
     async def _sortera(self, arende: dict[str, Any]) -> bool:
         """Sorteringen (uppgift 2.4) ur ärendets senaste granskning och läget. Sant när
@@ -595,6 +653,10 @@ class Dirigent:
                          backend_pa=underlag.backend_pa(self.settings))
         self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
         besked: dict[str, Any] | None = None
+        if self.skugga:
+            # Skuggläget (uppgift 6.1): inget systemärende, ingen händelse till kunden och ingen
+            # kontrollfråga. Det sorteringen hade gjort står på varvet som koder och tal.
+            return await self._sortera_i_skuggan(arende, s, lage)
         if s.arende_till_snajp and s.besked_utan_nasta_steg:
             # Ett besked utan nästa steg är ett fel i produkten (byggloggens K5): ett
             # systemärende per sida, och kunden ser dess nummer. Kundens eget ärende går
@@ -641,6 +703,38 @@ class Dirigent:
             bed = overlamning.bedomning(s, lage, systemarende=(besked or {}).get("nummer"))
             await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
                               eskalering=s.skal or spar.SPAR_SVAR, sorteringen=True)
+        return False
+
+    async def _sortera_i_skuggan(self, arende: dict[str, Any], s: Any, lage: dict[str, Any]) -> bool:
+        """Sorteringens utslag i skuggläget (uppgift 6.1). Sant när ärendet hade nått den kodande
+        agenten: då tas det, i skuggläget. Annars skapas ett skuggat varv som slutar direkt, så att
+        ärendet inte sorteras om varje runda (dess status står kvar i `mottagen`):
+
+        - samma läge hos flera kunder, eller sorteringen lämnar till en människa: `eskalerad` med
+          sorteringens skäl, utan systemärende, händelse eller avisering;
+        - kontrollfrågan: `skuggad` med utfallet `kontrollfraga`. Frågans text sparas inte."""
+        delas_av = int(lage.get("delas_av") or 0)
+        besked = bool(s.arende_till_snajp and s.besked_utan_nasta_steg)
+        extra = {"delas_av": delas_av, "besked_utan_nasta_steg": besked}
+        if delas_av < 2:
+            if s.kodande_agent and not s.kontrollfraga:
+                return True
+            if not s.manniska and s.kontrollfraga and not _har_fragat(arende):
+                v = await self.s.skapa_ka_varv(arende["id"], varv=1, lage="skuggad", skugga=True)
+                if v:
+                    await self.s.andra_ka_varv(v["id"], falt={"skuggans_utfall": {"utfall": "kontrollfraga"}},
+                                               kraver_lage=("skuggad",))
+                    self.logg.append(f"{arende['nummer']}: kontrollfrågan hade ställts (skuggläget)")
+                return False
+            if s.kodande_agent:
+                return True
+        v = await self.s.skapa_ka_varv(arende["id"], varv=1, skugga=True)
+        if v:
+            bed = overlamning.bedomning(s, lage)
+            kod = (s.skal or "samma_lage") if delas_av >= 2 else (s.skal or spar.SPAR_SVAR)
+            skriv = {"utfall": "eskalerad", "skal": kod, **_skuggans_tal(v, {}), **extra}
+            await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed, "skuggans_utfall": skriv},
+                              eskalering=kod, sorteringen=True)
         return False
 
     async def _lage(self, arende: dict[str, Any]) -> dict[str, Any]:
@@ -844,9 +938,11 @@ class Dirigent:
         if brister:
             await self.overga(arende, v, "grind_falld", falt={"grind_utslag": utslag})
             return
-        # Kunskapsfilen prövas i sin egen grind (uppgift 5.5). Dess utfall flyttar aldrig varvet.
+        # Kunskapsfilen prövas i sin egen grind (uppgift 5.5). Dess utfall flyttar aldrig varvet. I
+        # skuggläget (uppgift 6.1) prövas den inte: den kan aldrig publiceras därifrån.
         try:
-            await kunskap.vid_grinden(self, arende, v, paket)
+            if not tillstand.ar_skugga(v):
+                await kunskap.vid_grinden(self, arende, v, paket)
         except Exception:  # noqa: BLE001 - kunskapsfilen får aldrig fälla rättningen
             log.warning("Dirigenten: kunskapsfilen för %s kunde inte prövas.", arende.get("nummer"), exc_info=True)
         nytt = await self.overga(arende, v, "grind_godkand", falt={"grind_utslag": utslag, "granskorning": ny_korning()})
@@ -891,6 +987,13 @@ class Dirigent:
         tackta = set(g.vyer) - {"okand"}
         if godkand and not bildfri and (not g.bilder or not set(grind.get("vyer") or ()) <= tackta):
             godkand, skal = False, (*skal, "bilder_saknas")
+        if godkand and tillstand.ar_skugga(v):
+            # Skuggläget (uppgift 6.1): flödet slutar här. Det som skulle ha publicerats sparas som
+            # koder och tal, och ingenting startas.
+            utfall = await self._det_som_hade_publicerats(arende, v, varven, bilder=len(g.bilder))
+            await self.overga(arende, v, "granskare_ja", falt={
+                "granskare_utslag": utslag, "bilder": list(g.bilder), "skuggans_utfall": utfall})
+            return
         if godkand:
             nytt = await self.overga(arende, v, "granskare_ja", falt={"granskare_utslag": utslag, "bilder": list(g.bilder)})
             if nytt:
@@ -906,6 +1009,38 @@ class Dirigent:
         nytt = await self.overga(arende, v, "granskare_nej", falt=falt)
         if nytt and nytt["lage"] == "kodar":
             await self._skicka_kodning(arende, nytt)
+
+    async def _det_som_hade_publicerats(
+        self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]], *, bilder: int,
+    ) -> dict[str, Any]:
+        """Skuggans utfall efter granskarens ja (uppgift 6.1): samma prövning som publiceringen gör
+        (kontrollsumman och grinden en gång till), och ändringens form som tal. Bara koder och tal:
+        aldrig rubrik, text, commitrad, diffens rader eller grindens brister i klartext.
+
+        `hade_publicerats`: publiceringen hade startats. `publiceringen_hade_fallit`: kontrollsumman
+        eller grinden hade fällt den (antalet brister står i `brister`). `andringen_kunde_inte_lasas`:
+        ändringsfilen fanns inte längre hos köraren."""
+        grind = v.get("grind_utslag") or {}
+        utfall: dict[str, Any] = {
+            "profil": self._profil(v),
+            "vyer": [str(x) for x in grind.get("vyer") or [] if isinstance(x, str)],
+            "bilder": int(bilder),
+            "kraver_manniskans_merge": self._kraver_manniskans_merge(v, varven),
+            **_skuggans_tal(v, {}),
+        }
+        try:
+            paket = await self.m.claude.andringen(korning=v["kodkorning"])
+        except Exception:  # noqa: BLE001 - utan filen går inget att räkna: det står i utfallet
+            return {"utfall": "andringen_kunde_inte_lasas", **utfall}
+        tillagda, borttagna = _rader_i_diff(paket.diff)
+        utfall.update({"filer": len(filer_i_diff(paket.diff)), "tillagda": tillagda, "borttagna": borttagna,
+                       "kunskapsfil": paket.kunskap is not None})
+        if not self._summan_stammer(paket, v.get("andring_sha256")):
+            return {"utfall": "publiceringen_hade_fallit", "skal": "kontrollsumman", "brister": 1, **utfall}
+        brister = await self._prova(arende, v, paket)
+        if brister:
+            return {"utfall": "publiceringen_hade_fallit", "skal": "grinden", "brister": len(brister), **utfall}
+        return {"utfall": "hade_publicerats", "brister": 0, **utfall}
 
     # -- Publiceringen -------------------------------------------------------------
 
@@ -934,8 +1069,12 @@ class Dirigent:
         """Startar publiceringen av varvets ändringsfil, efter att filen prövats igen mot
         kontrollsumman (och för en rättning mot grinden). En återställning kör ingen agent: den
         publicerar förra publicerade varvets fil baklänges, med fasta texter utan kundens ord.
-        Faller prövningen blir det `publicering_fel` och en människa."""
+        Faller prövningen blir det `publicering_fel` och en människa. Ett skuggat varv publiceras
+        aldrig (uppgift 6.1): anropet gör ingenting."""
         nummer = arende["nummer"]
+        if tillstand.ar_skugga(v):
+            self.logg.append(f"{nummer} v{v['varv']}: publiceras inte, varvet är i skuggläget")
+            return
         kalla = self._andringens_kalla(v, varven)
         if kalla is None:
             await self.overga(arende, v, "publicering_fel")
@@ -1151,7 +1290,9 @@ async def kor(
     tagna_idag: dict[str, int] = {}
     for a in arenden:
         forsta = next((x for x in per_arende.get(a["id"], []) if int(x["varv"]) == 1), None)
-        if forsta and _dag(forsta.get("created_at")) == idag and not _sorterad_till_manniska(forsta):
+        # Ett skuggat varv (uppgift 6.1) räknas inte mot kundens tak.
+        if forsta and _dag(forsta.get("created_at")) == idag and not _sorterad_till_manniska(forsta) \
+                and not tillstand.ar_skugga(forsta):
             kund = str(a.get("kund_workspace_id"))
             tagna_idag[kund] = tagna_idag.get(kund, 0) + 1
     dirigent = Dirigent(

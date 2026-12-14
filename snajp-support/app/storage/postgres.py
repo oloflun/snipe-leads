@@ -8879,7 +8879,7 @@ class PostgresStorage:
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
         bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
-        ihopslagen_version, ihopslagen_at, kunskap, created_at, updated_at
+        ihopslagen_version, ihopslagen_at, kunskap, skugga, skuggans_utfall, created_at, updated_at
     """
 
     def _ka_varv_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
@@ -8888,7 +8888,7 @@ class PostgresStorage:
         return _avkoda_jsonb(_row(rad), *KA_VARV_JSONB) if rad is not None else None
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
@@ -8902,8 +8902,8 @@ class PostgresStorage:
         async with self.pool.acquire() as conn:
             rad = await conn.fetchrow(
                 f"""
-                insert into ka_varv (arende_id, varv, slag, lage)
-                select a.id, $2::int, $3::text, $4::text from plattformsarenden a where a.id = $1::uuid
+                insert into ka_varv (arende_id, varv, slag, lage, skugga)
+                select a.id, $2::int, $3::text, $4::text, $5::boolean from plattformsarenden a where a.id = $1::uuid
                 on conflict (arende_id, varv) do nothing
                 returning {self._KA_VARV_KOLUMNER}
                 """,
@@ -8911,6 +8911,7 @@ class PostgresStorage:
                 int(varv),
                 slag,
                 lage,
+                skugga is True,
             )
         return self._ka_varv_ut(rad)
 
