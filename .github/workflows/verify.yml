@@ -44,11 +44,11 @@ jobs:
     if: github.event_name != 'pull_request' || (github.head_ref != 'development' && github.head_ref != 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Bara läsrätt: jobbet kör en ändringsbegärans egen kod (pytest, npm ci,
+    # skripten). Det som skriver ärenden och startar flöden ligger i jobbet
+    # `bevakning` nedan, som bara körs på push till development och main.
     permissions:
       contents: read
-      # write: säkerhetsbevakningens reserv startar flödet (workflow_dispatch).
-      actions: write
-      issues: write
     services:
       # Databastesterna: hela migrationskedjan från noll mot en tom Postgres
       # (samma huvudversion som driften, 17, med pgvector som 002 kräver).
@@ -126,53 +126,9 @@ jobs:
           echo "Skannar ${INTERVALL}"
           /tmp/gitleaks detect --source . --config .gitleaks.toml --no-banner --redact --verbose --log-opts="${INTERVALL}"
 
-      # Dödmanskontrollerna (2026-11-18). Öppnar ett ärende om övervakningen
-      # eller säkerhetsbevakningen inte gått; fäller aldrig CI. Bara när
-      # tokenen får skriva ärenden: push, och PR inifrån repot.
-      - name: dödman - har övervakningen gått?
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          # GitHubs övervakning är reserven sedan 2026-11-23: schema var tredje
-          # timme, som GitHub ofta tappar (se overvakning.yml). Den egentliga
-          # övervakningen går var femtonde minut hos Railway. Gränsen ett
-          # dygn larmar när reserven tystnat, inte för varje tappat schema.
-          GRANS_SEKUNDER: "86400"
-        run: bash scripts/overvakning_dodman.sh
-      # Säkerhetsbevakningens reserv (2026-11-23, ersätter workflow_run och
-      # grindjobbet i sakerhetsbevakning.yml, som kostade en minut per Verify).
-      # Vid push till development: har bevakningen inte lyckats på 20 timmar
-      # och står ingen körning i kö startas den. Ett tappat schema missar inget
-      # (bevakningen läser sju dagar bakåt och deduplicerar mot ärendena).
-      - name: säkerhetsbevakningens reserv
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/development' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          if ! alder="$(LAGE=alder FLODE=sakerhetsbevakning.yml bash scripts/overvakning_dodman.sh)" || ! [[ "$alder" =~ ^-?[0-9]+$ ]]; then
-            alder=999999
-          fi
-          if (( alder < 72000 )); then
-            echo "Bevakningen lyckades för $((alder / 60)) minuter sedan; ingen reserv behövs."; exit 0
-          fi
-          koade=$(gh api "repos/${GH_REPO}/actions/workflows/sakerhetsbevakning.yml/runs?per_page=20" \
-            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-          if [ "${koade:-0}" != "0" ]; then echo "En körning står redan i kö."; exit 0; fi
-          gh workflow run sakerhetsbevakning.yml --ref development
-          echo "Bevakningen startad (senast lyckad för $((alder / 3600)) timmar sedan)."
-      - name: dödman - har säkerhetsbevakningen gått?
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FLODE: sakerhetsbevakning.yml
-        run: bash scripts/overvakning_dodman.sh
+      # Dödmanskontrollerna och säkerhetsbevakningens reserv ligger sedan
+      # 2026-12-14 i jobbet `bevakning` längst ned: de behöver skrivrätt, och
+      # det här jobbet har bara läsrätt.
 
       - uses: actions/setup-python@v7
         if: ${{ !cancelled() && steps.omfang.outputs.kod == 'true' }}
@@ -334,3 +290,73 @@ jobs:
             echo "::error::synken startade i development"; exit 1
           fi
           echo "driftavbilden OK"
+
+  # Dödmanskontrollerna och säkerhetsbevakningens reserv (flyttade hit ur
+  # Verify 2026-12-14). Ett eget jobb, eftersom de behöver skrivrätt (ärenden,
+  # workflow_dispatch) och Verify kör en ändringsbegärans kod med bara
+  # läsrätt. Körs bara på push, och push körs bara på development och main
+  # (se `on:` ovan), alltså aldrig på en ändringsbegäran. Stegen är desamma
+  # som förut. På en ändringsbegäran gick dödmanskontrollerna också förut;
+  # pushen till development efter ihopslagningen gör samma kontroll.
+  # Minuterna: repot är publikt, så jobbet kostar inga Actions-minuter.
+  bevakning:
+    name: dödman och reserv
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # write: säkerhetsbevakningens reserv startar flödet (workflow_dispatch),
+      # och dödmanskontrollerna öppnar och stänger ärenden.
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Dödmanskontrollerna (2026-11-18). Öppnar ett ärende om övervakningen
+      # eller säkerhetsbevakningen inte gått; fäller aldrig CI.
+      - name: dödman - har övervakningen gått?
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # GitHubs övervakning är reserven sedan 2026-11-23: schema var tredje
+          # timme, som GitHub ofta tappar (se overvakning.yml). Den egentliga
+          # övervakningen går var femtonde minut hos Railway. Gränsen ett
+          # dygn larmar när reserven tystnat, inte för varje tappat schema.
+          GRANS_SEKUNDER: "86400"
+        run: bash scripts/overvakning_dodman.sh
+      # Säkerhetsbevakningens reserv (2026-11-23, ersätter workflow_run och
+      # grindjobbet i sakerhetsbevakning.yml, som kostade en minut per Verify).
+      # Vid push till development: har bevakningen inte lyckats på 20 timmar
+      # och står ingen körning i kö startas den. Ett tappat schema missar inget
+      # (bevakningen läser sju dagar bakåt och deduplicerar mot ärendena).
+      - name: säkerhetsbevakningens reserv
+        if: ${{ !cancelled() && github.ref == 'refs/heads/development' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          if ! alder="$(LAGE=alder FLODE=sakerhetsbevakning.yml bash scripts/overvakning_dodman.sh)" || ! [[ "$alder" =~ ^-?[0-9]+$ ]]; then
+            alder=999999
+          fi
+          if (( alder < 72000 )); then
+            echo "Bevakningen lyckades för $((alder / 60)) minuter sedan; ingen reserv behövs."; exit 0
+          fi
+          koade=$(gh api "repos/${GH_REPO}/actions/workflows/sakerhetsbevakning.yml/runs?per_page=20" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "${koade:-0}" != "0" ]; then echo "En körning står redan i kö."; exit 0; fi
+          gh workflow run sakerhetsbevakning.yml --ref development
+          echo "Bevakningen startad (senast lyckad för $((alder / 3600)) timmar sedan)."
+      - name: dödman - har säkerhetsbevakningen gått?
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FLODE: sakerhetsbevakning.yml
+        run: bash scripts/overvakning_dodman.sh

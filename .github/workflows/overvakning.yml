@@ -113,6 +113,9 @@ env:
 jobs:
   kontrollera:
     name: Kontrollera produktionen
+    # Bara grenarna som deployar (schemat körs på standardgrenen development).
+    # Tokenen får skriva ärenden, så en start för hand på en annan gren körs inte.
+    if: github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

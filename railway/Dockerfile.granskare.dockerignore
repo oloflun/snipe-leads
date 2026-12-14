@@ -1,0 +1,14 @@
+# Allowlist för railway/Dockerfile.granskare (samma mönster som
+# railway/Dockerfile.drift.dockerignore): allt är uteslutet utom det avbilden
+# behöver. Glöms något bort faller bygget högljutt i stället för att avbilden
+# tyst får med mer än den ska.
+**
+
+!granskare/package.json
+!granskare/package-lock.json
+!granskare/src
+
+# Skräp inuti de tillåtna katalogerna (sista matchning vinner).
+**/node_modules
+**/.env
+**/.env.*

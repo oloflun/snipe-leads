@@ -15,6 +15,12 @@ name: synk
 # Schemat är borttaget 2026-11-23: synken körs hos Railway (tjänsten `synk` i
 # miljön main, var tionde minut; DEPLOY.md "Driftjobben körs hos Railway").
 # Den manuella starten står kvar som reserv (synkflytt-runbook.md, steg 8).
+#
+# Sedan 2026-12-14 startas den från grenen main:
+#   gh workflow run synk.yml --ref main
+# Hemligheterna ligger i miljön drift-main hos GitHub, som bara grenen main
+# når (DEPLOY.md, "CI:s hemligheter i miljöer"). En start från en annan gren
+# fäller jobbet `fel-gren` med samma förklaring.
 on:
   workflow_dispatch:
 
@@ -28,9 +34,25 @@ permissions:
   contents: read
 
 jobs:
+  fel-gren:
+    name: fel gren
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Starta från main
+        env:
+          GREN: ${{ github.ref_name }}
+        run: |
+          echo "::error::Synken körs bara från grenen main (startad från $GREN): gh workflow run synk.yml --ref main"
+          exit 1
+
   synk:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Båda databasernas anslutning ligger i drift-main, som bara grenen main når.
+    environment: drift-main
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -40,7 +62,8 @@ jobs:
       # Skriptet behöver bara sex värden: RAILWAY_MAIN_PG_{PASSWORD,HOST,PORT}
       # och RAILWAY_DEVELOPMENT_PG_{PASSWORD,HOST,PORT} (railway_migrate.dsn,
       # som läser miljön när .env.deploy saknas). De läses ur sex smala
-      # repo-hemligheter med samma namn (synkflytt-plan.md, smala hemligheter).
+      # hemligheter med samma namn i miljön drift-main (synkflytt-plan.md,
+      # smala hemligheter).
       # Saknas någon av dem skrivs .env.deploy ur den breda hemligheten
       # ENV_DEPLOY som förut, så att inget går sönder före ägarens handgrepp.
       # Hemligheterna finns bara i det här steget och skrivs aldrig ut.
