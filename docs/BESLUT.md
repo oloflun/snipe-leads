@@ -126,6 +126,22 @@ uppföljningar och svar som väntade i development.
 **I koden:** `svarston.loften_utan_stod` och `namn_utan_stod`, `follow_up_generator._tonfynd`,
 `agent-core/overlays/leads-followup.md`.
 
+## 2026-12-14 — En omskrivning av kön kan lämna autopiloten på (Sebbe; gäller när Anton godkänt PR 147)
+
+**Beslutet:** `POST /api/leads/prospects/processa-om` tar `behall_autopilot`. Med den skrivs en väntande
+uppföljning om utan att tråden räknas som att kunden följer upp själv. Standard är av, så Skapa om
+utkast och Skapa uppföljning fungerar som Anton bestämde 2026-11-30. Ingen knapp skickar den.
+
+**Resonemanget:** Sebbe vill skriva om Snajps cirka 1 440 väntande uppföljningar med den nya tonen. Med
+regeln från 2026-11-30 hade det stängt av autopiloten i alla de trådarna, och ingen andra uppföljning
+hade skrivits. Regeln är till för kunden som tar över en tråd, inte för ett byte av texten i hela kön.
+
+**Kostnad:** undantaget kostar inget i sig. Omskrivningen det är till för läser cirka 44 000 tokens per
+uppföljning, alltså cirka 63 miljoner för hela kön, ungefär som Snajps tyngsta dygn i november.
+De andra uppföljningar som sedan skrivs hade skrivits ändå.
+
+**I koden:** `ProcessaOmRequest.behall_autopilot`, genom kön till `api/leads.py:_run_uppfoljningsjobb`.
+
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
 
 **Beslutet:** svarsutkasten och uppföljningarna skrivs om från grunden. Ett svar är två till fem

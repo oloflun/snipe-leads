@@ -793,6 +793,12 @@ class ProcessaOmRequest(BaseModel):
     #: Också ett uppläggs id (planen P6).
     struktur: str | None = None
 
+    #: Autopiloten följer upp tråden även efter omskrivningen. Standard är att
+    #: en uppföljning som skapas om räknas som kundens egen, och då lämnar
+    #: autopiloten tråden (Anton 2026-11-30). Till för att skriva om en hel kö
+    #: utan att stänga av dess nästa uppföljningar.
+    behall_autopilot: bool = False
+
     _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 
 

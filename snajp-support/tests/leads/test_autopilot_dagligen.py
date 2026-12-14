@@ -438,6 +438,40 @@ async def test_kundens_egna_uppfoljningar_raknas_inte_och_autopiloten_avstar_sed
     assert await storage.manuellt_uppfoljda(tid) == {egen["id"]}
 
 
+@pytest.mark.parametrize("behall", [True, False])
+async def test_omskrivning_av_kon_later_autopiloten_folja_upp(miljo, monkeypatch, behall):
+    """behall_autopilot följer med hela vägen: från processa-om, genom kön, till
+    jobbet. Utan den gäller Antons regel 2026-11-30 som förut."""
+    import app.api.leads as leads_api
+
+    storage = MemoryStorage()
+    tid = await _kund(storage, antal=10)
+    state, _ = _state(storage)
+    miljo(TISDAG)
+    (trad,) = await _skickade_tradar(storage, tid, 1, nu=TISDAG)
+    tenant = {"tenant_id": tid, "tenant_name": "Snajp"}
+
+    async def kontext(*_a, **_k):
+        return "## Kontextpaket\nSnajp säljer AI-support.", []
+
+    poster: list[dict] = []
+
+    class Strom:
+        async def enqueue(self, post):
+            poster.append(post)
+
+    monkeypatch.setattr(leads_api, "build_context_pack", kontext)
+    state.leadsstrom = Strom()
+    await leads_api._lagg_prospektjobb(
+        state, tenant, [{"id": trad["prospect_id"]}], scope="utkast", overrides=None, is_test=False, limit=1,
+        behall_autopilot=behall,
+    )
+    with patch("app.leads.follow_up_generator.run_step", new=_stegsvar()):
+        await leads_api.hantera_leads_jobb(state, poster[0])
+    assert await storage.manuellt_uppfoljda(tid) == (set() if behall else {trad["id"]})
+    assert (await storage.utkast_lagen(tid))[trad["prospect_id"]]["antal_osanda"] == 1
+
+
 async def test_skapa_uppfoljning_markerar_traden_som_kundens(miljo, monkeypatch):
     """Den manuella vägen (Skapa uppföljning, Skapa om utkast) sätter markören
     när utkastet är köat."""

@@ -3319,6 +3319,8 @@ async def _lagg_prospektjobb(
     #: Produkten körningen beställts för (planen P6): sätts på leadet, så att
     #: researchen och utkastet håller sig till den.
     produkt_id: str | None = None,
+    #: Se ProcessaOmRequest.behall_autopilot; gäller bara uppföljningar.
+    behall_autopilot: bool = False,
 ) -> list[dict]:
     """En research-rad per prospekt. Sökningen är redan klar här.
 
@@ -3356,6 +3358,7 @@ async def _lagg_prospektjobb(
                     "is_test": is_test,
                     "batch_id": batch_id,
                     "struktur": struktur,
+                    "behall_autopilot": behall_autopilot,
                 }
             )
         else:
@@ -3370,6 +3373,7 @@ async def _lagg_prospektjobb(
                     is_test=is_test,
                     batch_id=batch_id,
                     struktur=struktur,
+                    behall_autopilot=behall_autopilot,
                 ))
             )
         jobs.append({"job_id": job_id, "prospect_id": prospect["id"]})
@@ -4903,6 +4907,7 @@ async def _run_batch_prospect(
     #: "a"/"b" eller ett uppläggs id (körningens val); None = leadets förra
     #: utkasts upplägg, annars produktens.
     struktur: str | None = None,
+    behall_autopilot: bool = False,
 ) -> None:
     run_research_step, run_outreach_draft = _valj_leads_kedja()
     omkor_efter_kvot = False
@@ -4917,7 +4922,8 @@ async def _run_batch_prospect(
         trad = await uppfoljningstrad(storage, tenant["tenant_id"], prospect_id)
         if trad is not None:
             await _run_uppfoljningsjobb(
-                app_state, job_id, tenant, prospect_id=prospect_id, trad=trad, kvotforsok=kvotforsok
+                app_state, job_id, tenant, prospect_id=prospect_id, trad=trad, kvotforsok=kvotforsok,
+                behall_autopilot=behall_autopilot,
             )
             return
     if batch_id and await _styrning(app_state, tenant["tenant_id"], batch_id) == "avbruten":
@@ -5278,6 +5284,7 @@ async def _run_batch_prospect(
         await _run_batch_prospect(
             app_state, job_id, tenant, prospect_id=prospect_id, scope=scope, overrides=overrides,
             is_test=is_test, batch_id=batch_id, kvotforsok=kvotforsok + 1, struktur=struktur,
+            behall_autopilot=behall_autopilot,
         )
         return
     # Här och inte i finally: avbröts tasken (deploy, SIGTERM) finns inget
@@ -5314,7 +5321,8 @@ _UPPFOLJNING_EJ = {
 
 
 async def _run_uppfoljningsjobb(
-    app_state, job_id: str, tenant: dict, *, prospect_id: str, trad: dict, kvotforsok: int = 0
+    app_state, job_id: str, tenant: dict, *, prospect_id: str, trad: dict, kvotforsok: int = 0,
+    behall_autopilot: bool = False,
 ) -> None:
     """Skapa om utkast för ett lead som redan fått ett mejl: den väntande
     uppföljningen skrivs om med kundens erbjudande (follow_up_generator.
@@ -5343,9 +5351,10 @@ async def _run_uppfoljningsjobb(
             "produkt": rad.get("produkt"),
             "draft": {"subject": rad.get("subject"), "queued": bool(rad.get("queued"))},
         }
-        if rad.get("queued"):
+        if rad.get("queued") and not behall_autopilot:
             # Kunden följer upp det här leadet själv: autopiloten skriver inga
             # fler uppföljningar i tråden (Antons beslut 2026-11-30, dagstak.py).
+            # Undantaget är en omskrivning av kön, som bara byter texten.
             from ..leads import dagstak
 
             try:
@@ -5384,7 +5393,8 @@ async def _run_uppfoljningsjobb(
 
         await asyncio.sleep(KVOT_PAUS_S * (kvotforsok + 1) + random.uniform(0, 30))
         await _run_batch_prospect(
-            app_state, job_id, tenant, prospect_id=prospect_id, scope="utkast", kvotforsok=kvotforsok + 1
+            app_state, job_id, tenant, prospect_id=prospect_id, scope="utkast", kvotforsok=kvotforsok + 1,
+            behall_autopilot=behall_autopilot,
         )
         return
     if slutstatus is not None:
@@ -5484,6 +5494,7 @@ async def processa_om(
         is_test=payload.is_test,
         limit=len(hittade),
         struktur=payload.struktur,
+        behall_autopilot=payload.behall_autopilot,
     )
     return {
         "jobs": jobs,
@@ -6609,6 +6620,7 @@ async def hantera_leads_jobb(app_state, payload: dict) -> None:
         batch_id=payload.get("batch_id"),
         # Rått värde: None (äldre jobb, Skapa om utan val) = förra strukturen.
         struktur=payload.get("struktur"),
+        behall_autopilot=bool(payload.get("behall_autopilot")),
     )
 
 

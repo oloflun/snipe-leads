@@ -90,7 +90,7 @@ async def test_korningen_bar_produkten_till_varje_lead(live_llm, monkeypatch):
 
     sedda: list[tuple] = []
 
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         sedda.append((prospect_id, struktur, overrides))
 
     monkeypatch.setattr(leads_api, "hitta_bolag", _hittat)
