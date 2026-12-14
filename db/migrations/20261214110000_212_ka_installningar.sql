@@ -1,5 +1,5 @@
 -- 212: den kodande agentens dirigent får en paus och en spärr som sparas i databasen
--- (planen docs/supportagent-lokalt/PLAN-AUTONOM-SUPPORTAGENT-2026-12-13.md, uppgift 1.9).
+-- (planen för den autonoma supportagenten, uppgift 1.9; besluten står i docs/BESLUT.md 2026-12-14).
 --
 -- ## Varför
 --

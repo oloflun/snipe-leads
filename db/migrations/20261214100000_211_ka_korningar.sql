@@ -1,5 +1,5 @@
--- 211: den kodande agentens körningar på varvet och läget publiceras (planen
--- docs/supportagent-lokalt/PLAN-AUTONOM-SUPPORTAGENT-2026-12-13.md, uppgift 1.1).
+-- 211: den kodande agentens körningar på varvet och läget publiceras (planen för den
+-- autonoma supportagenten, uppgift 1.1; besluten står i docs/BESLUT.md 2026-12-13 och 2026-12-14).
 --
 -- ## Varför
 --
