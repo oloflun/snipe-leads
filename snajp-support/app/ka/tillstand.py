@@ -84,6 +84,9 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     "taket", "utanfor_uppdraget", "kunde_inte_aterskapa", "styrforsok", "publiceringen_foll",
     # Sorteringen (uppgift 2.4, `granskare/spar.py`) lämnade ärendet till en människa.
     "spar_sakerhet", "spar_data", "spar_miljo", "spar_beslut", "spar_oklart", "spar_svar",
+    # Samma läge hos flera kunder (uppgift 2.5, `granskare/klass.py`): ett systemärende, och
+    # kundernas ärenden till en människa i stället för var sitt till den kodande agenten.
+    "samma_lage",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),

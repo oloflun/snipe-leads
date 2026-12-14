@@ -1352,6 +1352,44 @@ class MemoryStorage:
         poster.sort(key=lambda i: (str(i.get("scheduled_at") or ""), str(i.get("created_at") or "")))
         return [{"id": i["id"], "scheduled_at": i.get("scheduled_at")} for i in poster]
 
+    async def utskickskons_lage(self, tenant_id: str, *, nu: Any) -> dict[str, Any]:
+        def tid(varde: Any) -> datetime | None:
+            if isinstance(varde, str):
+                try:
+                    varde = datetime.fromisoformat(varde)
+                except ValueError:
+                    return None
+            if not isinstance(varde, datetime):
+                return None
+            return varde if varde.tzinfo else varde.replace(tzinfo=timezone.utc)
+
+        per_status: dict[str, int] = {}
+        sparrar: dict[tuple[Any, Any], int] = {}
+        forsenade = 0
+        senast: datetime | None = None
+        for item in self.send_queue.get(tenant_id, []):
+            status = str(item.get("status") or "")
+            per_status[status] = per_status.get(status, 0) + 1
+            gc = item.get("gate_checks") or {}
+            if isinstance(gc, str):
+                gc = json.loads(gc)
+            if status in ("queued", "blocked"):
+                nyckel = (gc.get("send_guard_regel"), gc.get("send_guard_orsak"))
+                sparrar[nyckel] = sparrar.get(nyckel, 0) + 1
+            planerad = tid(item.get("scheduled_at"))
+            if status == "queued" and planerad is not None and planerad < nu - timedelta(hours=1):
+                forsenade += 1
+            if status == "sent":
+                skickad = tid(item.get("behandlad_at")) or planerad
+                if skickad is not None and (senast is None or skickad > senast):
+                    senast = skickad
+        return {
+            "per_status": per_status,
+            "sparrar": [{"regel": r, "orsak": o, "antal": n} for (r, o), n in sparrar.items()],
+            "forsenade": forsenade,
+            "senast_skickad": senast,
+        }
+
     async def update_send_queue_status(
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None:

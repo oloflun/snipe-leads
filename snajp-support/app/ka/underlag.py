@@ -221,6 +221,10 @@ async def skriv_underlag(
     # Lägesbilden (migration 180) bär bara uppräkningar och följer med som den är.
     if isinstance(arende.get("lage"), dict):
         underlag["lage"] = arende["lage"]
+    # Tidigare ärenden på samma sida (uppgift 2.5, `granskare/miljolage.tidigare`): nummer,
+    # rättningens commit och om den nått main. Bara när dirigenten läst dem.
+    if isinstance(arende.get("tidigare"), list):
+        underlag["tidigare"] = arende["tidigare"]
     if underlag["kategori"] in ESKALERAS_ALLTID:
         kod = "kraver_backenden" if underlag["kategori"] == "backend" else "alltid_eskaleras"
         return Resultat(underlag, [], eskalera=kod)

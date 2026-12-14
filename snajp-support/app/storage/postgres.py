@@ -1940,6 +1940,36 @@ class PostgresStorage:
             )
         return [_row(r) for r in records]
 
+    async def utskickskons_lage(self, tenant_id: str, *, nu) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            per_status = await conn.fetch(
+                "select status, count(*) as antal from send_queue where tenant_id = $1 group by status",
+                tenant_id,
+            )
+            sparrar = await conn.fetch(
+                "select gate_checks->>'send_guard_regel' as regel, gate_checks->>'send_guard_orsak' as orsak,"
+                " count(*) as antal from send_queue where tenant_id = $1 and status in ('queued', 'blocked')"
+                " group by 1, 2 order by 3 desc limit 50",
+                tenant_id,
+            )
+            forsenade = await conn.fetchval(
+                "select count(*) from send_queue where tenant_id = $1 and status = 'queued'"
+                " and scheduled_at < $2::timestamptz - interval '1 hour'",
+                tenant_id,
+                nu,
+            )
+            senast = await conn.fetchval(
+                "select max(coalesce(behandlad_at, scheduled_at)) from send_queue"
+                " where tenant_id = $1 and status = 'sent'",
+                tenant_id,
+            )
+        return {
+            "per_status": {str(r["status"]): int(r["antal"]) for r in per_status},
+            "sparrar": [{"regel": r["regel"], "orsak": r["orsak"], "antal": int(r["antal"])} for r in sparrar],
+            "forsenade": int(forsenade or 0),
+            "senast_skickad": senast,
+        }
+
     async def update_send_queue_status(
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None:

@@ -556,6 +556,20 @@ class Settings(BaseSettings):
             return varde
         return str(varde or "").strip().lower() in ("1", "true")
 
+    # Autopilotens lås (`LEADS_AUTOPILOT`) som tjänsten läste det när den startade.
+    # Svepet läser variabeln själv (app/leads/autopilot.py: aktiv); fältet här är
+    # granskarens bild av låset (app/granskare/miljolage.py, planen 2026-12-13,
+    # uppgift 2.5): ett värde som satts i miljön efter driftsättningen syns inte här.
+    leads_autopilot: bool = False
+
+    @field_validator("leads_autopilot", mode="before")
+    @classmethod
+    def _autopiloten_som_svepet(cls, varde: object) -> bool:
+        """Bara `1` är på, som i svepet (`autopilot.aktiv`)."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip() == "1"
+
     # Högst så här många rader ändras hos EN kund per körning. Är urvalet
     # större görs ingenting hos kunden och plattformsadmin larmas; ett
     # felaktigt policyvärde ska ge ett larm, inte en tom kund.

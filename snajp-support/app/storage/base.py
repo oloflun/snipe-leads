@@ -852,6 +852,17 @@ class Storage(Protocol):
         ordning sändaren tar dem: äldst först (leads/sandplan.py)."""
         ...
 
+    async def utskickskons_lage(self, tenant_id: str, *, nu: Any) -> dict[str, Any]:
+        """Kundens utskickskö i tal, för granskarens läge (planen 2026-12-13,
+        uppgift 2.5, app/granskare/miljolage.py). Bara antal, koder och tider,
+        aldrig en mottagare, ett ämne eller ett spärrskäl i text:
+        `per_status` (status -> antal), `sparrar` (lista med `regel`, `orsak`
+        och `antal` för köade och stoppade poster, ur `send_guard_regel` och
+        `send_guard_orsak`), `forsenade` (köade vars planerade tid passerat `nu`
+        med mer än en timme) och `senast_skickad` (tiden för senaste skickade,
+        eller None). Läser i kundens omfång."""
+        ...
+
     async def update_send_queue_status(
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None: ...

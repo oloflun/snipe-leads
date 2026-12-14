@@ -126,7 +126,8 @@ export const KA_ESKALERINGAR = [
   "spar_miljo",
   "spar_beslut",
   "spar_oklart",
-  "spar_svar"
+  "spar_svar",
+  "samma_lage"
 ] as const;
 
 export type KaVarv = {

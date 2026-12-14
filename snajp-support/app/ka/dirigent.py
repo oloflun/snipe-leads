@@ -34,6 +34,13 @@ eskaleras direkt med sorteringens skäl och räknas inte mot kundens tak. Går k
 det granskaren såg isär sätts läget `behover_mer` med kontrollfrågan, en gång per ärende.
 Med brytaren av tas ärendet som förut.
 
+Miljöns läge och klassen (uppgift 2.5, `granskare/miljolage.py` och `klass.py`). Med
+`GRANSKARE_PA` på läses kundens läge i den här miljön innan sorteringen, och hur många kunder
+som delar det (`delas_av`). Delar två kunder samma läge blir det ett systemärende, och
+kundernas ärenden eskaleras med sorteringens skäl eller `samma_lage` i stället för att gå
+till den kodande agenten var för sig. Underlaget bär läget och tidigare ärenden på samma
+sida (`lage`, `tidigare`).
+
 En eskalering går till plattformsadmin: läget i listan Felrapporter (en intern
 händelse med koden) och ett prioriterat mejl med ärendenumret, koden och länken,
 aldrig kundens text.
@@ -73,7 +80,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from ..granskare import spar
+from ..granskare import klass, miljolage, spar
 from . import tillstand, underlag
 from .motparter import (
     Andringspaket,
@@ -265,6 +272,7 @@ class Dirigent:
         sparr: str | None = None,
         tak_ore_korning: int = TAK_ORE_KORNING,
         granskare: bool = False,
+        settings: Any = None,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -284,6 +292,12 @@ class Dirigent:
         self.tak_ore_korning = int(tak_ore_korning)
         #: `GRANSKARE_PA`: sorteringen (uppgift 2.4) avgör om ett nytt ärende når agenten.
         self.granskare = granskare
+        #: Tjänstens inställningar: miljöns läge (uppgift 2.5) läser låsen ur dem.
+        self.settings = settings
+        #: Rundans öppna kundärenden, för klassen (uppgift 2.5). Sätts av `kor`.
+        self.oppna: list[dict[str, Any]] | None = None
+        #: Miljöns läge per ärende i rundan: klassen läser andra kunders läge en gång.
+        self._lagen: dict[str, dict[str, Any]] = {}
         self.logg: list[str] = []
 
     # -- Övergången ---------------------------------------------------------------
@@ -411,9 +425,22 @@ class Dirigent:
             self.logg.append(f"{arende['nummer']}: väntar på granskningen")
             return False
         senaste = granskningar[0]
-        s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None,
-                         arende.get("lage"))
+        # Miljöns läge och klassen (uppgift 2.5): läget läses i den här miljön, och hur många
+        # kunder som delar det följer med till sorteringen.
+        lage = await self._lage(arende)
+        lage["delas_av"] = await klass.delas_av(self.s, arende, lage, las_lage=self._lage, oppna=self.oppna)
+        s = spar.sortera(senaste.get("rapport") if senaste.get("utfall") == "rapport" else None, lage)
         self.logg.append(f"{arende['nummer']}: sorterad i {', '.join(s.spar) or 'inget spår'}")
+        if lage["delas_av"] >= 2:
+            # Samma läge hos flera kunder: ett systemärende, inte ett kundärende per kund.
+            system = await klass.systemarende(self.s, arende, lage, lage["delas_av"])
+            if system:
+                await klass.koppla(self.s, arende, system)
+                self.logg.append(f"{arende['nummer']}: samma läge som systemärende {system.get('nummer')}")
+            v = await self.s.skapa_ka_varv(arende["id"], varv=1)
+            if v:
+                await self.overga(arende, v, "underlag_traff", eskalering=s.skal or "samma_lage")
+            return False
         if s.kodande_agent and not s.kontrollfraga:
             return True
         if not s.manniska and s.kontrollfraga and not _har_fragat(arende):
@@ -431,6 +458,14 @@ class Dirigent:
             await self.overga(arende, v, "underlag_traff", eskalering=s.skal or spar.SPAR_SVAR)
         return False
 
+    async def _lage(self, arende: dict[str, Any]) -> dict[str, Any]:
+        """Ärendets lägesbild med miljöns läge ovanpå (uppgift 2.5), en gång per ärende och runda."""
+        nyckel = str(arende.get("id"))
+        if nyckel not in self._lagen:
+            miljons = await miljolage.las(self.s, arende, settings=self.settings, nu=self.nu)
+            self._lagen[nyckel] = miljolage.sammanfoga(arende.get("lage"), miljons)
+        return dict(self._lagen[nyckel])
+
     async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if self.pausad:
             return  # underlaget leder till en ny körning: det skrivs när pausen tagits bort
@@ -440,6 +475,14 @@ class Dirigent:
                            if h.get("typ") == "utslag" and h.get("meddelande")]
             if kommentarer:
                 indata["aterkoppling"] = kommentarer[-1]
+        if self.granskare:
+            # Kontraktets `lage` och `tidigare` (uppgift 2.5): koder och antal, aldrig kundens värden.
+            indata["lage"] = await self._lage(arende)
+            tidigare = await miljolage.tidigare(self.s, arende)
+            if tidigare is None:
+                indata["lage"]["kunde_inte_lasas"] = [*indata["lage"].get("kunde_inte_lasas", []), "tidigare"]
+            else:
+                indata["tidigare"] = tidigare
         res = await underlag.skriv_underlag(indata, modell=self.modell)
         if res.underlag is None:
             await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
@@ -799,7 +842,9 @@ async def kor(
         sparr=sparr,
         tak_ore_korning=int(getattr(settings, "ka_tak_ore_korning", TAK_ORE_KORNING)),
         granskare=granskare_pa(settings),
+        settings=settings,
     )
+    dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
         try:
             await dirigent.ett_arende(a, per_arende.get(a["id"], []), tagna_idag)
