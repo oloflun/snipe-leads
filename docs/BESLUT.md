@@ -7,6 +7,23 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
+
+**Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett
+öppet förslag säger "nästa vecka" i stället för "veckan". Har prospektet själv nämnt en dag, vecka
+eller månad gäller den.
+
+**Resonemanget:** det första provet med modellens riktiga text gav "Kul att höra! Hur ser det ut
+för dig på tisdag nästa vecka?" och "Vad passar dig bäst i början eller slutet av veckan?". Tonen
+stämde, men det första säger inte vad tisdagen gäller och det andra inte vilken vecka. Sebbe sa ja
+till att skärpa det. Hans eget exempel från 2026-12-13 har med båda.
+
+**Kostnad (uppskattad):** noll i normalfallet. Ett förslag som missar regeln skrivs om en gång,
+inom omtaget som redan fanns.
+
+**I koden:** `Krav.mote` och `Krav.nasta_vecka` i `app/leads/svarston.py`, `_motesplaner` i
+`svar.py`, `agent-core/overlays/leads-reply.md`.
+
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
 
 **Beslutet:** svarsutkasten och uppföljningarna skrivs om från grunden. Ett svar är två till fem

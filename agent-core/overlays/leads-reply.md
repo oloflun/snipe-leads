@@ -27,6 +27,10 @@ Läs svaret högt: skulle du säga så till någon du träffat en gång? Då är
 
 - Dagarna du får nämna står i uppgiften. Nämn ingen annan dag, inget datum och
   inget klockslag. Låt tiden vara öppen: "hur ser det ut för dig på tisdag?"
+- **Säg vad tiden gäller.** Föreslår du en tid står det i samma mejl att det är
+  ett möte, en visning eller ett samtal. "Hur ser det ut för dig på tisdag?"
+  ensamt lämnar dem att gissa.
+- **Säg vilken vecka.** "Nästa vecka", aldrig bara "veckan".
 - Skriv aldrig tidszon, "svensk tid", "digitalt" eller "fysiskt". Båda vet.
 - Räkna aldrig upp flera tider att välja mellan.
 
@@ -56,7 +60,7 @@ och dagar, siffror och namn kommer alltid ur uppgiften och underlaget.
 **De är intresserade.** "Vi är intresserade. Hör gärna av er."
 - DÅLIGT, skriv aldrig så: "Det låter fint att det kan vara intressant. Vi tar gärna ett möte för att visa ett par konkreta exempel. Här är några tider som passar oss: måndag kl. 10.00–10.30 (svensk tid) …"
 - BRA: "Kul att höra! Jag tänker att vi bokar in ett möte under nästa vecka, hur ser det ut för dig på tisdag?"
-- BRA, öppen: "Vad roligt! Vad passar dig bäst, i början eller slutet av nästa vecka?"
+- BRA, öppen: "Vad roligt! Ska vi ta ett möte nästa vecka? Säg bara om början eller slutet passar dig bäst."
 - BRA, visning: "Tack, kul att det låter intressant! Enklast är nog att jag visar det live, 20 minuter räcker. Hur ser det ut för dig på tisdag eller onsdag nästa vecka?"
 
 **De frågar om pris, och priset står inte i underlaget.** "Vad kostar det?"

@@ -108,7 +108,8 @@ _SUPERLATIV_IDIOM = re.compile(
     # Frågan om en tid eller en kontakt (2026-12-13): "När passar det dig
     # bäst?" och "Är förmiddagen bäst för dig?" fälldes som skryt, och det
     # öppna svarsförslaget kastades varje gång.
-    r"|(?:passar|funkar|fungerar)\s+(?:(?:det|den|tiden)\s+)?(?:er|dig)\s+bäst"
+    r"|(?:passar|funkar|fungerar)\s+(?:(?:det|den|tiden|(?:ett|en)\s+(?:\w+\s+)?(?:möte|samtal|visning|demo))\s+)?"
+    r"(?:er|dig)\s+bäst"
     r"|(?:förmiddag|eftermiddag|början|slutet)[^.!?\n]{0,40}\sbäst(?:\s+för\s+(?:er|dig))?(?=\s*\?)"
     r"|(?:när|vem|vilken\s+(?:tid|dag|vecka))(?:\s+\w+)?\s+är\s+(?:det\s+)?bäst(?=[^.!?\n]{0,60}\?)"
     r")(?![a-zåäö])",

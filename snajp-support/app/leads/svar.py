@@ -1145,29 +1145,36 @@ def _motesplaner(
                          krav([dag]), mote_data=data([dag])),
         ]
     vinkel = dict(svarston.INRIKTNING["intresserad"].vinklar)
-    oppen = Forslagsplan("oppen", vinkel["oppen"], krav([]), mote_data=dict(grund))
+    dagar = moten.foresla_dagar(motesinst, fran=fran)
+    # "I slutet av veckan" säger inte vilken. Veckan skrivs ut när mötesdagarna
+    # ligger där och prospektet inte själv har nämnt en tid (Sebbe 2026-12-14).
+    veckan = bool(dagar) and svarston.ligger_nasta_vecka(dagar, idag) and not svarston.angav_egen_tid(deras_text)
+    oppen = Forslagsplan(
+        "oppen", vinkel["oppen"] + (" Säg att det gäller nästa vecka." if veckan else ""),
+        krav([], mote=True, nasta_vecka=veckan), mote_data=dict(grund),
+    )
     demo_text = f"{vinkel['demo']} Säg gärna att {minuter} minuter räcker."
-    demo = Forslagsplan("demo", demo_text, krav([]), mote_data=dict(grund))
+    demo = Forslagsplan("demo", demo_text, krav([], mote=True), mote_data=dict(grund))
     if tider:
         return [
             Forslagsplan(
                 "tider",
-                "En eller två korta meningar. Koden lägger till en fråga om två lediga tider efter din text, så "
-                "ställ ingen egen fråga och nämn ingen dag eller tid.",
-                krav([], fraga=False, max_meningar=2),
+                "En eller två korta meningar som nämner mötet. Koden lägger till en fråga om två lediga tider efter "
+                "din text, så ställ ingen egen fråga och nämn ingen dag eller tid.",
+                krav([], fraga=False, max_meningar=2, mote=True),
                 kodstycke=moten.kodstycke_forslag(tider, sprak=sprak, tidszon=motesinst["tidszon"]),
                 mote_data={**grund, "forslag": [{"start": a.isoformat(), "slut": b.isoformat()} for a, b in tider]},
             ),
             oppen,
             demo,
         ]
-    dagar = moten.foresla_dagar(motesinst, fran=fran)
     if not dagar:
         return [oppen, demo]
     return [
-        Forslagsplan("dag", vinkel["dag"], krav(dagar[:1]), mote_data=data(dagar[:1])),
+        Forslagsplan("dag", vinkel["dag"], krav(dagar[:1], mote=True), mote_data=data(dagar[:1])),
         oppen,
-        Forslagsplan("demo", f"{demo_text} Du får fråga om någon av dagarna passar.", krav(dagar), mote_data=data(dagar)),
+        Forslagsplan("demo", f"{demo_text} Du får fråga om någon av dagarna passar.", krav(dagar, mote=True),
+                     mote_data=data(dagar)),
     ]
 
 
@@ -1311,7 +1318,8 @@ async def _skriv_motesutkast(
         if automatik is not None:
             # Bara ett förslag går själv: det med de lediga tiderna.
             planer = [replace(
-                planer[0], uppdrag=f"Skriv EN kort mening. {utan_tid}", krav=replace(planer[0].krav, max_meningar=1)
+                planer[0], uppdrag=f"Skriv EN kort mening. {utan_tid}",
+                krav=replace(planer[0].krav, max_meningar=1, mote=False),
             )]
     if data.get("svar_pa_inbjudan"):
         pass

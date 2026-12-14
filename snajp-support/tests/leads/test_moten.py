@@ -300,8 +300,8 @@ async def test_utan_kalender_foreslas_en_dag_och_aldrig_ett_klockslag():
     thread_id = await _tradd_med_skickat(storage)
     steg = _klass({"tider": []})
     steg["snajp:humanizer-svenska"] = {"forslag": [
-        {"vinkel": "dag", "text": "Kul att höra! Hur ser det ut för dig på tisdag nästa vecka?"},
-        {"vinkel": "oppen", "text": "Vad roligt! Vad passar dig bäst, i början eller slutet av nästa vecka?"},
+        {"vinkel": "dag", "text": "Kul att höra! Vi bokar gärna in ett möte. Hur ser det ut för dig på tisdag nästa vecka?"},
+        {"vinkel": "oppen", "text": "Vad roligt! När passar ett möte dig bäst, i början eller slutet av nästa vecka?"},
         {"vinkel": "demo", "text": "Kul! Enklast är att jag visar det live, 30 minuter räcker. Passar tisdag eller onsdag nästa vecka?"},
     ]}
     resultat, _ = await _svar(storage, thread_id, "Vi är intresserade. Hör gärna av er.", steg)

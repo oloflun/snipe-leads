@@ -127,3 +127,25 @@ def test_en_tid_ersatter_fragan_eller_laggs_sist():
     assert med_fraga("Kul! Passar tisdag?", "Passar onsdag kl. 9.00?") == "Kul! Passar onsdag kl. 9.00?"
     assert med_fraga("Kul! Passar onsdag kl. 9.00?", "Passar fredag?") == "Kul! Passar fredag?"
     assert med_fraga("Kul att höra.", "Passar fredag?") == "Kul att höra.\n\nPassar fredag?"
+
+
+@pytest.mark.parametrize(("text", "falt", "bit"), [
+    ("Hej Danne,\n\nKul att höra! Hur ser det ut för dig på tisdag nästa vecka?", {"mote": True}, "vad tiden gäller"),
+    ("Hej Danne,\n\nVad passar dig bäst för ett möte, i början eller slutet av veckan?",
+     {"mote": True, "nasta_vecka": True}, "vilken vecka"),
+])
+def test_forslaget_sager_vad_tiden_galler_och_vilken_vecka(text, falt, bit):
+    """Provet i development 2026-12-14: de två svagaste förslagen."""
+    assert bit in _fynd(text, **falt)
+
+
+def test_mote_och_vecka_ar_rent():
+    assert granska(BRA, _krav(mote=True, nasta_vecka=True)) == []
+    visning = "Hej Danne,\n\nTack! Ska vi ta en kort visning nästa vecka?"
+    assert granska(visning, _krav(mote=True, nasta_vecka=True)) == []
+
+
+def test_prospektets_egen_tid_gar_fore_nasta_vecka():
+    assert svarston.angav_egen_tid("Gärna, men tidigast i januari.")
+    assert svarston.angav_egen_tid("Ja, på torsdag.") and svarston.angav_egen_tid("Om två veckor.")
+    assert not svarston.angav_egen_tid("Kan vara intressant!")

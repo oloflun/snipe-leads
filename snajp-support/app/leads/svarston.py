@@ -240,8 +240,8 @@ INRIKTNING: dict[str, Inriktning] = {
         "Prospektet är intresserat. Bekräfta kort att det är kul och föreslå ett möte. Ingen pitch: de har redan "
         "sagt ja.",
         (
-            ("dag", "Föreslå en konkret dag, och låt klockslaget vara öppet."),
-            ("oppen", "Fråga öppet vad som passar dem, utan att nämna en veckodag."),
+            ("dag", "Säg att du gärna bokar in ett möte och föreslå en konkret dag. Låt klockslaget vara öppet."),
+            ("oppen", "Fråga öppet när det passar med ett möte, utan att nämna en veckodag."),
             ("demo", "Erbjud en kort visning och fråga om de hellre ser det live än läser om det."),
         ),
     ),
@@ -413,6 +413,11 @@ class Krav:
     manader: frozenset[int] = field(default_factory=frozenset)
     #: Prospektets egna ord: en dag eller månad de själva nämnt får upprepas.
     deras_text: str = ""
+    #: Texten ska säga att det gäller ett möte, en visning eller ett samtal:
+    #: "Hur ser det ut på tisdag?" lämnar prospektet att gissa (Sebbe 2026-12-14).
+    mote: bool = False
+    #: Texten ska säga "nästa vecka": "slutet av veckan" kan vara den här.
+    nasta_vecka: bool = False
 
 
 @dataclass(frozen=True)
@@ -433,6 +438,20 @@ class Fynd:
     text: str
     #: Ett hårt fynd köas aldrig: det är ett sakfel, inte en smakfråga.
     hart: bool = False
+
+
+_NASTA_VECKA = re.compile(r"\bnästa\s+vecka\b|\bnext\s+week\b", re.IGNORECASE)
+_MOTE = re.compile(
+    r"\b(?:\w*möte\w*|mötas|ses|träffas|\w*samtal\w*|\w*visning\w*|visa[rs]?|demo\w*|"
+    r"meet(?:ing)?|call|chat|show|walk\s+you\s+through)\b",
+    re.IGNORECASE,
+)
+
+
+def angav_egen_tid(text: str) -> bool:
+    """Har prospektet själv nämnt en dag, månad eller vecka? Då ska svaret
+    inte tvingas till "nästa vecka"."""
+    return bool(veckodagar_i(text) or manader_i(text) or re.search(r"\b(?:veckan?|veckor|weeks?)\b", text, re.IGNORECASE))
 
 
 def granska(text: str, krav: Krav) -> list[Fynd]:
@@ -470,6 +489,11 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
     elif krav.fraga is False and fragor:
         ut.append(Fynd("en fråga där svaret bara ska avsluta vänligt"))
 
+    if krav.mote and not _MOTE.search(kropp):
+        ut.append(Fynd("det framgår inte vad tiden gäller: säg att det är ett möte, en visning eller ett samtal"))
+    if krav.nasta_vecka and not _NASTA_VECKA.search(kropp):
+        ut.append(Fynd("det framgår inte vilken vecka: skriv \"nästa vecka\""))
+
     if krav.dagar is not None:
         deras_siffror = set(re.findall(r"\d+", krav.deras_text))
         if any(not set(re.findall(r"\d+", m.group(0))) <= deras_siffror for m in _KLOCKSLAG.finditer(kropp)):
@@ -494,10 +518,14 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
 def _sager_vilken_vecka(text: str, dagar: Sequence[date], idag: date) -> bool:
     """Framgår det vilken vecka dagen gäller? "Nästa vecka" räcker när dagarna
     ligger där, annars datumet. På fredag till söndag är "på tisdag" entydigt."""
-    nasta = all(d.isocalendar()[:2] == _nasta_vecka(idag) for d in dagar)
-    if nasta and (re.search(r"\bnästa\s+vecka\b|\bnext\s+week\b", text, re.IGNORECASE) or idag.weekday() >= 4):
+    nasta = ligger_nasta_vecka(dagar, idag)
+    if nasta and (_NASTA_VECKA.search(text) or idag.weekday() >= 4):
         return True
     return any(re.search(rf"\b{d.day}\b", text) and d.month in manader_i(text) for d in dagar)
+
+
+def ligger_nasta_vecka(dagar: Sequence[date], idag: date) -> bool:
+    return all(d.isocalendar()[:2] == _nasta_vecka(idag) for d in dagar)
 
 
 def _nasta_vecka(idag: date) -> tuple[int, int]:
