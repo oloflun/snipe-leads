@@ -318,7 +318,7 @@ const STOPP = new Set(["Fiktiv Telefoni AB", "Kuliss Event AB"]);
 const SIGNATUR = {
   namn: "Kim Exempel",
   titel: "Säljansvarig",
-  text: "Kim Exempel\nSäljansvarig\nExempelbolaget AB | Telefoni för företag\n070-174 06 01\nkim@exempelbolaget.test\n\nUmeå\nexempelbolaget.test\nExempelbolaget AB"
+  text: "Kim Exempel\nSäljansvarig\nExempelbolaget AB | Telefoni för företag\n070-174 06 51\nkim@exempelbolaget.test\n\nUmeå\nexempelbolaget.test\nExempelbolaget AB"
 };
 
 function json(kropp: unknown, status = 200) {

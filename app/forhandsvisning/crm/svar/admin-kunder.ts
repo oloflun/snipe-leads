@@ -220,7 +220,7 @@ function registerFor(id: string): Register {
     r = {
       falt: {
         orgnr: tom ? { varde: null, kalla: null } : id.endsWith("3") ? { varde: "556000-0003", kalla: "onboarding" } : manuell(`556000-000${id.slice(-1)}`),
-        telefon: tom ? manuell(null) : manuell("070-174 06 01"),
+        telefon: tom ? manuell(null) : manuell("070-174 06 51"),
         faktureringsmejl: tom ? manuell(null) : manuell(`faktura@${slug}.test`),
         kund_sedan: { varde: String((t as Record<string, unknown> | undefined)?.kund_sedan ?? dag(30)), kalla: "system" },
         faktureringsadress: tom ? manuell(null) : manuell("Exempelgatan 1, 123 45 Exempelstad"),
@@ -231,7 +231,7 @@ function registerFor(id: string): Register {
       kontakter: tom
         ? []
         : [
-            { id: `${id}-k1`, namn: "Kim Exempel", roll: "VD", mejl: `kim@${slug}.test`, telefon: "070-174 06 02" },
+            { id: `${id}-k1`, namn: "Kim Exempel", roll: "VD", mejl: `kim@${slug}.test`, telefon: "070-174 06 52" },
             { id: `${id}-k2`, namn: "Alex Prov", roll: "Ekonomiansvarig", mejl: `alex@${slug}.test`, telefon: null }
           ],
       kraver_avtal: true,
