@@ -556,7 +556,7 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean): () => void {
       cleanups.push(() => h1?.removeEventListener("hero:type", onType));
       timers.push(window.setTimeout(() => kom(0), SVAV_FAILSAFE_MS));
 
-      // Vilan och hovringen bor i CSS (globals.css, .svav-skugga och .svav-lut), inte här
+      // Vilan och hovringen bor i CSS (globals.css, .svav-skugga och .hem-yta), inte här
       // (Sebbe 2026-12-15). Vilan flyttade förut ytan några pixlar i höjdled från en
       // ticker på huvudtråden, i hela bildpunkter för att texten skulle stå skarp: det gav
       // ett trappsteg ungefär var tionde sekund och nästan en sekund stillastående i varje

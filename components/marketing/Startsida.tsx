@@ -128,7 +128,7 @@ function Markerad({ text: varde, klass = "italic-disp text-warning" }: Readonly<
  * animation som kompositorn kör), inte ytan som flyttas. Text som rör sig långsamt i
  * höjdled blir antingen ryckig (hela bildpunkter) eller grumlig (bråkdelar), aldrig
  * både mjuk och skarp; därför rör sig aldrig texten i vila (Sebbe 2026-12-15, se
- * docs/BESLUT.md). Under pekaren lyfts `.svav-lut` åtta bildpunkter och landar på en
+ * docs/BESLUT.md). Under pekaren lyfts ytan (`.hem-yta`) åtta bildpunkter och landar på en
  * hel bildpunkt. `.svav-ram` står still och är det pekaren träffar, så att ytan inte
  * fladdrar när den lyfts undan pekaren vid nederkanten.
  */
@@ -227,7 +227,7 @@ export function HemHjalte() {
             <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
           </Link>
         </div>
-        <div className="col-span-12 grid gap-10 md:grid-cols-2 md:gap-6 xl:col-span-6">
+        <div className="col-span-12 isolate grid gap-10 md:grid-cols-2 md:gap-6 xl:col-span-6">
           {ORDNING.map((agent, i) => (
             <Svavare key={agent} agent={agent} andra={i === 1} />
           ))}

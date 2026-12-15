@@ -1022,8 +1022,13 @@ html.lenis {
 
 .landing .svav-lut {
   position: relative;
-  isolation: isolate;
 }
+/* Skuggorna ligger under BÅDA ytorna (Sebbe 2026-12-15). Med isolationen per yta
+   (förut här) målades den andra ytans breda skugga över den första ytans högra del,
+   ett grått band, och åt andra hållet när ordningen byttes. Isolationen sitter nu på
+   ytornas gemensamma behållare (Startsida.tsx, `isolate`), och ingen transform får
+   ligga på .svav-lut: den skulle skapa en egen staplingskontext igen. Lyftet vid
+   hovring ligger därför på ytan (.hem-yta), inte på .svav-lut. */
 
 .landing .hem-yta {
   box-shadow: 0 1px 0 oklch(var(--ink) / 0.04);
@@ -1099,14 +1104,16 @@ html.lenis {
    Ingen lutning, ingen förstoring (Sebbe 2026-11-17). Pekaren träffar .svav-ram, som
    står still, så att ytan inte fladdrar när den lyfts undan pekaren vid nederkanten. */
 @media (hover: hover) and (pointer: fine) {
-  .landing .svav-lut {
+  .landing .svav-lut .hem-yta {
     transition: transform 0.6s cubic-bezier(0.215, 0.61, 0.355, 1);
   }
-  .landing .svav-ram:hover .svav-lut {
+  .landing .svav-ram:hover .hem-yta {
     transform: translateY(-8px);
   }
+  /* 8 px: skuggan låg förut i den lyfta .svav-lut (-8 px) och flyttades 16 px, alltså
+     netto 8 px nedåt. Samma läge nu när bara ytan lyfts. */
   .landing .svav-ram:hover .svav-skugga {
-    transform: translate3d(0, 16px, 0) scale(1.05);
+    transform: translate3d(0, 8px, 0) scale(1.05);
     opacity: 1;
   }
   .landing .svav-ram:hover .svav-skugga::after {
@@ -1117,7 +1124,7 @@ html.lenis {
 @media (prefers-reduced-motion: reduce) {
   .landing .svav-skugga::before,
   .landing .svav-skugga::after { animation: none; }
-  .landing .svav-lut,
+  .landing .svav-lut .hem-yta,
   .landing .svav-skugga { transition: none; }
 }
 

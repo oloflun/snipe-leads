@@ -450,7 +450,7 @@ function EmailStudioYta({ locale, kompakt = false }: Readonly<{ locale: Locale; 
         <div className={cn("mt-1 whitespace-pre-line rounded-input border border-ink/12 bg-paper px-3 py-2.5 text-[0.75rem] leading-[1.55] text-ink", TEXTFALT)}>
           <LiveText text={PUBLIKT_EXEMPELMEJL.body[locale]} />
         </div>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-ink/10 pt-2.5 text-[0.6875rem] text-ink">
+        <div className="mt-3 flex flex-wrap gap-x-1 gap-y-0.5 border-t border-ink/10 pt-2.5 text-[0.6875rem] text-ink">
           {STUDIO_KNAPPAR.map((knapp) => (
             <span key={knapp.sv} className={cn("rounded-input px-1 py-0.5", RAD)}>
               <T text={knapp} locale={locale} />
