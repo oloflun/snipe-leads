@@ -15,7 +15,7 @@ milestone_blockers:
   - "Vantar pa kundens bekraftelse av garantiperioden"
   - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # Snipra / Snajp

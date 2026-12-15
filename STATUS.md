@@ -1,5 +1,15 @@
 # Snipra Status
 
+## 2026-12-15 — Claude — studsar genom kundens egen inkorg räknas i leveransstoppet
+
+- **Rättat och i `development`** (`8286e546`), och därmed i release-PR 147. Verify är grön, med databasprovet mot en riktig Postgres.
+- **Felet:** utskick som gått genom kundens kopplade Gmail eller Outlook studsade tillbaka till inkorgen och sorterades bort som nyhetsbrev. Leveransstoppet såg dem aldrig, och studsade adresser kontaktades igen.
+- **Nu:** synken läser studsrapporten, knyter den till utskicket (Message-ID, annars mottagaren bland utskick från samma inkorgsadress), markerar utskicket studsat och spärrar adressen. En studs på kundens eget mejl rör ingenting. Skälen står i `docs/BESLUT.md` 2026-12-15.
+- **PR 148** (påhittade telefonnummer, avbrutna körningar, driftsiffror) fick sin konflikt löst och säkerhets- och AI-frågan besvarad, och mergas till `development` så att den också är med i PR 147.
+- **Inte gjort:** ingen riktig studsrapport från Gmail eller Outlook är prövad, bara egenbyggda i testerna. Videoändringarna som står staged i huvudmappen (`marknad/video`, tillägget om Instagrams mittkvadrat) finns inte i någon gren. Sebbe avgör om de ska med.
+- **Supportagenten** bygger Anton på `ka/autonom-supportagent`. Den rördes inte.
+- Logg: `session-logs/2026-12-15-session-log.md`.
+
 ## 2026-12-14 — Claude — grundarnas egna ord på Vårt team
 
 - **Citat under Sebastian och Anton** på /vart-team, på svenska och engelska (`94c61f00`, `edbf55e7`). Texterna bor i `lib/team.ts`, skälen i `docs/BESLUT.md`.
