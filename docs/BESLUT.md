@@ -43,6 +43,32 @@ som aldrig fäller synken), `storage.utskick_for_studs` (Postgres och minnet, i
 `omfangsregister.OSKOPADE_LASNINGAR`). Tester: `tests/email_pipeline/test_studs.py` och
 databasprovet i `tests/db/test_avsandare_db.py`.
 
+## 2026-12-15 — Hjältens ytor står still, skuggan svävar (Sebbe)
+
+**Beslutet:** De två ytorna i startsidans hjälte (Iris utkast och supportagentens
+ärende) flyttas inte längre i vila. Svävningen är skuggan under ytan som andas:
+den sjunker, sprids och tonas långsamt, i olika takt för de två ytorna. Under
+musen lyfts ytan 8 px som förut. Inkomsten (ytan glider in från sidan) är
+oförändrad.
+
+**Resonemanget:** Sebbe: rutorna "hackar upp och ner och laggar samt att texten
+är grumlig. Fixa det för gott. Har bett dig flera gånger innan." Mätt
+2026-12-15 (1280 × 680, skalning 1,25): ytan flyttades ett steg på 0,8 px
+ungefär var tionde sekund och stod still i nästan en sekund i varje vändläge,
+ett trappsteg som skrevs från huvudtråden och målade om ytan vid varje steg.
+Det var rättningen från 2026-11-17 (hela bildpunkter för skarp text) som gav
+hacket, och före den gav bråkdels bildpunkter den grumliga texten. Text som rör
+sig några pixlar i höjdled kan inte vara både mjuk och skarp på en skärm med
+skalning 1–1,5: mjuk rörelse kräver bråkdelar, och då samplas texten om. Därför
+rör sig texten inte, och det som rör sig är något som inte behöver vara skarpt.
+Antons "svävar stilla och reagerar dynamiskt på hovring" (2026-11-07) står kvar.
+
+**I koden:** `Svavare` i `components/marketing/Startsida.tsx` (`.svav-ram`,
+`.svav-lut`, `.svav-skugga`), CSS:en i `app/globals.css` (animationen
+`svav-andas` och hovringen, båda i kompositorn), och vilans ticker och
+GSAP-hovringen borta ur `svav` i `useLandingMotion.ts`. Lägg inte tillbaka en
+rörelse av ytan i vila.
+
 ## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
 
 **Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna

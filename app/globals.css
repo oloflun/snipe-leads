@@ -1003,26 +1003,84 @@ html.lenis {
   .landing .kapitel-ljus i { background: oklch(var(--ochre) / 0.4); }
 }
 
-/* Ytorna svävar över fotot: fast papper med hårlinje och en skugga som bara
-   djupnar vid hovring. --lyft (0 i vila, 1 vid hovring) skrivs av GSAP
-   (useLandingMotion, svav) och är registrerad, så att den tonar och kan mätas. */
-@property --lyft {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
+/* Ytorna svävar över fotot (Startsida.tsx, Svavare). Ytan står STILL i vila; det som
+   svävar är skuggan under den (Sebbe 2026-12-15, docs/BESLUT.md). Text som rör sig
+   långsamt i höjdled blir antingen ryckig (hela bildpunkter: ett trappsteg var tionde
+   sekund, uppmätt) eller grumlig (bråkdelar: texten samplas om som en bild). Därför
+   flyttas aldrig ytans text i vila, och skuggan har inget att göra skarpt.
+
+   Skuggan är ett eget lager under ytan som kompositorn flyttar, skalar och tonar:
+   ingen ommålning, ingen huvudtråd, inget hack medan sidan skrollas eller laddar.
+   Längre ned och mjukare = ytan har stigit; närmare och mörkare = den har sjunkit.
+   De två ytorna andas i olika takt (5,2 och 6,1 s) så att de inte går i takt. */
+.landing .svav-ram {
+  position: relative;
+}
+
+.landing .svav-lut {
+  position: relative;
+  isolation: isolate;
 }
 
 .landing .hem-yta {
-  --lyft: 0;
-  box-shadow:
-    0 1px 0 oklch(var(--ink) / 0.04),
-    0 calc(18px + 16px * var(--lyft)) calc(48px + 24px * var(--lyft)) -18px oklch(var(--ink) / calc(0.55 + 0.15 * var(--lyft)));
+  box-shadow: 0 1px 0 oklch(var(--ink) / 0.04);
 }
 
-/* .svav-flyt och .svav-lut bär INGET will-change (Sebbe 2026-11-17). Med det låste
-   webbläsaren ytan som en färdigritad bild, och på en position mellan två bildpunkter
-   samplades texten om och blev grumlig. Rörelsen går på hela bildpunkter
-   (useLandingMotion, svav), så ytan målas om när den flyttats en pixel, inte oftare. */
+.landing .svav-skugga {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.85;
+  transition:
+    transform 0.6s cubic-bezier(0.215, 0.61, 0.355, 1),
+    opacity 0.6s cubic-bezier(0.215, 0.61, 0.355, 1);
+  will-change: transform, opacity;
+}
+
+.landing .svav-skugga::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-panel, 1.25rem);
+  box-shadow: 0 22px 56px -18px oklch(var(--ink) / 0.62);
+  animation: svav-andas 5.2s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  will-change: transform, opacity;
+}
+
+.landing .svav-skugga--andra::before {
+  animation-duration: 6.1s;
+  animation-delay: -2.4s;
+}
+
+@keyframes svav-andas {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  to { transform: translate3d(0, 9px, 0) scale(1.035, 1.05); opacity: 0.62; }
+}
+
+/* Hovringen, bara med mus: ytan lyfts 8 px och skuggan sjunker och djupnar. Lyftet är
+   en övergång som kompositorn kör och slutar på en hel bildpunkt (8 px är hela
+   bildpunkter vid skalning 1, 1,25, 1,5 och 2), så texten står skarp när den landat.
+   Ingen lutning, ingen förstoring (Sebbe 2026-11-17). Pekaren träffar .svav-ram, som
+   står still, så att ytan inte fladdrar när den lyfts undan pekaren vid nederkanten. */
+@media (hover: hover) and (pointer: fine) {
+  .landing .svav-lut {
+    transition: transform 0.6s cubic-bezier(0.215, 0.61, 0.355, 1);
+  }
+  .landing .svav-ram:hover .svav-lut {
+    transform: translateY(-8px);
+  }
+  .landing .svav-ram:hover .svav-skugga {
+    transform: translate3d(0, 14px, 0) scale(1.04);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing .svav-skugga::before { animation: none; }
+  .landing .svav-lut,
+  .landing .svav-skugga { transition: none; }
+}
 
 /* Låga bärbara skärmar (1280 × 680, 1366 × 650): ytorna krymper en aning, så att
    texten under dem står kvar inom första skärmen. */
