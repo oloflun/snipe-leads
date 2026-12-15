@@ -41,6 +41,9 @@ def test_blocket_bar_reglerna_och_varje_kontrollfraga_ordagrant():
                   "utan ursäkter", "var det gäller", "hela klickvägen", "förbedömning", "valet är kundens",
                   "vad kunden oroar sig för"):
         assert regel in block, regel
+    # Gissningen gäller vad kunden menar, aldrig fakta: overlayen support-conversation.md förbjuder
+    # en gissning som låter säker om något som inte står i kunskapsbasen.
+    assert "aldrig fakta" in block
 
 
 def test_vagarna_i_blocket_star_i_funktionsgrafen():

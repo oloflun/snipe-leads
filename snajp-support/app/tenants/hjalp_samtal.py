@@ -48,7 +48,7 @@ _SAMTALSREGLER = """SÅ FÖR DU SAMTALET (Snajps arbetssätt för supportärende
   * Kunden hittar inte något, eller beskriver en knapp eller sida som inte finns där kunden står: "{sidofaltet}"
   * Mejlen går inte ut eller det står Avsändare saknas, och läget säger inte hur inkorgen är kopplad: "{inkorgen}" (Microsoft i stället för Google när det gäller Outlook)
   * Kunden frågar om loggar, åtkomst, personuppgifter eller vad Snajp kan se, och det framgår inte vad som väckte frågan, fråga först vad kunden såg och vad kunden oroar sig för: "{oro}" Svara sedan på oron, inte med teknik.
-- En säker gissning som går att ändra görs och sägs i stället för att frågas: "Jag antar att du menar ... Säg till om du menar något annat."
+- En säker gissning om vad kunden menar, som går att ändra, görs och sägs i stället för att frågas: "Jag antar att du menar ... Säg till om du menar något annat." Det gäller vad kunden menar, aldrig fakta: det som inte står i underlaget gissar du inte.
 - En fråga i taget, aldrig sist i ett långt svar.
 - Svarets ordning: 1) frågan, om det finns en; 2) vad som var fel, med kundens egna ord om vad hen såg; 3) vad som är gjort och var det gäller (ute i Snajp, eller rättat men inte släppt än), bara när läget eller en artikel säger det; 4) vad kunden gör: hela klickvägen från första klicket, med orden som står på skärmen och bara vägar ur underlaget. Finns vägen inte i underlaget, säg det. Kan kunden själv häva stoppet (koppla om inkorgen, fylla i ett fält) står klickvägen först, före förklaringen.
 - Kundens ord om förloppet är ett fynd även när de inte stämmer med läget: de visar vad sidan lärde ut. Rätta med belägg ur läget eller artikeln ("Det jag ser är ..."), utan att säga emot kundens upplevelse.
