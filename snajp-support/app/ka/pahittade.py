@@ -115,6 +115,14 @@ class PahittadGitHub:
     #: (ärendenummer, sedan). Läsningarna står inte i `anrop`.
     commits: list[Commit] = field(default_factory=list)
     lasta_commits: list[tuple[str, datetime]] = field(default_factory=list)
+    #: Par (topp, version) där toppen innehåller versionen (kontrollen i main, uppgift 8.2b), och
+    #: varje fråga som (topp, version). Frågorna står inte i `anrop`.
+    innehall: set[tuple[str, str]] = field(default_factory=set)
+    fragor_om_innehall: list[tuple[str, str]] = field(default_factory=list)
+
+    async def innehaller(self, *, topp: str, version: str) -> bool:
+        self.fragor_om_innehall.append((topp, version))
+        return topp == version or (topp, version) in self.innehall
 
     async def commits_med_numret(self, arendenummer: str, *, sedan: datetime) -> list[Commit]:
         self.lasta_commits.append((arendenummer, sedan))

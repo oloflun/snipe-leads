@@ -427,3 +427,38 @@ async def test_filens_innehall_laser_kunskapsfilens_filer_men_inget_annat_utanfo
         with pytest.raises(ValueError):
             await _github(natet).filens_innehall(fel_sokvag, ref=SHA)
     assert len(natet.anrop) == 2
+
+
+# -- Kontrollen i main (uppgift 8.2b) -------------------------------------------------------------
+
+
+async def test_innehaller_jamfor_versionen_med_toppen_och_tar_bara_hashar():
+    status = {"s": "ahead"}
+    natet = Natet({("GET", "api.github.com", f"/repos/exempel/snajp/compare/{SHA}...{ANNAN_SHA}"):
+                   lambda _r: httpx.Response(200, json={"status": status["s"]})})
+    gh = _github(natet)
+    for s, ut in (("ahead", True), ("identical", True), ("behind", False), ("diverged", False)):
+        status["s"] = s
+        assert await gh.innehaller(topp=ANNAN_SHA, version=SHA) is ut, s
+    assert all(r.method == "GET" for r in natet.anrop)
+    for topp, version in (("main", SHA), (ANNAN_SHA, "../x"), ("", SHA)):
+        with pytest.raises(ValueError):
+            await gh.innehaller(topp=topp, version=version)
+
+
+async def test_andringen_bar_ihopslagningens_commit_bara_nar_den_ar_ihopslagen():
+    def natet_for(pr: dict) -> Natet:
+        return Natet({
+            ("GET", "api.github.com", "/repos/exempel/snajp/pulls/9"): httpx.Response(200, json=pr),
+            ("GET", "api.github.com", f"/repos/exempel/snajp/commits/{SHA}/check-runs"):
+                httpx.Response(200, json={"check_runs": [{"status": "completed", "conclusion": "success"}]}),
+            ("GET", "api.github.com", "/repos/exempel/snajp/pulls/9/files"): httpx.Response(200, json=[]),
+        })
+
+    bas = {"head": {"sha": SHA}, "state": "closed", "mergeable": None}
+    ihop = await _github(natet_for({**bas, "merged": True, "merge_commit_sha": ANNAN_SHA})).andring(9)
+    assert ihop.ihopslagen and ihop.ihopslagen_som == ANNAN_SHA
+    oppen = await _github(natet_for({**bas, "state": "open", "merged": False, "merge_commit_sha": ANNAN_SHA})).andring(9)
+    assert not oppen.ihopslagen and oppen.ihopslagen_som is None
+    fel = await _github(natet_for({**bas, "merged": True, "merge_commit_sha": "inte-en-hash"})).andring(9)
+    assert fel.ihopslagen_som is None

@@ -53,7 +53,9 @@ _pagaende: set[asyncio.Task] = set()
 def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     """Den kodande agentens förlopp som kunden ser det (planen 2026-12-04 del L4): bara
     vilket försök det är, hur många som finns, och om rättningen ligger i en
-    förhandsvisning. Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
+    förhandsvisning, och efter kundens ja om rättningen väntar på att släppas i main eller
+    kontrolleras där (`main`, uppgift 8.2b: `vantar` eller `kontroll`, annars None; bara med
+    KA_MAIN_PA på når ett varv de lägena). Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
     ärende som en människa stoppat (då är det hennes besked som gäller). Ett varv i skuggläget
     (uppgift 6.1) syns aldrig för kunden: det räknas som om det inte fanns."""
     from ..ka import tillstand
@@ -68,6 +70,7 @@ def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         "av": tillstand.KUNDTAK,
         "i_forhandsvisning": aktuellt.get("lage") == "hos_kunden",
         "aterstalls": aktuellt.get("slag") == "aterstallning" and aktuellt.get("lage") not in tillstand.SLUTLAGEN,
+        "main": {"vantar_main": "vantar", "kontroll_main": "kontroll"}.get(str(aktuellt.get("lage"))),
     }
 
 

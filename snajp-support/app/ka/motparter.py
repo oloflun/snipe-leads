@@ -145,6 +145,9 @@ class Andring:
     konflikt: bool = False
     #: Vyerna som filerna i ändringen rör (fast tabell från komponent till vy).
     vyer: tuple[str, ...] = field(default=())
+    #: Commiten ihopslagningen gav på målgrenen (GitHubs `merge_commit_sha`), när ändringsbegäran
+    #: är ihopslagen. Kontrollen i main (uppgift 8.2b) prövar att den versionen är driftsatt.
+    ihopslagen_som: str | None = None
 
 
 @dataclass(frozen=True)
@@ -230,6 +233,12 @@ class GitHub(Protocol):
     async def commits_med_numret(self, arendenummer: str, *, sedan: datetime) -> list[Commit]:
         """Commits på development sedan `sedan` vars meddelande bär ärendenumret (`bar_numret`),
         nyast först, med filerna och om commiten nått main (uppgift 6.4). Bara läsningar."""
+        ...
+
+    async def innehaller(self, *, topp: str, version: str) -> bool:
+        """Innehåller commiten `topp` commiten `version` (samma commit, eller en senare med den i
+        sin historia)? Kontrollen i main (uppgift 8.2b) frågar om versionen som körs i miljön
+        innehåller ihopslagningen. Bara en läsning."""
         ...
 
 
@@ -552,9 +561,21 @@ class GitHubHttp:
             kontroller = "roda"
         filer = [f["filename"] for f in (await self._anrop(
             "GET", f"/repos/{self.repo}/pulls/{int(nummer)}/files", params={"per_page": 100})).json()]
+        ihopslagen = bool(pr.get("merged"))
+        som = str(pr.get("merge_commit_sha") or "")
         return Andring(version=version, kontroller=kontroller, oppen=pr.get("state") == "open",
-                       ihopslagen=bool(pr.get("merged")), konflikt=pr.get("mergeable") is False,
-                       vyer=vyer_for_filer(filer))
+                       ihopslagen=ihopslagen, konflikt=pr.get("mergeable") is False,
+                       vyer=vyer_for_filer(filer),
+                       ihopslagen_som=som if ihopslagen and re.fullmatch(r"[0-9a-f]{40}", som) else None)
+
+    async def innehaller(self, *, topp: str, version: str) -> bool:
+        """"Compare two commits" (`version...topp`): status `ahead` eller `identical` betyder att
+        `topp` innehåller `version`. Bara två commits hash godtas. Bara en läsning."""
+        if not (re.fullmatch(r"[0-9a-f]{40}", topp or "") and re.fullmatch(r"[0-9a-f]{40}", version or "")):
+            raise ValueError("Bara två commits hash jämförs.")
+        jamfor = (await self._anrop("GET", f"/repos/{self.repo}/compare/{version}...{topp}",
+                                    params={"per_page": 1})).json()
+        return jamfor.get("status") in ("ahead", "identical")
 
     async def diff(self, nummer: int) -> str:
         return (await self._anrop("GET", f"/repos/{self.repo}/pulls/{int(nummer)}",

@@ -108,6 +108,8 @@ export const KA_LAGEN = [
   "merge",
   "vantar_manniska",
   "hos_kunden",
+  "vantar_main",
+  "kontroll_main",
   "lost",
   "nytt_varv",
   "aterstalls",
@@ -155,7 +157,10 @@ export const KA_ESKALERINGAR = [
   "spar_svar",
   "samma_lage",
   "andringsbegaran_stangd",
-  "vantade_for_lange"
+  "vantade_for_lange",
+  "main_stangd",
+  "main_vantade_for_lange",
+  "kontroll_main_foll"
 ] as const;
 
 export type KaVarv = {

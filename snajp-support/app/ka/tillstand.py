@@ -18,6 +18,13 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
                                                       ▼
                                                   eskalerad
     hos_kunden ──kund_lost──▶ lost (klart i development)
+               ──kund_lost_main (KA_MAIN_PA på)──▶ vantar_main ──main_ihopslagen──▶ kontroll_main
+                                                      │ main_stangd, sju dagar     │ main_kontroll_ja
+                                                      ▼                            ▼
+                                                  eskalerad                lost ("Ute i Snajp", i_main)
+                                                                           │ main_kontroll_nej, 45 minuter
+                                                                           ▼
+                                                                       eskalerad (kontroll_main_foll)
                ──kund_inte_riktigt──▶ nytt_varv (högst tre varv hos kunden, sedan eskalerad)
                ──kund_samre──▶ aterstalls (ett återställningsvarv börjar i publiceras, utan agent)
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
@@ -46,6 +53,17 @@ samma väg till och med granskarens utslag, men granskarens ja leder till slutl�
 stället för publiceringen. Kundens status rörs aldrig av ett sådant varv (`KUNDSTATUS` är None
 för `skuggad`, och dirigenten skriver ingen status för ett skuggat varv i något läge).
 
+Kontrollen i main (uppgift 8.2b, `KA_MAIN_PA`, `kontroll_main.py`). Med brytaren av slutar
+flödet i `lost` med kundens status `i_development`, som förut. Med den på går kundens ja i stället
+till `vantar_main`: kunden ser `i_development` och förhandsmiljön rivs, och varvet väntar i sju
+dagar på att en människa slår ihop ändringsbegäran mot main (`main_andringsbegaran`, uppgift 8.2).
+Ihopslagen går varvet till `kontroll_main`, där granskaren ser kundens sida i main när versionen
+är driftsatt där, och de fem villkoren prövas av kod. Först när alla håller slutar varvet i `lost`
+med kundens status `i_main` ("Ute i Snajp"): det är enda vägen dit (`KUNDSTATUS_EFTER`). Stämmer
+något inte, stängs ändringsbegäran mot main eller går tiden ut, tar en människa ärendet med
+kortet, och kundens status står kvar i `i_development`. Gränserna har egna skäl, så att en
+människa som inte hunnit eller en driftsättning som dröjer aldrig räknas mot säkringen.
+
 Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
 kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
 `aterstalld`, som eskaleras till en människa.
@@ -71,9 +89,13 @@ SVARSTID = timedelta(days=7)
 AKTIVA: tuple[str, ...] = (
     "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "vantar_manniska",
     "hos_kunden",
+    # Kontrollen i main (uppgift 8.2b): efter kundens ja, bara med KA_MAIN_PA på.
+    "vantar_main", "kontroll_main",
 )
 #: Så länge en ändringsbegäran i backendens profil får vänta på en människas merge (uppgift 5.3).
 MANNISKANS_TID = timedelta(days=7)
+#: Så länge varvet väntar på att en människa slår ihop ändringsbegäran mot main (uppgift 8.2b).
+MAINS_TID = timedelta(days=7)
 SLUTLAGEN: tuple[str, ...] = (
     "lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen",
     # Skuggläget (uppgift 6.1): granskaren sa ja, och ingenting publicerades.
@@ -93,16 +115,27 @@ TIDSGRANSER: dict[str, timedelta] = {
     "forhandsvisning": timedelta(minutes=45),
     "merge": timedelta(minutes=60),
     "vantar_manniska": MANNISKANS_TID,
+    "vantar_main": MAINS_TID,
+    # Driftsättningen i main och granskarens besök där (uppgift 8.2b).
+    "kontroll_main": timedelta(minutes=45),
 }
 #: Skälet när lägets gräns passeras, där det inte är `tidsgransen`. I `vantar_manniska` väntar
 #: varvet på en människa, inte på en körning: det får inte räknas mot säkringen (uppgift 5.3).
-TIDSGRANSENS_SKAL: dict[str, str] = {"vantar_manniska": "vantade_for_lange"}
+TIDSGRANSENS_SKAL: dict[str, str] = {
+    "vantar_manniska": "vantade_for_lange",
+    # Uppgift 8.2b: mergen mot main är en människas tryck, och en driftsättning som dröjer är ingen
+    # körning som dog. Ingen av dem räknas mot säkringen.
+    "vantar_main": "main_vantade_for_lange",
+    "kontroll_main": "kontroll_main_foll",
+}
 
 HANDELSER: tuple[str, ...] = (
     "underlag_klart", "underlag_traff", "andring_klar", "kodning_fel", "grind_godkand", "grind_falld",
     "granskare_ja", "granskare_nej", "publicerad", "publicering_fel", "forhandsvisning_klar", "forhandsvisning_fel", "ihopslagen", "merge_fel",
     "kraver_manniskans_merge", "andringsbegaran_stangd",
     "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "lagets_tidsgrans", "stoppa",
+    # Kontrollen i main (uppgift 8.2b).
+    "kund_lost_main", "main_ihopslagen", "main_stangd", "main_kontroll_ja", "main_kontroll_nej",
 )
 
 #: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
@@ -118,6 +151,9 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     # Backendspåret (uppgift 5.3): en människa stängde ändringsbegäran utan att slå ihop den,
     # eller ingen slog ihop eller stängde den på sju dagar.
     "andringsbegaran_stangd", "vantade_for_lange",
+    # Kontrollen i main (uppgift 8.2b): ändringsbegäran mot main stängdes utan merge, ingen slog
+    # ihop den på sju dagar, eller kontrollen i main höll inte (eller hann inte göras).
+    "main_stangd", "main_vantade_for_lange", "kontroll_main_foll",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -237,6 +273,12 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("forhandsvisning", "kraver_manniskans_merge"): Overgang("vantar_manniska"),
         ("vantar_manniska", "andringsbegaran_stangd"): Overgang("eskalerad", eskalera="andringsbegaran_stangd"),
         ("hos_kunden", "kund_lost"): Overgang("lost"),
+        # Kontrollen i main (uppgift 8.2b): `lost` nås då bara genom kontrollen.
+        ("hos_kunden", "kund_lost_main"): Overgang("vantar_main"),
+        ("vantar_main", "main_ihopslagen"): Overgang("kontroll_main"),
+        ("vantar_main", "main_stangd"): Overgang("eskalerad", eskalera="main_stangd"),
+        ("kontroll_main", "main_kontroll_ja"): Overgang("lost"),
+        ("kontroll_main", "main_kontroll_nej"): Overgang("eskalerad", eskalera="kontroll_main_foll"),
         ("hos_kunden", "tidsgrans"): Overgang("utgangen"),
     }
     if (lage, handelse) in tabell:
@@ -285,6 +327,10 @@ KUNDSTATUS: dict[str, str | None] = {
     # Kunden ser Rättning pågår medan ändringen väntar på en människa (uppgift 5.3).
     "vantar_manniska": "rattning_pagar",
     "hos_kunden": "redo_att_testa",
+    # Kontrollen i main (uppgift 8.2b): kunden har sagt ja och rättningen ligger i development.
+    "vantar_main": "i_development",
+    # Statusen står kvar: kunden ser `i_development` tills kontrollen hållit.
+    "kontroll_main": None,
     "lost": "i_development",
     "nytt_varv": "rattning_pagar",
     "aterstalls": "rattning_pagar",
@@ -295,6 +341,23 @@ KUNDSTATUS: dict[str, str | None] = {
     # Skuggläget (uppgift 6.1): kundens status rörs inte.
     "skuggad": None,
 }
+
+
+#: Kundens status när den beror på varifrån varvet kom (uppgift 8.2b). `i_main` ("Ute i Snajp")
+#: sätts bara när kontrollen i main hållit. En överlämning efter kundens ja lämnar kunden i
+#: `i_development`: rättningen ligger där, och en människa tar resten.
+KUNDSTATUS_EFTER: dict[tuple[str, str], str | None] = {
+    ("kontroll_main", "lost"): "i_main",
+    ("vantar_main", "eskalerad"): "i_development",
+    ("kontroll_main", "eskalerad"): "i_development",
+}
+
+
+def kundstatus(fran: str, till: str) -> str | None:
+    """Kundens status när varvet går från `fran` till `till`. None: statusen ändras inte."""
+    if (fran, till) in KUNDSTATUS_EFTER:
+        return KUNDSTATUS_EFTER[(fran, till)]
+    return KUNDSTATUS[till]
 
 
 def aktuellt(varv: list[dict[str, Any]]) -> dict[str, Any] | None:

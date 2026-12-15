@@ -85,7 +85,23 @@ export type Overlamning = {
   lagen: { byggt_i_development: boolean; slappt_i_main: boolean; sett_i_kundens_vy: boolean };
   regler: { krav: string; grund: string }[];
   systemarende: string | null;
+  /** Kontrollen i main (uppgift 8.2b): vilka villkor som höll. Null utan kontroll; saknas i äldre svar. */
+  kontroll_main?: OvKontrollMain | null;
 };
+
+/** Kontrollens villkor i den ordning kortet visar dem (snajp-support/app/ka/kontroll_main.py: VILLKOR). */
+export const OV_MAIN_VILLKOR = ["driftsatt", "sett", "las", "andra_kunder", "svaret", "kunskapen"] as const;
+export type OvMainVillkor = (typeof OV_MAIN_VILLKOR)[number];
+/** Kontrollens utfall på kortet: varje villkor sant eller falskt, hur många kunder som delar läget, och utfallet. */
+export type OvKontrollMain = Record<OvMainVillkor, boolean> & { delas_av: number; utfall: "ja" | "nej" };
+
+/** Kontrollen i main på kortet, eller null när den saknas eller har fel form (ett äldre svar ritar ingen). */
+export function kontrollenIMain(kort: Pick<Overlamning, "kontroll_main"> | null | undefined): OvKontrollMain | null {
+  const k = kort?.kontroll_main;
+  if (!k || typeof k !== "object" || (k.utfall !== "ja" && k.utfall !== "nej")) return null;
+  if (!OV_MAIN_VILLKOR.every((v) => typeof k[v] === "boolean")) return null;
+  return { ...k, delas_av: Number.isInteger(k.delas_av) && k.delas_av >= 0 ? k.delas_av : 0 };
+}
 
 /** Är svaret ett kort? Ett äldre svar utan fältet, eller ett i fel form, ritar inget kort. */
 export function arOverlamning(x: unknown): x is Overlamning {

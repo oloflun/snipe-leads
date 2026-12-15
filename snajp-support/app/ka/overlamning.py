@@ -36,7 +36,7 @@ import re
 from typing import Any, Mapping
 
 from ..granskare.session import granskare_pa
-from . import tillstand
+from . import kontroll_main, tillstand
 
 #: Stegen en människa kan ta. Orden och klickvägen per steg står i webben
 #: (`lib/crm/overlamning.ts`: STEG).
@@ -94,6 +94,11 @@ NASTA_STEG: dict[str, str] = {
     # sju dagar. Rättningen är en människas, med ändringsbegäran som underlag.
     "andringsbegaran_stangd": "ta_rattningen",
     "vantade_for_lange": "ta_rattningen",
+    # Kontrollen i main (uppgift 8.2b): ändringsbegäran mot main stängdes eller väntade för länge,
+    # eller kontrollen i main höll inte. Kortet visar vilket villkor som inte höll (`kontroll_main`).
+    "main_stangd": "ta_rattningen",
+    "main_vantade_for_lange": "ta_rattningen",
+    "kontroll_main_foll": "ta_rattningen",
 }
 #: Ett skäl kortet inte känner: ingen gissning, en människa läser och avgör.
 OKANT_STEG = "valj_spar"
@@ -134,7 +139,9 @@ REGLER: dict[str, str] = {
 #: Lägena där ärendet är överlämnat till en människa.
 OVERLAMNAT: tuple[str, ...] = ("eskalerad", "aterstalld")
 #: Varvlägen som bara nås efter att ändringen slagits ihop med development.
-_EFTER_MERGE: tuple[str, ...] = ("hos_kunden", "lost", "nytt_varv", "aterstalls", "utgangen")
+_EFTER_MERGE: tuple[str, ...] = (
+    "hos_kunden", "lost", "nytt_varv", "aterstalls", "utgangen", "vantar_main", "kontroll_main",
+)
 
 #: Lägets fält som följer med bedömningen, och vilken form de får ha.
 _LAGETS_ORDBOKAR = ("las", "inloggning")
@@ -257,17 +264,33 @@ def _har_status(arende: Mapping[str, Any], status: str) -> bool:
     )
 
 
+def _kontrollen(varv: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Den senaste kontrollen i main (uppgift 8.2b) bland varven, i fast form: villkoren som sant
+    eller falskt, `delas_av` och utfallet. None när ingen kontroll gjorts."""
+    for v in sorted(varv, key=lambda x: int(x.get("varv") or 0), reverse=True):
+        rad = v.get("main_kontroll")
+        if isinstance(rad, Mapping) and rad.get("utfall") in ("ja", "nej"):
+            ut: dict[str, Any] = {n: rad.get(n) is True for n in kontroll_main.VILLKOR}
+            ut["delas_av"] = _heltal(rad.get("delas_av"))
+            ut["utfall"] = rad["utfall"]
+            return ut
+    return None
+
+
 def _lagen(arende: Mapping[str, Any], varv: list[dict[str, Any]], aktuellt: Mapping[str, Any]) -> dict[str, bool]:
     """De tre lägena. Byggt i development: ändringen slogs ihop och är inte återställd.
-    Släppt i main: ärendet har stått i `i_main`. Sett i kundens vy: sätts av slutkontrollen
-    (uppgift 8.1b) och är falskt tills den finns, aldrig härlett ur att något släppts."""
+    Släppt i main: ärendet har stått i `i_main`, eller kontrollen i main (uppgift 8.2b) såg
+    versionen driftsatt där. Sett i kundens vy: granskaren har sett kundens sida i main
+    (kontrollens villkor `sett`), aldrig härlett ur att något släppts. Slutkontrollen i
+    förhandsmiljön (uppgift 8.1b) sätter det också när den finns."""
     aterstalld = aktuellt.get("slag") == "aterstallning" and aktuellt.get("lage") == "aterstalld"
     ihop = any(v.get("lage") in _EFTER_MERGE for v in varv) or _har_status(arende, "i_development")
-    i_main = _har_status(arende, "i_main")
+    kontrollen = _kontrollen(varv) or {}
+    i_main = _har_status(arende, "i_main") or kontrollen.get("driftsatt") is True
     return {
         "byggt_i_development": (ihop or i_main) and not aterstalld,
         "slappt_i_main": i_main,
-        "sett_i_kundens_vy": False,
+        "sett_i_kundens_vy": kontrollen.get("sett") is True,
     }
 
 
@@ -304,6 +327,8 @@ def kort(
         "lagen": _lagen(arende, varv, aktuellt),
         "regler": [{"krav": k, "grund": REGLER[k]} for k in sparrar if k in REGLER],
         "systemarende": (bed or {}).get("systemarende"),
+        # Kontrollen i main (uppgift 8.2b): vilka villkor som höll. None utan kontroll.
+        "kontroll_main": _kontrollen(varv),
     }
 
 

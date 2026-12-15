@@ -166,7 +166,8 @@ def test_tidsgransernas_varden_och_att_inget_aktivt_lage_saknar_en():
     """Planen 2026-12-13, uppgift 1.2. Ett nytt aktivt läge utan gräns fäller provet."""
     minuter = {lage: int(g.total_seconds() // 60) for lage, g in t.TIDSGRANSER.items()}
     assert minuter == {"underlag": 15, "kodar": 90, "grind": 15, "granskas": 60, "publiceras": 45,
-                       "forhandsvisning": 45, "merge": 60, "vantar_manniska": 7 * 24 * 60}
+                       "forhandsvisning": 45, "merge": 60, "vantar_manniska": 7 * 24 * 60,
+                       "vantar_main": 7 * 24 * 60, "kontroll_main": 45}
     # hos_kunden behåller sina sju dagar (har_gatt_ut, händelsen tidsgrans).
     assert set(t.TIDSGRANSER) | {"hos_kunden"} == set(t.AKTIVA)
     assert "tidsgransen" in t.ESKALERINGSSKAL and "lagets_tidsgrans" in t.HANDELSER

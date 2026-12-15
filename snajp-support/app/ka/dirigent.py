@@ -40,6 +40,18 @@ bilderna och om en människa hade behövt slå ihop. Ett skuggat varv räknas in
 för dygnet och aldrig av räknaren (uppgift 5.4). Kostnaden är verklig och räknas mot månadens
 tak, och en körning som dör räknas mot säkringen som annars.
 
+Kontrollen i main (uppgift 8.2b, `KA_MAIN_PA`, `kontroll_main.py`). Med brytaren på går kundens
+ja till `vantar_main` i stället för `lost`: förhandsmiljön rivs och kunden ser `i_development`.
+Dirigenten läser ändringsbegäran mot main (`main_andringsbegaran`, som uppgift 8.2 öppnar) varje
+runda och slår aldrig ihop den själv: det är en människas tryck. Stängd utan merge, eller ingen
+merge på sju dagar, tar en människa ärendet med kortet. Ihopslagen går varvet till
+`kontroll_main`. Där väntar dirigenten tills versionen som körs i miljön (Railways
+`RAILWAY_GIT_BRANCH` och `RAILWAY_GIT_COMMIT_SHA`) är byggd ur main och innehåller ihopslagningen,
+låter sedan granskaren se kundens sida (samma granskning som i K3, i kundens vy och läge), läser
+miljöns läge och klassen igen och prövar de fem villkoren. Utfallet sparas på varvet
+(`main_kontroll`). Håller alla blir kundens status `i_main`; annars tar en människa ärendet, och
+kunden står kvar i `i_development`. Pausen håller kontrollen: med den på startas ingen granskning.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -120,7 +132,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, spar
-from . import kunskap, manniskans_vag, ordlista, overlamning, tillstand, underlag
+from . import kontroll_main, kunskap, manniskans_vag, ordlista, overlamning, tillstand, underlag
 from . import grind as grindens_regler
 from .motparter import (
     BACKENDENS_PYTHON,
@@ -161,7 +173,7 @@ SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen")
 #: som leder till den). Pausen håller bara ett varv vars start den hoppade över
 #: (`Dirigent._pausen_hoppade_over_starten`); en körning som startat före pausen står kvar
 #: under lägets tidsgräns och eskaleras som vanligt (Review Focus 1).
-PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas")
+PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas", "kontroll_main")
 #: Hur långt bakåt varven läses för säkringen, utöver månadens början.
 SAKRINGENS_FONSTER = timedelta(days=30)
 
@@ -494,12 +506,14 @@ class Dirigent:
         if o.nytt_varv:
             nummer, slag = o.nytt_varv
             await self.s.skapa_ka_varv(arende["id"], varv=nummer, slag=slag, lage=tillstand.startlage(slag))
-        status = tillstand.KUNDSTATUS[o.lage]
+        # Kundens status beror på läget, och för `i_main` på att varvet kom ur kontrollen i main
+        # (uppgift 8.2b): det är enda vägen dit.
+        status = tillstand.kundstatus(varv["lage"], o.lage)
         if status:
             testversion: dict[str, Any] = {}
             if o.lage == "hos_kunden":
                 testversion = {"testversion_url": nytt.get("forhandsvisning_url"), "satt_testversion": True}
-            elif o.lage in ("utgangen", "lost", "eskalerad", "aterstalld"):
+            elif o.lage in ("utgangen", "lost", "eskalerad", "aterstalld", "vantar_main"):
                 testversion = {"testversion_url": None, "satt_testversion": True}
             vem = "Sorteringen lämnade över" if sorteringen else "Den kodande agenten eskalerade"
             await self.s.andra_plattformsarende(
@@ -578,7 +592,9 @@ class Dirigent:
         eskalering för mycket än ett ärende som står kvar."""
         if v["lage"] not in PAUSHALLNA:
             return False
-        if v["lage"] == "underlag":
+        if v["lage"] in ("underlag", "kontroll_main"):
+            # Kontrollen i main (uppgift 8.2b) startar granskningen i samma runda och stämplar
+            # inget före: med pausen på startas den aldrig, så pausen håller alltid där.
             return True
         sedan = tillstand._tid(v.get("updated_at"))
         return self.pausad_at is not None and sedan is not None and sedan >= self.pausad_at
@@ -1227,11 +1243,75 @@ class Dirigent:
         if sista.get("typ") == "utslag_samre":
             handelse = "kund_samre"
         elif sista.get("status") == "kund_godkand":
-            handelse = "kund_lost"
+            # Kontrollen i main (uppgift 8.2b): med brytaren på är kundens ja inte slutet.
+            handelse = "kund_lost_main" if kontroll_main.main_pa(self.settings) else "kund_lost"
         else:
             handelse = "kund_inte_riktigt"
-        if await self.overga(arende, v, handelse) and handelse == "kund_lost":
+        if await self.overga(arende, v, handelse) and handelse in ("kund_lost", "kund_lost_main"):
             await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
+
+    # -- Kontrollen i main (uppgift 8.2b) ---------------------------------------------
+
+    async def _i_vantar_main(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        """Läser ändringsbegäran mot main och väntar. Utan nummer har ingen öppnats än (uppgift
+        8.2): varvet väntar, och lägets sju dagar gäller. Ihopslagen: kontrollen i main. Stängd
+        utan merge: en människa tar ärendet med kortet. Dirigenten slår aldrig ihop mot main."""
+        nummer = v.get("main_andringsbegaran")
+        if not isinstance(nummer, int) or isinstance(nummer, bool) or nummer <= 0:
+            return
+        andring = await self.m.github.andring(nummer)
+        if andring.ihopslagen:
+            await self.overga(arende, v, "main_ihopslagen")
+        elif not andring.oppen:
+            await self.overga(arende, v, "main_stangd")
+
+    async def _driftsatt_i_main(self, version: str) -> bool | None:
+        """Är ihopslagningen driftsatt i miljön granskaren ser? False när miljön inte är byggd ur
+        main: där blir det aldrig sant. None när versionen som körs inte innehåller den än, eller
+        GitHub inte svarar: varvet väntar, under lägets tidsgräns."""
+        topp = kontroll_main.miljons_version(self.settings)
+        if topp is None:
+            return False
+        try:
+            return True if await self.m.github.innehaller(topp=topp, version=version) else None
+        except Exception:  # noqa: BLE001 - en läsning som föll är inget fynd: nästa runda
+            log.warning("Kontrollen i main: driftsättningen gick inte att läsa.", exc_info=True)
+            return None
+
+    async def _i_kontroll_main(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        """Kontrollen i main. När versionen är driftsatt ser granskaren kundens sida, och de fem
+        villkoren prövas (`kontroll_main.villkor`). Utfallet sparas på varvet i samma övergång. Alla
+        håller: `lost` med kundens status `i_main`. Annars en människa med kortet."""
+        if self.pausad:
+            return  # granskningen är en start: den görs när pausen tagits bort
+        nummer = arende["nummer"]
+        andring = await self.m.github.andring(int(v["main_andringsbegaran"]))
+        version = andring.ihopslagen_som if andring.ihopslagen else None
+        driftsatt = await self._driftsatt_i_main(version) if kontroll_main.ar_sha(version) else False
+        if driftsatt is None:
+            self.logg.append(f"{nummer} v{v['varv']}: väntar på driftsättningen i main")
+            return
+        granskningen: dict[str, Any] | None = None
+        lage: dict[str, Any] = {}
+        delas_av: Any = None
+        if driftsatt:
+            if self.granskningar_kvar <= 0:
+                self.logg.append(f"{nummer} v{v['varv']}: väntar på granskningen i main (rundans tak)")
+                return
+            self.granskningar_kvar -= 1
+            granskningen = await granskning.granska(self.s, arende, self.m.fangst, settings=self.settings,
+                                                    nu=self.nu, modell=self.granskningsmodell)
+            # Läget läses om efter granskningen, i main, och klassen räknar andra kunder i dag.
+            self._lagen.pop(str(arende.get("id")), None)
+            lage = await self._lage(arende)
+            delas_av = await klass.delas_av(self.s, arende, lage, las_lage=self._lage, oppna=self.oppna)
+        nu_arende = await self.s.hamta_plattformsarende(arende["id"]) or arende
+        utfall = kontroll_main.villkor(driftsatt=bool(driftsatt), granskning=granskningen, lage=lage,
+                                       delas_av=delas_av, arende=nu_arende, varv=v)
+        handelse = "main_kontroll_ja" if utfall["utfall"] == "ja" else "main_kontroll_nej"
+        self.logg.append(f"{nummer} v{v['varv']}: kontrollen i main "
+                         + ", ".join(f"{n}={'ja' if utfall[n] else 'nej'}" for n in kontroll_main.VILLKOR))
+        await self.overga(arende, v, handelse, falt={"main_kontroll": utfall})
 
 
 async def kor(

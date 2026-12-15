@@ -13,7 +13,18 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ADMIN } from "../admin/sprak.ts";
 import { KORTET_FEL } from "./adminfelrapporter.ts";
-import { KLICKVAGAR, OV_FRAGOR, OV_GRUNDER, OV_KRAV, OV_STEG, arOverlamning, klickvag, type Vagdel } from "./overlamning.ts";
+import {
+  KLICKVAGAR,
+  OV_FRAGOR,
+  OV_GRUNDER,
+  OV_KRAV,
+  OV_MAIN_VILLKOR,
+  OV_STEG,
+  arOverlamning,
+  klickvag,
+  kontrollenIMain,
+  type Vagdel
+} from "./overlamning.ts";
 import { ADMINOVERSIKT, NAVDATA } from "./vyregister.ts";
 
 const ROT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -92,4 +103,31 @@ test("ett svar utan kortet, eller i fel form, ritar inget kort", () => {
     arOverlamning({ steg: "ta_rattningen", varv: 1, provat: {}, lagen: {}, regler: [] }),
     true
   );
+});
+
+test("kontrollen i main: samma villkor som backenden, och varje villkor har en text på båda språken", () => {
+  // Uppgift 8.2b: villkoren läses ur snajp-support/app/ka/kontroll_main.py som text.
+  const km = readFileSync(join(ROT, "snajp-support", "app", "ka", "kontroll_main.py"), "utf8");
+  const traff = km.match(/^VILLKOR: [^=\n]+= \(([^\n]*)\)$/m);
+  assert.ok(traff, "VILLKOR");
+  assert.deepEqual([...traff[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]), [...OV_MAIN_VILLKOR]);
+  for (const v of OV_MAIN_VILLKOR) {
+    assert.ok(ADMIN[`frOvMain_${v}`]?.sv && ADMIN[`frOvMain_${v}`]?.en, v);
+  }
+  assert.ok(ADMIN.frOvMain?.sv && ADMIN.frOvMain?.en);
+});
+
+test("kontrollen i main på kortet: bara i rätt form, annars ingen", () => {
+  const alla = { driftsatt: true, sett: false, las: true, andra_kunder: true, svaret: true, kunskapen: true };
+  assert.deepEqual(kontrollenIMain({ kontroll_main: { ...alla, delas_av: 1, utfall: "nej" } }), {
+    ...alla,
+    delas_av: 1,
+    utfall: "nej"
+  });
+  assert.equal(kontrollenIMain({ kontroll_main: null }), null);
+  assert.equal(kontrollenIMain({}), null);
+  assert.equal(kontrollenIMain(null), null);
+  assert.equal(kontrollenIMain({ kontroll_main: { ...alla, delas_av: 1, utfall: "kanske" } as never }), null);
+  assert.equal(kontrollenIMain({ kontroll_main: { ...alla, sett: "ja", delas_av: 1, utfall: "ja" } as never }), null);
+  assert.equal(kontrollenIMain({ kontroll_main: { ...alla, delas_av: -3, utfall: "ja" } })?.delas_av, 0);
 });

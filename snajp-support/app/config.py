@@ -689,6 +689,18 @@ class Settings(BaseSettings):
     # filnamn. Båda skriver bara protokollets fält manniskans_vag (migration 225). Av: ingen läsning,
     # och vägen svarar 404. Env: KA_MANNISKANS_VAG_PA.
     ka_manniskans_vag_pa: bool = False
+    # Kontrollen i main (den autonoma supportagenten, uppgift 8.2b, app/ka/kontroll_main.py). AV som
+    # standard i varje miljö. Av: kundens ja slutar i varvläget lost med kundens status
+    # i_development, som förut. På: kundens ja ger varvläget vantar_main (sju dagar på en människas
+    # merge mot main), sedan kontroll_main (45 minuter), där granskaren ser kundens sida i main och
+    # fem villkor prövas av kod. Bara då sätts kundens status i_main ("Ute i Snajp"); annars tar en
+    # människa ärendet med kortet. Hör hemma i miljön där kunderna är. Env: KA_MAIN_PA.
+    ka_main_pa: bool = False
+    # Grenen och versionen den här tjänsten är driftsatt ur. Railway sätter dem själv för en tjänst
+    # som driftsätts ur GitHub; kontrollen i main läser dem (kontroll_main.miljons_version). Sätts
+    # aldrig för hand. Env: RAILWAY_GIT_BRANCH, RAILWAY_GIT_COMMIT_SHA.
+    railway_git_branch: str = ""
+    railway_git_commit_sha: str = ""
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
     # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
@@ -729,7 +741,7 @@ class Settings(BaseSettings):
     snajp_supportadress: str = ""
 
     @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
-                     "ka_skugga", "hjalp_lagesbild_utokad", mode="before")
+                     "ka_skugga", "ka_main_pa", "hjalp_lagesbild_utokad", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

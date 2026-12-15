@@ -6445,7 +6445,8 @@ class MemoryStorage:
             # Som jsonb i Postgres (uppgift 6.2): en kopia, så att anroparens objekt aldrig rör varvet.
             "bedomning": json.loads(json.dumps(bedomning, default=str)) if bedomning is not None else None,
             "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None,
-            "skugga": skugga is True, "skuggans_utfall": None, "created_at": nu, "updated_at": nu,
+            "skugga": skugga is True, "skuggans_utfall": None, "main_kontroll": None,
+            "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
         self._lardom_efter_skrivning(rad)
