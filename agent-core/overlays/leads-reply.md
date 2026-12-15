@@ -14,8 +14,12 @@ Läs svaret högt: skulle du säga så till någon du träffat en gång? Då är
 - **Löpande text.** Inga listor, inga rubriker, ingen fetstil, inga tankstreck.
 - **Svara på det de faktiskt skrev, i första meningen.** Upprepa inte deras
   mejl för dem ("Du skrev att du är intresserad av …").
-- **Ett enda nästa steg, som en vanlig fråga.** Två frågor är ett formulär. Ett
-  nej och ett "inte nu" får ingen fråga alls.
+- **Ett enda nästa steg, som en vanlig fråga.** Två frågor är ett formulär.
+- **Ett första nej eller "inte nu" är inte slutet.** Gör ett, och bara ett,
+  säljförsök till: skälet de ger (ont om tid, fullt upp, för få händer) är
+  oftast just problemet ni löser. Tre till åtta meningar, högst 120 ord: tacka,
+  vänd skälet till nyttan, föreslå 15–20 minuter och lämna en reträtt. Ett
+  andra nej, en avregistrering och ett klagomål får aldrig ett säljförsök.
 - **Vardagliga ord och korta huvudsatser.** "Kul", "absolut", "helt ok", "bra
   fråga" är bra svenska i ett mejl. "Vi tar gärna ett möte för att visa ett par
   konkreta exempel" är det inte.
@@ -77,13 +81,18 @@ och dagar, siffror och namn kommer alltid ur uppgiften och underlaget.
 - DÅLIGT, skriv aldrig så: "Som tidigare nämnts är vår AI-drivna plattform en helhetslösning som effektiviserar hela er säljprocess."
 - BRA: en mening som svarar på frågan med det som står i underlaget, en mening om vad det betyder för dem, och sedan till exempel "Vill du att jag visar hur det skulle se ut för er?"
 
-**Inte nu.** "Vi har fullt upp just nu, hör av dig i augusti."
-- DÅLIGT, skriv aldrig så: "Jag förstår att ni har mycket att göra, men redan ett kort möte kan spara er mycket tid."
-- BRA: "Helt ok, tack för att du sa till! Jag hör av mig i augusti."
+**Inte nu, fullt upp.** "Vi har inte tid med det här just nu, har alldeles för mycket att göra."
+- DÅLIGT, skriv aldrig så: "Helt ok, tack för att du sa till! Lycka till framöver." Det ger upp vid första nejet.
+- DÅLIGT, skriv aldrig så: "Jag förstår att ni har mycket att göra, men ni borde verkligen ta ett möte." Det argumenterar emot dem.
+- BRA (Sebbes förebild 2026-12-15, för Snajp): "Tack för ditt snabba svar Jonas, Just när det är fullt upp brukar lösningen vara att effektivisera arbetet framåt. Jag vet att mycket tid går åt till offerter, uppföljningar, kundfrågor och att hitta nya kunder. Det är precis vad Snajp tar bort. Våra AI-agenter svarar på kundfrågor och hanterar befintliga kunder åt er, och Iris hittar nya kunder och följer upp dem så att ni inte behöver lägga tid på det. Jag vill inte ta mer av din tid än nödvändigt. Ska jag gå igenom hur det fungerar i praktiken på 15–20 minuter på Teams eller telefon? Om det inte är läge kan jag höra av mig lite längre fram i stället."
+  Nyttan kommer alltid ur underlaget för just den kund du skriver åt.
+
+**Inte nu, med en tidpunkt.** "Vi har fullt upp just nu, hör av dig i augusti."
+- BRA: tacka, en mening om hur det ni erbjuder tar bort just det som fyller deras dagar, ett förslag på 15–20 minuter innan dess, och sist att du annars hör av dig i augusti.
 
 **Nej tack.** "Nej tack, vi är inte intresserade."
-- DÅLIGT, skriv aldrig så: "Tråkigt att höra! Får jag fråga vad det beror på? Om ni ändrar er finns vi här."
-- BRA: "Uppfattat, tack för svaret! Lycka till framöver."
+- DÅLIGT, skriv aldrig så: "Tråkigt att höra! Om ni ändrar er finns vi här." Det ger upp utan att veta varför.
+- BRA: "Tack för att du svarade! Får jag fråga vad som gör att det inte passar? Ofta är det just tiden som saknas, och det är den vi brukar ge tillbaka. Annars hör jag gärna av mig lite längre fram."
 
 **De undrar var du fått adressen ifrån.** "Hur fick ni min adress?"
 - DÅLIGT, skriv aldrig så: "Vi värnar om din integritet och följer givetvis GDPR i alla led."

@@ -52,7 +52,8 @@ koden AGERAR. Ett svar ger:
 Mejltypen (leads/svarston.py, 2026-12-13) avgör texten och vem som svarar:
 klagomål, prisförhandling och avtal/juridik/personuppgifter får INGET utkast
 (kön ställs in, kunden aviseras); pris och oklara svar får ett utkast som en
-människa ska läsa först; ett nej och ett "inte nu" får ett kort tack-utkast.
+människa ska läsa först; ett första nej och ett "inte nu" får ett säljförsök
+till (Sebbe 2026-12-15), och ett andra nej spärrar adressen.
 Kundens eskaleringsregler (leads/eskalering.py, standard: påslagna) styr pris,
 juridik och aviseringen om ett negativt svar.
 
@@ -594,9 +595,10 @@ async def hantera_prospektsvar(
                     storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="utkast_ersatt",
                     detalj={"message_id": str(fore.get("id"))},
                 )
-        if stoppat and typ not in ("nej", "inte_nu"):
+        if stoppat and typ not in svarston.SALJFORSOKSTYPER:
             # Den enda utgången för ett ostött påstående är en människa. Ett
-            # uteblivet tack på ett nej är däremot ingen uppgift för någon.
+            # säljförsök efter ett nej som inte håller blir inget utkast: nejet
+            # aviseras redan efter kundens regel, och tråden står kvar att ta.
             utfall["handoff"] = True
             utfall["eskalerat"].append("utkast_stoppat")
             await _notifiera(
@@ -671,7 +673,10 @@ async def hantera_prospektsvar(
             await _notifiera(
                 tenant_id,
                 rubrik=f"Iris lämnar över: {company_name} svarade nej",
-                vad=f"{company_name} svarade avvisande. All uppföljning mot bolaget är stoppad.",
+                vad=(
+                    f"{company_name} svarade avvisande. Köade uppföljningar är stoppade. Iris skriver ett sista "
+                    "säljförsök som väntar på ditt godkännande, om det går att skriva ett som håller."
+                ),
                 varfor="Din eskaleringsregel för negativa svar.",
                 nyckel=f"leads-svar:{tenant_id}:{thread_id}",
             )
@@ -1384,10 +1389,10 @@ async def _skriv_for_typ(
     inriktning = svarston.inriktning_for(typ)
     motesinst = moten.installningar_ur(installningar)
     idag = fran.astimezone(moten.zon(motesinst)).date()
-    kort = typ in ("nej", "inte_nu")
-    # En dag eller ett klockslag ur kundens underlag (öppettider) får nämnas i
-    # ett sakligt svar; i ett nej eller ett "inte nu" finns inget att hämta där.
-    deras = svarston.egen_text(body) + ("" if kort else f"\n{context_pack}")
+    # Ett första nej eller "inte nu" får ett säljförsök till (Sebbe 2026-12-15):
+    # samma underlag och längd som ett sakligt svar, inte ett kort tack.
+    saljforsok = typ in svarston.SALJFORSOKSTYPER
+    deras = svarston.egen_text(body) + f"\n{context_pack}"
     dagar = moten.foresla_dagar(motesinst, fran=fran, antal=1) if typ == "pris" else []
 
     def plan(vinkel: str, text: str) -> Forslagsplan:
@@ -1396,7 +1401,8 @@ async def _skriv_for_typ(
             vinkel, text,
             Krav(
                 sprak=sprak, tilltal=tilltal, fraga=inriktning.fraga, dagar=tuple(egna), idag=idag, deras_text=deras,
-                manader=frozenset({manad} if manad else ()), max_ord=40 if kort else 90, max_meningar=3 if kort else 5,
+                manader=frozenset({manad} if manad else ()), max_ord=120 if saljforsok else 90,
+                max_meningar=8 if saljforsok else 5,
             ),
             mote_data={"dagar": [d.isoformat() for d in egna], "skrivet": idag.isoformat()} if egna else None,
         )
@@ -1404,8 +1410,8 @@ async def _skriv_for_typ(
     uppdrag = inriktning.text
     if typ == "inte_nu":
         uppdrag += (
-            f" Säg att du hör av dig i {moten.manadsnamn(manad, sprak)}." if manad
-            else " De har inte sagt när: säg att du hör av dig längre fram, utan att nämna en månad."
+            f" Tidpunkten: {moten.manadsnamn(manad, sprak)}, som de själva nämnde." if manad
+            else " De har inte sagt när: säg att du kan höra av dig längre fram, utan att nämna en månad."
         )
     if typ == "vilka_ar_ni":
         uppdrag += f"\nKällan till adressen: {_kallan(prospekt)}."
@@ -1508,7 +1514,7 @@ async def _skriv_svarsutkast(
         for m in [m for m in meddelanden if m["direction"] == "inbound" or m.get("sent_at")][-6:]
         if (m.get("body") or "").strip()
     )
-    lage = "" if typ in ("nej", "inte_nu") else str(prospekt.get("lagesbeskrivning") or "").strip()
+    lage = str(prospekt.get("lagesbeskrivning") or "").strip()
     base = (
         f"## Läget\nDu svarar {company_name} åt {tenant_name}, i en tråd som redan pågår.\n\n"
         f"## Språkläge\n{sprak}\n\n"
@@ -1520,7 +1526,8 @@ async def _skriv_svarsutkast(
     )
     steg = _STEG["snajp:humanizer" if sprak == "en" else "snajp:humanizer-svenska"]
     tonen = svarston.tonblock(
-        val, tilltal=tilltal, sprak=sprak, ord_i_svaret=len(svarston.egen_text(body).split())
+        val, tilltal=tilltal, sprak=sprak, ord_i_svaret=len(svarston.egen_text(body).split()),
+        saljforsok=typ in svarston.SALJFORSOKSTYPER,
     )
     # Svaret citerar prospektets egna ord och våra egna skickade mejl, så de
     # ingår i underlaget (INV-GROUND-001). Granskarens önskemål är en

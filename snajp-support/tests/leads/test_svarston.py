@@ -203,3 +203,34 @@ def test_en_ort_ingen_angett_falls():
 def test_invandningen_varderas_inte():
     assert "Det låter klokt" in _fynd("Hej Olle,\n\nDet är fullt förståeligt att ni tvekar. Hur gör ni i dag?", dagar=None)
     assert _fynd("Hej Olle,\n\nSkönt att ni har något som funkar! Är det något ni saknar i det i dag?", dagar=None) == ""
+
+
+# -- Säljförsöket efter ett första nej (Sebbe 2026-12-15) ----------------------------
+
+
+@pytest.mark.parametrize("typ", ["nej", "inte_nu"])
+def test_forsta_nejet_far_ett_saljforsok_och_inget_tack(typ):
+    inriktning = svarston.inriktning_for(typ)
+    assert typ in svarston.SALJFORSOKSTYPER
+    assert "Ge inte upp" in inriktning.text and "ett, och bara ett, säljförsök" in inriktning.text
+    assert "effektivisera arbetet framåt" in inriktning.text and "15–20 minuter" in inriktning.text
+    assert "Lycka till" not in inriktning.text and "sluta där" not in inriktning.text
+    assert inriktning.fraga is None  # högst en fråga, som förebilden
+
+
+def test_saljforsoket_far_plats_aven_nar_nejet_var_en_rad():
+    block = svarston.tonblock(svarston.normalisera(None), tilltal="du", sprak="sv", ord_i_svaret=4, saljforsok=True)
+    assert "tre till åtta korta meningar, högst 120 ord" in block
+    vanligt = svarston.tonblock(svarston.normalisera(None), tilltal="du", sprak="sv", ord_i_svaret=4)
+    assert "en till tre korta meningar" in vanligt
+
+
+def test_invandningen_letar_problemet_i_stallet_for_att_slappa():
+    text = svarston.inriktning_for("invandning").text
+    assert "Ge inte upp" in text and "argumentera aldrig emot dem" in text
+    assert {v for v, _ in svarston.inriktning_for("invandning").vinklar} == {"svar", "fraga"}
+
+
+def test_avregistrering_och_klagomal_far_aldrig_ett_saljforsok():
+    assert {"avregistrering", "klagomal"} <= svarston.UTAN_UTKAST
+    assert not svarston.avgor({}, "avregistrering", "Ta bort mig från er lista.").skriv_utkast

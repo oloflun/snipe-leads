@@ -208,8 +208,14 @@ def tilltal_for(val: dict[str, str], body: str) -> str:
     return "ni" if _FORMELLT.search(body or "") else "du"
 
 
-def tonblock(val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int) -> str:
+def tonblock(
+    val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int, saljforsok: bool = False
+) -> str:
     langd = "en till tre korta meningar" if ord_i_svaret <= 15 else "två till fem korta meningar"
+    if saljforsok:
+        # Säljförsöket efter ett nej behöver plats för skälet, nyttan och
+        # förslaget (Sebbe 2026-12-15), också när deras svar var en rad.
+        langd = "tre till åtta korta meningar, högst 120 ord"
     rader = [f"## Tonen i det här svaret\n- {_TONTEXT[val['ton']]}"]
     if sprak == "en":
         rader.append("- Skriv på engelska: prospektet skrev på engelska.")
@@ -218,7 +224,10 @@ def tonblock(val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int
             "- Tilltala personen med du. Om företaget får du skriva er." if tilltal == "du"
             else "- Tilltala med ni och er: prospektet skriver så, eller så har kunden valt det."
         )
-    rader.append(f"- Längd: {langd}. Deras svar var på {ord_i_svaret} ord; skriv i samma storlek, hellre kortare.")
+    rader.append(
+        f"- Längd: {langd}."
+        + ("" if saljforsok else f" Deras svar var på {ord_i_svaret} ord; skriv i samma storlek, hellre kortare.")
+    )
     return "\n".join(rader)
 
 
@@ -233,6 +242,29 @@ class Inriktning:
     text: str
     vinklar: tuple[tuple[str, str], ...]
     fraga: bool | None = True
+
+
+#: Typerna där Iris gör ett säljförsök till i stället för att tacka och sluta
+#: (Sebbe 2026-12-15). De får längre svar och kundens underlag (svar.py).
+SALJFORSOKSTYPER = frozenset({"nej", "inte_nu"})
+
+SALJFORSOK = (
+    "Prospektet har tackat nej eller sagt att det inte passar nu, för första gången. Ge inte upp: gör ett, och "
+    "bara ett, säljförsök till, byggt på det de faktiskt skrev. Tacka kort för svaret. Läs svaret efter köp- och "
+    "säljsignaler: skälet de ger (ont om tid, fullt upp, för få händer, för många kundfrågor, svårt att hinna "
+    "sälja eller följa upp, att de redan har något) är oftast just problemet erbjudandet löser. Vänd skälet till "
+    "nyttan: en mening om vad som brukar ta tiden hos bolag som deras, och en mening om hur det ni erbjuder tar "
+    "bort det arbetet, med bara det som står i underlaget. Säger de att de har fullt upp: just då brukar "
+    "lösningen vara att effektivisera arbetet framåt. Ger de inget skäl: fråga kort vad det är som gör att det "
+    "inte passar. Föreslå sedan att du går igenom hur det fungerar i praktiken på 15–20 minuter, på telefon "
+    "eller video, och visa att du inte vill ta mer av deras tid än nödvändigt. Argumentera aldrig emot dem, "
+    "skuldbelägg inte och påstå inget som inte står i underlaget."
+)
+_FORSOKSVINKLAR = (
+    ("nytta", "Vänd skälet de gav till nyttan för dem och föreslå 15–20 minuter på telefon eller video."),
+    ("fraga", "Ta reda på vad problemet är: en mening om nyttan och en kort fråga om vad som tar mest tid för "
+     "dem i dag, innan du föreslår något."),
+)
 
 
 INRIKTNING: dict[str, Inriktning] = {
@@ -263,25 +295,30 @@ INRIKTNING: dict[str, Inriktning] = {
         ),
     ),
     "invandning": Inriktning(
-        "Prospektet tvekar. Säg kort att det är okej, utan att upprepa eller värdera det de skrev. Argumentera inte "
-        "och säg inte emot dem. Använd högst en sak ur underlaget, och bara om den svarar på just invändningen. "
+        "Prospektet tvekar. Ge inte upp, men argumentera aldrig emot dem. Läs vad tvekan egentligen handlar om: "
+        "tiden, att de har fullt upp, att de redan har något, priset eller att de inte ser behovet. Det är ofta "
+        "just det problemet erbjudandet löser. Säg kort att det är okej, utan att upprepa eller värdera det de "
+        "skrev, och koppla sedan just det de tog upp till en sak ur underlaget som tar bort det arbetet för dem. "
         "Talar underlaget för dem (de är till exempel mindre än dem ni säljer till): håll med.",
         (
-            ("svar", "Svara på just invändningen och ställ en kort fråga om hur de gör i dag."),
-            ("lagt", "Ingen produkt alls: släpp ämnet vänligt, med ord som passar just deras svar, och fråga om du får "
-             "höra av dig längre fram."),
+            ("svar", "Svara på just invändningen med nyttan för dem, och fråga om ni kan ta 15–20 minuter på "
+             "telefon eller video så att du visar hur det fungerar i praktiken."),
+            ("fraga", "Ta reda på vad problemet är: en mening om nyttan som svarar på det de tog upp, och en kort "
+             "fråga om hur de löser det i dag."),
         ),
     ),
+    # Ett första nej eller "inte nu" får ETT säljförsök till (Sebbe 2026-12-15,
+    # ersätter tacket från 2026-12-13). Ett andra nej spärrar adressen, och en
+    # avregistrering eller ett klagomål får aldrig ett utkast (UTAN_UTKAST).
     "inte_nu": Inriktning(
-        "Tajmingen är fel. Tacka för beskedet, bekräfta när du hör av dig och sluta där. Försök inte övertala.",
-        (("kort", "En till två meningar."), ("kortast", "Så kort det går, fortfarande vänligt.")),
-        fraga=False,
+        SALJFORSOK + " Avsluta med att du annars hör av dig vid den tidpunkt uppgiften nämner.",
+        _FORSOKSVINKLAR,
+        fraga=None,
     ),
     "nej": Inriktning(
-        "Prospektet har tackat nej. Tacka för svaret, önska lycka till och sluta där. Inget argument, ingen fråga, "
-        "inget \"om ni ändrar er\".",
-        (("kort", "En till två meningar."), ("kortast", "Så kort det går, fortfarande vänligt.")),
-        fraga=False,
+        SALJFORSOK + " Avsluta med att du annars kan höra av dig lite längre fram.",
+        _FORSOKSVINKLAR,
+        fraga=None,
     ),
     "vilka_ar_ni": Inriktning(
         "Prospektet undrar vilka ni är eller hur ni fick adressen. Svara ärligt med källan under \"Källan till "
