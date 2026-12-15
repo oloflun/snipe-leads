@@ -132,7 +132,7 @@ function provsvar(r: Rad): { ok: boolean; besked: string; webhook_url?: string |
   if (r.kanal === "whatsapp" && lage("kanaler") === "provfel") return { ok: false, besked: "Åtkomsttoken har gått ut eller dragits tillbaka. Skapa en ny i Meta-appen." };
   const besked =
     r.kanal === "whatsapp"
-      ? `Ansluten till Exempelbolaget AB (+46 70 174 06 00).`
+      ? `Ansluten till Exempelbolaget AB (+46 70 174 06 50).`
       : r.kanal === "messenger"
         ? "Ansluten till sidan Exempelbolaget AB."
         : r.kanal === "slack"

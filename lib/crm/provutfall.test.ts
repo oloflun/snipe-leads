@@ -36,7 +36,7 @@ test("ett MCP-prov som föll sparar aldrig verktygets feltext, bara det fasta", 
 
 test("ett kanalprov sparar inte sidans namn eller numret ur kanalens besked", () => {
   const lagring = minne();
-  const besked = "Ansluten till Exempelbolaget AB (+46 70 174 06 00).";
+  const besked = "Ansluten till Exempelbolaget AB (+46 70 174 06 50).";
   skrivProv(lagring, "snajp.crm.kanaler.prov:abc", "a-1", { ok: true, tid: TID, text: { sv: besked, en: besked } });
   const ra = lagring.data["snajp.crm.kanaler.prov:abc"];
   assert.ok(!ra.includes("Exempelbolaget") && !ra.includes("174"), ra);

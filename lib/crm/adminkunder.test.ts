@@ -124,7 +124,7 @@ test("kunduppgifterna: bara ändrade fält skickas, tomt nollställer, grinden b
   const utgang = { orgnr: "556000-0001", telefon: "", kund_sedan: "2026-01-01" };
   assert.equal(andradeKunduppgifter(utgang, utgang, true, true), null);
   assert.deepEqual(andradeKunduppgifter({ ...utgang, orgnr: "" }, utgang, true, true), { orgnr: "" });
-  assert.deepEqual(andradeKunduppgifter({ ...utgang, telefon: "070-174 06 01" }, utgang, false, true), { telefon: "070-174 06 01", kraver_avtal: false });
+  assert.deepEqual(andradeKunduppgifter({ ...utgang, telefon: "070-174 06 51" }, utgang, false, true), { telefon: "070-174 06 51", kraver_avtal: false });
 });
 
 test("trafiken är stoppad bara när grinden är på och inget avtalsdatum är sparat", () => {
