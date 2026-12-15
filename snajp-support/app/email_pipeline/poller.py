@@ -21,6 +21,7 @@ from ..storage.base import Storage
 from .connectors import imap
 from .ingest import ingest_email
 from .processor import process_email
+from .studs import registrera_studs
 
 logger = logging.getLogger("snajp-support.poller")
 
@@ -303,6 +304,15 @@ async def sync_mailbox(
             break
         if message.imap_uid:
             ingestade_uids.append(message.imap_uid)
+        if message.studs is not None:
+            # En studs på ett utskick som gått genom inkorgen: Resends webhook
+            # ser den aldrig, så leveransstoppet räknar den härifrån
+            # (email_pipeline/studs.py). Också för en dublett: markeringen är
+            # idempotent, och en synk som föll efter ingest får en ny chans.
+            try:
+                await registrera_studs(storage, tenant_id, inkorgsadress=str(mailbox.get("address") or ""), studs=message.studs)
+            except Exception:  # noqa: BLE001 — en studs som inte gick att knyta fäller inte synken
+                logger.exception("Kunde inte registrera studsen i %s", message.provider_message_id)
         if not email:
             continue
         if bearbeta:

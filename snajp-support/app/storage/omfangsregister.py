@@ -52,6 +52,7 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "count_sent_outreach": "Räknar dagens utskick mot kundens tak; ett tal.",
     "storsta_dagsvolym": "Utskickstaktens största dagsvolym; ett tal.",
     "leveransutfall": "Leveransens utfall i procent för kunden; tal.",
+    "utskick_for_studs": "Inkorgssynken knyter en studs i kundens brevlåda till kundens utskick; ingen begäran.",
     "erbjudande_utfall": "Utfall per erbjudande; tal, inga bolag.",
     "struktur_utfall": "Utfall per mejlstruktur; tal, inga bolag.",
     "testarm_utfall": "Utfall per testarm; tal, inga bolag.",

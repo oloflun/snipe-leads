@@ -24,6 +24,74 @@ säger kunden att målet nåddes. Sidhämtningar och cache är vår kostnad, int
 (`utan_driftsiffror`) och `app/api/leads.py:_utan_kandidater`, som skär meningen också ur
 körningar som redan är sparade. Ingen migration.
 
+## 2026-12-15 — Studsar genom kundens egen inkorg räknas i leveransstoppet (Sebbe, ur Antons handoff)
+
+**Beslutet:** En leveransrapport om permanent studs som kommer till kundens kopplade inkorg
+(RFC 3464, `multipart/report; report-type=delivery-status`, `Action: failed`, `Status: 5.x.x`)
+markerar utskicket som studsat och spärrar adressen hos kunden, precis som Resends webhook gör för
+mejl från Snajp-adressen. Leveransstoppet (send_guard regel 5e) räknar den därmed.
+
+**Resonemanget:** Antons handoff 2026-12-12 listade luckan under "Öppet för agenten": studsar från
+mejl som går genom kundens egen Gmail räknas inte i leveransstoppet. Sedan 2026-12-08 kan ett
+utskick gå från kundens inkorg (Gmail API, Microsoft Graph eller SMTP), och då når studsen aldrig
+Resend. Den kom tillbaka som ett mejl från mailer-daemon, lästes som nyhetsbrev och lämnades. En
+kund som skickade till en dålig lista genom sin Gmail såg därför aldrig stoppet, och studsade
+adresser kontaktades igen. Det är just den skada stoppet finns för: en avsändardomän med hög studs
+spärras av mottagarna, och för kundens egen Gmail är det kundens vardagliga adress som tar skadan.
+Sebbe bad 2026-12-15 att arbetet fortsätter från Antons senaste handoff. Huvuduppgiften där,
+supportagenten, bygger Anton själv på grenen `ka/autonom-supportagent`, så den här punkten togs i
+stället.
+
+**Avgränsningen:** Bara rapportens egna fält avgör, aldrig ämnet eller texten, och en tillfällig
+studs (4.x.x) räknas inte, samma som Resend-vägen. Rapporten knyts till ett utskick: först genom
+det studsade mejlets Message-ID mot utskickets `leverantor_id` (Graph och SMTP), annars genom
+mottagaren bland utskick från just den inkorgens adress de senaste 30 dagarna. Det andra steget
+behövs eftersom Gmail API byter ut Message-ID och `leverantor_id` där är Gmails eget id. En
+rapport som inte träffar något utskick (kundens eget mejl studsade) gör ingenting. En
+vidarebefordrad rapport räknas inte. Läskvitton och rapporter i annat format räknas inte heller.
+Ett utskick från Snajp-adressen kan aldrig träffas här, så ingen studs räknas två gånger.
+
+**Kostnad:** inga betalda anrop. En indexerad läsning per studsrapport i synken, och ingen när
+inkorgen saknar studsar. Noll kr i månaden i dag och vid 10 kunder.
+
+**I koden.** `snajp-support/app/email_pipeline/studs.py` (tolkning och knytning),
+`connectors/imap.py` (fältet `studs` på det inlästa mejlet), `poller.sync_mailbox` (anropet,
+som aldrig fäller synken), `storage.utskick_for_studs` (Postgres och minnet, i
+`omfangsregister.OSKOPADE_LASNINGAR`). Tester: `tests/email_pipeline/test_studs.py` och
+databasprovet i `tests/db/test_avsandare_db.py`.
+
+## 2026-12-15 — Hjältens ytor står still, skuggan svävar (Sebbe)
+
+**Beslutet:** De två ytorna i startsidans hjälte (Iris utkast och supportagentens
+ärende) flyttas inte längre i vila. Svävningen är skuggan under ytan som andas:
+den sjunker, sprids och tonas långsamt, i olika takt för de två ytorna. Under
+musen lyfts ytan 8 px som förut. Inkomsten (ytan glider in från sidan) är
+oförändrad.
+
+**Resonemanget:** Sebbe: rutorna "hackar upp och ner och laggar samt att texten
+är grumlig. Fixa det för gott. Har bett dig flera gånger innan." Mätt
+2026-12-15 (1280 × 680, skalning 1,25): ytan flyttades ett steg på 0,8 px
+ungefär var tionde sekund och stod still i nästan en sekund i varje vändläge,
+ett trappsteg som skrevs från huvudtråden och målade om ytan vid varje steg.
+Det var rättningen från 2026-11-17 (hela bildpunkter för skarp text) som gav
+hacket, och före den gav bråkdels bildpunkter den grumliga texten. Text som rör
+sig några pixlar i höjdled kan inte vara både mjuk och skarp på en skärm med
+skalning 1–1,5: mjuk rörelse kräver bråkdelar, och då samplas texten om. Därför
+rör sig texten inte, och det som rör sig är något som inte behöver vara skarpt.
+Antons "svävar stilla och reagerar dynamiskt på hovring" (2026-11-07) står kvar.
+
+Samma dag, Sebbe: "Gör skuggan tydligare så svävningen syns mer." Den första
+skuggan syntes knappt, eftersom ytornas nederkant står över den mörka staden och
+en mörk skugga inte syns mot nästan svart. Nu är skuggan bred nog att mörkna
+himlen runt ytan, och en tät kontaktskugga under nederkanten försvinner när ytan
+stiger (uppmätt skillnad mellan vändlägena: upp till 63 gråtoner runt ytan).
+
+**I koden:** `Svavare` i `components/marketing/Startsida.tsx` (`.svav-ram`,
+`.svav-lut`, `.svav-skugga`), CSS:en i `app/globals.css` (animationen
+`svav-andas` och hovringen, båda i kompositorn), och vilans ticker och
+GSAP-hovringen borta ur `svav` i `useLandingMotion.ts`. Lägg inte tillbaka en
+rörelse av ytan i vila.
+
 ## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
 
 **Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna

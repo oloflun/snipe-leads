@@ -122,10 +122,14 @@ function Markerad({ text: varde, klass = "italic-disp text-warning" }: Readonly<
 /* ------------------------------------------------------------------ Hjälten */
 
 /**
- * En agents yta i hjälten. Tre lager, ett per rörelse (F-030): figuren glider in,
- * `.svav-flyt` svävar i vila och `.svav-lut` lyfts under pekaren, båda bara i höjdled
- * och på hela bildpunkter så att ytans text står skarp. Texten under står still, så att
- * ytan läses som den som svävar.
+ * En agents yta i hjälten. Figuren glider in (useLandingMotion, svav) och står sedan
+ * STILL: svävningen i vila är skuggan under ytan som andas (`.svav-skugga`, en CSS-
+ * animation som kompositorn kör), inte ytan som flyttas. Text som rör sig långsamt i
+ * höjdled blir antingen ryckig (hela bildpunkter) eller grumlig (bråkdelar), aldrig
+ * både mjuk och skarp; därför rör sig aldrig texten i vila (Sebbe 2026-12-15, se
+ * docs/BESLUT.md). Under pekaren lyfts `.svav-lut` åtta bildpunkter och landar på en
+ * hel bildpunkt. `.svav-ram` står still och är det pekaren träffar, så att ytan inte
+ * fladdrar när den lyfts undan pekaren vid nederkanten.
  */
 function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
   const { text, locale } = useLocale();
@@ -134,10 +138,11 @@ function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
   return (
     // data-case: LiveText i ytan skriver fram utkastet när ytan har landat.
     <figure data-mo="svav" data-case className={cn("min-w-0", andra ? "ml-5 md:ml-0 md:mt-14" : "mr-5 md:mr-0")}>
-      <div className="svav-flyt">
+      <div className="svav-ram">
         <div className="svav-lut">
+          <div aria-hidden className={cn("svav-skugga", andra && "svav-skugga--andra")} />
           {/* YTA: produktens egen yta på fast papper, NOT ett glaskort över fotot (F-006). */}
-          <div data-hole className="hem-yta overflow-hidden rounded-panel border border-ink/12 bg-paper">
+          <div data-hole className="hem-yta relative overflow-hidden rounded-panel border border-ink/12 bg-paper">
             {/* Fälten svarar på pekaren, och ett klick på ytan öppnar demon. Länken
                 tar inte fokus: "Prova …" under ytan är samma väg med tangentbord. */}
             <Link href={a.demo} aria-hidden tabIndex={-1} className="block">
