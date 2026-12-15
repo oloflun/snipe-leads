@@ -31,6 +31,13 @@ Sebbe bad om att arbetet skulle fortsätta från Antons senaste handoff. Den pek
 - **Studsarna knyts till ett utskick, aldrig bara till en adress:** en studs på kundens eget mejl ska varken markera något eller spärra någon. Mottagaren används bara bland utskick från just den inkorgens adress, så ett utskick från Snajp-adressen (där Resends webhook redan räknar) aldrig räknas två gånger.
 - **Bara standardformatet och permanenta studsar räknas**, samma som Resend-vägen. Skälen står i `docs/BESLUT.md` 2026-12-15.
 - **Ingen PR mot main skapades:** Sebbe bad om det och tog sedan tillbaka det. Release-PR 147 följer `development` och bär allt.
+- **Videoändringarna togs med i releasen** (Sebbes ja efter första avslutet): de låg staged i huvudmappen, som ligger långt efter, så de lades ovanpå senaste `development` i worktreen i stället för att committas där (`e056a96a`, pushat i `0796cfc9`).
+
+## Tillägg efter första avslutet
+- `marknad/video/src/delar/Yta.tsx`, `Film.tsx`, `Bakgrund.tsx`, `Typ.tsx`, `filmer/LeadsRen.tsx`, `filmer/Support.tsx`, `scener/Pang.tsx`, `scener/Slut.tsx` och `marknad/video/README.md`: filmernas text skalas in i bildens mittkvadrat, så den syns hur Instagram än beskär (1:1, 4:5, 3:4, 9:16).
+- `docs/BESLUT.md`: Sebbes tillägg 2026-11-14 till filmbeslutet.
+- Kontroll: typkontrollen av videopaketet (`tsc --noEmit`) gick igenom. Ingen film är renderad, så placeringen i bild är inte prövad.
+- De staged kopiorna står kvar i huvudmappen men är nu identiska med det som finns i `development`.
 
 ## Sammanhang
 - Huvudmappen `C:\Users\sebbe\Desktop\snipe-leads` ligger kvar 1 101 commits efter. Den går inte att fast-forwarda: `docs/BESLUT.md` (videoarbetet, staged) och `.claude/launch.json` har ocommittade ändringar. Arbetet gjordes därför i en worktree från `origin/development`.
@@ -39,7 +46,6 @@ Sebbe bad om att arbetet skulle fortsätta från Antons senaste handoff. Den pek
 - `conclude-finalize.py`, `render-status.py` och `report-style.md` finns inte. De mekaniska stegen gjordes för hand.
 
 ## Öppna trådar
-- **Videoändringarna i huvudmappen** (staged: `marknad/video/*` och ett tillägg i `docs/BESLUT.md` daterat 2026-11-14, om att rubrikerna ryms i bildens mittkvadrat på Instagram) finns inte i någon gren. Sebbe avgör om de ska committas och pushas.
 - **Ingen riktig studsrapport från Gmail eller Outlook är prövad**, bara egenbyggda i testerna. När en kund med kopplad inkorg får en studs i development eller main: kontrollera att utskicket får `leverans = 'studs'`.
 - **PR 147 väntar på Antons granskning och merge.** Efter mergen gäller de punkter som står i STATUS.md 2026-12-14 och 2026-12-13 (uppföljningarna i main, minnesmätningen efter synkens release).
 
@@ -47,7 +53,7 @@ Sebbe bad om att arbetet skulle fortsätta från Antons senaste handoff. Den pek
 - Inga den här sessionen.
 
 ## Läget efter sessionen
-`development` bär studsfixen och PR 148, och release-PR 147 mot main bär hela `development`. Nästa steg är Antons: granska och merga PR 147. Supportagenten är hans pågående arbete på `ka/autonom-supportagent`.
+`development` bär studsfixen, PR 148 och filmernas mittkvadrat, och release-PR 147 mot main bär hela `development`. Nästa steg är Antons: granska och merga PR 147. Supportagenten är hans pågående arbete på `ka/autonom-supportagent`.
 
 <!-- session-state
 date: 2026-12-15
@@ -68,8 +74,17 @@ files_modified:
   - snajp-support/tests/db/test_avsandare_db.py
   - docs/BESLUT.md
   - STATUS.md
-decisions_made: 4
-open_threads: 3
+  - marknad/video/src/delar/Yta.tsx
+  - marknad/video/src/Film.tsx
+  - marknad/video/src/delar/Bakgrund.tsx
+  - marknad/video/src/delar/Typ.tsx
+  - marknad/video/src/filmer/LeadsRen.tsx
+  - marknad/video/src/filmer/Support.tsx
+  - marknad/video/src/scener/Pang.tsx
+  - marknad/video/src/scener/Slut.tsx
+  - marknad/video/README.md
+decisions_made: 5
+open_threads: 2
 handoffs_pending: []
 priority_changes: false
 status_updated: true
