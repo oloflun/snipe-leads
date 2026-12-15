@@ -1011,7 +1011,10 @@ html.lenis {
 
    Skuggan är ett eget lager under ytan som kompositorn flyttar, skalar och tonar:
    ingen ommålning, ingen huvudtråd, inget hack medan sidan skrollas eller laddar.
-   Längre ned och mjukare = ytan har stigit; närmare och mörkare = den har sjunkit.
+   Två skuggor i varsitt lager: den breda (::before) sjunker, sprids och bleknar när
+   ytan stiger, och kontaktskuggan (::after), tät och mörk tätt under kanten, försvinner
+   nästan helt. Det är kontaktskuggan som gör att ögat läser ytan som lyft; den breda
+   ensam syntes knappt mot det mörka fotot (Sebbe 2026-12-15: "gör skuggan tydligare").
    De två ytorna andas i olika takt (5,2 och 6,1 s) så att de inte går i takt. */
 .landing .svav-ram {
   position: relative;
@@ -1031,31 +1034,63 @@ html.lenis {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.85;
+  opacity: 0.92;
   transition:
     transform 0.6s cubic-bezier(0.215, 0.61, 0.355, 1),
     opacity 0.6s cubic-bezier(0.215, 0.61, 0.355, 1);
   will-change: transform, opacity;
 }
 
-.landing .svav-skugga::before {
+.landing .svav-skugga::before,
+.landing .svav-skugga::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: var(--radius-panel, 1.25rem);
-  box-shadow: 0 22px 56px -18px oklch(var(--ink) / 0.62);
-  animation: svav-andas 5.2s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  /* Utskrivet, inte som kortform: en kortform utan namn blev "0s ... none" i bygget. */
+  animation-duration: 5.2s;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
   will-change: transform, opacity;
 }
 
-.landing .svav-skugga--andra::before {
+/* Den breda skuggan: djup och bred, så att den mörknar himlen runt ytan; mot fotots
+   mörka partier syns en skugga bara där den når ljusare himmel. Rutan är mindre än
+   ytan (inset) eftersom en box-skugga inte ritas innanför sin egen ruta: skalad och
+   nedflyttad hade det tomma mittpartiet stuckit ut som en ljus kant runt ytan. Med
+   insetten ligger mittpartiet under ytan i alla lägen, också under hovringen. */
+.landing .svav-skugga::before {
+  inset: 12% 7% 22%;
+  border-radius: 28px;
+  box-shadow:
+    0 76px 110px 26px oklch(var(--ink) / 0.95),
+    0 52px 44px 6px oklch(var(--ink) / 0.6);
+  animation-name: svav-andas;
+}
+
+/* Kontaktskuggan: tät under nederkanten när ytan står lågt, borta när den stigit. */
+.landing .svav-skugga::after {
+  box-shadow: 0 12px 22px -6px oklch(var(--ink));
+  animation-name: svav-kontakt;
+  /* Hovringen tonar ut den med filter, eftersom animationen äger opaciteten. */
+  transition: filter 0.4s ease-out;
+}
+
+.landing .svav-skugga--andra::before,
+.landing .svav-skugga--andra::after {
   animation-duration: 6.1s;
   animation-delay: -2.4s;
 }
 
 @keyframes svav-andas {
   from { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
-  to { transform: translate3d(0, 9px, 0) scale(1.035, 1.05); opacity: 0.62; }
+  to { transform: translate3d(0, 30px, 0) scale(1.1, 1.14); opacity: 0.3; }
+}
+
+@keyframes svav-kontakt {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  to { transform: translate3d(0, 9px, 0) scale(0.94, 0.96); opacity: 0; }
 }
 
 /* Hovringen, bara med mus: ytan lyfts 8 px och skuggan sjunker och djupnar. Lyftet är
@@ -1071,13 +1106,17 @@ html.lenis {
     transform: translateY(-8px);
   }
   .landing .svav-ram:hover .svav-skugga {
-    transform: translate3d(0, 14px, 0) scale(1.04);
+    transform: translate3d(0, 16px, 0) scale(1.05);
     opacity: 1;
+  }
+  .landing .svav-ram:hover .svav-skugga::after {
+    filter: opacity(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing .svav-skugga::before { animation: none; }
+  .landing .svav-skugga::before,
+  .landing .svav-skugga::after { animation: none; }
   .landing .svav-lut,
   .landing .svav-skugga { transition: none; }
 }

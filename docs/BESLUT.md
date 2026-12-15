@@ -63,6 +63,12 @@ skalning 1–1,5: mjuk rörelse kräver bråkdelar, och då samplas texten om. D
 rör sig texten inte, och det som rör sig är något som inte behöver vara skarpt.
 Antons "svävar stilla och reagerar dynamiskt på hovring" (2026-11-07) står kvar.
 
+Samma dag, Sebbe: "Gör skuggan tydligare så svävningen syns mer." Den första
+skuggan syntes knappt, eftersom ytornas nederkant står över den mörka staden och
+en mörk skugga inte syns mot nästan svart. Nu är skuggan bred nog att mörkna
+himlen runt ytan, och en tät kontaktskugga under nederkanten försvinner när ytan
+stiger (uppmätt skillnad mellan vändlägena: upp till 63 gråtoner runt ytan).
+
 **I koden:** `Svavare` i `components/marketing/Startsida.tsx` (`.svav-ram`,
 `.svav-lut`, `.svav-skugga`), CSS:en i `app/globals.css` (animationen
 `svav-andas` och hovringen, båda i kompositorn), och vilans ticker och
