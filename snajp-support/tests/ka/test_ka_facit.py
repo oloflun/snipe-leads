@@ -161,6 +161,44 @@ def test_sekretessen_faller_pa_kunddata(facit, falt, text, kod):
     assert any(fel.startswith(kod) for fel in facit.sekretess(rad))
 
 
+@pytest.mark.parametrize("text", [
+    "Kalle kopplade inkorgen och fick ett fel.",
+    "Det gick fel. Lindqvist sa att listan var tom.",
+    "Fick beskedet: Bergström saknas som avsändare.",
+    "Kontakten henrik fick inget mejl.",
+    "Godkände utkasten klockan 16:49 och de låg kvar.",
+])
+def test_sekretessen_faller_pa_namn_och_tider_var_som_helst_i_meningen(facit, text):
+    rad = dict(_rad(facit, "V09"))
+    rad["hande"] = text
+    assert facit.sekretess(rad), text
+
+
+@pytest.mark.parametrize("andra", [
+    lambda r: r.update(sida="/dashboard/kunder/exempelbolaget.se"),
+    lambda r: r.update(rapport={**r["rapport"], "granskaren_sag": "Kalle Lindqvist skrev in det"}),
+    lambda r: r.update(lage={"anteckning": "ola@exempel.se"}),
+    lambda r: r.update(lage={"Kalle Lindqvist": "av"}),
+    lambda r: r.update(vantat={**r["vantat"], "skal": "kalle skrev det"}),
+    lambda r: r.update(slag="henrik"),
+], ids=["sida", "rapport", "lage_varde", "lage_nyckel", "vantat", "slag"])
+def test_faltens_koder_bar_inga_ord(facit, andra):
+    """Allt utom radens fyra texter är koder: inga mellanslag, inga adresser och inga namn."""
+    rad = dict(_rad(facit, "V09"))
+    andra(rad)
+    assert any(fel.startswith("kod:") for fel in facit.sekretess(rad))
+    ut = " ".join(facit.sekretess(rad))
+    assert "Kalle" not in ut and "exempel" not in ut and "henrik" not in ut
+
+
+def test_ett_id_utanfor_facits_form_skrivs_aldrig_ut(facit, monkeypatch, capsys):
+    rad = {**_rad(facit, "V09"), "id": "Kalle"}
+    monkeypatch.setattr(facit, "FACIT", (*facit.FACIT, rad))
+    assert "id_form" in facit.formfel(facit.FACIT)
+    assert facit.main([]) == 1
+    assert "Kalle" not in capsys.readouterr().out
+
+
 def test_platshallare_och_appens_ord_ar_tillatna(facit):
     rad = dict(_rad(facit, "V09"))
     rad["hande"] = "Utskicket till [BOLAG_1] från [PERSON_2] fastnade i Gmail."

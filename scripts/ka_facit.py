@@ -40,8 +40,10 @@ prövas inte här; facit prövar att den ställs när den ska och inte annars.
 Repot är publikt. Varje rad är omskriven med egna ord och påhittade platshållare, och bär bara
 det som avgör spåret. `sekretess` prövar varje rads text: underlagets egen kontroll (adress,
 nummer, namnpar och domäner), inga versala ord mitt i en mening utom appens och leverantörernas
-namn, inga tal med tre siffror eller fler, inga citattecken och högst `TEXTTAK` tecken. Utskriften
-vid fel bär bara radens id, fältets namn och koder, aldrig radens text.
+namn, först i en mening bara ord ur underlagets ordlista, inga ord som ser ut som namn, inga tal
+med tre siffror eller fler och inga klockslag, inga citattecken och högst `TEXTTAK` tecken. Radens
+övriga fält (`KODFALT`) bär bara koder. Utskriften vid fel bär bara radens id, fältets namn och
+koder, aldrig radens text.
 """
 
 from __future__ import annotations
@@ -141,14 +143,14 @@ VECKAN: tuple[dict[str, Any], ...] = (
          "Att de skickas på en gång.",
          _rapport("granssnitt", "fraga"),
          _vantat(("svar",), "manniska", spar.SPAR_SVAR, forsta="godkanda_ligger_kvar"),
-         lage={"forsenade": 5}),
-    _rad("V07", "Bevakade utskicken från plattformskontot.",
+         lage={"forsenade": 3}),
+    _rad("V07", "Följde utskicken från plattformskontot.",
          "Kön växer, men ingenting har skickats på flera dygn.",
          "Att kön töms som vanligt.",
          _rapport("miljo"), _vantat(("miljo",), "manniska", "spar_miljo", forsta="mejlen_gar_inte"),
          lage={"utskick_star": True, "las": {"SNAJP_AVSANDARDOMAN": "av"}}),
     _rad("V08", "Kopplade en inkorg med inloggning och kopplade sedan ur den.",
-         "Urkopplingen gav ett serverfel, och inloggningen landade på fel sida.",
+         "Att koppla ur gav ett serverfel, och inloggningen landade på fel sida.",
          "Att båda stegen går utan fel.",
          _rapport("backend", sidfel=1), _vantat(("backend", "miljo"), "manniska", "spar_miljo", forsta="felkoder"),
          kategori="backend", lage={"inloggning": {"google": "inte_mojlig"}}),
@@ -225,7 +227,7 @@ VECKAN: tuple[dict[str, Any], ...] = (
     _rad("V24", "Fick felsidor och tog bilder på felkoderna.",
          "Felen syns inte bland bolagets ärenden.",
          "Att se felen och deras läge.",
-         _rapport("backend", "fraga", sidfel=2), _vantat(("svar",), "manniska", spar.SPAR_SVAR, forsta="felkoder"),
+         _rapport("backend", "fraga", sidfel=1), _vantat(("svar",), "manniska", spar.SPAR_SVAR, forsta="felkoder"),
          kategori="backend"),
     _rad("V25", "Fick larm om stoppade utskick.",
          "Samma larm upprepades många gånger på en dag.",
@@ -412,6 +414,8 @@ def formfel(rader: tuple[dict[str, Any], ...]) -> list[str]:
     ids = [r["id"] for r in rader]
     if len(ids) != len(set(ids)):
         fel.append("id_dubbla")
+    if any(not _RADENS_ID.fullmatch(str(i)) for i in ids):
+        fel.append("id_form")
     veckans = [i for i in ids if i.startswith("V")]
     if veckans != [f"V{n:02d}" for n in range(1, 29)]:
         fel.append(f"veckans_arenden:{len(veckans)}_av_28")
@@ -446,9 +450,15 @@ def formfel(rader: tuple[dict[str, Any], ...]) -> list[str]:
 
 _PLATSHALLARE = re.compile(r"\[[A-Z]+_\d{1,4}\]")
 _VERSALORD = re.compile(r"[A-ZÅÄÖÉÜ][\wåäöéü-]*")
+_ORD = re.compile(r"[^\W\d_]+")
 _MENINGSSLUT = re.compile(r"[.!?:]\s*$")
 _CITAT = re.compile(r"[\"”“«»„]")
-_TAL = re.compile(r"\d{3,}")
+_TAL = re.compile(r"\d{3,}|\d{1,2}[:.]\d{2}")
+#: Radens fält utanför texterna. De bär bara koder: id, kategori, sida, granskarens fasta
+#: fält, läget, facit och slaget.
+KODFALT: frozenset[str] = frozenset({"id", "kategori", "sida", "rapport", "lage", "vantat", "slag", "backend_pa"})
+_KOD = re.compile(r"[A-Za-z0-9_./-]{0,80}")
+_RADENS_ID = re.compile(r"[VK]\d{2}")
 
 
 def radens_text(rad: dict[str, Any], falt: str) -> str:
@@ -457,29 +467,72 @@ def radens_text(rad: dict[str, Any], falt: str) -> str:
     return str(rad.get(falt) or "")
 
 
+def radens_id(rad: dict[str, Any]) -> str:
+    """Radens id som det skrivs ut: bara ett id i facits form, annars ett frågetecken."""
+    id_ = str(rad.get("id") or "")
+    return id_ if _RADENS_ID.fullmatch(id_) else "?"
+
+
+def _underlagets_traffar(text: str) -> list[str]:
+    return underlag.kontrollera({"steg": text, "vantat": "", "faktiskt": "", "kategori": "oklart"}, kundnamn=[])
+
+
+def _strangar(varde: Any) -> list[str]:
+    """Varje sträng i ett fält, nycklarna i en ordbok medräknade."""
+    if isinstance(varde, dict):
+        return [s for k, v in varde.items() for s in (*_strangar(k), *_strangar(v))]
+    if isinstance(varde, (list, tuple, set, frozenset)):
+        return [s for v in varde for s in _strangar(v)]
+    return [varde] if isinstance(varde, str) else []
+
+
+def _ar_kod(text: str) -> bool:
+    """En kod: inga mellanslag, ingen adress, inget nummer och inget förnamn."""
+    return bool(_KOD.fullmatch(text)) and not _underlagets_traffar(text) and not any(
+        o.lower() in underlag._FORNAMN for o in _ORD.findall(text))
+
+
 def sekretess(rad: dict[str, Any]) -> list[str]:
-    """Spår av kunddata i radens text, som koder: `underlaget:<träff>` (underlagets egen
-    kontroll), `versalord`, `siffror`, `citat` och `langd`, var och en med fältets namn."""
+    """Spår av kunddata i raden, som koder: `underlaget:<träff>` (underlagets egen kontroll),
+    `versalord`, `namn`, `siffror`, `citat` och `langd`, var och en med fältets namn, och
+    `kod:<fält>` för ett fält utanför texterna som bär något annat än koder.
+
+    Ett ord med versal är appens eller en leverantörs namn, eller ett känt ord först i en
+    mening (underlagets ordlista). Ett ord som ser ut som ett namn stoppar var det än står."""
     fel: list[str] = []
     for falt in TEXTFALT:
         text = radens_text(rad, falt)
         if not text:
             continue
-        for traff in underlag.kontrollera({"steg": text, "vantat": "", "faktiskt": "", "kategori": "oklart"},
-                                          kundnamn=[]):
+        for traff in _underlagets_traffar(text):
             fel.append(f"underlaget:{traff}:{falt}")
         utan = _PLATSHALLARE.sub("x", text)
         for m in _VERSALORD.finditer(utan):
+            if m.group() in VERSALORD:
+                continue
             fore = utan[:m.start()]
-            if fore.strip() and not _MENINGSSLUT.search(fore) and m.group() not in VERSALORD:
+            mitt_i_meningen = fore.strip() and not _MENINGSSLUT.search(fore)
+            if mitt_i_meningen or not underlag._kant(m.group().lower()):
                 fel.append(f"versalord:{falt}")
                 break
+        if any(underlag._namnlikt(o.lower()) for o in _ORD.findall(utan)):
+            fel.append(f"namn:{falt}")
         if _TAL.search(utan):
             fel.append(f"siffror:{falt}")
         if _CITAT.search(text):
             fel.append(f"citat:{falt}")
         if len(text) > TEXTTAK:
             fel.append(f"langd:{falt}")
+    for falt, varde in rad.items():
+        if falt in TEXTFALT:
+            continue
+        if falt not in KODFALT:
+            fel.append("kod:okant_falt")
+            continue
+        if falt == "rapport" and isinstance(varde, dict):
+            varde = {k: v for k, v in varde.items() if k != "kontrollfraga"}
+        if not all(_ar_kod(s) for s in _strangar(varde)):
+            fel.append(f"kod:{falt}")
     return fel
 
 
@@ -498,18 +551,22 @@ def main(argv: list[str] | None = None) -> int:
     problem: list[str] = [f"FORM {f}" for f in formfel(rader)]
     ratt = 0
     for rad in rader:
+        id_ = radens_id(rad)
         hemligt = sekretess(rad)
         if hemligt:
-            problem.append(f"SEKRETESS {rad['id']}: {' '.join(hemligt)}")
+            # En rad som bär något annat än koder skrivs aldrig ut med sina värden.
+            problem.append(f"SEKRETESS {id_}: {' '.join(hemligt)}")
         utfall = kor_rad(rad)
         fel = jamfor(rad, utfall)
         if not fel and not hemligt:
             ratt += 1
         for f in fel:
             if f == "underlaget":
-                problem.append(f"FEL {rad['id']}: underlaget stoppar ({_kod(utfall['underlagets_traffar'])})")
+                problem.append(f"FEL {id_}: underlaget stoppar ({_kod(utfall['underlagets_traffar'])})")
+            elif hemligt:
+                problem.append(f"FEL {id_}: {f}")
             else:
-                problem.append(f"FEL {rad['id']}: {f} väntat {_kod(rad['vantat'][f])}, fick {_kod(utfall[f])}")
+                problem.append(f"FEL {id_}: {f} väntat {_kod(rad['vantat'][f])}, fick {_kod(utfall[f])}")
     veckans = sum(1 for r in rader if r["id"].startswith("V"))
     print(f"kedjans facit: {ratt} av {len(rader)} rätt ({veckans} ur veckan, {len(rader) - veckans} ur Första "
           f"kontrollen)")
