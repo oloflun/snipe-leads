@@ -7,6 +7,44 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-15 — Iris ger inte upp vid första nejet (Sebbe)
+
+**Beslutet:** Ett första nej eller "inte nu" på ett leadsutskick får ett, och bara ett, säljförsök
+till i stället för ett kort tack. Iris läser svaret efter köp- och säljsignaler: skälet de ger
+(ont om tid, fullt upp, för få händer, för många kundfrågor, svårt att hinna sälja) är oftast
+just problemet erbjudandet löser. Utkastet tackar, vänder skälet till nyttan, föreslår 15–20
+minuter på telefon eller video och slutar med en reträtt. Ger de inget skäl frågar Iris vad som
+gör att det inte passar. Samma sak för en tvekan: Iris letar problemet i stället för att släppa
+ämnet. Ett andra nej spärrar adressen som förut, och en avregistrering, ett klagomål eller ett
+hot får aldrig ett utkast. Utkastet godkänns alltid av en människa innan det går.
+
+**Resonemanget:** Sebbes ord: "iris kan inte ge sig direkt det blir ett negativt svar. Den ska
+ändå göra ett till sälj försök i uppföljningen baserat på vad kunden svarar på första
+utskicket." Och: "den ska hitta smarta sälj och köp signaler i kundernas svar och trycka på de
+… ta reda på vad problemet är och tryck på att vi effektiviserar arbetet för dom." Hans förebild
+för "inte tid, alldeles för mycket att göra" står i `agent-core/overlays/leads-reply.md`.
+Ersätter raden "Nej tack och inte nu får ett kort tack att godkänna" i beslutet 2026-12-13, och
+exemplet där som förbjöd att svara ett "fullt upp" med tidsvinsten.
+
+**I koden:** `snajp-support/app/leads/svarston.py` (`SALJFORSOK`, `SALJFORSOKSTYPER`, inriktningen
+för nej, inte nu och invändning, och längden i `tonblock`), `app/leads/svar.py` (underlaget och
+längden, högst 8 meningar och 120 ord), overlayen `leads-reply.md`. Tester i
+`tests/leads/test_svarston.py`.
+
+## 2026-12-15 — Email Studio i startsidans hjälte (Sebbe)
+
+**Beslutet:** Hjältens yta för Iris visar Email Studio med samma exempelmejl som panelen längre
+ner (E-Tech och Safe-alarm), i stället för utkastet till ett leadsbolag (i produktionen Byggnads
+AB Norr, i development Fjällvind Energi).
+
+**Resonemanget:** Sebbe bad om bytet med två skärmbilder: utkastet om Byggnads AB Norr ut, Email
+Studio in.
+
+**I koden:** `components/marketing/ProduktBilder.tsx` (`EmailStudioYta`, `PRODUKTYTOR.emailStudio`),
+`components/marketing/Startsida.tsx`, och exempelmejlet flyttat till `lib/data/exempelmejl.ts` så
+att klientkoden inte drar med sig databasvägarna i `lib/data/emails.ts`. Sökordssidorna behåller
+utkastytan.
+
 ## 2026-12-15 — Iris kvalificerar bara bolag med ett behov Snajp löser (Sebbe)
 
 **Beslutet:** För Snajp prövar Iris fem hårda uteslutningar på registerdata, i kod och före
@@ -17,7 +55,8 @@ pensions- eller investmentbolag, och ingen huvudbransch som inte är säljdriven
 Därtill måste leadet ha en tydlig signal på ett av två behov: försäljning (lever på att sälja
 och skaffa nya kunder) eller kundhantering (återkommande kundkontakt eller ärendeflöde), med
 ett ordagrant citat. Motiveringen skrivs i kod ur citatet: behov, signal och källa. Okänd
-storlek eller okänt ägande fäller inte, men flaggas, blir högst nivå B och sorteras lägre.
+storlek eller okänt ägande fäller inte, men flaggas, blir högst nivå B, sorteras lägre och
+går alltid till granskning, också när kunden låter utskicken gå automatiskt.
 Researchen läser också de senaste nyckeltalen och registerhändelserna: ökad eller minskad
 omsättning, tillväxt utan nyanställning, ändrat antal anställda, förlust, sjunkande
 vinstmarginal, ansträngd likviditet, ny adress och nystartat bolag.
@@ -381,7 +420,7 @@ kvalitet.
 - **Pris** får ett utkast. Förut fick frågan bara ett mejl till säljaren. Mejlet går fortfarande.
 - **Förhandling, avtal, personuppgifter och klagomål** får aldrig ett utkast automatiskt. Ett hot
   om anmälan når nu en människa; förut spärrades adressen utan att någon fick veta det.
-- **Nej tack och inte nu** får ett kort tack att godkänna.
+- **Nej tack och inte nu** får ett kort tack att godkänna. *(Ersatt 2026-12-15: ett första nej får ett säljförsök till.)*
 - **Uppföljningar:** två per bolag som standard i stället för fyra, räknat i vardagar i stället
   för kalenderdagar, och de slutar med en lätt fråga. Kunden väljer 0 till 4. Det gäller också
   trådar som redan är i gång: har de fått två får de inga fler. Efter den sista ligger bolaget i
