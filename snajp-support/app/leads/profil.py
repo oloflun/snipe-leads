@@ -118,6 +118,10 @@ def tom_profil() -> dict[str, Any]:
         "webbplats_kravs": True,
         # Behovskravet ersätter produktmatchningens fråga (kp) när det är satt.
         "behov": "",
+        # Målgruppsgrinden (leads/malgruppsgrind.py) och nyckeltalssignalerna
+        # (leads/nyckeltal.py): kundval, avstängda som standard (Sebbe 2026-12-15).
+        "malgruppsgrind": None,
+        "nyckeltalssignaler": False,
         "kriterier": [],
         "uteslut": [],
         "roller": [],
@@ -554,6 +558,15 @@ def kundval(installningar: dict[str, Any] | None) -> dict[str, Any]:
     behov = _text(i.get("behov"))
     if behov:
         ut["behov"] = behov
+    # Sebbe 2026-12-15: hårda uteslutningar och behovstyper (malgruppsgrind) och
+    # signaler ur bokslutet (nyckeltal). Bara när kunden valt dem.
+    from .malgruppsgrind import normalisera as _grind
+
+    grind = _grind(i.get("malgruppsgrind"))
+    if grind:
+        ut["malgruppsgrind"] = grind
+    if i.get("nyckeltalssignaler") is True:
+        ut["nyckeltalssignaler"] = True
     return ut
 
 
@@ -632,6 +645,10 @@ async def kompilera(kundtext: str, icp: object, val: dict[str, Any] | None = Non
         profil["webbplats_kravs"] = val["webbplats_kravs"]
     if val.get("behov"):
         profil["behov"] = val["behov"]
+    if val.get("malgruppsgrind"):
+        profil["malgruppsgrind"] = val["malgruppsgrind"]
+    if val.get("nyckeltalssignaler"):
+        profil["nyckeltalssignaler"] = True
     profil = med_standarduteslutning(profil)
     profil["otolkat"] = tackning(kundtext, profil) if profil["kalla"] == "ai" else []
     profil["anmarkning"] = anmarkning

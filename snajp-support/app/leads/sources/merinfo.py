@@ -798,6 +798,8 @@ async def sok(
         if profil else None
     )
 
+    grind = (profil or {}).get("malgruppsgrind") or None
+
     async def ranka(granskade: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Jev-bedömningarna körs samtidigt (2026-10-09): en i taget tog 2–3 s
         # styck, minuter per sökrunda. Ordningen avgörs av poängen nedan.
@@ -809,7 +811,23 @@ async def sok(
                 if bortval is not None:
                     bortval.append({"company_name": b.get("company_name"), "orgnr": b.get("orgnr"), "skal": skal})
                 return None
+            # Målgruppsgrinden (leads/malgruppsgrind.py, Sebbe 2026-12-15): SNI,
+            # koncern, ägare och storlek ur bolagssidan, före Jev och research.
+            # Gratis sidhämtning; ett fällt bolag kostar inget mer.
+            flaggor: list[str] = []
+            if grind and lage == "iris" and b.get("orgnr"):
+                from .. import malgruppsgrind
+
+                utslag, _fakta = await malgruppsgrind.prova_bolag(b["orgnr"], grind, kandidat=b)
+                if utslag.fallt:
+                    if bortval is not None:
+                        bortval.append({"company_name": b.get("company_name"), "orgnr": b.get("orgnr"),
+                                        "skal": utslag.text()})
+                    return None
+                flaggor = utslag.flaggor
             k = till_kandidat(b, icp, profil)
+            if flaggor:
+                k["malgrupp_flaggor"] = flaggor
             poang = _kodpoang(b, icp, profil)
             if jev_profil and jev.aktiv():
                 async with sem:

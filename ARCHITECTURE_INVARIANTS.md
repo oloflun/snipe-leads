@@ -876,6 +876,20 @@ bransch lästes som målbransch.
 Test: snajp-support/tests/invariants/test_inv_leads_score_001.py
 Införd: 2026-09-30 · Upphävs endast genom waiver
 
+### INV-LEADS-ICP-001 — Målgruppsgrinden fäller i kod, före modellen, och bara på känd data
+För en kund med `settings.malgruppsgrind` prövas varje registerbolag mot allabolags
+bolagssida (`app/leads/malgruppsgrind.py`) innan Jev eller Gemini anropas: anställda över
+taket, koncern över taket, utländskt moderbolag, finansägare och huvudbransch i
+`SNI_UTESLUT`. Ett fällt bolag får inget modellanrop och står i tratten med skälet. Okänt
+fäller aldrig: det flaggas (`okand_storlek_agande`), ger högst nivå B och ett rangtak. Ett
+lead kvalificeras bara med en citerad behovssignal (försäljning eller kundhantering), och
+motiveringen skrivs i kod ur citatet. Bolagssidans personer läses aldrig. Utan kundvalet
+är bedömningen oförändrad.
+Varför: SR Energy AB (vindkraft, koncern på 17 bolag, finansägt) levererades som lead
+2026-12-15 eftersom behovskravet "behöver kunder" uppfylls av varje verksamt bolag.
+Test: snajp-support/tests/leads/test_malgruppsgrind.py
+Införd: 2026-12-15 · Upphävs endast genom waiver
+
 ### INV-LEADS-EXIST-001 — Ett bolag som inte går att styrka blir aldrig ett lead
 Varje kandidat som inte kommer ur registret måste styrkas av sin egen
 webbplats innan den blir ett prospekt: startsidan svarar, och bolagsnamnet står

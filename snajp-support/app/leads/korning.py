@@ -198,6 +198,20 @@ async def sokrunda(
         if skal:
             korning["tratt"].append({"namn": namn, "steg": "förfilter", "skal": skal})
             continue
+        # Målgruppsgrinden för kandidater som inte kommer ur registret (där
+        # prövades den redan, sources/merinfo.sok): bara med org.nr, annars
+        # prövas den i researchen när org.nr hittats.
+        grind = (profil or {}).get("malgruppsgrind")
+        if grind and kandidat.get("orgnr") and kandidat.get("source_name") not in ("allabolag", "merinfo"):
+            from . import malgruppsgrind
+
+            grindutslag, _ = await malgruppsgrind.prova_bolag(kandidat["orgnr"], grind, kandidat=kandidat)
+            utslag(korning, namn, "målgrupp", grindutslag.text())
+            if grindutslag.fallt:
+                korning["tratt"].append({"namn": namn, "steg": "förfilter", "skal": grindutslag.text()})
+                continue
+            if grindutslag.flaggor:
+                kandidat["malgrupp_flaggor"] = grindutslag.flaggor
         fakta = await mat_webbplats(kandidat.get("website"))
         # Existensgrinden (leads/existens.py): en kandidat som inte kommer ur
         # registret måste styrkas av sin egen webbplats innan den kostar ett

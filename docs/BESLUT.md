@@ -7,6 +7,48 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-15 — Iris kvalificerar bara bolag med ett behov Snajp löser (Sebbe)
+
+**Beslutet:** För Snajp prövar Iris fem hårda uteslutningar på registerdata, i kod och före
+Jev och Gemini: högst 50 anställda (ersätter 1–200 från 2026-10-30), inte en koncern med
+fler än 5 bolag eller ett utländskt moderbolag, inte ägt av ett fond-, försäkrings-,
+pensions- eller investmentbolag, och ingen huvudbransch som inte är säljdriven (SNI 35, 64,
+65, 66.1, 66.3, 68.204, 70.1, 93.12, 94). Offentliga aktörer och föreningar fälls som förut.
+Därtill måste leadet ha en tydlig signal på ett av två behov: försäljning (lever på att sälja
+och skaffa nya kunder) eller kundhantering (återkommande kundkontakt eller ärendeflöde), med
+ett ordagrant citat. Motiveringen skrivs i kod ur citatet: behov, signal och källa. Okänd
+storlek eller okänt ägande fäller inte, men flaggas, blir högst nivå B och sorteras lägre.
+Researchen läser också de senaste nyckeltalen och registerhändelserna: ökad eller minskad
+omsättning, tillväxt utan nyanställning, ändrat antal anställda, förlust, sjunkande
+vinstmarginal, ansträngd likviditet, ny adress och nystartat bolag.
+
+**Resonemanget:** Iris levererade SR Energy AB: ett vindkraftsbolag med 29 anställda i en
+koncern på 17 bolag, ägt av Stena Adactum med AMF, Alecta och KLP som delägare. Det är ett
+kapitalintensivt projektbolag utan säljdrivet flöde eller kundtjänst, och besluten fattas
+centralt. Behovskravet "ett riktigt företag som behöver kunder" uppfyller varje verksamt bolag.
+Filtren ska köras före de dyra anropen och vara deterministiska där det går. Om nyckeltalen:
+"för vår del specifikt så kan det till och med vara positivt att ett företags omsättning går
+ner, och att de inte har råd att anställa en till säljare. Då är Snajp perfekt." Nya lokaler
+kan betyda nya abonnemang (Telecom Buddy).
+
+**Underlaget:** allabolags bolagssida bär SNI-kod (SNI 2025, inte 2007), koncernstruktur,
+ägare som är bolag och bokslut; sökträffen bär inget av det. Mätt 2026-12-15. "Ingår i en
+koncern" fäller inte ensamt, för de flesta småbolag ägs via ägarens holdingbolag (Account i
+Mölndal AB, 4 anställda, koncern på 2 bolag). Ägarlistan är ofullständig och kan bara fälla.
+Bara huvudbranschen räknas: en elfirma kan ha 64.994 som andra kod. 66.2
+(försäkringsförmedlare) är säljdriven och står inte i listan, och fastighetsbolag (68) inte
+heller: Snajps egen instruktion ger dem Supportagenten. SNI 84 står inte i listan eftersom
+ingen sådan kod hittades i registret; myndigheter fälls på organisationsnumret.
+
+**I koden:** `snajp-support/app/leads/malgruppsgrind.py` (gränser och listor),
+`app/leads/nyckeltal.py` (signalerna och trösklarna), `sources/allabolag.py:bolagssida`,
+grinden i `sources/merinfo.py:sok` och `korning.sokrunda`, och i
+`agent/leads_research_v2.py` som även lägger signalerna i materialet och först i
+`signaler`. `bedomning.py:_behovstyp_rad`/`behovsmotivering` och flaggan, taket i
+`rangpoang.py`. Kundvalen `settings.malgruppsgrind` och `settings.nyckeltalssignaler`, av som
+standard; påslagna för Snajp i `scripts/snajp_malgrupp.py`. Invariant INV-LEADS-ICP-001.
+Ingen migration.
+
 ## 2026-12-15 — Påhittade telefonnummer, avbrutna körningar och driftsiffror (Sebbe)
 
 **Beslutet:** Tre saker som syntes när den publika demon filmades för LinkedIn. (1) Varje

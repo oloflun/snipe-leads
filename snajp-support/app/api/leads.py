@@ -93,6 +93,7 @@ from .leads_produkter import require_skrivande_tenant
 from ..agent.leads_research_v2 import las_produkter
 from ..agentcore.baka_in import baka_in
 from ..leads import onskemal
+from ..leads.malgruppsgrind import normalisera as malgruppsgrind_normalisera
 from ..leads.profil import validera_segment
 from ..leads.soul import SOUL_KIND, SOUL_MAX_CHARS
 from .schemas import (
@@ -1791,6 +1792,8 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "offentlig_sektor": bool(settings.get("offentlig_sektor")),
         "webbplats_kravs": settings.get("webbplats_kravs") is not False,
         "behov": str(settings.get("behov") or ""),
+        "malgruppsgrind": malgruppsgrind_normalisera(settings.get("malgruppsgrind")),
+        "nyckeltalssignaler": settings.get("nyckeltalssignaler") is True,
         # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
         "moten": moten_for_kunden(moten_installningar(settings)),
         "svarston": svarston.normalisera(settings.get("svarston")),
@@ -1897,6 +1900,11 @@ async def put_leads_config(
         merged["webbplats_kravs"] = payload.webbplats_kravs
     if payload.behov is not None:
         merged["behov"] = payload.behov.strip()
+    # Målgruppsgrinden och nyckeltalen (Sebbe 2026-12-15): också profilindata.
+    if payload.malgruppsgrind is not None:
+        merged["malgruppsgrind"] = payload.malgruppsgrind.model_dump(exclude_none=True)
+    if payload.nyckeltalssignaler is not None:
+        merged["nyckeltalssignaler"] = payload.nyckeltalssignaler
     if payload.moten is not None:
         # Fältvis, som eskaleringen: ett formulär skickar bara sina fält.
         merged["moten"] = moten_normalisera(

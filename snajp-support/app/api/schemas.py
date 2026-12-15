@@ -337,11 +337,25 @@ class LeadsConfigRequest(BaseModel):
     webbplats_kravs: bool | None = None
     #: Behovskravet som avgör produktmatchningen (kp); "" tar bort det.
     behov: str | None = Field(default=None, max_length=240)
+    #: Målgruppsgrinden (leads/malgruppsgrind.py, Sebbe 2026-12-15): {aktiv,
+    #: anstallda_max, koncern_max_bolag, utlandsk_moder}. {"aktiv": false} stänger av.
+    malgruppsgrind: "MalgruppsgrindRequest | None" = None
+    #: Signaler ur bokslut och registerhändelser i researchen (leads/nyckeltal.py).
+    nyckeltalssignaler: bool | None = None
     #: Mötesinställningarna (planen 2026-12-04, del E): tidszon, längd,
     #: mötestider och förvald form. Normaliseras i app/leads/moten.py.
     moten: "MotesInstallningarRequest | None" = None
     #: Tonen i Iris svar och uppföljningar (app/leads/svarston.py).
     svarston: "SvarstonRequest | None" = None
+
+
+class MalgruppsgrindRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    aktiv: bool
+    anstallda_max: int | None = Field(default=None, ge=1, le=100000)
+    koncern_max_bolag: int | None = Field(default=None, ge=1, le=10000)
+    utlandsk_moder: bool | None = None
 
 
 class SvarstonRequest(BaseModel):

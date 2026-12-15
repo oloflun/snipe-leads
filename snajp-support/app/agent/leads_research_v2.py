@@ -192,6 +192,30 @@ _KP_BEHOV = (
     "materialet visar motsatsen, \"okänt\" annars.\n\n"
 )
 
+#: Behovstyperna när kunden har målgruppsgrinden på (Sebbe 2026-12-15, Snajp):
+#: "ett riktigt företag som behöver kunder" släppte igenom SR Energy AB, för
+#: det uppfyller varje verksamt bolag. kp kräver nu en tydlig signal på ETT av
+#: två behov, och typen returneras så att koden kan skriva motiveringen.
+_KP_BEHOVSTYP = (
+    "PRODUKTMATCHNINGEN kp (bedöms ALLTID) är kundens BEHOVSKRAV i "
+    "IRIS-PROFILEN: har bolaget en TYDLIG signal på ett av två behov? "
+    "\"forsaljning\": bolaget lever på att sälja och skaffa nya kunder (byrå, "
+    "konsult, installatör, e-handel, SaaS, hantverks- eller tjänsteföretag som "
+    "tar nya uppdrag). \"kundhantering\": bolaget har återkommande kundkontakt "
+    "eller ärendeflöde (supportfrågor, bokningar, beställningar, hyresgäster, "
+    "medlemmar). Ett kapitalintensivt projekt- eller förvaltningsbolag utan "
+    "eget säljflöde eller kundtjänst har INGEN signal, hur verksamt det än är. "
+    "Raderna under \"Nyckeltal och registerhändelser\" är mätta fakta och får "
+    "citeras: en minskad omsättning, en förlust eller en ansträngd likviditet hos "
+    "ett säljande bolag är en signal på försäljningsbehov (fler kunder utan att "
+    "anställa en säljare till), växande omsättning utan nyanställning en signal "
+    "på båda. Utslaget har kriterie_id \"kp\" och fältet behov_typ "
+    "(\"forsaljning\", \"kundhantering\" eller null): \"ja\" bara med ett "
+    "ordagrant citat ur källmaterialet som visar signalen, och då är behov_typ "
+    "aldrig null; \"nej\" när materialet visar att signalen saknas; \"okänt\" "
+    "annars. resonemang är EN mening om vilket behov och varför.\n\n"
+)
+
 #: Produktvalet när kp är behovskravet: produkten väljs, den fäller aldrig.
 _PRODUKTVAL_BEHOV = (
     "\n\nPRODUKTVAL: fältet produkt är namnet på EN av kundens produkter, "
@@ -409,13 +433,42 @@ async def _research_v2(
     # 2026-10-05: tre påhittade bolag gick genom researchen på den tomma
     # raden ovan och kom ut med poäng 100, status Redo och ett utkast.
     har_underlag = bool(material.strip())
+    # Målgruppsgrinden och nyckeltalen (Sebbe 2026-12-15, leads/malgruppsgrind.py
+    # och leads/nyckeltal.py): bolagssidan hos allabolag (gratis, cachad) ger SNI,
+    # koncern, ägare och bokslut. Registerkandidaterna prövades redan i sökningen;
+    # här prövas de som fick sitt org.nr först nu. Fälls bolaget görs inget
+    # modellanrop och inga betalda händelsekällor frågas.
+    grindutslag = None
+    nyckelsignaler: list[Any] = []
+    if profil.get("malgruppsgrind") or profil.get("nyckeltalssignaler"):
+        from ..leads import malgruppsgrind, nyckeltal
+        from ..leads.sources import allabolag as _allabolag
+
+        orgnr = prospect_row.get("orgnr")
+        if profil.get("malgruppsgrind"):
+            if orgnr:
+                grindutslag, bolagsfakta = await malgruppsgrind.prova_bolag(
+                    orgnr, profil["malgruppsgrind"], kandidat=prospect_row
+                )
+            else:
+                grindutslag, bolagsfakta = malgruppsgrind.prova(None, profil["malgruppsgrind"], kandidat=prospect_row), None
+        else:
+            bolagsfakta = await _allabolag.bolagssida(orgnr) if orgnr else None
+        nyckelsignaler = nyckeltal.signaler(bolagsfakta)
+        if nyckelsignaler and har_underlag:
+            # I materialet (inte bara i prompten): raderna ska gå att citera som
+            # belägg, och bedom verifierar citaten mot materialet.
+            avsnitt = nyckeltal.som_material(nyckelsignaler, (bolagsfakta or {}).get("url"))
+            material = f"{material}\n\n{avsnitt}"
+            sources_block = f"{sources_block}\n\n{avsnitt}"
+    grind_fallt = bool(grindutslag and grindutslag.fallt)
     # Händelser per bolag (P9, app/leads/sources/handelser.py): platsannonser,
     # pressmeddelanden och en nyhetssökning, var och en med källa. Bara när det
     # finns underlag: ett bolag som stannar på "Inget källmaterial" blir inget
     # lead och ska inte kosta någon fråga. Rubriken är egen i källmaterialet;
     # utkastens promptblock (A och B) rörs inte, och facit (INV-LEADS-UTKAST-002)
     # är oförändrat. Sparas på prospektet (migration 204) för leadpanelen.
-    if har_underlag:
+    if har_underlag and not grind_fallt:
         from ..leads.sources import handelser as handelsekallor
 
         funna = await handelsekallor.hamta_for_prospekt(storage, tenant_id, prospect_row, material=material)
@@ -488,7 +541,9 @@ async def _research_v2(
         if produkter
         else ""
     )
-    if profil.get("behov"):
+    if profil.get("malgruppsgrind"):
+        uppgift = _RESEARCH_V2_UPPGIFT.replace(_KP_PRODUKT, _KP_BEHOVSTYP) + (_PRODUKTVAL_BEHOV if produkter else "")
+    elif profil.get("behov"):
         uppgift = _RESEARCH_V2_UPPGIFT.replace(_KP_PRODUKT, _KP_BEHOV) + (_PRODUKTVAL_BEHOV if produkter else "")
     else:
         uppgift = _RESEARCH_V2_UPPGIFT + (_PRODUKTVAL if produkter else "")
@@ -531,7 +586,7 @@ async def _research_v2(
             instruktioner=lager,
             talamod_429=True,
         )
-        if har_underlag
+        if har_underlag and not grind_fallt
         else {}
     )
 
@@ -568,6 +623,7 @@ async def _research_v2(
         # Ett kriterium bundet till en annan produkt än den valda gäller inte
         # det här leadet (bedom-docstringen, omkörningen 2026-10-12).
         produkt=vald["namn"] if vald else None, produkter=[p["namn"] for p in produkter],
+        malgrupp=grindutslag,
     )
     if webbrevision and not webbrevision.get("saknas"):
         bedomning["webbrevision"] = webbrevision
@@ -575,9 +631,12 @@ async def _research_v2(
     # bedömningen till raden (migration 083). Telefonen ur registret (081)
     # står kvar; modellens tas bara när registret saknade den.
     bedomning["lagesbeskrivning"] = str(fynd.get("lagesbeskrivning") or "").strip()[:1500] or None
-    bedomning["signaler"] = [
-        str(x).strip() for x in (fynd.get("trigger_events") or []) if str(x).strip()
-    ][:10] or None
+    # Nyckeltalens signaler först (mätta, med siffror och period), sedan
+    # modellens trigger_events (Sebbe 2026-12-15).
+    bedomning["signaler"] = list(dict.fromkeys(
+        [s.text for s in nyckelsignaler]
+        + [str(x).strip() for x in (fynd.get("trigger_events") or []) if str(x).strip()]
+    ))[:10] or None
     if not prospect_row.get("contact_phone") and fynd.get("contact_phone"):
         bedomning["contact_phone"] = str(fynd["contact_phone"]).strip()[:40]
     fynd = {

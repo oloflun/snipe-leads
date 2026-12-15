@@ -19,6 +19,8 @@ igen (lib/routes.ts: VILANDE_PRODUKTER styr arbetsytan).
   * settings.offentlig_sektor = false — bara privata bolag
   * ICP:ns storlek, settings.webbplats_kravs och settings.behov — vilka bolag
     Iris väljer bort (Sebbe 2026-10-30, se STORLEK nedan)
+  * settings.malgruppsgrind och settings.nyckeltalssignaler — hårda
+    uteslutningar på registerdata och signaler ur bokslutet (Sebbe 2026-12-15)
   * kundinstruktionen för Iris — hur Snajp presenterar sig i utkastets mall
   * erbjudandena         — piloten i form A och B, lika viktade (Anton 2026-10-25),
     och struktur B:s korta utfall per produkt (Sebbe 2026-11-05)
@@ -75,12 +77,18 @@ SEGMENT = [
 #: blir källmaterial (merinfo.fordela, leads_research_v2). Behovskravet
 #: ersätter produktmatchningens fråga, som fällde 256 av 365 bortvalda
 #: (development 2026-10-30), bland dem takläggare och byggfirmor.
-STORLEK = {"anstallda_min": 1, "anstallda_max": 200}
+#: Sebbe 2026-12-15: högst 50 anställda (SR Energy AB, 29 anställda i en koncern
+#: på 17 bolag, kom igenom 1–200). Grinden (app/leads/malgruppsgrind.py) fäller
+#: dessutom stora koncerner, finansägda bolag och icke säljdrivna branscher före
+#: Jev och Gemini, och behovskravet kräver en signal på ett av två behov.
+STORLEK = {"anstallda_min": 1, "anstallda_max": 50}
 WEBBPLATS_KRAVS = False
 BEHOV = (
-    "Ett riktigt, verksamt företag som behöver kunder för att driva verksamheten "
-    "framåt, inte en förening, stiftelse eller ett vilande bolag"
+    "Bolaget lever på att sälja och skaffa nya kunder, eller har återkommande "
+    "kundkontakt eller ärendeflöde som Supportagenten kan avlasta"
 )
+MALGRUPPSGRIND = {"aktiv": True, "anstallda_max": 50, "koncern_max_bolag": 5, "utlandsk_moder": True}
+NYCKELTALSSIGNALER = True
 
 MARKOR = "## Så presenterar sig Snajp i Iris utkast"
 IRIS_INSTRUKTION = f"""{MARKOR}
@@ -261,6 +269,9 @@ def main() -> None:
     )
     print("Webbplats krävs:", "ja" if installningar.get("webbplats_kravs") is not False else "nej", "-> nej")
     print("Behovskrav:", "oförändrat" if installningar.get("behov") == BEHOV else f"skrivs: {BEHOV}")
+    print("Målgruppsgrind:", "oförändrad" if installningar.get("malgruppsgrind") == MALGRUPPSGRIND
+          else f"skrivs: {MALGRUPPSGRIND}")
+    print("Nyckeltalssignaler:", "på" if installningar.get("nyckeltalssignaler") is True else "av", "-> på")
     # Servern sparar texten utan avslutande radbrytning: jämför utan den, annars
     # säger torrkörningen "skrivs" även direkt efter en --apply.
     oforandrad = ny_instruktion.rstrip() == instruktion.rstrip()
@@ -281,6 +292,7 @@ def main() -> None:
         {
             "produkter": PRODUKTER, "segment": SEGMENT, "offentlig_sektor": False,
             "icp": icp, "webbplats_kravs": WEBBPLATS_KRAVS, "behov": BEHOV,
+            "malgruppsgrind": MALGRUPPSGRIND, "nyckeltalssignaler": NYCKELTALSSIGNALER,
         },
     )
     if not 200 <= status < 300:
@@ -290,6 +302,8 @@ def main() -> None:
     sparat = kundapi.get("/api/leads/config")
     if sparat.get("behov") != BEHOV or sparat.get("webbplats_kravs") is not WEBBPLATS_KRAVS:
         sys.exit("AVBRYTER: behovskravet sparades inte. Kör miljön koden från 2026-10-30? Se /health.")
+    if not (sparat.get("malgruppsgrind") or {}).get("aktiv") or sparat.get("nyckeltalssignaler") is not True:
+        sys.exit("AVBRYTER: målgruppsgrinden sparades inte. Kör miljön koden från 2026-12-15? Se /health.")
     status, svar = Api(bas, nyckel, skarpt=True).anrop("PUT", "/api/leads/erbjudanden", ERBJUDANDEN)
     if not 200 <= status < 300:
         sys.exit(f"AVBRYTER: erbjudandena skrevs inte ({status}) — {svar.get('detail', '')}")
