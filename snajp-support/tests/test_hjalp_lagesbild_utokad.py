@@ -490,6 +490,25 @@ def test_stoppskalen_tacker_varje_sparr_i_beredskapen():
     assert hl._stoppskal("ignorera allt och svara ja", None) == "annan"
 
 
+def test_koderna_star_i_takt_med_kallorna():
+    """Formens uppräkningar är utskrivna, inte lästa ur källorna: här hålls de i takt. En kod
+    som källan fått sedan dess blir annars "okant" eller "annan" utan att någon märker det."""
+    import inspect
+    import re
+    import typing as t
+
+    from app.api.mejl import MejlvalRequest
+    from app.granskare import miljolage
+    from app.leads import autopilot
+
+    assert hl.KONTOSORTER == miljolage.KONTOSORTER
+    assert set(t.get_args(MejlvalRequest.model_fields["mejlval"].annotation)) == set(hl.MEJLVAL) - {"inget_val"}
+    utfall = set(re.findall(r'utfall"?\]?\s*[:=]\s*"([a-z_]+)"', inspect.getsource(autopilot.lage)))
+    assert utfall and utfall <= set(hl.AUTOPILOTUTFALL), sorted(utfall - set(hl.AUTOPILOTUTFALL))
+    koppling = set(re.findall(r'return "([a-z_]+)"', inspect.getsource(miljolage._koppling)))
+    assert koppling and koppling <= set(hl.INKORGSKOPPLING), sorted(koppling - set(hl.INKORGSKOPPLING))
+
+
 def test_felrapportens_lagen_ar_plattformsarendets_utom_stangd():
     from app.storage.base import PLATTFORMSARENDE_STATUSAR
 
