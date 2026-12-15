@@ -179,6 +179,19 @@ def test_bara_arenden_som_rorts_i_veckan_och_utfallet_vid_veckans_slut():
     assert r["spar"]["rattning"]["andel_losta"] is None and r["spar"]["rattning"]["tid_min"] is None
 
 
+def test_tiden_gar_fran_forsta_varvets_start():
+    varv = [_v("a", lage="nytt_varv", minuter=60), _v("a", 2, lage="lost", start=MITT + timedelta(hours=2), minuter=180)]
+    assert vr.bygg(varv, sedan=SEDAN, till=TILL)["spar"]["rattning"]["tid_min"] == {"median": 300, "max": 300}
+
+
+def test_ett_varv_skapat_efter_veckan_raknas_inte():
+    """Ärendet gick till en människa i veckan; varvet efter det hör till nästa vecka."""
+    varv = [_v("a", lage="eskalerad", eskalering="granskartaket", kostnad_ore=100),
+            _v("a", 2, lage="lost", start=TILL + timedelta(hours=1), kostnad_ore=900)]
+    rad = vr.bygg(varv, sedan=SEDAN, till=TILL)["spar"]["rattning"]
+    assert (rad["till_manniska"], rad["losta"], rad["varv"]["summa"], rad["kostnad_ore"]) == (1, 0, 1, 100)
+
+
 def test_skugglaget_star_for_sig_och_racknas_inte_som_lost():
     varv = [
         _v("g1", lage="skuggad", skugga=True),
@@ -327,6 +340,19 @@ async def test_hamta_ur_lagringen():
         assert ord_ not in text
     for a in arenden:
         assert a["id"] not in text
+
+
+@pytest.mark.anyio
+async def test_hamta_laser_hela_arendets_varv():
+    """Ett varv som slutade före veckan hör till ärendet: dess kostnad och tid räknas med."""
+    s, arenden = await _lagret()
+    nu = datetime.now(timezone.utc)
+    forsta = next(v for v in s._ka_varv().values() if v["arende_id"] == arenden[1]["id"] and v["varv"] == 1)
+    forsta["created_at"] = forsta["updated_at"] = nu - timedelta(days=2)
+    r = await vr.hamta(s, sedan=nu - timedelta(hours=1), till=nu + timedelta(hours=1))
+    ratt = r["spar"]["rattning"]
+    assert (ratt["arenden"], ratt["varv"]["summa"], ratt["kostnad_ore"]) == (2, 3, 240)
+    assert ratt["tid_min"]["max"] >= 2 * 24 * 60 - 5
 
 
 @pytest.mark.anyio

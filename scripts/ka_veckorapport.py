@@ -76,7 +76,9 @@ async def _main(args: argparse.Namespace) -> int:
             sys.exit(str(fel))
     else:
         sedan, till, _ = veckorapport.veckans_granser(datetime.now(timezone.utc))
-    pool = await asyncpg.create_pool(adress(args.env), min_size=1, max_size=2)
+    # Skriptet läser bara, och databasen håller det: varje transaktion är skrivskyddad.
+    pool = await asyncpg.create_pool(adress(args.env), min_size=1, max_size=2,
+                                     server_settings={"default_transaction_read_only": "on"})
     try:
         rapport = await kor(PostgresStorage(pool), sedan=sedan, till=till, med_facit=not args.utan_facit)
     finally:
