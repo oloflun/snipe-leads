@@ -376,9 +376,9 @@ SAMTALSFACIT: list[dict] = [
     {"arende": "Ä13", "sida": "/dashboard/installningar/sakerhet",
      "fraga": "Jag vill vara säker på att andra kunder inte kan se våra kunders mejl.",
      "lage": _AGARE, "artikel": _LOFTEN,
-     "belagg": ("Andra kunder kan inte läsa era uppgifter", "både i appen och i databasen"),
-     "svar": "Andra kunder kan inte läsa era uppgifter. Varje kund har en egen arbetsyta, och skyddet sitter både i "
-             "appen och i databasen. Det gäller också era mejl och ärenden."},
+     "belagg": ("Andra kunder kan inte läsa era uppgifter i kontakter, mejl", "både i appen och i databasen"),
+     "svar": "Andra kunder kan inte läsa era uppgifter i kontakter, mejl, utkast, ärenden eller kunskapsbasen. Varje kund har en "
+             "egen arbetsyta, och skyddet sitter både i appen och i databasen."},
     {"arende": "Ä13", "sida": "/dashboard",
      "fraga": "Skickas våra mejl till någon AI utanför EU?",
      "lage": _AGARE, "artikel": _LOFTEN, "belagg": ("Vertex AI", "en region inom EU"),

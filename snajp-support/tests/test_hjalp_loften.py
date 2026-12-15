@@ -57,6 +57,9 @@ def test_varje_lofte_star_i_artikeln_och_ar_belagt_i_koden(rad):
 FORBJUDNA = (
     r"lagras (bara |enbart )?(inom|i) EU",
     r"all (er )?data",
+    # Listor och leads har undantag (admin kan kopiera en lista, webbpoolen), så skyddet mot andra
+    # kunder säger vad det gäller.
+    r"läsa era uppgifter(?! i kontakter)",
     r"(bara|endast) med (ert|kundens) tillstånd",
     r"tillstånd (krävs|behövs)",
     r"kundlista\w* (är )?skyddad",

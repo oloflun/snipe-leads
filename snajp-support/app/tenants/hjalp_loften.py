@@ -31,12 +31,12 @@ LOFTEN: tuple[dict, ...] = (
         "id": "andra_kunder",
         # Varje kunds rader skyddas i databasen per arbetsyta, och både backenden och webben
         # ansluter med roller som inte kan gå förbi skyddet. Appen väljer arbetsytan, databasen
-        # släpper bara fram dess rader. Leads står inte med: bolagens offentliga uppgifter är
-        # inte kundens innehåll.
+        # släpper bara fram dess rader. Leads och listor står inte med, och meningen säger därför
+        # vad den gäller i stället för "era uppgifter": plattformsadmin kan kopiera en lista till
+        # en annan kund (app/api/admin_listor.py), och webbpoolen ger bolagsnivå vidare.
         "text": (
-            "Andra kunder kan inte läsa era uppgifter. Varje kund har en egen arbetsyta, och skyddet "
-            "sitter både i appen och i databasen. Det gäller era kontakter, mejl, utkast, ärenden "
-            "och er kunskapsbas."
+            "Andra kunder kan inte läsa era uppgifter i kontakter, mejl, utkast, ärenden eller kunskapsbasen. "
+            "Varje kund har en egen arbetsyta, och skyddet sitter både i appen och i databasen."
         ),
         "belagg": (
             ("db/migrations/003_snajp_multitenant.sql", "force row level security"),
@@ -44,7 +44,7 @@ LOFTEN: tuple[dict, ...] = (
             ("db/migrations/030_snajp_web_role.sql", "nobypassrls"),
             ("snajp-support/app/storage/postgres.py", "set_config('app.tenant_id'"),
         ),
-        "prov": ("snajp-support/tests/db/test_rls_isolation.py",),
+        "prov": ("snajp-support/tests/db/test_rls_isolation.py", "snajp-support/tests/db/test_crm_lagring.py"),
         "brytare": None,
     },
     {
