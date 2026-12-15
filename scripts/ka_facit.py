@@ -545,11 +545,14 @@ def _kod(varde: Any) -> str:
     return "-" if varde is None else str(varde)
 
 
-def main(argv: list[str] | None = None) -> int:
-    argparse.ArgumentParser(description="Kedjans facit (uppgift 6.5).").parse_args(argv)
-    rader = FACIT
-    problem: list[str] = [f"FORM {f}" for f in formfel(rader)]
+def sammanstall(rader: tuple[dict[str, Any], ...] = FACIT) -> dict[str, Any]:
+    """Facits utfall: hur många rader, hur många rätt, vilka rader som föll (bara radens id) och
+    om facits form är hel, plus utskriftens rader. Veckorapporten (uppgift 6.6) läser allt utom
+    utskriften; `main` skriver ut den."""
+    form = formfel(rader)
+    problem: list[str] = [f"FORM {f}" for f in form]
     ratt = 0
+    fallna: list[str] = []
     for rad in rader:
         id_ = radens_id(rad)
         hemligt = sekretess(rad)
@@ -560,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
         fel = jamfor(rad, utfall)
         if not fel and not hemligt:
             ratt += 1
+        elif id_ not in fallna:
+            fallna.append(id_)
         for f in fel:
             if f == "underlaget":
                 problem.append(f"FEL {id_}: underlaget stoppar ({_kod(utfall['underlagets_traffar'])})")
@@ -567,12 +572,19 @@ def main(argv: list[str] | None = None) -> int:
                 problem.append(f"FEL {id_}: {f}")
             else:
                 problem.append(f"FEL {id_}: {f} väntat {_kod(rad['vantat'][f])}, fick {_kod(utfall[f])}")
-    veckans = sum(1 for r in rader if r["id"].startswith("V"))
-    print(f"kedjans facit: {ratt} av {len(rader)} rätt ({veckans} ur veckan, {len(rader) - veckans} ur Första "
-          f"kontrollen)")
-    for rad_ut in problem:
+    veckans = sum(1 for r in rader if str(r.get("id", "")).startswith("V"))
+    return {"rader": len(rader), "ratt": ratt, "veckans": veckans, "forsta": len(rader) - veckans,
+            "fel": fallna, "formen_hel": not form, "utskrift": problem}
+
+
+def main(argv: list[str] | None = None) -> int:
+    argparse.ArgumentParser(description="Kedjans facit (uppgift 6.5).").parse_args(argv)
+    utfall = sammanstall(FACIT)
+    print(f"kedjans facit: {utfall['ratt']} av {utfall['rader']} rätt ({utfall['veckans']} ur veckan, "
+          f"{utfall['forsta']} ur Första kontrollen)")
+    for rad_ut in utfall["utskrift"]:
         print("  " + rad_ut)
-    return 1 if problem else 0
+    return 1 if utfall["utskrift"] else 0
 
 
 if __name__ == "__main__":
