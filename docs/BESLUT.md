@@ -7207,6 +7207,12 @@ Iris utskick. "Svar på 4 sekunder" och morgonrapportens tal är illustration
 och bär raden "Illustration med påhittade exempel"; ingen text påstår en
 svarsfrekvens eller en garanterad svarstid.
 
+**Tillägg 2026-11-14 (Sebbe).** Rubrikerna hamnade utanför bild när
+filmerna laddades upp som inlägg: Instagrams inläggsverktyg beskär till en
+kvadrat om man inte förstorar. All text ritas nu i en yta som ryms i bildens
+mittkvadrat (`ytaFor` i `src/delar/Yta.tsx`), i alla tre filmerna och båda
+formaten.
+
 **I koden.** `marknad/video/src/filmer/Support.tsx` och `LeadsRen.tsx`,
 `src/delar/Typ.tsx` (ytan `YTA2`), `ljud/synt.py` med ett skript per film,
 `rendera.mjs`.

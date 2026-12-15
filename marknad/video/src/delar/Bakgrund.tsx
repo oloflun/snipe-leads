@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { farg } from "../tema";
-import { useYta } from "./Yta";
+import { iBild, useYta } from "./Yta";
 
 /**
  * Bläckmörk botten med två mjuka ljuskällor som driver långsamt, och ett
@@ -9,8 +9,7 @@ import { useYta } from "./Yta";
  */
 export const Bakgrund: React.FC = () => {
   const frame = useCurrentFrame();
-  const { topp } = useYta();
-  const mittY = topp + 665;
+  const mittY = iBild(665, useYta());
   const ax = 30 + Math.sin(frame / 140) * 12;
   const ay = mittY - 420 + Math.cos(frame / 170) * 60;
   const bx = 78 + Math.cos(frame / 160) * 10;

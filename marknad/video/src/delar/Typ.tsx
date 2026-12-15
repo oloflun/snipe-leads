@@ -6,10 +6,9 @@ import { farg, inn, mellan, pop, sans, serif } from "../tema";
 /**
  * Byggstenar för film två och tre (support och den rena leadsfilmen).
  *
- * Ytan de ritas i är 1080×1240 och ligger mitt i bilden: i 9:16 börjar den
- * 330 px ner, i 4:5 45 px ner. 4:5-filen är därmed exakt mittbeskärningen av
- * 9:16-filen, så en reel som Instagram beskär till 4:5 i flödet visar samma
- * bild som inlägget, och inget hamnar under Reels knappfält.
+ * Ytan de ritas i är 1080×1240, skalad och centrerad så att den ryms i
+ * bildens mittkvadrat (se `ytaFor` i Yta.tsx): allt syns i 9:16, 4:5, 1:1
+ * och i profilrutnätets 3:4.
  */
 export const YTA2 = 1240;
 
