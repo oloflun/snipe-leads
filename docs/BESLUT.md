@@ -113,6 +113,12 @@ saknas (`bedomning.behovstyp_ur`); utan något behov i texten fälls bolaget som
 stryks modellens omskrivningar av de mätta signalerna (`nyckeltal.utan_dubbletter`), och prompten
 kräver en hel mening som behovscitat, inte en rubrik.
 
+En andra testkörning efter rättelsen levererade 10 av 10 undersökta bolag utan sena bortfall
+(1–29 anställda, säljdrivna, inga flaggade). Två nyckeltalsrader var missvisande och skrivs nu om i
+kod: en ökning över 300 % skrivs "från 80 tkr till 15,5 Mkr" i stället för "ökade 19326 %", och ett
+resultat som blivit negativt skrivs "gick från 900 tkr till en förlust på 9 tkr" i stället för
+"minskade 101 % till -9 tkr".
+
 ## 2026-12-15 — Påhittade telefonnummer, avbrutna körningar och driftsiffror (Sebbe)
 
 **Beslutet:** Tre saker som syntes när den publika demon filmades för LinkedIn. (1) Varje

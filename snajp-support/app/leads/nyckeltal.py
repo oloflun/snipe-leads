@@ -79,6 +79,18 @@ class Signal:
         return asdict(self)
 
 
+#: Över så här stor ökning säger procenten inget (första hela körningen med grinden,
+#: 2026-12-15: "ökade 19326 %" för ett bolag som knappt omsatte något året innan).
+_STOR_OKNING_PCT = 300
+
+
+def _okning(pct: float, fore: float, nu: float) -> str:
+    """"57 % till 16,2 Mkr", eller "från 80 tkr till 15,5 Mkr" när procenten blir orimlig."""
+    if pct > _STOR_OKNING_PCT:
+        return f"från {_kr(fore)} till {_kr(nu)}"
+    return f"{pct:.0f} % till {_kr(nu)}"
+
+
 def _kr(tkr: float) -> str:
     """5287 tkr → '5,3 Mkr', 840 → '840 tkr'."""
     if abs(tkr) >= 1000:
@@ -136,10 +148,10 @@ def signaler(fakta: dict[str, Any] | None, *, idag: date | None = None,
         if oms_pct is not None and oms_pct >= g["omsattning_pct"]:
             if ant_nu is not None and ant_fore is not None and ant_nu <= ant_fore:
                 ut.append(Signal("tillvaxt_utan_nyanstallning",
-                                 f"Omsättningen ökade {oms_pct:.0f} % till {_kr(oms_nu)} medan antalet anställda "
+                                 f"Omsättningen ökade {_okning(oms_pct, oms_fore, oms_nu)} medan antalet anställda "
                                  f"stod still på {ant_nu:.0f} ({jmf}).", datum))
             else:
-                ut.append(Signal("omsattning_okar", f"Omsättningen ökade {oms_pct:.0f} % till {_kr(oms_nu)} ({jmf}).",
+                ut.append(Signal("omsattning_okar", f"Omsättningen ökade {_okning(oms_pct, oms_fore, oms_nu)} ({jmf}).",
                                  datum))
         elif oms_pct is not None and oms_pct <= -g["omsattning_pct"]:
             ut.append(Signal("omsattning_minskar",
@@ -162,9 +174,11 @@ def signaler(fakta: dict[str, Any] | None, *, idag: date | None = None,
         elif res_nu is not None and res_fore is not None and res_fore > 0:
             res_pct = _pct(res_nu, res_fore)
             if res_pct is not None and res_pct <= -g["resultat_pct"]:
-                ut.append(Signal("resultat_minskar",
-                                 f"Resultatet efter finansnetto minskade {abs(res_pct):.0f} % till {_kr(res_nu)} "
-                                 f"({jmf}).", datum))
+                # "minskade 101 % till -9 tkr" säger inget: ett minus skrivs som en förlust.
+                text = (f"Resultatet efter finansnetto gick från {_kr(res_fore)} till en förlust på {_kr(abs(res_nu))}"
+                        if res_nu < 0 else
+                        f"Resultatet efter finansnetto minskade {abs(res_pct):.0f} % till {_kr(res_nu)}")
+                ut.append(Signal("resultat_minskar", f"{text} ({jmf}).", datum))
         vm_nu, vm_fore = nu.get("vinstmarginal"), fore.get("vinstmarginal")
         if vm_nu is not None and vm_fore is not None and vm_fore - vm_nu >= g["vinstmarginal_pe"]:
             ut.append(Signal("vinstmarginal_sjunker",

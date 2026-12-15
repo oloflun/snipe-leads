@@ -330,3 +330,17 @@ def test_modellens_omskrivna_signaler_stryks():
     assert n.utan_dubbletter(matta, modellens) == [
         *matta, "Aktiv marknadsföring av ställningslösningar på webben", "Vann ett ramavtal med 3 kommuner 2026",
     ]
+
+
+def test_orimlig_okning_skrivs_som_fran_till_och_minusresultat_som_forlust():
+    # Andra hela körningen med grinden (development 2026-12-15): "ökade 19326 %"
+    # och "minskade 101 % till -9 tkr".
+    fakta = _bolag(["43.210"], bokslut=[
+        _bokslut("2025-12-31", omsattning_tkr=15500, anstallda=29, resultat_efn_tkr=-9),
+        _bokslut("2024-12-31", omsattning_tkr=80, anstallda=20, resultat_efn_tkr=900),
+    ])
+    text = [s.text for s in n.signaler(fakta, idag=date(2026, 12, 15))]
+    assert "Omsättningen ökade från 80 tkr till 15,5 Mkr (bokslut 2025-12 mot 2024-12)." in text
+    assert ("Resultatet efter finansnetto gick från 900 tkr till en förlust på 9 tkr "
+            "(bokslut 2025-12 mot 2024-12).") in text
+    assert not any("%" in t and "Omsättningen" in t for t in text)
