@@ -45,7 +45,6 @@ Arbetet gjordes i arbetsträdet `.claude/worktrees/flytande-kort` (grenen `fix/f
 ## Open Threads
 - PR 147 väntar på Antons granskning och merge. Nästa steg: Anton läser avsnittet om hjältens ytor och säger till om skuggan inte uppfyller "svävar stilla".
 - Huvudmappen `C:\Users\sebbe\Desktop\snipe-leads` ligger över 1 100 commits efter `origin/development`, med andra sessioners ocommittade ändringar. Nästa steg: Sebbe avgör vad som ska sparas innan mappen uppdateras.
-- Arbetsträdet `.claude/worktrees/flytande-kort` står kvar med installerade beroenden. Nästa steg: ta bort det med `git worktree remove` när Sebbe säger till.
 
 ## Cross-Project Handoffs
 - None this session.
@@ -55,6 +54,12 @@ Arbetet gjordes i arbetsträdet `.claude/worktrees/flytande-kort` (grenen `fix/f
 - `conclude-finalize.py` finns inte på datorn. Stegen gjordes för hand: `update-global-status.py`, en rad i sessions.db, `mirror-memory.sh` och `chorus send`.
 - Utfall: global STATUS.md uppdaterad, sessions.db fick sin rad, speglingen och `qmd update` gick igenom, chorus skickades till codex, gemini och hermes.
 - [backup] WARNING: `backup-vault.ps1` föll eftersom katalogen `C:\Users\sebbe\OneDrive\Dokument\Backup` inte finns. Valvet är inte säkerhetskopierat i det här avslutet. `qmd embed` är inte körd (8 nya avsnitt saknar vektorer).
+
+## Efterspel samma dag
+- Avslutets två commits pushades till `development` på Sebbes ja. `development` hade då fått fem nya commits, bland annat PR 148 och avslutet från sessionen om studsar. De slogs ihop i `d613bed8`. Konflikten i `STATUS.md` löstes så att båda dagens poster står kvar.
+- PR 147 (`development` → `main`) står öppen med `development` som huvud och bär allt från den här sessionen. Arbetsträdets gren låg 0 commits före `origin/development` när trädet togs bort.
+- Arbetsträdet `.claude/worktrees/flytande-kort` och grenen `fix/flytande-kort` är borttagna på Sebbes ord. Trädets enda länk, en junction i `.next/dev/node_modules`, pekade in i trädet självt och togs bort först, så att borttagningen inte nådde något utanför. `next-env.d.ts` var bara ändrad av utvecklingsservern och kastades med trädet.
+- Det här efterspelet committades direkt mot `origin/development` med ett tillfälligt index. Huvudmappen ligger efter och har andras ocommittade filer, så den rördes inte.
 
 ## Current State After This Session
 Rutorna i hjälten är rättade i `development`: kortet står pixelfast och skuggan svävar. `main` har den gamla vilan tills Anton mergar PR 147, som också bär Iris nya svarsutkast, scrollen, teamcitaten, studsrättningen och migration 211. Nästa session väntar på Antons merge och följer sedan upp stegen efter mergen som står i PR 147.
@@ -72,7 +77,7 @@ files_modified:
   - STATUS.md
   - snipe-leads.md
 decisions_made: 3
-open_threads: 3
+open_threads: 2
 handoffs_pending: []
 priority_changes: false
 status_updated: true

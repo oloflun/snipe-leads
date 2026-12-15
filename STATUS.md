@@ -6,6 +6,7 @@
 - **Skuggan är tydligare** (`a659f3bb`): den mörknar himlen runt rutan, och en kontaktskugga försvinner när rutan stiger.
 - **Ligger i `development` och i release-PR 147**, vars beskrivning nu tar upp ändringen och studsrättningen `8286e546`. `main` hackar tills Anton mergar.
 - **Lägg aldrig tillbaka rörelse på rutan i vila.** Ska något mer leva, animera något utan text.
+- **Arbetsträdet `flytande-kort` är borttaget**, liksom grenen `fix/flytande-kort`, eftersom allt låg i `development` och PR 147.
 - Logg: `session-logs/2026-12-15-session-log-2.md`.
 
 ## 2026-12-15 — Claude — studsar genom kundens egen inkorg räknas i leveransstoppet
