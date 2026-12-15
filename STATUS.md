@@ -1,5 +1,13 @@
 # Snipra Status
 
+## 2026-12-15 — Claude — Iris kvalificerar hårdare och ger inte upp vid första nejet
+
+- **Målgruppsgrinden** (`37024247`): bolag utan ett behov Snajp löser fälls i kod före Jev och Gemini. Det gäller till exempel bolag med fler än 50 anställda, storkoncerner, ägarbolag, icke säljdrivna SNI-koder och offentliga aktörer. SR Energy fälls. Okänd storlek eller okänt ägande flaggas, och sådana leads går alltid till granskning (`5242c7a3`). Nyckeltalssignalerna (omsättning upp eller ner, ny lokal) är påslagna för Buddy i development.
+- **Säljförsöket** (`da76adde`, `c0e9cbf4`): ett första nej eller "inte nu" får ett, och bara ett, säljförsök till i stället för ett tack. Provat på sex riktiga nej i development, där varje utkast kasserades direkt. Rättat efter provet: "Hej Best," ur en engelsk avslutsfras, namnet två gånger, och "fullt upp" till den som inte skrivit om tid.
+- **Startsidans hjälte:** utkastet till E-Tech i stället för Byggnads AB Norr (`b6b63d0a`). Skuggan ligger inte längre över grannrutan, och den står still på mobil, vilket gav 20–30 % fler bildrutor med strypt CPU.
+- **Allt ligger i `development` och i release-PR 147**, som väntar på Anton. Efter mergen: kör `snajp_malgrupp.py --env main`, först torrt och sedan med `--apply`, och sätt Buddys nyckeltalssignaler i main.
+- Logg: `session-logs/2026-12-15-session-log-3.md`.
+
 ## 2026-12-15 — Claude — hjältens rutor hackar inte längre, och skuggan svävar
 
 - **Rutorna står still i vila, och skuggan under dem svävar** (`88726b67`, Sebbes beställning). Förut flyttades rutorna i hela bildpunkter från huvudtråden, och det gav trappsteg ungefär var tionde sekund. I bråkdelar blev texten i stället grumlig. Skälen står i `docs/BESLUT.md` 2026-12-15.
