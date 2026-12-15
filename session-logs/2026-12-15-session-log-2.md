@@ -60,6 +60,8 @@ Arbetet gjordes i arbetsträdet `.claude/worktrees/flytande-kort` (grenen `fix/f
 - PR 147 (`development` → `main`) står öppen med `development` som huvud och bär allt från den här sessionen. Arbetsträdets gren låg 0 commits före `origin/development` när trädet togs bort.
 - Arbetsträdet `.claude/worktrees/flytande-kort` och grenen `fix/flytande-kort` är borttagna på Sebbes ord. Trädets enda länk, en junction i `.next/dev/node_modules`, pekade in i trädet självt och togs bort först, så att borttagningen inte nådde något utanför. `next-env.d.ts` var bara ändrad av utvecklingsservern och kastades med trädet.
 - Det här efterspelet committades direkt mot `origin/development` med ett tillfälligt index. Huvudmappen ligger efter och har andras ocommittade filer, så den rördes inte.
+- Ett felriktat speglingsförsök skapade `C:\Users\sebbe\.agents\memory\spegel` med en kopia av den här loggen. Sebbe valde att låta mappen vara, så ta inte bort den utan att fråga.
+- **Incident 17:32 UTC:** en push med tomt källnamn (`git push origin :development`, eftersom commiten inte gick att hitta med `git log --all`) raderade grenen `development` på GitHub, och PR 147 stängdes automatiskt. Grenen återskapades inom en minut på samma commit (`b0ae2734`) och PR 147 öppnades igen. Ingen annan PR påverkades. Lärdom: kontrollera alltid att en commit-SHA i en variabel inte är tom innan den används i en refspec.
 
 ## Current State After This Session
 Rutorna i hjälten är rättade i `development`: kortet står pixelfast och skuggan svävar. `main` har den gamla vilan tills Anton mergar PR 147, som också bär Iris nya svarsutkast, scrollen, teamcitaten, studsrättningen och migration 211. Nästa session väntar på Antons merge och följer sedan upp stegen efter mergen som står i PR 147.
