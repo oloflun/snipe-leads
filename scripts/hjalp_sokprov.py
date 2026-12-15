@@ -3,6 +3,7 @@
 
     python scripts/hjalp_sokprov.py          # missar och bräckliga träffar
     python scripts/hjalp_sokprov.py --visa   # varje fråga med artikelns plats
+    python scripts/hjalp_sokprov.py --vagar  # vägarna i facit och artiklarna mot funktionsgrafen, utan databas
 
 ## Varför skriptet finns
 
@@ -46,17 +47,40 @@ sys.path.insert(0, str(ROT / "snajp-support"))
 from app.tenants import snajp_hjalp  # noqa: E402
 
 
-def _fragorna() -> list[tuple[str, str, str]]:
-    """Frågorna läses som fil: `tests` är ett annat paket när rotens svit importerar skriptet."""
+def _facit():
+    """Facit läses som fil: `tests` är ett annat paket när rotens svit importerar skriptet."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("hjalp_sokfragor", ROT / "snajp-support/tests/sokfragor.py")
     modul = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(modul)  # type: ignore[union-attr]
-    return list(modul.HJALPFRAGOR)
+    return modul
+
+
+def _fragorna() -> list[tuple[str, str, str]]:
+    return list(_facit().HJALPFRAGOR)
 
 
 HJALPFRAGOR = _fragorna()
+#: Svar med vägar i, och om de håller mot funktionsgrafen (planen för den autonoma supportagenten, fas 7).
+VAGFACIT: list[tuple[str, bool]] = list(_facit().VAGFACIT)
+
+
+def vagprov() -> list[str]:
+    """Vägarna mot funktionsgrafen: varje svar i VAGFACIT ska hålla eller fällas som facit säger,
+    och varje väg i en artikel om Snajp CRM ska stå i grafen. Ingen databas behövs."""
+    from app.tenants import hjalp_funktionsgraf
+
+    fel = []
+    for svar, haller in VAGFACIT:
+        okanda = hjalp_funktionsgraf.okanda_vagar(svar)
+        if (not okanda) != haller:
+            fel.append(f"facit: {svar!r} ska {'hålla' if haller else 'fällas'}, vägar utanför grafen: {okanda}")
+    for artikel in snajp_hjalp.KB_ARTICLES:
+        if artikel.get("yta") == snajp_hjalp.CRM:
+            for vag in hjalp_funktionsgraf.okanda_vagar(f"{artikel['title']}\n{artikel['content']}"):
+                fel.append(f"artikeln {artikel['title']!r}: {vag!r} står inte i funktionsgrafen")
+    return fel
 
 _LOKALA = {"localhost", "127.0.0.1", "::1"}
 
@@ -139,6 +163,12 @@ def _lokal_dsn() -> str:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    if "--vagar" in sys.argv[1:]:
+        fel = vagprov()
+        for rad in fel:
+            print(rad)
+        print(f"{len(VAGFACIT)} svar i facit, artiklarna om Snajp CRM: {len(fel)} fel.")
+        return 1 if fel else 0
     fel = kontrollera_kallan()
     if fel:
         print("Sökningen har ändrats sedan provet skrevs. Rätta scripts/hjalp_sokprov.py först:")

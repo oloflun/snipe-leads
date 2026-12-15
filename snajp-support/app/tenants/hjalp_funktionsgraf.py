@@ -16,6 +16,15 @@ Härifrån får hjälpen tre saker:
     tests/test_hjalp_funktionsgraf.py fäller när noden ändrats men artikeln inte
     lästs om. Det fångar ett ändrat villkor som inte bytt namn.
 
+Sedan fas 7 i planen för den autonoma supportagenten (underlagets Ä17 och Ä21) också:
+
+  * `okanda_vagar`: vägarna i ett svar (`Leads › Konversationer`) som inte står i grafen.
+    Agenten beskriver aldrig en väg den inte kan belägga, och hjälpagentens facit
+    (tests/sokfragor.py: VAGFACIT) fäller ett svar med en väg utanför grafen.
+  * `artikeltext`: artiklar som skrivs ur grafen i stället för för hand: talen på varje
+    översikt och i menyn (vad de räknar och var raderna står), och lägena (kunden vid en
+    dator och på en telefon, plattformsadminen och kundbesöket) med vad som står överst.
+
 Ren läsning av en fil, utan backendens beroenden, så att skript och test läser den.
 """
 
@@ -23,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -183,10 +193,211 @@ def skelett(nod_ider: tuple[str, ...] | list[str]) -> str:
 # --- Kontrolltalet --------------------------------------------------------------
 
 
+#: Fälten kontrolltalet inte räknar: vägarna och orden på skärmen. En artikels vägar prövas
+#: direkt mot grafen (okanda_vagar), så en flytt i menyn fäller artikeln där den nämner vägen.
+UTANFOR_KONTROLLTALET = frozenset({"vagar", "grupprubrik", "sammaOrd"})
+
+
 def kontrolltal(nod_ider: tuple[str, ...] | list[str]) -> str:
     """Ett tal över noderna så som grafen beskriver dem. Ändras en nod ändras talet."""
-    delar = [json.dumps(nod(i), ensure_ascii=False, sort_keys=True, separators=(",", ":")) for i in sorted(nod_ider)]
+
+    def utan_vagar(n: dict[str, Any] | None) -> dict[str, Any] | None:
+        return {k: v for k, v in n.items() if k not in UTANFOR_KONTROLLTALET} if n else n
+
+    delar = [
+        json.dumps(utan_vagar(nod(i)), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        for i in sorted(nod_ider)
+    ]
     return hashlib.sha256("\n".join(delar).encode("utf-8")).hexdigest()[:12]
+
+
+# --- Vägarna ----------------------------------------------------------------------
+
+#: Lägena i grafen, i grafens ordning (lib/crm/funktionsgraf.ts: LAGEN).
+LAGEN = ("kund", "admin", "kundbesok", "mobil")
+#: Mellan stegen i en väg, som i menyns namn och i artiklarna.
+PIL = " › "
+
+
+@cache
+def kanda_vagar() -> frozenset[tuple[str, ...]]:
+    """Varje väg grafen kan belägga, på svenska och engelska, i gemener: menyns namn,
+    vägarna i varje läge, och en sektions väg med rubriken ovanför den i inställningarnas
+    meny (Inställningar › Företaget › Mejl), som artiklarna skriver den."""
+    ut: set[tuple[str, ...]] = set()
+    for n in noder():
+        for sprak in ("sv", "en"):
+            if n.get("meny"):
+                ut.add(tuple(d.casefold() for d in n["meny"][sprak].split(PIL)))
+            for vag in (n.get("vagar") or {}).values():
+                ut.add(tuple(d.casefold() for steg in vag for d in steg[sprak].split(PIL)))
+            rubrik = n.get("grupprubrik")
+            kund = (n.get("vagar") or {}).get("admin") or (n.get("vagar") or {}).get("kund")
+            if rubrik and kund:
+                steg = [d.casefold() for s in kund for d in s[sprak].split(PIL)]
+                ut.add((steg[0], rubrik[sprak].casefold(), *steg[1:]))
+    return frozenset(ut)
+
+
+@cache
+def _orden() -> frozenset[str]:
+    return frozenset(d for vag in kanda_vagar() for d in vag)
+
+
+_SKILJE = re.compile(r"[.,;:!?()\n\"]")
+_PILEN = re.compile(r"\s*›\s*")
+
+
+def _star_i_grafen(steg: tuple[str, ...]) -> bool:
+    """Står stegen i följd i någon väg grafen känner: hela vägen, början av den eller en del av den."""
+    n = len(steg)
+    return any(vag[i:i + n] == steg for vag in kanda_vagar() for i in range(len(vag) - n + 1))
+
+
+def _ordet_fore(text: str) -> str | None:
+    """Det längsta ord i grafen som texten före en pil slutar på (högst åtta ord bakåt), som det står."""
+    ord_ = text.split()
+    for n in range(min(8, len(ord_)), 0, -1):
+        kandidat = " ".join(ord_[-n:])
+        if kandidat.casefold() in _orden():
+            return kandidat
+    return None
+
+
+def _ordet_efter(text: str) -> str | None:
+    """Det längsta ord i grafen som texten efter en pil börjar med (högst åtta ord framåt), som det står."""
+    ord_ = text.split()
+    for n in range(min(8, len(ord_)), 0, -1):
+        kandidat = " ".join(ord_[:n])
+        if kandidat.casefold() in _orden():
+            return kandidat
+    return None
+
+
+def okanda_vagar(text: str) -> list[str]:
+    """Vägarna i en text som grafen inte kan belägga, som de står i texten.
+
+    En väg är ord med pilar emellan: `Leads › Konversationer`. Varje steg ska vara ett ord
+    på skärmen som grafen bär, och stegen ska stå i samma följd i en väg grafen känner.
+    Texten före den första pilen och efter den sista läses så långt den är ett ord i grafen
+    ("Under Leads › Konversationer, fliken Inkorg" ger Leads och Konversationer). Ett steg
+    som inte är ett ord i grafen gör vägen okänd: "Admin › Kunder" finns inte. Står två
+    vägar i samma mening ("Leads › Översikt eller Leads › Körningar") prövas de var för sig."""
+    okanda: list[str] = []
+    for stycke in _SKILJE.split(text):
+        delar = _PILEN.split(stycke)
+        if len(delar) < 2:
+            continue
+        steg: list[tuple[str, bool]] = []  # (ordet som det står, är det ett ord i grafen)
+
+        def avsluta() -> None:
+            if len(steg) >= 2 and not (all(k for _, k in steg) and _star_i_grafen(tuple(o.casefold() for o, _ in steg))):
+                okanda.append(PIL.join(o for o, _ in steg))
+            steg.clear()
+
+        for i, del_ in enumerate(delar):
+            ord_ = del_.split()
+            hel = " ".join(ord_)
+            if i == 0:
+                fore = _ordet_fore(del_)
+                steg.append((fore, True) if fore is not None else (" ".join(ord_[-2:]), False))
+                continue
+            if i == len(delar) - 1:
+                efter = _ordet_efter(del_)
+                steg.append((efter, True) if efter is not None else (" ".join(ord_[:2]), False))
+                break
+            if hel.casefold() in _orden():
+                steg.append((hel, True))
+                continue
+            efter, fore = _ordet_efter(del_), _ordet_fore(del_)
+            if efter is not None and fore is not None and len(efter.split()) < len(ord_):
+                # Texten mellan två pilar är slutet på en väg och början på nästa.
+                steg.append((efter, True))
+                avsluta()
+                steg.append((fore, True))
+            else:
+                steg.append((hel, False))
+        avsluta()
+    return okanda
+
+
+def vagtext(nod_id: str, lage: str = "kund", sprak: str = "sv") -> str | None:
+    """Vägen till en plats i ett läge, med pilar: `Leads › Konversationer › Samtal`."""
+    n = nod(nod_id)
+    vag = ((n or {}).get("vagar") or {}).get(lage)
+    return PIL.join(s[sprak] for s in vag) if vag else None
+
+
+# --- Artiklarna ur grafen ---------------------------------------------------------
+
+
+def lagen() -> list[dict[str, Any]]:
+    return graf().get("lagen", [])
+
+
+def tal() -> list[dict[str, Any]]:
+    return graf().get("tal", [])
+
+
+def _radtext(rad: dict[str, Any], lage: str) -> str:
+    vag = vagtext(rad["nod"], lage) or vagtext(rad["nod"], "admin") or ""
+    return f"{vag}, {rad['ord']['sv']}" if rad.get("ord") else vag
+
+
+def talrader(plats: str | None = None, slag: str = "nyckeltal") -> list[str]:
+    """Ett stycke per tal: vad det räknar, raden under, när kortet står där och var raderna står."""
+    rader = []
+    for t in tal():
+        if t["slag"] != slag or (plats and t["plats"] != plats):
+            continue
+        platsnod = nod(t["plats"]) or {}
+        lage = "kund" if (platsnod.get("vagar") or {}).get("kund") else "admin"
+        delar = [f"{t['etikett']['sv']}: {t['raknar']['sv']}"]
+        if t.get("rad"):
+            delar.append(t["rad"]["sv"])
+        if t.get("nar"):
+            nar = t["nar"]["sv"]
+            delar.append(f"Kortet syns {nar[0].lower()}{nar[1:]}" if slag == "nyckeltal" else nar)
+        vagar = [_radtext(r, lage) for r in t["rader"]]
+        delar.append("Raderna står under " + ", och under ".join(vagar) + ".")
+        rader.append("• " + " ".join(delar))
+    return rader
+
+
+def _lagesstycke(lage: dict[str, Any]) -> str:
+    rader = [f"{lage['namn']['sv']}. Så känner du igen det: {lage['kannetecken']['sv']}", lage["text"]["sv"]]
+    # Vägen in och ut är tryck i följd utanför menyn (arbetsytemenyn, raden överst), inga menyvägar.
+    if lage.get("in"):
+        rader.append("Dit: tryck på " + ", sedan ".join(s["sv"] for s in lage["in"]) + ".")
+    if lage.get("ut"):
+        rader.append("Ut: tryck på " + ", sedan ".join(s["sv"] for s in lage["ut"]) + ".")
+    return "\n".join(rader)
+
+
+def artikeltext(ur_grafen: tuple) -> str:
+    """Texten för en artikel som skrivs ur grafen (snajp_hjalp_crm.py: `ur_grafen`).
+
+    `("tal", plats)`: talen på en översikt. `("menytal",)`: talen på menyposterna.
+    `("lagen", (läge, ...))`: lägena med vad som står överst, hur man kommer dit och vad som skiljer."""
+    slag = ur_grafen[0]
+    if slag == "tal":
+        plats = nod(ur_grafen[1]) or {}
+        vag = vagtext(ur_grafen[1], "kund") or vagtext(ur_grafen[1], "admin") or plats.get("namn", {}).get("sv", "")
+        var = "" if vag == plats["namn"]["sv"] else f" ({vag})"
+        hit = f"Talen på {plats['namn']['sv']}{var}, vad varje tal räknar och var raderna bakom det står."
+        if any(t.get("nar") for t in tal() if t["plats"] == ur_grafen[1]):
+            hit += " Vilka kort som står där beror på vad arbetsytan har."
+        return "\n".join([hit, *talrader(ur_grafen[1])])
+    if slag == "menytal":
+        hit = ("Talen på posterna i sidofältet och på flikarna, vad de räknar och var raderna bakom dem står. "
+               "Ett tal över 99 står som 99+.")
+        return "\n".join([hit, *talrader(None, "meny")])
+    if slag == "lagen":
+        per_id = {l["id"]: l for l in lagen()}
+        hit = ("Vägen till en sida beror på var du står. Fråga först vad som står överst i sidofältet, "
+               "eller överst på sidan, och beskriv sedan vägen från första klicket med orden på skärmen.")
+        return "\n\n".join([hit, *(_lagesstycke(per_id[i]) for i in ur_grafen[1])])
+    raise ValueError(f"okänt slag av artikel ur grafen: {slag}")
 
 
 if __name__ == "__main__":

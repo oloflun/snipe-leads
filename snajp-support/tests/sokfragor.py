@@ -58,6 +58,12 @@ _FOT = "Snajp CRM: foten i mejlen och en egen fot"
 _POL = "Snajp CRM: länken till er integritetspolicy"
 _ADR = "Snajp CRM: Snajp-adressen, hur den bildas och vart svaren går"
 _KONTO = "Snajp CRM: kontomejl, mejl om ert eget konto"
+# Artiklarna som skrivs ur funktionsgrafen (fas 7: talen i ytan och lägena).
+_TAL_OVERSIKT = "Snajp CRM: talen på Översikt, vad de räknar och var raderna står"
+_TAL_LEADS = "Snajp CRM: talen på Leads-översikten, vad de räknar och var raderna står"
+_TAL_SUPPORT = "Snajp CRM: talen på Support-översikten, vad de räknar och var raderna står"
+_TAL_MENY = "Snajp CRM: talen i menyn, på Konversationer, Samtal och Överlämnade"
+_LAGEN = "Snajp CRM: var du står i menyn, på datorn och på telefonen"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -163,6 +169,12 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/leads", "Något är fel, hur rapporterar jag det?", _FEL),
     ("/dashboard/installningar", "Hur byter jag lösenord?", _LOSEN),
     ("/dashboard", "Jag har glömt mitt lösenord", _LOSEN),
+    ("/dashboard/leads", "Varför är talet i översikten större än antalet leads jag ser i listan?", _TAL_LEADS),
+    ("/dashboard/leads", "Vad räknar Att bearbeta?", _TAL_LEADS),
+    ("/dashboard", "Vad betyder talen på översikten?", _TAL_OVERSIKT),
+    ("/dashboard/support", "Hur räknas svarstiden i supportens översikt?", _TAL_SUPPORT),
+    ("/dashboard/leads/konversationer", "Vad betyder talet på Konversationer i menyn?", _TAL_MENY),
+    ("/dashboard", "Var finns menyn på telefonen?", _LAGEN),
     # --- Arbetsytan -----------------------------------------------------------
     ("/settings", "Hur kör jag Iris?", "Så kör du Iris"),
     ("/settings", "Hur godkänner jag ett utkast?", "Så godkänner du ett utkast"),
@@ -176,6 +188,29 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/settings", "Något är fel, hur rapporterar jag det?", _FEL),
     ("/settings", "Hur byter jag lösenord?", _LOSEN),
     ("/settings", "Hur ändrar jag mitt lösenord?", _LOSEN),
+]
+
+#: Vägarna i hjälpagentens svar (fas 7, underlagets avsnitt 5.3): (ett svar, håller det).
+#: Ett svar håller när varje väg i det står i funktionsgrafen (hjalp_funktionsgraf.okanda_vagar),
+#: i något läge eller med rubriken ovanför en sektion i inställningarna. Svaren är påhittade och
+#: skrivna för provet. tests/test_hjalp_funktionsgraf.py kör dem, och scripts/hjalp_sokprov.py
+#: --vagar skriver ut dem utan databas.
+VAGFACIT: list[tuple[str, bool]] = [
+    ("Utkasten står under Leads › Leads, fliken Utkast.", True),
+    ("Signaturen skriver du under Inställningar › Företaget › Mejl › Signatur.", True),
+    ("Signaturen skriver du under Inställningar › Mejl › Signatur.", True),
+    ("På telefonen: Öppna navigering › Leads › Konversationer › Samtal.", True),
+    ("Talet Kunder räknar bolagen under Kunder › Bolag, vyn Kund.", True),
+    ("Kopplingen till ert CRM står under Data › Synk.", True),
+    ("Som plattformsadmin hittar du kundlistan under Plattform › Kunder.", True),
+    ("Arbetsytans egen översikt heter Arbetsytan i adminens meny, och Plattform › Kunder är Snajps kunder.", True),
+    ("Under Leads › Översikt eller Leads › Körningar trycker du Kör Iris.", True),
+    ("Gå till Admin › Kunder och välj kunden.", False),
+    ("Lösenordet byter du under Inställningar › Konto › Lösenord.", False),
+    ("Ringlistan står under Leads › Samtal.", False),
+    ("Synken hittar du under Inställningar › Synk.", False),
+    ("Talen står under Leads › Statistik.", False),
+    ("Kundlistan finns under Kunder › Plattform.", False),
 ]
 
 #: Chatten på snajp.se: (frågan, artikeln som ska vara bland träffarna).

@@ -1074,8 +1074,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "och ingenting ur kalendern skickas till en språkmodell. Tryck Fortsätt till inloggningen och "
             "godkänn hos Microsoft eller Google. Sedan kommer du tillbaka till sidan, där det står vilket "
             "konto som är kopplat.\n"
-            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under Iris "
-            "inställningar › Överlämning, annars arbetsytans ägare) skapas mötet i din kalender, och "
+            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under "
+            "Inställningar › Iris › Målgrupp och automation, fliken Överlämning, annars arbetsytans ägare) "
+            "skapas mötet i din kalender, och "
             "inbjudan går därifrån till leadet. Bekräftelsemejlet går ut först när inbjudan har gått. "
             "Den som avregistrerat sig eller är märkt Kontakta inte får ingen inbjudan. Utan kopplad "
             "kalender bär bekräftelsen en kalenderfil, som förut.\n"
@@ -1469,6 +1470,81 @@ PRODUKTHJALP_CRM: list[dict] = [
             "med när, vad och var. Loggen visar aldrig innehållet och aldrig vem hos Snajp, bara "
             "Snajp support eller Snajps system."
         ),
+    },
+    # --- Ur funktionsgrafen (planen för den autonoma supportagenten, fas 7: underlagets Ä17 och Ä21) ---
+    # Texten skrivs ur grafen (hjalp_funktionsgraf.artikeltext): talen ur lib/crm/talen.ts, lägena och
+    # vägarna ur lib/crm/funktionsgraf.ts. lib/crm/funktionsgraf.test.ts håller dem i takt med korten,
+    # sidofältet och inställningarnas meny, så artiklarna läses inte om för hand.
+    {
+        "title": "Snajp CRM: talen på Översikt, vad de räknar och var raderna står",
+        "noder": ("vy:oversikt",),
+        "kontrolltal": "7c776102a498",
+        "ur_grafen": ("tal", "vy:oversikt"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/OversiktVy.tsx",),
+        "etiketter": ("Kunder", "Svar från leads", "Ärenden som väntar", "Uppgifter i dag", "Utkast att granska",
+                      "Möten bokade", "Besvarade av agenten", "Att rätta", "Personer"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen på Leads-översikten, vad de räknar och var raderna står",
+        "noder": ("vy:leads",),
+        "kontrolltal": "fbbf9f369e18",
+        "ur_grafen": ("tal", "vy:leads"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/LeadsVy.tsx"),
+        "etiketter": ("Att bearbeta", "Bearbetade", "Utkast att granska", "Svar, 4 veckor", "Möten bokade"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen på Support-översikten, vad de räknar och var raderna står",
+        "noder": ("vy:support",),
+        "kontrolltal": "44b40a6ebf5a",
+        "ur_grafen": ("tal", "vy:support"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_APP}/SupportOversiktVy.tsx", "lib/crm/arenden.ts"),
+        "etiketter": ("Inkomna ärenden", "Besvarade av agenten", "Svarstid, median", "Väntar på dig",
+                      "Väntar på godkännande"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen i menyn, på Konversationer, Samtal och Överlämnade",
+        "noder": ("vy:leads/konversationer", "vy:leads/samtal", "vy:support/overlamnade"),
+        "kontrolltal": "cdeded8e5a42",
+        "ur_grafen": ("menytal",),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/vyregister.ts", f"{_APP}/Notiser.tsx", f"{_APP}/Flikrad.tsx"),
+        "etiketter": ("Konversationer", "Samtal", "Överlämnade", "Inkorg"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: var du står i menyn, på datorn och på telefonen",
+        "noder": ("vy:oversikt",),
+        "kontrolltal": "7c776102a498",
+        "ur_grafen": ("lagen", ("kund", "mobil")),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_APP}/CrmRam.tsx", "lib/crm/vyregister.ts"),
+        "etiketter": ("Sök eller hoppa till", "Inställningar", "Att göra", "Översikt"),
+        "content": "",
+    },
+    {
+        # Bara för plattformsadmin: lägena, delen Plattform och de två posterna som heter Kunder.
+        "title": "Snajp CRM: adminens lägen, Plattform och kundbesöket i menyn",
+        "noder": ("kategori:plattform", "vy:admin"),
+        "kontrolltal": "093af9ffcc7c",
+        "bara_plattformsadmin": True,
+        "ur_grafen": ("lagen", ("admin", "kundbesok")),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/navigering.ts", f"{_APP}/Arbetsytemeny.tsx", f"{_APP}/Banderoll.tsx",
+                   "lib/crm/vyregister.ts", f"{_APP}/admin/kunder/OppnaKund.tsx"),
+        "etiketter": ("Arbetsytan", "Byt kund", "Avsluta besöket", "Plattform", "Admin", "Öppna"),
+        "content": "",
     },
     {
         # Kundbesöket (planen för den autonoma supportagenten, fas 7: raden om att ett kundbesök är

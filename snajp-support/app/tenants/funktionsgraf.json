@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "noder": [
     {
       "id": "kategori:kunder",
@@ -12,7 +12,40 @@
         "sv": "Kunder",
         "en": "Customers"
       },
-      "vem": "alla"
+      "vem": "alla",
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:admin/kunder"
+      ]
     },
     {
       "id": "kategori:leads",
@@ -25,7 +58,40 @@
         "sv": "Leads",
         "en": "Leads"
       },
-      "vem": "alla"
+      "vem": "alla",
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:leads/alla"
+      ]
     },
     {
       "id": "kategori:kundtjanst",
@@ -38,7 +104,37 @@
         "sv": "Support",
         "en": "Support"
       },
-      "vem": "alla"
+      "vem": "alla",
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Support",
+            "en": "Support"
+          }
+        ]
+      }
     },
     {
       "id": "kategori:kvitton",
@@ -51,7 +147,24 @@
         "sv": "Kvitton",
         "en": "Receipts"
       },
-      "vem": "plattformsadmin"
+      "vem": "plattformsadmin",
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:kvitton/underlag"
+      ]
     },
     {
       "id": "kategori:data",
@@ -64,7 +177,37 @@
         "sv": "Data",
         "en": "Data"
       },
-      "vem": "alla"
+      "vem": "alla",
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Data",
+            "en": "Data"
+          }
+        ]
+      }
     },
     {
       "id": "kategori:plattform",
@@ -77,7 +220,21 @@
         "sv": "Plattform",
         "en": "Platform"
       },
-      "vem": "plattformsadmin"
+      "vem": "plattformsadmin",
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          }
+        ]
+      }
     },
     {
       "id": "vy:oversikt",
@@ -106,7 +263,37 @@
         "/dashboard/analytics",
         "/dashboard/assistant",
         "/dashboard/bokforing"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Arbetsytan",
+            "en": "Workspace"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Arbetsytan",
+            "en": "Workspace"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ]
+      }
     },
     {
       "id": "vy:att-gora",
@@ -126,7 +313,37 @@
       "gamlaAdresser": [
         "/admin/att-gora",
         "/crm/att-gora"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Att göra",
+            "en": "To do"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Att göra",
+            "en": "To do"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Att göra",
+            "en": "To do"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Att göra",
+            "en": "To do"
+          }
+        ]
+      }
     },
     {
       "id": "vy:bolag",
@@ -145,6 +362,52 @@
       "byggd": true,
       "kraver": {
         "tillagg": "crm"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Bolag",
+            "en": "Companies"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Bolag",
+            "en": "Companies"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Bolag",
+            "en": "Companies"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Bolag",
+            "en": "Companies"
+          }
+        ]
       }
     },
     {
@@ -167,7 +430,53 @@
       },
       "gamlaAdresser": [
         "/crm/personer"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Personer",
+            "en": "People"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Personer",
+            "en": "People"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Personer",
+            "en": "People"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Personer",
+            "en": "People"
+          }
+        ]
+      }
     },
     {
       "id": "vy:affarer",
@@ -189,7 +498,53 @@
       },
       "gamlaAdresser": [
         "/crm/affarer"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Affärer",
+            "en": "Deals"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Affärer",
+            "en": "Deals"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Affärer",
+            "en": "Deals"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Affärer",
+            "en": "Deals"
+          }
+        ]
+      }
     },
     {
       "id": "vy:uppgifter",
@@ -211,7 +566,53 @@
       },
       "gamlaAdresser": [
         "/crm/uppgifter"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Uppgifter",
+            "en": "Tasks"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Uppgifter",
+            "en": "Tasks"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Uppgifter",
+            "en": "Tasks"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Uppgifter",
+            "en": "Tasks"
+          }
+        ]
+      }
     },
     {
       "id": "vy:kalender",
@@ -233,7 +634,56 @@
           "produkt": "leads",
           "tillagg": "crm"
         }
-      }
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "installning:kalender"
+      ]
     },
     {
       "id": "vy:leads",
@@ -259,6 +709,57 @@
         "/crm/iris",
         "/dashboard/emails",
         "/dashboard/iris"
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:support",
+        "vy:kvitton",
+        "vy:admin"
       ]
     },
     {
@@ -286,6 +787,55 @@
         "/dashboard/companies",
         "/dashboard/contacts",
         "/dashboard/iris/pipeline"
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "kategori:leads"
       ]
     },
     {
@@ -312,7 +862,69 @@
       "gamlaAdresser": [
         "/crm/iris/utkast",
         "/dashboard/iris/granskning"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Utkast",
+            "en": "Drafts"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Utkast",
+            "en": "Drafts"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Utkast",
+            "en": "Drafts"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Utkast",
+            "en": "Drafts"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/konversationer",
@@ -338,7 +950,53 @@
       "gamlaAdresser": [
         "/admin/inbox",
         "/dashboard/inbox"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/uppfoljningar",
@@ -363,7 +1021,69 @@
       ],
       "gamlaAdresser": [
         "/crm/iris/uppfoljningar"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Uppföljningar",
+            "en": "Follow-ups"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Uppföljningar",
+            "en": "Follow-ups"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Uppföljningar",
+            "en": "Follow-ups"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Uppföljningar",
+            "en": "Follow-ups"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/samtal",
@@ -385,7 +1105,69 @@
       },
       "gamlaAdresser": [
         "/crm/iris/samtal"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Samtal",
+            "en": "Calls"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Samtal",
+            "en": "Calls"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Samtal",
+            "en": "Calls"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Konversationer",
+            "en": "Conversations"
+          },
+          {
+            "sv": "Samtal",
+            "en": "Calls"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/korningar",
@@ -413,7 +1195,53 @@
         "/admin/iris/korningar",
         "/crm/iris/korningar",
         "/dashboard/iris/korningar"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Körningar",
+            "en": "Runs"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Körningar",
+            "en": "Runs"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Körningar",
+            "en": "Runs"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Körningar",
+            "en": "Runs"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/listor",
@@ -439,7 +1267,53 @@
       "gamlaAdresser": [
         "/admin/leads/listor",
         "/crm/iris/listor"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Listor",
+            "en": "Lists"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Listor",
+            "en": "Lists"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Listor",
+            "en": "Lists"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Listor",
+            "en": "Lists"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/kampanjer",
@@ -465,7 +1339,53 @@
       "gamlaAdresser": [
         "/crm/iris/kampanjer",
         "/dashboard/campaigns"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Kampanjer",
+            "en": "Campaigns"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Kampanjer",
+            "en": "Campaigns"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Kampanjer",
+            "en": "Campaigns"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Kampanjer",
+            "en": "Campaigns"
+          }
+        ]
+      }
     },
     {
       "id": "vy:leads/produkter",
@@ -484,6 +1404,52 @@
       "byggd": true,
       "kraver": {
         "produkt": "leads"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Produkter",
+            "en": "Products"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Produkter",
+            "en": "Products"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Produkter",
+            "en": "Products"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Leads",
+            "en": "Leads"
+          },
+          {
+            "sv": "Produkter",
+            "en": "Products"
+          }
+        ]
       }
     },
     {
@@ -507,6 +1473,57 @@
       "gamlaAdresser": [
         "/admin/support",
         "/crm/kundtjanst"
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:leads",
+        "vy:kvitton",
+        "vy:admin"
       ]
     },
     {
@@ -529,7 +1546,53 @@
       },
       "koder": [
         "testlage"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Ärenden",
+            "en": "Cases"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Ärenden",
+            "en": "Cases"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Ärenden",
+            "en": "Cases"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Ärenden",
+            "en": "Cases"
+          }
+        ]
+      }
     },
     {
       "id": "vy:support/testchatt",
@@ -555,7 +1618,53 @@
       ],
       "gamlaAdresser": [
         "/crm/kundtjanst/testchatt"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Testchatt",
+            "en": "Test chat"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Testchatt",
+            "en": "Test chat"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Testchatt",
+            "en": "Test chat"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Testchatt",
+            "en": "Test chat"
+          }
+        ]
+      }
     },
     {
       "id": "vy:support/overlamnade",
@@ -577,7 +1686,53 @@
       },
       "gamlaAdresser": [
         "/crm/kundtjanst/overlamnade"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Överlämnade",
+            "en": "Handed over"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Överlämnade",
+            "en": "Handed over"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Överlämnade",
+            "en": "Handed over"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Support",
+            "en": "Support"
+          },
+          {
+            "sv": "Överlämnade",
+            "en": "Handed over"
+          }
+        ]
+      }
     },
     {
       "id": "vy:larande",
@@ -597,7 +1752,49 @@
       "gamlaAdresser": [
         "/admin/larande",
         "/crm/larande"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Lärande",
+            "en": "Learning"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Lärande",
+            "en": "Learning"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Lärande",
+            "en": "Learning"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Lärande",
+            "en": "Learning"
+          }
+        ]
+      }
     },
     {
       "id": "vy:kvitton",
@@ -621,6 +1818,33 @@
         "/admin/bokforing",
         "/admin/kvitton",
         "/crm/kvitton"
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:leads",
+        "vy:support",
+        "vy:admin"
       ]
     },
     {
@@ -643,6 +1867,31 @@
       },
       "gamlaAdresser": [
         "/crm/kvitton/underlag"
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "kategori:kvitton"
       ]
     },
     {
@@ -665,7 +1914,29 @@
       },
       "gamlaAdresser": [
         "/crm/kvitton/assistenten"
-      ]
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Assistenten",
+            "en": "Assistant"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Kvitton",
+            "en": "Receipts"
+          },
+          {
+            "sv": "Assistenten",
+            "en": "Assistant"
+          }
+        ]
+      }
     },
     {
       "id": "vy:synk",
@@ -733,7 +2004,53 @@
       ],
       "gamlaAdresser": [
         "/crm/synk"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Synk",
+            "en": "Sync"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Synk",
+            "en": "Sync"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Synk",
+            "en": "Sync"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Synk",
+            "en": "Sync"
+          }
+        ]
+      }
     },
     {
       "id": "vy:sparrar",
@@ -755,7 +2072,53 @@
       },
       "gamlaAdresser": [
         "/crm/sparrar"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Spärrar",
+            "en": "Blocks"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Spärrar",
+            "en": "Blocks"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Spärrar",
+            "en": "Blocks"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Data",
+            "en": "Data"
+          },
+          {
+            "sv": "Spärrar",
+            "en": "Blocks"
+          }
+        ]
+      }
     },
     {
       "id": "vy:utvecklare",
@@ -777,7 +2140,49 @@
       },
       "gamlaAdresser": [
         "/crm/utvecklare"
-      ]
+      ],
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Utvecklare",
+            "en": "Developers"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Utvecklare",
+            "en": "Developers"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Utvecklare",
+            "en": "Developers"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Sök eller hoppa till",
+            "en": "Search or jump to"
+          },
+          {
+            "sv": "Utvecklare",
+            "en": "Developers"
+          }
+        ]
+      }
     },
     {
       "id": "vy:admin",
@@ -796,6 +2201,25 @@
       "byggd": true,
       "gamlaAdresser": [
         "/crm/admin"
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Översikt",
+            "en": "Overview"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:leads",
+        "vy:support",
+        "vy:kvitton"
       ]
     },
     {
@@ -818,6 +2242,31 @@
       ],
       "gamlaAdresser": [
         "/crm/admin/kunder"
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Kunder",
+            "en": "Customers"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "kategori:kunder"
       ]
     },
     {
@@ -837,7 +2286,29 @@
       "byggd": true,
       "gamlaAdresser": [
         "/crm/admin/paket"
-      ]
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Paket",
+            "en": "Plans"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Paket",
+            "en": "Plans"
+          }
+        ]
+      }
     },
     {
       "id": "vy:admin/logg",
@@ -857,7 +2328,29 @@
       "gamlaAdresser": [
         "/admin/korningar",
         "/crm/admin/logg"
-      ]
+      ],
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Logg",
+            "en": "Log"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Plattform",
+            "en": "Platform"
+          },
+          {
+            "sv": "Logg",
+            "en": "Log"
+          }
+        ]
+      }
     },
     {
       "id": "installning:foretaget",
@@ -873,7 +2366,57 @@
       "adress": "/dashboard/installningar/foretaget",
       "vem": "alla",
       "byggd": true,
-      "grupp": "foretaget"
+      "grupp": "foretaget",
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Företaget",
+            "en": "Company"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Företaget",
+            "en": "Company"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Företaget",
+            "en": "Company"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Företaget",
+            "en": "Company"
+          }
+        ]
+      }
     },
     {
       "id": "installning:vad-ni-saljer",
@@ -893,6 +2436,56 @@
       "text": {
         "sv": "Och till vem. Båda agenterna läser det här.",
         "en": "And to whom. Both agents read this."
+      },
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Vad ni säljer",
+            "en": "What you sell"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Vad ni säljer",
+            "en": "What you sell"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Vad ni säljer",
+            "en": "What you sell"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Vad ni säljer",
+            "en": "What you sell"
+          }
+        ]
       }
     },
     {
@@ -909,7 +2502,57 @@
       "adress": "/dashboard/installningar/kunskapsbas",
       "vem": "alla",
       "byggd": true,
-      "grupp": "foretaget"
+      "grupp": "foretaget",
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kunskapsbas",
+            "en": "Knowledge base"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kunskapsbas",
+            "en": "Knowledge base"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kunskapsbas",
+            "en": "Knowledge base"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kunskapsbas",
+            "en": "Knowledge base"
+          }
+        ]
+      }
     },
     {
       "id": "installning:rost",
@@ -929,6 +2572,56 @@
       "text": {
         "sv": "Tonen i utskick och svar.",
         "en": "The tone of outreach and replies."
+      },
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Så ska agenten låta",
+            "en": "How the agent should sound"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Så ska agenten låta",
+            "en": "How the agent should sound"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Så ska agenten låta",
+            "en": "How the agent should sound"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Så ska agenten låta",
+            "en": "How the agent should sound"
+          }
+        ]
       }
     },
     {
@@ -958,7 +2651,57 @@
       },
       "koder": [
         "testlage"
-      ]
+      ],
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          }
+        ]
+      }
     },
     {
       "id": "installning:mejl/signatur",
@@ -981,6 +2724,68 @@
       "text": {
         "sv": "Det som står sist i era mejl: text, bild och filer. Företagets signatur och var och ens egen.",
         "en": "What ends your emails: text, image and files. The company signature and everyone's own."
+      },
+      "grupprubrik": {
+        "sv": "Företaget",
+        "en": "Company"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          },
+          {
+            "sv": "Signatur",
+            "en": "Signature"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          },
+          {
+            "sv": "Signatur",
+            "en": "Signature"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl",
+            "en": "Email"
+          },
+          {
+            "sv": "Signatur",
+            "en": "Signature"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Mejl › Signatur",
+            "en": "Email › Signature"
+          }
+        ]
       }
     },
     {
@@ -1000,6 +2805,56 @@
       "grupp": "iris",
       "kraver": {
         "produkt": "leads"
+      },
+      "grupprubrik": {
+        "sv": "Iris",
+        "en": "Iris"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Målgrupp och automation",
+            "en": "Audience and automation"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Målgrupp och automation",
+            "en": "Audience and automation"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Målgrupp och automation",
+            "en": "Audience and automation"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Målgrupp och automation",
+            "en": "Audience and automation"
+          }
+        ]
       }
     },
     {
@@ -1019,6 +2874,56 @@
       "grupp": "support",
       "kraver": {
         "produkt": "support"
+      },
+      "grupprubrik": {
+        "sv": "Support",
+        "en": "Support"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "När agenten får svara själv",
+            "en": "When the agent may reply on its own"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "När agenten får svara själv",
+            "en": "When the agent may reply on its own"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "När agenten får svara själv",
+            "en": "When the agent may reply on its own"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "När agenten får svara själv",
+            "en": "When the agent may reply on its own"
+          }
+        ]
       }
     },
     {
@@ -1045,7 +2950,11 @@
       },
       "koder": [
         "testlage"
-      ]
+      ],
+      "grupprubrik": {
+        "sv": "Support",
+        "en": "Support"
+      }
     },
     {
       "id": "installning:integrationer",
@@ -1071,7 +2980,57 @@
       },
       "koder": [
         "testlage"
-      ]
+      ],
+      "grupprubrik": {
+        "sv": "Support",
+        "en": "Support"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Integrationer",
+            "en": "Integrations"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Integrationer",
+            "en": "Integrations"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Integrationer",
+            "en": "Integrations"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Integrationer",
+            "en": "Integrations"
+          }
+        ]
+      }
     },
     {
       "id": "installning:team",
@@ -1087,7 +3046,47 @@
       "adress": "/dashboard/installningar/team",
       "vem": "alla",
       "byggd": true,
-      "grupp": "kontot"
+      "grupp": "kontot",
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Team",
+            "en": "Team"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Team",
+            "en": "Team"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Team",
+            "en": "Team"
+          }
+        ]
+      }
     },
     {
       "id": "installning:plan",
@@ -1103,7 +3102,57 @@
       "adress": "/dashboard/installningar/plan",
       "vem": "alla",
       "byggd": true,
-      "grupp": "kontot"
+      "grupp": "kontot",
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Plan och fakturering",
+            "en": "Plan and billing"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Plan och fakturering",
+            "en": "Plan and billing"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Plan och fakturering",
+            "en": "Plan and billing"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Plan och fakturering",
+            "en": "Plan and billing"
+          }
+        ]
+      }
     },
     {
       "id": "installning:tillagg",
@@ -1119,7 +3168,57 @@
       "adress": "/dashboard/installningar/tillagg",
       "vem": "alla",
       "byggd": true,
-      "grupp": "kontot"
+      "grupp": "kontot",
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tillägg",
+            "en": "Add-ons"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tillägg",
+            "en": "Add-ons"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tillägg",
+            "en": "Add-ons"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tillägg",
+            "en": "Add-ons"
+          }
+        ]
+      }
     },
     {
       "id": "installning:provperiod",
@@ -1135,7 +3234,47 @@
       "adress": "/dashboard/installningar/provperiod",
       "vem": "testkonto",
       "byggd": true,
-      "grupp": "kontot"
+      "grupp": "kontot",
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Starta provperioden",
+            "en": "Start the trial"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Starta provperioden",
+            "en": "Start the trial"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Starta provperioden",
+            "en": "Start the trial"
+          }
+        ]
+      }
     },
     {
       "id": "installning:notiser",
@@ -1155,6 +3294,56 @@
       "text": {
         "sv": "Gäller bara dig.",
         "en": "Applies only to you."
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Notiser",
+            "en": "Notifications"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Notiser",
+            "en": "Notifications"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Notiser",
+            "en": "Notifications"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Notiser",
+            "en": "Notifications"
+          }
+        ]
       }
     },
     {
@@ -1175,7 +3364,60 @@
       "text": {
         "sv": "Gäller bara dig.",
         "en": "Applies only to you."
-      }
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Kalender",
+            "en": "Calendar"
+          }
+        ]
+      },
+      "sammaOrd": [
+        "vy:kalender"
+      ]
     },
     {
       "id": "installning:tema",
@@ -1195,6 +3437,56 @@
       "text": {
         "sv": "Gäller den här webbläsaren.",
         "en": "Applies to this browser."
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tema",
+            "en": "Theme"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tema",
+            "en": "Theme"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tema",
+            "en": "Theme"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tema",
+            "en": "Theme"
+          }
+        ]
       }
     },
     {
@@ -1215,6 +3507,56 @@
       "text": {
         "sv": "Om Snajps support får öppna arbetsytan, och loggen över varje gång någon gjort det.",
         "en": "Whether Snajp support may open the workspace, and the log of every time someone has."
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Säkerhet",
+            "en": "Security"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Säkerhet",
+            "en": "Security"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Säkerhet",
+            "en": "Security"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Säkerhet",
+            "en": "Security"
+          }
+        ]
       }
     },
     {
@@ -1235,6 +3577,56 @@
       "text": {
         "sv": "Vägen för en begäran om en persons uppgifter.",
         "en": "How to send a request about a person's data."
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
+      },
+      "vagar": {
+        "kund": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Dataskydd",
+            "en": "Data protection"
+          }
+        ],
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Dataskydd",
+            "en": "Data protection"
+          }
+        ],
+        "kundbesok": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Dataskydd",
+            "en": "Data protection"
+          }
+        ],
+        "mobil": [
+          {
+            "sv": "Öppna navigering",
+            "en": "Open navigation"
+          },
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Dataskydd",
+            "en": "Data protection"
+          }
+        ]
       }
     },
     {
@@ -1254,6 +3646,10 @@
       "grupp": "kontot",
       "kraver": {
         "produkt": "bookkeeping"
+      },
+      "grupprubrik": {
+        "sv": "Kontot",
+        "en": "Account"
       }
     },
     {
@@ -1274,6 +3670,22 @@
       "text": {
         "sv": "Reglerna varje agent läser först, för varje kund. Policy och säkerhet. Ton och röst hör hemma hos kunden.",
         "en": "The rules every agent reads first, for every customer. Policy and security. Tone and voice belong to the customer."
+      },
+      "grupprubrik": {
+        "sv": "Plattformen",
+        "en": "Platform"
+      },
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Globala agentinstruktioner",
+            "en": "Global agent instructions"
+          }
+        ]
       }
     },
     {
@@ -1294,6 +3706,22 @@
       "text": {
         "sv": "Gäller bara ditt konto.",
         "en": "Applies only to your account."
+      },
+      "grupprubrik": {
+        "sv": "Plattformen",
+        "en": "Platform"
+      },
+      "vagar": {
+        "admin": [
+          {
+            "sv": "Inställningar",
+            "en": "Settings"
+          },
+          {
+            "sv": "Tvåstegsverifiering",
+            "en": "Two-step verification"
+          }
+        ]
       }
     },
     {
@@ -2277,6 +4705,620 @@
         "en": "The list is too long for one request."
       },
       "vem": "alla"
+    }
+  ],
+  "lagen": [
+    {
+      "id": "kund",
+      "namn": {
+        "sv": "Kunden vid en dator",
+        "en": "The customer at a computer"
+      },
+      "kannetecken": {
+        "sv": "Överst i sidofältet står arbetsytans namn och Sök eller hoppa till, och under dem Översikt och Att göra.",
+        "en": "At the top of the sidebar are the workspace's name and Search or jump to, and below them Overview and To do."
+      },
+      "text": {
+        "sv": "Sidofältet har två nivåer: delarna, till exempel Kunder, Leads och Support, och när du tryckt på en del, delens poster under en rad med delens namn och en pil tillbaka. Översikt och Att göra står alltid överst och Inställningar längst ned. En sida som inte står i menyn nås med Sök eller hoppa till. Vilka delar som står där beror på vad arbetsytan har.",
+        "en": "The sidebar has two levels: the sections, for example Customers, Leads and Support, and once you tap a section, its items under a row with the section's name and an arrow back. Overview and To do are always at the top and Settings at the bottom. A page that is not in the menu is reached with Search or jump to. Which sections are there depends on what the workspace has."
+      },
+      "vem": "alla"
+    },
+    {
+      "id": "admin",
+      "namn": {
+        "sv": "Plattformsadmin i sin egen arbetsyta",
+        "en": "The platform admin in their own workspace"
+      },
+      "kannetecken": {
+        "sv": "Överst i sidofältet står Översikt och direkt under den Arbetsytan.",
+        "en": "At the top of the sidebar is Overview and directly below it Workspace."
+      },
+      "text": {
+        "sv": "Översikt överst är Admin-översikten, och Arbetsytan är arbetsytans egen översikt. Delen Plattform står sist bland delarna, med Snajps kunder, paket och logg. Två poster heter Kunder: delen Kunder är bolagen i arbetsytans register, och Plattform › Kunder är Snajps kunder. Inställningar › Plattformen finns bara i det här läget.",
+        "en": "Overview at the top is the Admin overview, and Workspace is the workspace's own overview. The section Platform is last among the sections, with Snajp's customers, plans and log. Two items are called Customers: the section Customers is the companies in the workspace's register, and Platform › Customers is Snajp's customers. Settings › Platform exists only in this mode."
+      },
+      "in": [
+        {
+          "sv": "arbetsytans namn överst i sidofältet",
+          "en": "the workspace's name at the top of the sidebar"
+        },
+        {
+          "sv": "Admin",
+          "en": "Admin"
+        }
+      ],
+      "vem": "plattformsadmin"
+    },
+    {
+      "id": "kundbesok",
+      "namn": {
+        "sv": "Plattformsadmin i ett kundbesök",
+        "en": "The platform admin on a customer visit"
+      },
+      "kannetecken": {
+        "sv": "Överst på sidan står en rad med ögat: \"Du testar som\" och kundens namn, med knappen Avsluta besöket. Sidofältet börjar som i adminens läge, med Översikt och Arbetsytan.",
+        "en": "At the top of the page is a row with an eye: \"You are testing as\" and the customer's name, with the button End the visit. The sidebar starts as in the admin's mode, with Overview and Workspace."
+      },
+      "text": {
+        "sv": "Du ser kundens arbetsyta, och allt du kör där är test. Delen Plattform står kvar i sidofältet, så adminens sidor går att öppna mitt i besöket: kontrollera raden överst innan du beskriver en väg. Inställningar › Plattformen och Team står inte i menyn under besöket. Ett besök startas också från en kunds rad under Plattform › Kunder, med knappen Öppna.",
+        "en": "You see the customer's workspace, and everything you run there is a test. The section Platform stays in the sidebar, so the admin's pages can be opened in the middle of the visit: check the row at the top before you describe a path. Settings › Platform and Team are not in the menu during the visit. A visit can also be started from a customer's row under Platform › Customers, with the button Open."
+      },
+      "in": [
+        {
+          "sv": "arbetsytans namn överst i sidofältet",
+          "en": "the workspace's name at the top of the sidebar"
+        },
+        {
+          "sv": "Byt kund",
+          "en": "Switch customer"
+        },
+        {
+          "sv": "kundens namn",
+          "en": "the customer's name"
+        }
+      ],
+      "ut": [
+        {
+          "sv": "Avsluta besöket",
+          "en": "End the visit"
+        }
+      ],
+      "vem": "plattformsadmin"
+    },
+    {
+      "id": "mobil",
+      "namn": {
+        "sv": "Kunden på en telefon",
+        "en": "The customer on a phone"
+      },
+      "kannetecken": {
+        "sv": "Det finns inget sidofält. Överst står ett fält med en knapp för sökning och menyknappen med tre streck.",
+        "en": "There is no sidebar. At the top is a bar with a search button and the menu button with three lines."
+      },
+      "text": {
+        "sv": "Menyknappen (för en skärmläsare heter den Öppna navigering) öppnar samma meny som sidofältet, med samma delar och poster. Sökknappen öppnar Sök eller hoppa till. I Inställningar väljs sektionen i listan överst på sidan i stället för i en meny till vänster, och en underflik står där som Mejl › Signatur.",
+        "en": "The menu button (a screen reader calls it Open navigation) opens the same menu as the sidebar, with the same sections and items. The search button opens Search or jump to. In Settings the section is chosen in the list at the top of the page instead of in a menu on the left, and a sub-tab is listed there as Email › Signature."
+      },
+      "vem": "alla"
+    }
+  ],
+  "tal": [
+    {
+      "id": "tal:oversikt/kunder",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Kunder",
+        "en": "Customers"
+      },
+      "raknar": {
+        "sv": "Bolagen i registret som har relationen Kund.",
+        "en": "The companies in the register with the relation Customer."
+      },
+      "rad": {
+        "sv": "Talet efter \"av\" är alla bolag i registret, oavsett relation.",
+        "en": "The number after \"of\" is all companies in the register, whatever the relation."
+      },
+      "nar": {
+        "sv": "Med tillägget Snajp CRM.",
+        "en": "With the Snajp CRM add-on."
+      },
+      "rader": [
+        {
+          "nod": "vy:bolag",
+          "ord": {
+            "sv": "vyn Kund",
+            "en": "the view Customer"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/svar",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Svar från leads",
+        "en": "Replies from leads"
+      },
+      "raknar": {
+        "sv": "Konversationer där ett lead har svarat och svaret inte är läst än.",
+        "en": "Conversations where a lead has replied and the reply is not read yet."
+      },
+      "rad": {
+        "sv": "Med tillägget Snajp CRM säger raden hur många utkast som väntar på granskning, annars hur många leads du ska återkomma till i dag.",
+        "en": "With the Snajp CRM add-on the line says how many drafts wait for review, otherwise how many leads to get back to today."
+      },
+      "nar": {
+        "sv": "Med Leads.",
+        "en": "With Leads."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/konversationer",
+          "ord": {
+            "sv": "fliken Inkorg",
+            "en": "the Inbox tab"
+          }
+        }
+      ],
+      "lank": "vy:leads"
+    },
+    {
+      "id": "tal:oversikt/arenden",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Ärenden som väntar",
+        "en": "Cases waiting"
+      },
+      "raknar": {
+        "sv": "Kundmejl där agentens svar väntar på ert godkännande.",
+        "en": "Customer emails where the agent's reply waits for your approval."
+      },
+      "rad": {
+        "sv": "Raden räknar alla kundmejl som kommit in de senaste 28 dygnen.",
+        "en": "The line counts every customer email received in the last 28 days."
+      },
+      "nar": {
+        "sv": "Med Support.",
+        "en": "With Support."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/arenden",
+          "ord": {
+            "sv": "statusen Väntar på godkännande",
+            "en": "the status Awaiting approval"
+          }
+        }
+      ],
+      "lank": "vy:support"
+    },
+    {
+      "id": "tal:oversikt/uppgifter",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Uppgifter i dag",
+        "en": "Tasks today"
+      },
+      "raknar": {
+        "sv": "Uppgifter med förfallodag i dag plus de som är försenade: CRM:ets uppgifter och Iris uppgifter på leads.",
+        "en": "Tasks due today plus the overdue ones: the CRM's tasks and Iris's tasks on leads."
+      },
+      "rad": {
+        "sv": "Raden säger hur många av dem som är försenade.",
+        "en": "The line says how many of them are overdue."
+      },
+      "nar": {
+        "sv": "Med Leads eller tillägget Snajp CRM. Utan tillägget räknas bara Iris uppgifter.",
+        "en": "With Leads or the Snajp CRM add-on. Without the add-on only Iris's tasks count."
+      },
+      "rader": [
+        {
+          "nod": "vy:uppgifter"
+        },
+        {
+          "nod": "vy:leads/alla",
+          "ord": {
+            "sv": "uppgiften på leadet",
+            "en": "the task on the lead"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/utkast",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Utkast att granska",
+        "en": "Drafts to review"
+      },
+      "raknar": {
+        "sv": "Iris utkast som väntar på ditt ja.",
+        "en": "Iris's drafts waiting for your yes."
+      },
+      "nar": {
+        "sv": "Med Leads och utan tillägget Snajp CRM.",
+        "en": "With Leads and without the Snajp CRM add-on."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/utkast"
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/moten",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Möten bokade",
+        "en": "Meetings booked"
+      },
+      "raknar": {
+        "sv": "Konversationer i steget Möte bokat.",
+        "en": "Conversations in the step Meeting booked."
+      },
+      "rad": {
+        "sv": "Raden säger hur många av mötena som saknar tid.",
+        "en": "The line says how many of the meetings have no time."
+      },
+      "nar": {
+        "sv": "Med Leads och utan tillägget Snajp CRM.",
+        "en": "With Leads and without the Snajp CRM add-on."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/konversationer",
+          "ord": {
+            "sv": "urvalet Alla och steget Möte bokat",
+            "en": "the view All and the step Meeting booked"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/besvarade",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Besvarade av agenten",
+        "en": "Answered by the agent"
+      },
+      "raknar": {
+        "sv": "Andelen av kundmejlen de senaste 28 dygnen som agenten svarade på, själv eller efter ert godkännande.",
+        "en": "The share of the customer emails in the last 28 days that the agent answered, on its own or after your approval."
+      },
+      "rad": {
+        "sv": "Raden visar talen bakom andelen: besvarade av inkomna.",
+        "en": "The line shows the numbers behind the share: answered of received."
+      },
+      "nar": {
+        "sv": "Med Support och utan tillägget Snajp CRM.",
+        "en": "With Support and without the Snajp CRM add-on."
+      },
+      "rader": [
+        {
+          "nod": "vy:support"
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/ratta",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Att rätta",
+        "en": "To fix"
+      },
+      "raknar": {
+        "sv": "Poster som inte kom in i den senaste avslutade synken, räknat per koppling.",
+        "en": "Records that did not come in on the latest finished sync, counted per connection."
+      },
+      "nar": {
+        "sv": "Med tillägget Snajp CRM, när det finns plats bland korten.",
+        "en": "With the Snajp CRM add-on, when there is room among the cards."
+      },
+      "rader": [
+        {
+          "nod": "vy:synk",
+          "ord": {
+            "sv": "Körningar, den senaste körningen per koppling",
+            "en": "Runs, the latest run per connection"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:oversikt/personer",
+      "plats": "vy:oversikt",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Personer",
+        "en": "People"
+      },
+      "raknar": {
+        "sv": "Kontaktpersonerna hos bolagen i registret.",
+        "en": "The contacts at the companies in the register."
+      },
+      "nar": {
+        "sv": "Med tillägget Snajp CRM, när det finns plats bland korten.",
+        "en": "With the Snajp CRM add-on, when there is room among the cards."
+      },
+      "rader": [
+        {
+          "nod": "vy:personer"
+        }
+      ]
+    },
+    {
+      "id": "tal:leads/att-bearbeta",
+      "plats": "vy:leads",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Att bearbeta",
+        "en": "To work on"
+      },
+      "raknar": {
+        "sv": "Leads som inte nått utskick än, utom de provkörda. Ett lead vars utkast du godkänt räknas som bearbetat.",
+        "en": "Leads that have not reached sending yet, except the test-run ones. A lead whose draft you approved counts as processed."
+      },
+      "rad": {
+        "sv": "Talet efter \"av\" är alla leads i listan utom de provkörda: de i vyn Att bearbeta och de i vyn Bearbetade tillsammans. Listan öppnar på Att bearbeta, så resten står under Bearbetade.",
+        "en": "The number after \"of\" is every lead in the list except the test-run ones: those in the view To work on and those in the view Processed together. The list opens on To work on, so the rest are under Processed."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/alla",
+          "ord": {
+            "sv": "vyn Att bearbeta",
+            "en": "the view To work on"
+          }
+        },
+        {
+          "nod": "vy:leads/alla",
+          "ord": {
+            "sv": "vyn Bearbetade",
+            "en": "the view Processed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:leads/utkast",
+      "plats": "vy:leads",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Utkast att granska",
+        "en": "Drafts to review"
+      },
+      "raknar": {
+        "sv": "Iris utkast som väntar på ditt ja.",
+        "en": "Iris's drafts waiting for your yes."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/utkast"
+        }
+      ]
+    },
+    {
+      "id": "tal:leads/svar",
+      "plats": "vy:leads",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Svar, 4 veckor",
+        "en": "Replies, 4 weeks"
+      },
+      "raknar": {
+        "sv": "Svaren från leads på Iris mejl de senaste fyra veckorna.",
+        "en": "The replies from leads to Iris's emails in the last four weeks."
+      },
+      "rad": {
+        "sv": "Raden säger hur många mejl som skickades under samma tid.",
+        "en": "The line says how many emails were sent in the same time."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/konversationer",
+          "ord": {
+            "sv": "urvalet Alla",
+            "en": "the view All"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:leads/moten",
+      "plats": "vy:leads",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Möten bokade",
+        "en": "Meetings booked"
+      },
+      "raknar": {
+        "sv": "Konversationer i steget Möte bokat.",
+        "en": "Conversations in the step Meeting booked."
+      },
+      "rad": {
+        "sv": "Raden säger hur många av mötena som saknar tid, och hur många leads du ska återkomma till i dag.",
+        "en": "The line says how many of the meetings have no time, and how many leads to get back to today."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/konversationer",
+          "ord": {
+            "sv": "urvalet Alla och steget Möte bokat",
+            "en": "the view All and the step Meeting booked"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:support/inkomna",
+      "plats": "vy:support",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Inkomna ärenden",
+        "en": "Incoming cases"
+      },
+      "raknar": {
+        "sv": "Kundmejl som kommit in de senaste 28 dygnen.",
+        "en": "Customer emails received in the last 28 days."
+      },
+      "rad": {
+        "sv": "Procenten jämför med de 28 dygnen innan.",
+        "en": "The percentage compares with the 28 days before."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/arenden"
+        }
+      ]
+    },
+    {
+      "id": "tal:support/besvarade",
+      "plats": "vy:support",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Besvarade av agenten",
+        "en": "Answered by the agent"
+      },
+      "raknar": {
+        "sv": "Andelen av kundmejlen de senaste 28 dygnen som agenten svarade på, själv eller efter ert godkännande.",
+        "en": "The share of the customer emails in the last 28 days that the agent answered, on its own or after your approval."
+      },
+      "rad": {
+        "sv": "Raden visar besvarade av inkomna, och hur många som gick till en människa: lämnade över, tagna över eller avvisade.",
+        "en": "The line shows answered of received, and how many went to a person: handed over, taken over or rejected."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/arenden"
+        }
+      ]
+    },
+    {
+      "id": "tal:support/svarstid",
+      "plats": "vy:support",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Svarstid, median",
+        "en": "Response time, median"
+      },
+      "raknar": {
+        "sv": "Mediantiden från att kundmejlet kom in till svaret, de senaste 28 dygnen.",
+        "en": "The median time from the customer email arriving to the reply, in the last 28 days."
+      },
+      "rad": {
+        "sv": "Raden säger hur stor del som besvarades inom en timme.",
+        "en": "The line says how large a share was answered within an hour."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/arenden"
+        }
+      ]
+    },
+    {
+      "id": "tal:support/vantar",
+      "plats": "vy:support",
+      "slag": "nyckeltal",
+      "etikett": {
+        "sv": "Väntar på dig",
+        "en": "Waiting for you"
+      },
+      "raknar": {
+        "sv": "Kundmejl där agentens svar väntar på ert godkännande.",
+        "en": "Customer emails where the agent's reply waits for your approval."
+      },
+      "rad": {
+        "sv": "Raden säger hur länge det äldsta har väntat.",
+        "en": "The line says how long the oldest has waited."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/arenden",
+          "ord": {
+            "sv": "statusen Väntar på godkännande",
+            "en": "the status Awaiting approval"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:meny/leadsnotiser",
+      "plats": "vy:leads/konversationer",
+      "slag": "meny",
+      "etikett": {
+        "sv": "Konversationer",
+        "en": "Conversations"
+      },
+      "raknar": {
+        "sv": "Olästa notiser från Iris: svar från leads, svarsutkast och möten. Samma tal står på klockan i sidhuvudet och på fliken Inkorg.",
+        "en": "Unread notifications from Iris: replies from leads, reply drafts and meetings. The same number is on the bell in the page header and on the Inbox tab."
+      },
+      "nar": {
+        "sv": "Med Leads. På posten Konversationer läggs talet från fliken Samtal till.",
+        "en": "With Leads. On the Conversations item the number from the Calls tab is added."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/konversationer",
+          "ord": {
+            "sv": "fliken Inkorg",
+            "en": "the Inbox tab"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tal:meny/ringidag",
+      "plats": "vy:leads/samtal",
+      "slag": "meny",
+      "etikett": {
+        "sv": "Samtal",
+        "en": "Calls"
+      },
+      "raknar": {
+        "sv": "Samtal att ringa i dag, i återkopplingen och i ringlistan.",
+        "en": "Calls to make today, in the follow-up and in the call list."
+      },
+      "nar": {
+        "sv": "Med Leads. Talet står på fliken Samtal och läggs till talet på Konversationer i sidofältet.",
+        "en": "With Leads. The number is on the Calls tab and is added to the number on Conversations in the sidebar."
+      },
+      "rader": [
+        {
+          "nod": "vy:leads/samtal"
+        }
+      ]
+    },
+    {
+      "id": "tal:meny/overlamnade",
+      "plats": "vy:support/overlamnade",
+      "slag": "meny",
+      "etikett": {
+        "sv": "Överlämnade",
+        "en": "Handed over"
+      },
+      "raknar": {
+        "sv": "Samtal som supportagenten lämnat över där kunden väntar på svar.",
+        "en": "Conversations the support agent handed over where the customer is waiting for a reply."
+      },
+      "nar": {
+        "sv": "Med Support.",
+        "en": "With Support."
+      },
+      "rader": [
+        {
+          "nod": "vy:support/overlamnade"
+        }
+      ]
     }
   ]
 }

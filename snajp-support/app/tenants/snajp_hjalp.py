@@ -390,7 +390,11 @@ PRODUKTHJALP: list[dict] = [
 
 def _med_skelett(artikel: dict) -> dict:
     """En artikel utan egen text får skelettet ur funktionsgrafen: var saken står, vad den kräver
-    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven."""
+    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven.
+    En artikel med `ur_grafen` skrivs helt ur grafen: talen på en översikt eller i menyn, eller
+    lägena (hjalp_funktionsgraf.artikeltext), så att den följer grafen utan att läsas om."""
+    if artikel.get("ur_grafen") and not artikel["content"].strip():
+        return {**artikel, "content": hjalp_funktionsgraf.artikeltext(artikel["ur_grafen"])}
     if artikel.get("noder") and not artikel["content"].strip():
         return {**artikel, "content": hjalp_funktionsgraf.skelett(artikel["noder"])}
     return artikel

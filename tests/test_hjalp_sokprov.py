@@ -61,3 +61,15 @@ def test_domen_over_en_fraga():
     assert hjalp_sokprov.utfall(manga, CRM, _LISTOR, urvalstak=8, soktak=8)[0] == "bracklig"
     # En artikel som föll utanför de hämtade är en miss, hur många som än döljs sedan.
     assert hjalp_sokprov.utfall(manga, CRM, _SAMTAL, urvalstak=8, soktak=8)[0] == "miss"
+
+
+def test_vagprovet_haller_facit_och_artiklarna_utan_databas():
+    """Fas 7: ett svar med en väg som inte står i funktionsgrafen fälls (VAGFACIT i sokfragor.py)."""
+    assert hjalp_sokprov.vagprov() == []
+    assert any(not h for _, h in hjalp_sokprov.VAGFACIT)
+
+
+def test_vagprovet_faller_ett_svar_med_en_vag_ur_minnet(monkeypatch):
+    monkeypatch.setattr(hjalp_sokprov, "VAGFACIT", [("Kundlistan står under Admin › Kunder.", True)])
+    fel = hjalp_sokprov.vagprov()
+    assert len(fel) == 1 and "Admin › Kunder" in fel[0]

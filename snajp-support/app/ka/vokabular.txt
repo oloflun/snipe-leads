@@ -497,6 +497,7 @@ bearbeta
 bearbetade
 bearbetar
 bearbetas
+bearbetat
 bearbetning
 bearbetningen
 became
@@ -530,6 +531,7 @@ behandlas
 behandling
 behandlingen
 behaviour
+behind
 behov
 behovskrav
 behåll
@@ -554,6 +556,7 @@ bekräftelsemejlet
 bekräftelsen
 bekräftelserna
 belagt
+bell
 belong
 belongs
 belopp
@@ -854,6 +857,7 @@ cap
 capacity
 captured
 card
+cards
 care
 careful
 carefully
@@ -971,6 +975,7 @@ communication
 companies
 company
 compared
+compares
 comparing
 competitor
 complaint
@@ -1109,6 +1114,7 @@ datatyp
 datavy
 date
 dates
+dator
 datorn
 datum
 datumet
@@ -1142,6 +1148,7 @@ delarna
 delas
 delayed
 delen
+delens
 delete
 deleted
 deletes
@@ -1459,6 +1466,7 @@ et
 etablering
 etikett
 etiketten
+ets
 ett
 eu
 europe
@@ -1877,6 +1885,7 @@ företagsuppgifter
 förfallen
 förfaller
 förfallna
+förfallodag
 förfallotid
 förfilter
 förfiltret
@@ -2797,6 +2806,7 @@ kortare
 kortast
 kortat
 kortbetalning
+korten
 kortet
 kortfattad
 korthet
@@ -2863,6 +2873,7 @@ kundmailen
 kundmeddelande
 kundmejl
 kundmejlen
+kundmejlet
 kundminne
 kundnamnet
 kundnummer
@@ -3389,6 +3400,7 @@ meddelanden
 medellångt
 media
 median
+mediantiden
 medier
 medium
 medlem
@@ -3435,6 +3447,7 @@ mention
 mentions
 menu
 meny
+menyknappen
 menyn
 mer
 merge
@@ -4026,6 +4039,7 @@ pensionerats
 people
 per
 percent
+percentage
 performance
 period
 perioden
@@ -4066,6 +4080,7 @@ phrases
 pick
 picked
 picks
+pil
 pilarna
 pilot
 pink
@@ -4210,6 +4225,7 @@ problem
 problemet
 problems
 procent
+procenten
 process
 processa
 processar
@@ -4276,6 +4292,7 @@ provas
 provat
 provet
 provider
+provkörda
 provkörning
 provkörningar
 provkörningen
@@ -4675,6 +4692,7 @@ rollen
 roller
 rollerna
 rolls
+room
 rosa
 rost
 roughly
@@ -4717,6 +4735,7 @@ räknad
 räknar
 räknaren
 räknas
+räknat
 rätt
 rätta
 rättad
@@ -4933,12 +4952,14 @@ sida
 sidan
 sidans
 side
+sidebar
 sideways
 sidfel
 sidfoten
 sidhuvudet
 sidhämtningar
 sidled
+sidofält
 sidofältet
 sidomenyn
 sidor
@@ -5078,6 +5099,8 @@ skärm
 skärmbilder
 skärmdump
 skärmdumpar
+skärmen
+skärmläsare
 skärper
 sköter
 sköts
@@ -5308,6 +5331,7 @@ stort
 straight
 strax
 streamable
+streck
 street
 strict
 strikt
@@ -5534,6 +5558,7 @@ sök
 söka
 sökanrop
 söker
+sökknappen
 sökning
 sökningar
 sökningen
@@ -5562,6 +5587,7 @@ tag
 taget
 tagit
 tagits
+tagna
 tailored
 tajmingen
 tak
@@ -5933,6 +5959,7 @@ undantagen
 undantaget
 undantagit
 under
+underflik
 underkänd
 underkände
 underlag
@@ -6286,6 +6313,7 @@ väl
 välj
 välja
 väljer
+väljs
 välkommen
 vänliga
 vänster
