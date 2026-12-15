@@ -72,8 +72,8 @@ const AGENTER: Record<
     demo: "/demo/leads",
     ankare: "iris",
     panel: "Email Studio",
-    // Email Studio i hjälten, i stället för utkastet till ett leadsbolag (Sebbe 2026-12-15).
-    yta: PRODUKTYTOR.emailStudio
+    // Utkastet till E-Tech, samma mejl som Email Studio-panelen (Sebbe 2026-12-15).
+    yta: PRODUKTYTOR.exempelutkast
   },
   support: {
     namn: { sv: "Supportagenten", en: "The support agent" },

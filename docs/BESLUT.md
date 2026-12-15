@@ -31,19 +31,23 @@ för nej, inte nu och invändning, och längden i `tonblock`), `app/leads/svar.p
 längden, högst 8 meningar och 120 ord), overlayen `leads-reply.md`. Tester i
 `tests/leads/test_svarston.py`.
 
-## 2026-12-15 — Email Studio i startsidans hjälte (Sebbe)
+## 2026-12-15 — Utkastet till E-Tech i startsidans hjälte (Sebbe)
 
-**Beslutet:** Hjältens yta för Iris visar Email Studio med samma exempelmejl som panelen längre
-ner (E-Tech och Safe-alarm), i stället för utkastet till ett leadsbolag (i produktionen Byggnads
-AB Norr, i development Fjällvind Energi).
+**Beslutet:** Hjältens yta för Iris är fortfarande en utkastruta, i samma form som
+supportrutan bredvid, men utkastet är mejlet till David på E-Tech: samma exempelmejl som
+Email Studio-panelen längre ner. Utkastet till ett leadsbolag (Byggnads AB Norr i produktionen,
+Fjällvind Energi i development) är borta. Samma dag rättades skuggorna under hjältens två
+ytor, som låg som ett grått band över grannytan.
 
-**Resonemanget:** Sebbe bad om bytet med två skärmbilder: utkastet om Byggnads AB Norr ut, Email
-Studio in.
+**Resonemanget:** Sebbe bad först om Email Studio-rutan och ändrade sig när han såg den:
+"Ta tillbaka utkastrutan istället emailstudio rutan men behåll de andra ändringarna, behåll
+alltså innehållet, utkastet om David och e-techbolaget."
 
-**I koden:** `components/marketing/ProduktBilder.tsx` (`EmailStudioYta`, `PRODUKTYTOR.emailStudio`),
-`components/marketing/Startsida.tsx`, och exempelmejlet flyttat till `lib/data/exempelmejl.ts` så
-att klientkoden inte drar med sig databasvägarna i `lib/data/emails.ts`. Sökordssidorna behåller
-utkastytan.
+**I koden:** `components/marketing/ProduktBilder.tsx` (`ExempelutkastYta`,
+`PRODUKTYTOR.exempelutkast`), `components/marketing/Startsida.tsx` (ytan och `isolate` på
+behållaren), `app/globals.css` (skuggorna och lyftet vid hovring på `.hem-yta`), och
+exempelmejlet flyttat till `lib/data/exempelmejl.ts` så att klientkoden inte drar med sig
+databasvägarna i `lib/data/emails.ts`. Sökordssidorna behåller den gamla utkastytan.
 
 ## 2026-12-15 — Iris kvalificerar bara bolag med ett behov Snajp löser (Sebbe)
 
