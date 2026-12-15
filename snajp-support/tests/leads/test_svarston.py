@@ -234,3 +234,48 @@ def test_invandningen_letar_problemet_i_stallet_for_att_slappa():
 def test_avregistrering_och_klagomal_far_aldrig_ett_saljforsok():
     assert {"avregistrering", "klagomal"} <= svarston.UTAN_UTKAST
     assert not svarston.avgor({}, "avregistrering", "Ta bort mig från er lista.").skriv_utkast
+
+
+# -- Provet på riktiga nej i development (2026-12-15) -------------------------------
+# Sex utkast på riktiga nej visade tre fel: "Hej Best," ur "Best regards", namnet
+# två gånger, och "fullt upp" till den som bara skrivit att behovet saknas.
+
+
+def test_namnet_under_en_dubbel_avslutsfras_ar_personens():
+    body = (
+        "Hej Sebastian\n\nVi kör egna agenter i nuläget så intresset finns tyvärr inte.\n\n"
+        "Med vänliga hälsningar/Best regards\n\nOscar Allemyr\nLageransvarig | Logisticsmanager"
+    )
+    assert svarston.undertecknat(body) == "Oscar Allemyr"
+
+
+@pytest.mark.parametrize("body", ["Tack, men nej.\n\nBest regards", "Nej tack.\n\nMed vänliga hälsningar\nbest regards"])
+def test_en_avslutsfras_blir_aldrig_ett_namn(body):
+    assert svarston.undertecknat(body) is None
+
+
+def test_vanliga_underskrifter_laser_fortfarande_namnet():
+    assert svarston.undertecknat("Nej tack.\n\nMvh\n\nJonas Mollqvist\nIndustri AB") == "Jonas Mollqvist"
+    assert svarston.undertecknat("Nej tack.\n/Olle") == "Olle"
+
+
+SALJFORSOK_TEXT = (
+    "Hej Fredrik,\n\nTack för ditt svar! Just när det är fullt upp brukar lösningen vara att effektivisera "
+    "arbetet framåt. Ska jag visa hur det fungerar på 15–20 minuter på telefon?\n\nHälsningar,"
+)
+
+
+def test_fullt_upp_far_bara_sagas_till_den_som_skrivit_om_tid():
+    utan_tid = Krav(fraga=None, dagar=None, max_ord=120, max_meningar=8,
+                    kundens_ord="Det är inget vi har behov av i nuläget, så vi avstår.")
+    fynd = [f for f in granska(SALJFORSOK_TEXT, utan_tid) if "fullt upp" in f.text]
+    assert fynd and fynd[0].hart
+    med_tid = Krav(fraga=None, dagar=None, max_ord=120, max_meningar=8,
+                   kundens_ord="Tack men vi avstår detta, då vi redan har mycket att göra.")
+    assert not [f for f in granska(SALJFORSOK_TEXT, med_tid) if "fullt upp" in f.text]
+
+
+def test_tid_i_svaret_laser_bara_deras_egen_text():
+    assert svarston.tid_i_svaret("I dagsläget har vi mer att göra än vad vi hinner med.")
+    assert not svarston.tid_i_svaret("Inget behov just nu.\n\nFrån: Sebastian\nVi sparar tid åt er.")
+    assert "säg aldrig att de har fullt upp" in svarston.inriktning_for("nej").text

@@ -1121,6 +1121,15 @@ html.lenis {
   }
 }
 
+/* Telefoner och pekskärmar: skuggan står still (Sebbe 2026-12-15: "inget lagg"). Mätt i
+   Playwright på development med fyrfalt strypt CPU: andningen kostade en tredjedel av
+   bildrutorna (cirka 210 mot 280 på 11 s) och gav layoutskift. Där står ytorna under
+   varandra och skuggan syns knappt mot fotot; på dator med mus andas den som förut. */
+@media (hover: none), (max-width: 767px) {
+  .landing .svav-skugga::before,
+  .landing .svav-skugga::after { animation: none; will-change: auto; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .landing .svav-skugga::before,
   .landing .svav-skugga::after { animation: none; }

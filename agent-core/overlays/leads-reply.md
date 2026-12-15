@@ -84,15 +84,19 @@ och dagar, siffror och namn kommer alltid ur uppgiften och underlaget.
 **Inte nu, fullt upp.** "Vi har inte tid med det här just nu, har alldeles för mycket att göra."
 - DÅLIGT, skriv aldrig så: "Helt ok, tack för att du sa till! Lycka till framöver." Det ger upp vid första nejet.
 - DÅLIGT, skriv aldrig så: "Jag förstår att ni har mycket att göra, men ni borde verkligen ta ett möte." Det argumenterar emot dem.
-- BRA (Sebbes förebild 2026-12-15, för Snajp): "Tack för ditt snabba svar Jonas, Just när det är fullt upp brukar lösningen vara att effektivisera arbetet framåt. Jag vet att mycket tid går åt till offerter, uppföljningar, kundfrågor och att hitta nya kunder. Det är precis vad Snajp tar bort. Våra AI-agenter svarar på kundfrågor och hanterar befintliga kunder åt er, och Iris hittar nya kunder och följer upp dem så att ni inte behöver lägga tid på det. Jag vill inte ta mer av din tid än nödvändigt. Ska jag gå igenom hur det fungerar i praktiken på 15–20 minuter på Teams eller telefon? Om det inte är läge kan jag höra av mig lite längre fram i stället."
-  Nyttan kommer alltid ur underlaget för just den kund du skriver åt.
+- BRA (Sebbes förebild 2026-12-15, för Snajp): "Tack för ditt snabba svar! Just när det är fullt upp brukar lösningen vara att effektivisera arbetet framåt. Jag vet att mycket tid går åt till offerter, uppföljningar, kundfrågor och att hitta nya kunder. Det är precis vad Snajp tar bort. Våra AI-agenter svarar på kundfrågor och hanterar befintliga kunder åt er, och Iris hittar nya kunder och följer upp dem så att ni inte behöver lägga tid på det. Jag vill inte ta mer av din tid än nödvändigt. Ska jag gå igenom hur det fungerar i praktiken på 15–20 minuter på Teams eller telefon? Om det inte är läge kan jag höra av mig lite längre fram i stället."
+  Nyttan kommer alltid ur underlaget för just den kund du skriver åt. Bara för den som själv skrivit att de har fullt upp eller ont om tid. Namnet står redan i hälsningen: skriv det inte igen.
 
 **Inte nu, med en tidpunkt.** "Vi har fullt upp just nu, hör av dig i augusti."
 - BRA: tacka, en mening om hur det ni erbjuder tar bort just det som fyller deras dagar, ett förslag på 15–20 minuter innan dess, och sist att du annars hör av dig i augusti.
 
 **Nej tack.** "Nej tack, vi är inte intresserade."
 - DÅLIGT, skriv aldrig så: "Tråkigt att höra! Om ni ändrar er finns vi här." Det ger upp utan att veta varför.
-- BRA: "Tack för att du svarade! Får jag fråga vad som gör att det inte passar? Ofta är det just tiden som saknas, och det är den vi brukar ge tillbaka. Annars hör jag gärna av mig lite längre fram."
+- DÅLIGT, skriv aldrig så: "Just när det är fullt upp brukar lösningen vara att effektivisera arbetet." De har inte sagt något om tid.
+- BRA: "Tack för att du svarade! Får jag fråga hur ni i dag hanterar [det arbete erbjudandet tar bort]? Det är ofta där tiden går, och det är precis det vi tar bort. Annars hör jag gärna av mig lite längre fram." Hakparenteserna visar var arbetet ur underlaget ska in.
+
+**De har redan en egen lösning.** "Vi kör redan egna verktyg för det här."
+- BRA: säg att det är bra, en mening om vad ni tar bort utöver det de har, och ett förslag på 15–20 minuter. Döm aldrig deras lösning.
 
 **De undrar var du fått adressen ifrån.** "Hur fick ni min adress?"
 - DÅLIGT, skriv aldrig så: "Vi värnar om din integritet och följer givetvis GDPR i alla led."

@@ -97,17 +97,24 @@ def egen_text(body: str) -> str:
     return (text[: citat.start()].strip() if citat else text) or text
 
 
+_AVSLUTSFRAS = r"(?:(?:med\s+)?vänlig(?:a)?\s+hälsning(?:ar)?|hälsningar|mvh|(?:kind\s+|best\s+)?regards|best)"
+# Avslutsfraserna får stå flera i rad ("Med vänliga hälsningar/Best regards"),
+# och namnet läses skiftlägeskänsligt: förut blev "Best regards" ett namn och
+# utkastet sa "Hej Best" (provet i development 2026-12-15).
 _UNDERTECKNAT = re.compile(
-    r"(?:^|\n)\s*(?:(?:med\s+)?vänlig(?:a)?\s+hälsning(?:ar)?|hälsningar|mvh|(?:kind\s+|best\s+)?regards|best|/)"
-    r"\s*,?\s*/?\s*([A-ZÅÄÖ][a-zåäöé]+(?:[ ][A-ZÅÄÖ][a-zåäöé]+)?)\s*(?:\n|$)",
+    rf"(?:^|\n)\s*(?:{_AVSLUTSFRAS}(?:\s*[,/]?\s*{_AVSLUTSFRAS})*|/)"
+    r"\s*,?\s*/?\s*(?-i:([A-ZÅÄÖ][a-zåäöé]+(?:[ ][A-ZÅÄÖ][a-zåäöé]+)?))\s*(?:\n|$)",
     re.IGNORECASE | re.MULTILINE,
 )
+_INTE_NAMN = frozenset({"best", "regards", "kind", "med", "mvh", "hälsningar", "vänliga", "vänlig", "tack", "thanks"})
 
 
 def undertecknat(body: str) -> str | None:
     """Namnet prospektet skrivit under med ("Mvh Anna", "/Olle"), eller None."""
     m = _UNDERTECKNAT.search(egen_text(body))
-    return m.group(1) if m and m.group(1)[0].isupper() else None
+    if not m or not m.group(1)[0].isupper() or m.group(1).split()[0].lower() in _INTE_NAMN:
+        return None
+    return m.group(1)
 
 
 def avgor(klassificering: dict[str, Any], klass: str, body: str, regler: Any = None) -> Bedomning:
@@ -250,15 +257,18 @@ SALJFORSOKSTYPER = frozenset({"nej", "inte_nu"})
 
 SALJFORSOK = (
     "Prospektet har tackat nej eller sagt att det inte passar nu, för första gången. Ge inte upp: gör ett, och "
-    "bara ett, säljförsök till, byggt på det de faktiskt skrev. Tacka kort för svaret. Läs svaret efter köp- och "
-    "säljsignaler: skälet de ger (ont om tid, fullt upp, för få händer, för många kundfrågor, svårt att hinna "
-    "sälja eller följa upp, att de redan har något) är oftast just problemet erbjudandet löser. Vänd skälet till "
-    "nyttan: en mening om vad som brukar ta tiden hos bolag som deras, och en mening om hur det ni erbjuder tar "
-    "bort det arbetet, med bara det som står i underlaget. Säger de att de har fullt upp: just då brukar "
-    "lösningen vara att effektivisera arbetet framåt. Ger de inget skäl: fråga kort vad det är som gör att det "
-    "inte passar. Föreslå sedan att du går igenom hur det fungerar i praktiken på 15–20 minuter, på telefon "
-    "eller video, och visa att du inte vill ta mer av deras tid än nödvändigt. Argumentera aldrig emot dem, "
-    "skuldbelägg inte och påstå inget som inte står i underlaget."
+    "bara ett, säljförsök till, byggt på det de faktiskt skrev. Tacka kort för svaret, utan att skriva namnet "
+    "igen: det står redan i hälsningen. Läs svaret efter köp- och säljsignaler: skälet de ger (ont om tid, fullt "
+    "upp, för få händer, för många kundfrågor, svårt att hinna sälja eller följa upp, att de redan har något) är "
+    "oftast just problemet erbjudandet löser. Vänd det skäl de faktiskt gav till nyttan: en mening om vad som "
+    "brukar ta tiden hos bolag som deras, och en mening om hur det ni erbjuder tar bort det arbetet, med bara "
+    "det som står i underlaget. Skriver de att de har fullt upp eller ont om tid: just då brukar lösningen vara "
+    "att effektivisera arbetet framåt. Har de inte skrivit något om tid, säg aldrig att de har fullt upp. Säger "
+    "de bara att de inte har behov eller inte är intresserade: ta reda på vad problemet är, med en kort fråga om "
+    "hur de i dag hanterar det arbete erbjudandet tar bort. Har de redan en lösning: säg att det är bra och vad "
+    "ni tar bort utöver den, utan att döma deras. Föreslå sedan att du går igenom hur det fungerar i praktiken "
+    "på 15–20 minuter, på telefon eller video, och visa att du inte vill ta mer av deras tid än nödvändigt. "
+    "Argumentera aldrig emot dem, skuldbelägg inte och påstå inget som inte står i underlaget."
 )
 _FORSOKSVINKLAR = (
     ("nytta", "Vänd skälet de gav till nyttan för dem och föreslå 15–20 minuter på telefon eller video."),
@@ -464,6 +474,10 @@ class Krav:
     nasta_vecka: bool = False
     #: Kundens möteslängd. Texten får inte lova en annan. None = prövas inte.
     minuter: int | None = None
+    #: Säljförsöket (Sebbe 2026-12-15): prospektets egna ord, utan underlaget.
+    #: Texten får säga att de har fullt upp bara om de själva skrivit något om
+    #: tid. None = prövas inte.
+    kundens_ord: str | None = None
 
 
 @dataclass(frozen=True)
@@ -554,6 +568,25 @@ def angav_egen_tid(text: str) -> bool:
     return bool(veckodagar_i(text) or manader_i(text) or re.search(r"\b(?:veckan?|veckor|weeks?)\b", text, re.IGNORECASE))
 
 
+#: Det utkastet säger om deras tid ("just när det är fullt upp").
+_FULLT_UPP = re.compile(
+    r"\b(?:fullt\s+upp|mycket\s+att\s+göra|ont\s+om\s+tid|hinner\s+inte|inte\s+hinner|tidsbrist|upptagna|"
+    r"mycket\s+på\s+bordet|busy)\b",
+    re.IGNORECASE,
+)
+#: Det prospektet själv kan ha skrivit om sin tid.
+_TID_I_SVARET = re.compile(
+    r"\b(?:tid|tiden|hinn\w*|att\s+göra|fullt\s+upp|upptag\w*|stress\w*|belast\w*|kapacitet|resurser|"
+    r"mycket\s+på\s+bordet|busy|time)\b",
+    re.IGNORECASE,
+)
+
+
+def tid_i_svaret(text: str) -> bool:
+    """Har prospektet skrivit något om sin tid eller sin arbetsbörda?"""
+    return bool(_TID_I_SVARET.search(egen_text(text or "")))
+
+
 def granska(text: str, krav: Krav) -> list[Fynd]:
     """Allt i texten som bryter mot tonen eller mot det koden vet. Tom lista =
     rent. Faktagrinden (grounding_gate, gissnings_gate) körs bredvid den här."""
@@ -613,6 +646,8 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
             ut.append(Fynd("en veckodag utan att det framgår vilken vecka: skriv \"nästa vecka\" eller datumet", True))
         if manader_i(kropp) - krav.manader - {d.month for d in krav.dagar} - manader_i(krav.deras_text):
             ut.append(Fynd("en månad eller ett datum som ingen angett", True))
+    if krav.kundens_ord is not None and _FULLT_UPP.search(kropp) and not tid_i_svaret(krav.kundens_ord):
+        ut.append(Fynd("säger att de har fullt upp, men det har de inte skrivit: bygg på skälet de faktiskt gav", True))
     if krav.sprak != "en" and krav.tilltal == "ni" and _DU.search(kropp):
         ut.append(Fynd("du-tilltal: prospektet skriver ni"))
     for pastaende in konversation.handlingspastaenden(kropp):

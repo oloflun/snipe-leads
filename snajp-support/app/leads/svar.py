@@ -1403,10 +1403,16 @@ async def _skriv_for_typ(
                 sprak=sprak, tilltal=tilltal, fraga=inriktning.fraga, dagar=tuple(egna), idag=idag, deras_text=deras,
                 manader=frozenset({manad} if manad else ()), max_ord=120 if saljforsok else 90,
                 max_meningar=8 if saljforsok else 5,
+                kundens_ord=svarston.egen_text(body) if saljforsok else None,
             ),
             mote_data={"dagar": [d.isoformat() for d in egna], "skrivet": idag.isoformat()} if egna else None,
         )
 
+    vinklar = list(inriktning.vinklar)
+    if saljforsok and not svarston.tid_i_svaret(body):
+        # Inget om tid i svaret: först ta reda på vad problemet är (Sebbe
+        # 2026-12-15), inte en nytta byggd på ett skäl de inte gett.
+        vinklar.sort(key=lambda v: v[0] != "fraga")
     uppdrag = inriktning.text
     if typ == "inte_nu":
         uppdrag += (
@@ -1420,7 +1426,7 @@ async def _skriv_for_typ(
     return await _skriv_svarsutkast(
         storage, tenant_id, thread=thread, body=body, ledger=ledger, trace=trace, lager=lager,
         context_pack=context_pack, tenant_name=tenant_name, typ=typ, uppdrag=uppdrag,
-        planer=[plan(v, t) for v, t in inriktning.vinklar], meddelanden=meddelanden,
+        planer=[plan(v, t) for v, t in vinklar], meddelanden=meddelanden,
         installningar=installningar, prospekt=prospekt, instruktion=instruktion,
     )
 

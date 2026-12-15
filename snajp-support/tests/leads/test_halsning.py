@@ -11,6 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from app.config import DEFAULT_TENANT_ID, get_settings
 from app.leads.halsning import (
     normalisera_utkast,
+    utan_upprepat_namn,
     rensa_personnamn,
     sakra_halsning,
     snyggt_bolagsnamn,
@@ -266,3 +267,22 @@ def test_svepet_byter_en_foraldrad_signatur():
     # Idempotent: ett andra varv ändrar inget.
     b2, s2 = dela_utkast(resultat, ny)
     assert sla_ihop(b2, s2, ny, halsning="Vänliga hälsningar,") == resultat
+
+
+# Namnet en gång (provet på riktiga nej i development 2026-12-15).
+
+@pytest.mark.parametrize("fore, efter", [
+    ("Hej Jonas,\n\nTack för ditt svar, Jonas. Just när det är fullt upp.", "Hej Jonas,\n\nTack för ditt svar. Just när det är fullt upp."),
+    ("Hej Jonas,\n\nTack för ditt snabba svar Jonas, Just när det är fullt upp.", "Hej Jonas,\n\nTack för ditt snabba svar. Just när det är fullt upp."),
+    ("Hej Jonas,\n\nTack, Jonas, för ditt svar.", "Hej Jonas,\n\nTack för ditt svar."),
+])
+def test_namnet_upprepas_inte_i_forsta_meningen(fore, efter):
+    assert utan_upprepat_namn(fore) == efter
+    assert utan_upprepat_namn(efter) == efter
+
+
+def test_namnet_ror_bara_forsta_meningen_och_bara_halsningens_namn():
+    text = "Hej Jonas,\n\nTack för svaret, Anna. Ska jag ringa dig, Jonas?"
+    assert utan_upprepat_namn(text) == text
+    assert utan_upprepat_namn("Hej,\n\nTack för svaret, Jonas.") == "Hej,\n\nTack för svaret, Jonas."
+    assert normalisera_utkast("Hej Jonas,\n\nTack för ditt svar, Jonas. Hörs!", kontakt="Jonas Mollqvist", bolag=None, svar=True).startswith("Hej Jonas,\n\nTack för ditt svar. Hörs!")

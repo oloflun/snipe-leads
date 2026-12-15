@@ -31,6 +31,15 @@ för nej, inte nu och invändning, och längden i `tonblock`), `app/leads/svar.p
 längden, högst 8 meningar och 120 ord), overlayen `leads-reply.md`. Tester i
 `tests/leads/test_svarston.py`.
 
+**Provat på riktiga nej samma dag (Sebbe: "prova säljförsöket på ett riktigt nej i development"):**
+sex riktiga nej i Snajps development fick ett utkast var, som lästes och kasserades. De två som
+skrivit att de har för mycket att göra fick utkast i nivå med förebilden. Tre fel rättades: "Hej
+Best," (namnet togs ur "Med vänliga hälsningar/Best regards"; `svarston.undertecknat`), namnet två
+gånger ("Hej Jonas, … Tack för ditt svar, Jonas."; `halsning.utan_upprepat_namn` i hälsningspasset),
+och "just när det är fullt upp" till dem som bara skrivit att behovet saknas. Det sista är nu ett
+hårt fynd i filtret (`Krav.kundens_ord`), och utan något om tid i svaret kommer frågevinkeln först:
+ta reda på vad problemet är, som Sebbe bad om.
+
 ## 2026-12-15 — Utkastet till E-Tech i startsidans hjälte (Sebbe)
 
 **Beslutet:** Hjältens yta för Iris är fortfarande en utkastruta, i samma form som
