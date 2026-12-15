@@ -29,8 +29,9 @@
 --   i facit, en ändring i produkten, en hjälpartikel eller en ändring i grinden.
 --
 -- Inga kundord: varje text i bedomning, losning och manniskans_vag är ett ord utan mellanslag ur
--- koder, filnamn, kontrollsummor och ärendenummer (villkoret ka_lardomar_innehall_check, samma
--- regel som app/ka/lardomar.py: TOKEN). Villkoren prövas också för en skrivning förbi lagringen.
+-- koder, filnamn, kontrollsummor och ärendenummer, och varje nyckel är en kod (villkoret
+-- ka_lardomar_innehall_check, samma regel som app/ka/lardomar.py: TOKEN och _NYCKEL). Villkoren
+-- prövas också för en skrivning förbi lagringen.
 --
 -- ## Av sig självt
 --
@@ -88,14 +89,20 @@ alter table public.ka_lardomar drop constraint if exists ka_lardomar_innehall_ch
 alter table public.ka_lardomar add constraint ka_lardomar_innehall_check
   check ((bedomning is null or (jsonb_typeof(bedomning) = 'object' and octet_length(bedomning::text) <= 16000
           and not jsonb_path_exists(bedomning,
-            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))')))
+            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))')
+          and not jsonb_path_exists(bedomning,
+            'lax $.** ? (@.type() == "object").keyvalue() ? (!(@.key like_regex "^[A-Za-z0-9_]{1,64}$"))')))
      and (losning is null or (jsonb_typeof(losning) = 'object' and octet_length(losning::text) <= 16000
           and not jsonb_path_exists(losning,
-            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))')))
+            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))')
+          and not jsonb_path_exists(losning,
+            'lax $.** ? (@.type() == "object").keyvalue() ? (!(@.key like_regex "^[A-Za-z0-9_]{1,64}$"))')))
      and (manniskans_vag is null or (jsonb_typeof(manniskans_vag) = 'object'
           and octet_length(manniskans_vag::text) <= 16000
           and not jsonb_path_exists(manniskans_vag,
-            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))'))));
+            'lax $.** ? (@.type() == "string" && !(@ like_regex "^[][A-Za-z0-9_./@+()-]{1,200}$"))')
+          and not jsonb_path_exists(manniskans_vag,
+            'lax $.** ? (@.type() == "object").keyvalue() ? (!(@.key like_regex "^[A-Za-z0-9_]{1,64}$"))'))));
 
 alter table public.ka_lardomar drop constraint if exists ka_lardomar_skillnad_check;
 alter table public.ka_lardomar add constraint ka_lardomar_skillnad_check

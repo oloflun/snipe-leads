@@ -148,6 +148,17 @@ async def test_en_bedomning_med_fri_text_rensas_bort_och_markeras():
     assert (p["skal"], p["bedomning"], p["losning"], p["bortrensat"]) == ("spar_oklart", None, None, True)
 
 
+@pytest.mark.anyio
+async def test_en_bedomning_med_fri_text_i_en_nyckel_rensas_bort_och_markeras():
+    s = MemoryStorage()
+    v = await _varv(s, bedomning={"spar": ["rattning"], "lage": {"las": {"Kunden skrev": "av"}}})
+    await s.andra_ka_varv(v["id"], falt={"lage": "eskalerad", "eskalering": "spar_oklart"})
+    [p] = await _protokoll(s, v["arende_id"])
+    assert (p["bedomning"], p["bortrensat"]) == (None, True)
+    assert not lardomar.bara_tillatet({"Fri nyckel": "x"}) and not lardomar.bara_tillatet({"a": {"ö": 1}})
+    assert lardomar.bara_tillatet({"LEADS_AUTOPILOT": "av", "spar": ["rattning"]})
+
+
 # -- Människans del ---------------------------------------------------------------------------
 
 

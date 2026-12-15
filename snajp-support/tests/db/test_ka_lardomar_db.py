@@ -243,6 +243,33 @@ async def test_villkoren_nekar_fri_text_och_okanda_varden(kolumn, varde):
 
 
 @pytest.mark.anyio
+async def test_en_nyckel_med_fri_text_nekas_och_ger_ett_bortrensat_protokoll():
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=1)
+    arende_id = None
+    try:
+        lager = PostgresStorage(pool)
+        arende_id = (await lager.skapa_plattformsarende(_falt()))["id"]
+        v = await lager.skapa_ka_varv(arende_id, varv=1, bedomning={"lage": {"las": {"Kunden skrev": "av"}}})
+        await lager.andra_ka_varv(v["id"], falt={"lage": "eskalerad", "eskalering": "spar_oklart"})
+        [p] = await lager.list_ka_lardomar(arende_ids=[arende_id])
+        assert (p["skal"], p["bedomning"], p["bortrensat"]) == ("spar_oklart", None, True)
+        for kolumn in ("bedomning", "losning", "manniskans_vag"):
+            with pytest.raises(asyncpg.exceptions.CheckViolationError):
+                await agare.execute(f"update ka_lardomar set {kolumn} = '{{\"a\": {{\"Fri text\": 1}}}}'::jsonb "
+                                    "where arende_id = $1::uuid", uuid.UUID(arende_id))
+        await agare.execute("update ka_lardomar set bedomning = '{\"lage\": {\"las\": {\"LEADS_AUTOPILOT\": \"av\"}}}'"
+                            "::jsonb where arende_id = $1::uuid", uuid.UUID(arende_id))
+    finally:
+        await pool.close()
+        if arende_id:
+            await agare.execute("delete from plattformsarenden where id = $1::uuid", arende_id)
+        await agare.close()
+
+
+@pytest.mark.anyio
 async def test_radskyddet_rattigheterna_och_gallringen():
     from app.storage.postgres import PostgresStorage
 

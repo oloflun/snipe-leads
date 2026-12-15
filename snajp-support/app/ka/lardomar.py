@@ -59,6 +59,9 @@ LARDOMENS_FALT: tuple[str, ...] = ("manniskans_vag", "skillnad", "atgard")
 #: mellanslag, högst 200 tecken. Samma regel som villkoren i migration 225.
 TOKEN = re.compile(r"[A-Za-z0-9_./@+()\[\]-]{1,200}")
 _KOD = re.compile(r"[a-z0-9_]{1,64}")
+#: En nyckel i protokollets objekt: en kod, också med versaler (lägets brytare). Samma regel som
+#: villkoren i migration 225, så att en nyckel inte kan bära en fri text.
+_NYCKEL = re.compile(r"[A-Za-z0-9_]{1,64}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 #: Längsta protokollfält, som json-text i byte (samma tak som migration 225).
@@ -79,7 +82,7 @@ def _heltal(varde: Any) -> bool:
 
 def bara_tillatet(varde: Any) -> bool:
     """Bär värdet bara det protokollet får bära: sant eller falskt, tal, null och texter ur
-    `TOKEN`, i listor och objekt på valfritt djup? Nycklarna prövas inte här: de sätts av kod."""
+    `TOKEN`, i listor och objekt på valfritt djup, med nycklar ur `_NYCKEL`?"""
     if varde is None or isinstance(varde, (bool, int, float)):
         return True
     if isinstance(varde, str):
@@ -87,7 +90,8 @@ def bara_tillatet(varde: Any) -> bool:
     if isinstance(varde, list):
         return all(bara_tillatet(x) for x in varde)
     if isinstance(varde, Mapping):
-        return all(bara_tillatet(x) for x in varde.values())
+        return all(isinstance(k, str) and _NYCKEL.fullmatch(k) is not None and bara_tillatet(x)
+                   for k, x in varde.items())
     return False
 
 
