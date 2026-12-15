@@ -161,6 +161,7 @@ analysis
 analytics
 and
 andel
+andelen
 andra
 andras
 anew
@@ -209,10 +210,12 @@ anslutningar
 anslutningarna
 anslutningen
 anslutningens
+ansluts
 anslöts
 anställd
 anställda
 ansvar
+ansvaret
 ansvarig
 ansvariga
 answer
@@ -377,6 +380,7 @@ automatiskt
 autopilot
 autopiloten
 autopilotens
+autopilotkörning
 autosvar
 autumn
 av
@@ -407,6 +411,7 @@ avläst
 avlästa
 avmarkera
 avoid
+avregistrera
 avregistrerad
 avregistrerat
 avregistrering
@@ -433,10 +438,12 @@ avslutet
 avslutsdag
 avsnitt
 avstängd
+avstängda
 avstängning
 avstängningen
 avstängt
 avsändaradress
+avsändardomän
 avsändare
 avsändaren
 avsändarna
@@ -474,6 +481,7 @@ bakgrunden
 bakgrundsjobben
 bakom
 bakåt
+banderollen
 bank
 banken
 bankkostnader
@@ -565,6 +573,7 @@ berättigat
 berörs
 beside
 besked
+beskedet
 beskriv
 beskriva
 beskriven
@@ -619,6 +628,7 @@ betalat
 betald
 betalning
 betalningen
+betalningspåminnelse
 betalningsuppgifter
 betalningsuppgifterna
 betalningsvillkor
@@ -640,6 +650,7 @@ bilagor
 bild
 bildanalys
 bildar
+bildas
 bilden
 bildens
 bilder
@@ -1078,6 +1089,7 @@ dagligen
 dags
 dagsbudgeten
 dagstak
+dagsvolymen
 daily
 damaged
 dark
@@ -1485,6 +1497,7 @@ exempelmejl
 exempelsvar
 exempelutkast
 exempelvärden
+exemplet
 exempt
 exempted
 exemption
@@ -1698,6 +1711,7 @@ follow
 followed
 following
 follows
+fonster
 footer
 footers
 for
@@ -2129,6 +2143,7 @@ hard
 has
 hash
 have
+hb
 header
 headern
 headers
@@ -2145,6 +2160,8 @@ hej
 hel
 hela
 held
+helg
+helgdag
 helgdagar
 helger
 heller
@@ -2385,6 +2402,7 @@ ingående
 ingång
 ingången
 ingår
+inkassokrav
 inkommande
 inkomna
 inkorg
@@ -2535,6 +2553,7 @@ journal
 journalen
 jpeg
 json
+julafton
 jump
 juridik
 juridisk
@@ -2542,6 +2561,7 @@ juridiska
 just
 justera
 jämför
+jämförelse
 jämfört
 jämkar
 jämtland
@@ -2614,6 +2634,7 @@ klicket
 klickväg
 klient
 klienthemlighet
+klipps
 klistra
 klistrar
 klistras
@@ -2717,6 +2738,7 @@ kontextvärdena
 konto
 kontoläge
 kontoläget
+kontomejl
 konton
 kontorsansvarig
 kontorsmateriel
@@ -2802,6 +2824,7 @@ kroppen
 krypterade
 krypterat
 kryssa
+kryssar
 kräv
 krävda
 krävde
@@ -2866,6 +2889,7 @@ kundval
 kundvalen
 kundvolym
 kundvy
+kundärende
 kunna
 kunnat
 kunnig
@@ -2971,6 +2995,7 @@ lagerstapeln
 lagras
 lagret
 lagring
+lagrummen
 lagstadgad
 lagstadgade
 lagt
@@ -3024,6 +3049,7 @@ leadslista
 leadslistor
 leadslistorna
 leadsmejl
+leadsmejlen
 leadsresearch
 leadsutkast
 learn
@@ -3074,6 +3100,7 @@ leverantör
 leverantören
 leverantörens
 leverantörer
+leverantörs
 leverantörsfakturor
 leverbara
 leverbart
@@ -3090,6 +3117,7 @@ ligger
 light
 lika
 likadana
+likadant
 like
 likely
 lila
@@ -3257,6 +3285,7 @@ löpande
 löper
 lör
 lördag
+lördagar
 lös
 lösa
 lösenord
@@ -3425,6 +3454,7 @@ metoden
 microsoft
 midnatt
 midnight
+midsommarafton
 mig
 migration
 migrationen
@@ -3520,6 +3550,7 @@ mottagaren
 mottagarens
 mottagares
 mottagarna
+mottagarnas
 mottaget
 move
 moved
@@ -3601,6 +3632,7 @@ namngivna
 namnlös
 namnlöst
 nar
+natten
 navigation
 navigering
 near
@@ -3621,6 +3653,7 @@ negotiate
 neither
 nej
 nekad
+nekar
 nekas
 ner
 nere
@@ -3699,6 +3732,7 @@ nyss
 nytt
 nytta
 nyttan
+nyårsafton
 nyöppningar
 nämn
 nämna
@@ -4062,6 +4096,7 @@ platshållaren
 platshållarna
 plattform
 plattformen
+plattforms
 plattformsadmin
 plattformsloggen
 plattformsnivå
@@ -4073,6 +4108,7 @@ please
 plus
 plustecken
 plustecknet
+plötsligt
 png
 point
 pointed
@@ -4674,6 +4710,7 @@ rymdes
 rymmer
 ryms
 räcker
+räckt
 räckte
 räkna
 räknad
@@ -5021,10 +5058,13 @@ skrivits
 skrivna
 skrivningen
 skrivs
+skrivskyddat
 skrivyta
 skrollat
 skräddarsydd
+skräppost
 skräpposten
+skräppostfilter
 skuggläge
 skuld
 skulle
@@ -5075,6 +5115,7 @@ slås
 small
 smaller
 smtp
+små
 småföretag
 snabb
 snabbare
@@ -5287,6 +5328,7 @@ sträng
 stuck
 studio
 studs
+studsar
 stund
 stycke
 stycket
@@ -5478,6 +5520,7 @@ sändspärrarna
 särskilt
 sätt
 sätta
+sätten
 sätter
 sättet
 sätts
@@ -5504,6 +5547,7 @@ sökvektorer
 sökvägen
 sön
 söndag
+söndagar
 ta
 tab
 tabell
@@ -5971,6 +6015,7 @@ uppgifternas
 uppgradera
 upphävd
 upphävda
+upphör
 uppkoppling
 uppkopplingen
 uppladdad
@@ -6261,6 +6306,7 @@ västernorrland
 västra
 väver
 växel
+växer
 vår
 våra
 vård
@@ -6311,6 +6357,7 @@ webbpoolen
 webbsida
 webbsidor
 webbutiken
+webbutikens
 webhook
 webhookadress
 webhookadressen
@@ -6425,6 +6472,7 @@ yyyy
 ämnesområdet
 ämnesrad
 ämnesraden
+ämnet
 än
 ändelse
 ändra
@@ -6511,6 +6559,7 @@ yyyy
 åtgärd
 åtgärda
 åtgärdar
+åtgärdat
 åtgärden
 åtgärder
 åtkomst

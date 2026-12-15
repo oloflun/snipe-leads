@@ -48,6 +48,16 @@ _PROV = "Snajp CRM: Starta provperioden, från testkonto till alla funktioner"
 _FEL = "Rapportera ett fel i Snajp, och vad som händer sedan"
 _LOSEN = "Byta eller återställa lösenordet"
 _SAKERHET = "Snajp CRM: Säkerhet, supportåtkomst och åtkomstlogg"
+# Luckorna som skrevs ikapp (planen för den autonoma supportagenten, fas 7).
+_SAND = "Snajp CRM: när godkända mejl skickas, sändfönstret och dagens tak"
+_AVS = "Snajp CRM: Avsändare saknas och andra besked om att inget mejl går ut"
+_GMAIL = "Snajp CRM: koppla Gmail eller Outlook, Googles varning och vanliga problem"
+_URK = "Snajp CRM: ta bort en brevlåda ur Snajp"
+_AUTO = "Snajp CRM: när autopiloten inte startar"
+_FOT = "Snajp CRM: foten i mejlen och en egen fot"
+_POL = "Snajp CRM: länken till er integritetspolicy"
+_ADR = "Snajp CRM: Snajp-adressen, hur den bildas och vart svaren går"
+_KONTO = "Snajp CRM: kontomejl, mejl om ert eget konto"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -60,6 +70,27 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/installningar/sakerhet", "Hur ger jag Snajps support åtkomst?", _SAKERHET),
     ("/dashboard", "Vem hos Snajp har läst våra uppgifter?", _SAKERHET),
     ("/dashboard", "Hur kommer jag ur testläget?", _PROV),
+    # Luckorna som skrevs ikapp (fas 7). Frågorna är egna, skrivna som en kund skriver.
+    ("/dashboard/leads/utkast", "Varför har mitt godkända mejl inte skickats än?", _SAND),
+    ("/dashboard/leads/utkast", "Hur många mejl skickas per dag?", _SAND),
+    ("/dashboard", "Jag godkände mejlen i går kväll, när går de iväg?", _SAND),
+    ("/dashboard/installningar/mejl", "Det står Avsändare saknas, vad betyder det?", _AVS),
+    ("/dashboard/leads/utkast", "Varför går inga mejl ut?", _AVS),
+    ("/dashboard/installningar/mejl", "Hur kopplar jag Gmail?", _GMAIL),
+    ("/dashboard/installningar/mejl", "Google säger att appen inte är verifierad", _GMAIL),
+    ("/dashboard/installningar/mejl", "Mitt app-lösenord till Gmail fungerar inte", _GMAIL),
+    ("/dashboard/installningar/mejl", "Hur kopplar jag ur inkorgen?", _URK),
+    ("/dashboard/installningar/mejl", "Hur tar jag bort en inkorg?", _URK),
+    ("/dashboard/installningar/iris", "Varför startar inte autopiloten?", _AUTO),
+    ("/dashboard/leads/korningar", "Autopiloten är på men ingen körning har startat", _AUTO),
+    ("/dashboard/installningar/mejl/signatur", "Kan jag skriva en egen fot?", _FOT),
+    ("/dashboard/leads/utkast", "Varför står det ett stycke om personuppgifter längst ned i mejlet?", _FOT),
+    ("/dashboard/installningar", "Var lägger jag in länken till vår integritetspolicy?", _POL),
+    ("/dashboard/leads/utkast", "Varför stoppas mejlen när integritetspolicyn saknas?", _POL),
+    ("/dashboard/installningar/mejl", "Vilken adress går mejlen från med Snajp-adressen?", _ADR),
+    ("/dashboard/installningar/mejl", "Vart går svaren när vi skickar från Snajp-adressen?", _ADR),
+    ("/dashboard/support/arenden", "Varför ligger en faktura i Att hantera?", _KONTO),
+    ("/dashboard/support/arenden", "Vad är ett kontomejl?", _KONTO),
     ("/dashboard/leads", "Hur kör jag Iris?", _KOR),
     ("/dashboard/leads", "Hur startar jag en körning?", _KOR),
     ("/dashboard/leads", "Hur får jag nya leads?", _KOR),
