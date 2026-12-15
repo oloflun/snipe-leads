@@ -7,6 +7,23 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-15 — Påhittade telefonnummer, avbrutna körningar och driftsiffror (Sebbe)
+
+**Beslutet:** Tre saker som syntes när den publika demon filmades för LinkedIn. (1) Varje
+påhittat telefonnummer i demon, i exempeldatan och i fältens platshållare ligger i PTS serie
+för påhittade personer, 070-174 06 05 till 070-174 06 99. (2) En körning som kunden avbröt
+heter "Avbruten" i grått, inte "Klar" i grönt. (3) Körningens sammanfattning visar inte
+"N betalda sidhämtningar, N ur cachen" för kunden. Plattformsadmin ser meningen som förut.
+
+**Resonemanget:** Sebbe bad om rättningen efter filmningen. Numren 070-174 06 00 till 06 02
+och nummer som 070-123 45 67 ligger utanför serien och kan tillhöra riktiga personer, och de
+visades på en publik sida. En avbruten körning med 2 av 20 leads är inte klar, och grönt
+säger kunden att målet nåddes. Sidhämtningar och cache är vår kostnad, inte kundens utfall.
+
+**I koden:** `lib/crm/iris/korning.ts` (läget `avbruten`), `snajp-support/app/leads/korning.py`
+(`utan_driftsiffror`) och `app/api/leads.py:_utan_kandidater`, som skär meningen också ur
+körningar som redan är sparade. Ingen migration.
+
 ## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
 
 **Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna

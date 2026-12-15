@@ -339,6 +339,20 @@ def fordelning(korning: dict[str, Any]) -> dict[str, int]:
     }
 
 
+#: Driftens mening i sammanfattningen: "64 betalda sidhämtningar, 20 ur cachen."
+#: Den är kostnad, inte kundens utfall, och skärs ur för alla utom plattformsadmin
+#: (api/leads.py:_utan_kandidater, Sebbe 2026-12-15). Mönstret täcker också
+#: sammanfattningar som redan är sparade.
+_DRIFTMENING = re.compile(
+    r" \d+ (?:betalda sidhämtningar|paid page fetch(?:es)?), \d+ (?:ur cachen|from the cache)\."
+)
+
+
+def utan_driftsiffror(text: Any) -> Any:
+    """Sammanfattningen utan driftens mening om sidhämtningar och cache."""
+    return _DRIFTMENING.sub("", text) if isinstance(text, str) else text
+
+
 def sammanfatta(korning: dict[str, Any]) -> str:
     """Tratten i en mening, för kunden."""
     # En vilande körning (vila) har inget slut, men skälet säger detsamma.
