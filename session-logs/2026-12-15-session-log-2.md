@@ -53,6 +53,8 @@ Arbetet gjordes i arbetsträdet `.claude/worktrees/flytande-kort` (grenen `fix/f
 ## Mekaniska steg i avslutet
 - upstream: no changes (ingen global infrastruktur ändrad).
 - `conclude-finalize.py` finns inte på datorn. Stegen gjordes för hand: `update-global-status.py`, en rad i sessions.db, `mirror-memory.sh` och `chorus send`.
+- Utfall: global STATUS.md uppdaterad, sessions.db fick sin rad, speglingen och `qmd update` gick igenom, chorus skickades till codex, gemini och hermes.
+- [backup] WARNING: `backup-vault.ps1` föll eftersom katalogen `C:\Users\sebbe\OneDrive\Dokument\Backup` inte finns. Valvet är inte säkerhetskopierat i det här avslutet. `qmd embed` är inte körd (8 nya avsnitt saknar vektorer).
 
 ## Current State After This Session
 Rutorna i hjälten är rättade i `development`: kortet står pixelfast och skuggan svävar. `main` har den gamla vilan tills Anton mergar PR 147, som också bär Iris nya svarsutkast, scrollen, teamcitaten, studsrättningen och migration 211. Nästa session väntar på Antons merge och följer sedan upp stegen efter mergen som står i PR 147.
