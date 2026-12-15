@@ -1294,11 +1294,14 @@ class Dirigent:
             paket = None
         if paket is not None and self._summan_stammer(paket, v.get("andring_sha256")):
             filer = filer_i_diff(paket.diff)
-        try:
-            lage: dict[str, Any] | None = await self._lage(arende)
-        except Exception:  # noqa: BLE001 - ett läge som inte går att läsa: låsen är inte prövade
-            log.warning("Vägen till main: läget för %s gick inte att läsa.", arende.get("nummer"), exc_info=True)
-            lage = None
+        lage: dict[str, Any] | None = None
+        # Låsen läses i miljön dirigenten kör i. Bara i en miljö byggd ur main är de mains lås.
+        if kontroll_main.miljons_version(self.settings) is not None:
+            try:
+                lage = await self._lage(arende)
+            except Exception:  # noqa: BLE001 - ett läge som inte går att läsa: låsen är inte prövade
+                log.warning("Vägen till main: läget för %s gick inte att läsa.", arende.get("nummer"), exc_info=True)
+                lage = None
         return main_vagen.hinder(slag=v.get("slag") or "rattning", backend=self._kraver_manniskans_merge(v, varven),
                                  filer=filer, lage=lage)
 

@@ -23,7 +23,7 @@ from app.ka import main_vagen as mv
 from app.ka.motparter import Andring, Andringspaket, kontrollsumma, mains_namn
 from app.ka.pahittade import BAS
 from tests.ka.test_dirigent import FALT, VY
-from tests.ka.test_kontroll_main import IHOP, MAIN, MAIN_PR, MILJON, UTV, MainProv, _kundens_ja
+from tests.ka.test_kontroll_main import IHOP, MAIN, MAIN_PR, MILJON, UTV, MainProv, _kundens_ja, installningar
 
 #: Ändringsbegärans nummer i development, som `_ett_varv_till_kunden` ger den.
 UTV_PR = 17
@@ -271,6 +271,21 @@ async def test_ett_las_som_inte_ar_pa_i_main_gar_dagens_vag(monkeypatch):
     a = await _till_kundens_ja_med(p, ingenting)
     assert (await p.varv(a["id"]))[-1]["lage"] == "lost" and _starter(p) == []
     assert (await p.arende(a["id"]))["status"] == "i_development"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("gren", ["development", "crm", ""])
+async def test_lasen_i_en_miljo_som_inte_ar_byggd_ur_main_ar_inte_mains(gren):
+    """Låsen prövas i miljön dirigenten kör i. Är den inte byggd ur main är de inte mains lås, och
+    rättningen går dagens väg, också med brytaren på."""
+    p = MainProv()
+    s = installningar(railway_git_branch=gren)
+    a = await _kundens_ja(p, settings=s)
+    for _ in range(2):
+        await p.kor(settings=s)
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "lost" and v.get("main_andringsbegaran") is None
+    assert _starter(p) == [] and (await p.arende(a["id"]))["status"] == "i_development"
 
 
 @pytest.mark.anyio

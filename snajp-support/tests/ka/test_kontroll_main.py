@@ -387,9 +387,10 @@ async def test_granskaren_ser_fortfarande_felet_i_main_och_ett_manniska_far_kort
 @pytest.mark.anyio
 async def test_en_miljo_som_inte_ar_byggd_ur_main_sager_aldrig_ute_i_snajp():
     p = MainProv()
-    p.m.github.innehall.add((MILJON, IHOP))
     utv = installningar(railway_git_branch="development")
-    a, v = await _till_kontrollen(p, settings=utv)
+    # Fram till kontrollen i main-miljön: i en annan miljö öppnas ingenting mot main (uppgift 8.2).
+    a, v = await _till_kontrollen(p)
+    p.m.github.innehall.add((MILJON, IHOP))
     await p.kor(settings=utv)
     v = (await p.varv(a["id"]))[-1]
     assert (v["lage"], v["eskalering"]) == ("eskalerad", "kontroll_main_foll")
