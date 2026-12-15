@@ -196,6 +196,35 @@ class Sortering:
     besked_utan_nasta_steg: bool = False
 
 
+#: Vad dirigenten gör med sorteringens utslag (`atgard`): ärendet går till den kodande
+#: agenten, kontrollfrågan ställs till kunden (läget `behover_mer`), en människa tar det, eller
+#: samma läge hos flera kunder blir ett systemärende som en människa tar.
+ATGARDER: tuple[str, ...] = ("kodande_agent", "kontrollfraga", "manniska", "systemarende")
+#: Eskaleringskoden när samma läge delas av flera kunder och sorteringen inte gav något skäl.
+SAMMA_LAGE = "samma_lage"
+
+
+def atgard(s: Sortering, delas_av: int = 0, *, har_fragat: bool = False) -> tuple[str, str | None]:
+    """Vad dirigenten gör med sorteringens utslag, och eskaleringskoden när en människa tar
+    ärendet (None annars). Ren kod och den enda regeln: `dirigent._sortera`, skuggläget och
+    kedjans facit (`scripts/ka_facit.py`, uppgift 6.5) läser alla den.
+
+    Ordningen: samma läge hos två kunder eller fler går först (ett systemärende, aldrig ett
+    kundärende per kund). Sedan den kodande agenten när ingen kontrollfråga väntar, och
+    kontrollfrågan när ingen människa behövs och frågan inte redan ställts (en gång per
+    ärende). Resten tas av en människa, med sorteringens skäl eller `SPAR_SVAR` när ärendet
+    bara är svar eller kundens åtgärd (tills den interna agenten finns, fas 7)."""
+    if delas_av >= 2:
+        return "systemarende", s.skal or SAMMA_LAGE
+    if s.kodande_agent and not s.kontrollfraga:
+        return "kodande_agent", None
+    if not s.manniska and s.kontrollfraga and not har_fragat:
+        return "kontrollfraga", None
+    if s.kodande_agent:
+        return "kodande_agent", None
+    return "manniska", s.skal or SPAR_SVAR
+
+
 def _oklar() -> Sortering:
     return Sortering((), True, "spar_oklart", False, False, False, None, None, ())
 

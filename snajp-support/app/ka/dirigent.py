@@ -673,7 +673,10 @@ class Dirigent:
             if besked:
                 await klass.koppla_synligt(self.s, arende, besked)
                 self.logg.append(f"{arende['nummer']}: beskedet är systemärende {besked.get('nummer')}")
-        if lage["delas_av"] >= 2:
+        # Vad sorteringen leder till (uppgift 6.5): en regel, `spar.atgard`, som kedjans facit
+        # också läser.
+        atgard, kod = spar.atgard(s, lage["delas_av"], har_fragat=_har_fragat(arende))
+        if atgard == "systemarende":
             # Samma läge hos flera kunder: ett systemärende, inte ett kundärende per kund.
             # Läget avgör, inte rapporten: sorteringens flagga är sann här när rapporten finns,
             # och en granskning som blev en överlämning (sorteringen oklar) delar ändå läget.
@@ -692,11 +695,11 @@ class Dirigent:
                 # sorteringen såg, också när läget ändrats sedan.
                 bed = overlamning.bedomning(s, lage, systemarende=(system or {}).get("nummer"))
                 await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
-                                  eskalering=s.skal or "samma_lage", sorteringen=True)
+                                  eskalering=kod, sorteringen=True)
             return False
-        if s.kodande_agent and not s.kontrollfraga:
+        if atgard == "kodande_agent":
             return True
-        if not s.manniska and s.kontrollfraga and not _har_fragat(arende):
+        if atgard == "kontrollfraga":
             await self.s.andra_plattformsarende(
                 arende["id"], status="behover_mer", kraver_status=("mottagen",),
                 handelse={"typ": "status", "meddelande": s.kontrollfraga, "synlig_for_kund": True,
@@ -704,13 +707,11 @@ class Dirigent:
             )
             self.logg.append(f"{arende['nummer']}: kontrollfrågan ställd")
             return False
-        if s.kodande_agent:
-            return True
         v = await self.s.skapa_ka_varv(arende["id"], varv=1)
         if v:
             bed = overlamning.bedomning(s, lage, systemarende=(besked or {}).get("nummer"))
             await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed},
-                              eskalering=s.skal or spar.SPAR_SVAR, sorteringen=True)
+                              eskalering=kod, sorteringen=True)
         return False
 
     async def _sortera_i_skuggan(self, arende: dict[str, Any], s: Any, lage: dict[str, Any]) -> bool:
@@ -724,22 +725,19 @@ class Dirigent:
         delas_av = int(lage.get("delas_av") or 0)
         besked = bool(s.arende_till_snajp and s.besked_utan_nasta_steg)
         extra = {"delas_av": delas_av, "besked_utan_nasta_steg": besked}
-        if delas_av < 2:
-            if s.kodande_agent and not s.kontrollfraga:
-                return True
-            if not s.manniska and s.kontrollfraga and not _har_fragat(arende):
-                v = await self.s.skapa_ka_varv(arende["id"], varv=1, lage="skuggad", skugga=True)
-                if v:
-                    await self.s.andra_ka_varv(v["id"], falt={"skuggans_utfall": {"utfall": "kontrollfraga"}},
-                                               kraver_lage=("skuggad",))
-                    self.logg.append(f"{arende['nummer']}: kontrollfrågan hade ställts (skuggläget)")
-                return False
-            if s.kodande_agent:
-                return True
+        atgard, kod = spar.atgard(s, delas_av, har_fragat=_har_fragat(arende))
+        if atgard == "kodande_agent":
+            return True
+        if atgard == "kontrollfraga":
+            v = await self.s.skapa_ka_varv(arende["id"], varv=1, lage="skuggad", skugga=True)
+            if v:
+                await self.s.andra_ka_varv(v["id"], falt={"skuggans_utfall": {"utfall": "kontrollfraga"}},
+                                           kraver_lage=("skuggad",))
+                self.logg.append(f"{arende['nummer']}: kontrollfrågan hade ställts (skuggläget)")
+            return False
         v = await self.s.skapa_ka_varv(arende["id"], varv=1, skugga=True)
         if v:
             bed = overlamning.bedomning(s, lage)
-            kod = (s.skal or "samma_lage") if delas_av >= 2 else (s.skal or spar.SPAR_SVAR)
             skriv = {"utfall": "eskalerad", "skal": kod, **_skuggans_tal(v, {}), **extra}
             await self.overga(arende, v, "underlag_traff", falt={"bedomning": bed, "skuggans_utfall": skriv},
                               eskalering=kod, sorteringen=True)

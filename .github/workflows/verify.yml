@@ -160,6 +160,13 @@ jobs:
         working-directory: snajp-support
         run: pytest
 
+      # Kedjans facit (uppgift 6.5): veckans ärenden och Första kontrollen genom
+      # underlaget, sorteringen och åtgärden. Utan nät och utan modell; en ändrad
+      # regel som gör facit sämre fäller steget.
+      - name: kedjans facit
+        if: ${{ !cancelled() && steps.omfang.outputs.kod == 'true' }}
+        run: python scripts/ka_facit.py
+
       - name: Architecture invariants
         if: ${{ !cancelled() && steps.omfang.outputs.kod == 'true' }}
         run: |
