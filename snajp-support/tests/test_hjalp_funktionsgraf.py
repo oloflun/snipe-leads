@@ -99,6 +99,10 @@ def test_en_artikel_utan_text_far_skelettet_ur_grafen():
     assert "Kalender står i menyn under Kunder." in kalender
     assert "Leads eller tillägget Snajp CRM" in kalender
     assert "/dashboard" not in kalender and "kod:" not in kalender
+    # Skelettet bär orden på skärmen, inte registrets namn: Admin-översikten står överst som Översikt.
+    admin_oversikt = hjalp_funktionsgraf.skelett(("vy:admin",))
+    assert "Admin-översikt står överst i menyn, som Översikt" in admin_oversikt
+    assert "under Plattform" not in admin_oversikt
 
 
 def test_urvalet_lamnar_adminens_artiklar_bara_till_plattformsadmin():

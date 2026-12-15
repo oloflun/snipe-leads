@@ -4761,8 +4761,8 @@
         "en": "At the top of the page is a row with an eye: \"You are testing as\" and the customer's name, with the button End the visit. The sidebar starts as in the admin's mode, with Overview and Workspace."
       },
       "text": {
-        "sv": "Du ser kundens arbetsyta, och allt du kör där är test. Delen Plattform står kvar i sidofältet, så adminens sidor går att öppna mitt i besöket: kontrollera raden överst innan du beskriver en väg. Inställningar › Plattformen och Team står inte i menyn under besöket. Ett besök startas också från en kunds rad under Plattform › Kunder, med knappen Öppna.",
-        "en": "You see the customer's workspace, and everything you run there is a test. The section Platform stays in the sidebar, so the admin's pages can be opened in the middle of the visit: check the row at the top before you describe a path. Settings › Platform and Team are not in the menu during the visit. A visit can also be started from a customer's row under Platform › Customers, with the button Open."
+        "sv": "Du ser kundens arbetsyta, och allt du kör där är test. Delen Plattform står kvar i sidofältet, så adminens sidor går att öppna mitt i besöket: kontrollera raden överst innan du beskriver en väg. Inställningar › Plattformen och Team står inte i menyn under besöket. Ett besök startas också under Plattform › Kunder: med ögat på kundens rad (Öppna arbetsytan för och kundens namn), eller med knappen Öppna på kundens egen sida.",
+        "en": "You see the customer's workspace, and everything you run there is a test. The section Platform stays in the sidebar, so the admin's pages can be opened in the middle of the visit: check the row at the top before you describe a path. Settings › Platform and Team are not in the menu during the visit. A visit can also be started under Platform › Customers: with the eye on the customer's row (Open the workspace for and the customer's name), or with the button Open on the customer's own page."
       },
       "in": [
         {

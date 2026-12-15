@@ -211,6 +211,14 @@ VAGFACIT: list[tuple[str, bool]] = [
     ("Synken hittar du under Inställningar › Synk.", False),
     ("Talen står under Leads › Statistik.", False),
     ("Kundlistan finns under Kunder › Plattform.", False),
+    # Menyns namn är inte orden på skärmen: Admin-översikten står överst som Översikt, och
+    # Utvecklare står inte i menyn utan nås med Sök eller hoppa till.
+    ("Admin-översikten hittar du under Plattform › Admin-översikt.", False),
+    ("Nyckeln skapar du under Data › Utvecklare.", False),
+    # En väg skriven med en annan pil prövas likadant.
+    ("Gå till Admin > Kunder och välj kunden.", False),
+    ("Gå till Admin → Kunder och välj kunden.", False),
+    ("På telefonen: Öppna navigering > Leads > Konversationer > Samtal.", True),
 ]
 
 #: Chatten på snajp.se: (frågan, artikeln som ska vara bland träffarna).

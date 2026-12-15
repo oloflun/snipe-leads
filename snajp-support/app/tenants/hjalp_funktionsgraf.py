@@ -159,6 +159,12 @@ def _platsrad(n: dict[str, Any]) -> str:
         return f"{namn} finns under {meny.rsplit(' › ', 1)[0]}"
     if n.get("iMenyn") is False:
         return f"{namn} står inte i menyn, men nås genom att skriva namnet i Sök eller hoppa till"
+    # En post som står fast överst under ett annat ord på skärmen än registrets (Admin-översikten
+    # heter Översikt i adminens meny): vägen säger var den står, inte menyns namn.
+    vagar = n.get("vagar") or {}
+    vag = vagar.get("kund") or vagar.get("admin")
+    if vag and len(vag) == 1 and vag[0]["sv"] != namn:
+        return f"{namn} står överst i menyn, som {vag[0]['sv']}"
     if meny == namn:
         return f"{namn} står överst i menyn"
     return f"{namn} står i menyn under {meny.rsplit(' › ', 1)[0]}"
@@ -221,13 +227,17 @@ PIL = " › "
 
 @cache
 def kanda_vagar() -> frozenset[tuple[str, ...]]:
-    """Varje väg grafen kan belägga, på svenska och engelska, i gemener: menyns namn,
-    vägarna i varje läge, och en sektions väg med rubriken ovanför den i inställningarnas
-    meny (Inställningar › Företaget › Mejl), som artiklarna skriver den."""
+    """Varje väg grafen kan belägga, på svenska och engelska, i gemener: vägarna i varje
+    läge, och en sektions väg med rubriken ovanför den i inställningarnas meny
+    (Inställningar › Företaget › Mejl), som artiklarna skriver den. Menyns namn (`meny`)
+    räknas bara för inställningarnas sektioner, där det är rubriken och sektionen så som de
+    står i menyn, också för en sektion som står där som Kommer snart. För en vy är det
+    registrets namn, inte orden på skärmen: Plattform › Admin-översikt står överst som
+    Översikt, och Data › Utvecklare nås bara med sökningen."""
     ut: set[tuple[str, ...]] = set()
     for n in noder():
         for sprak in ("sv", "en"):
-            if n.get("meny"):
+            if n.get("meny") and n.get("slag") == "installning":
                 ut.add(tuple(d.casefold() for d in n["meny"][sprak].split(PIL)))
             for vag in (n.get("vagar") or {}).values():
                 ut.add(tuple(d.casefold() for steg in vag for d in steg[sprak].split(PIL)))
@@ -245,7 +255,9 @@ def _orden() -> frozenset[str]:
 
 
 _SKILJE = re.compile(r"[.,;:!?()\n\"]")
-_PILEN = re.compile(r"\s*›\s*")
+#: Pilen mellan stegen. En väg skriven med > eller → prövas likadant, så att en annan pil
+#: inte smiter förbi provet.
+_PILEN = re.compile(r"\s*(?:›|→|-+>|=>|>)\s*")
 
 
 def _star_i_grafen(steg: tuple[str, ...]) -> bool:

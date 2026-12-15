@@ -151,8 +151,10 @@ export const SKARMORD = {
   /** Banderollen överst i ett kundbesök (Banderoll.tsx). */
   duTestarSom: { sv: "Du testar som", en: "You are testing as" },
   avslutaBesoket: { sv: "Avsluta besöket", en: "End the visit" },
-  /** Knappen på kundens rad under Plattform › Kunder (admin/kunder/OppnaKund.tsx). */
-  oppna: { sv: "Öppna", en: "Open" }
+  /** Knappen med ord på kundens egen sida under Plattform › Kunder (admin/kunder/OppnaKund.tsx, KundVy.tsx). */
+  oppna: { sv: "Öppna", en: "Open" },
+  /** Ögat på kundens rad i listan under Plattform › Kunder: verktygstipset före kundens namn (OppnaKund.tsx). */
+  oppnaArbetsytanFor: { sv: "Öppna arbetsytan för", en: "Open the workspace for" }
 } as const satisfies Record<string, Localized>;
 
 /** Lägena där plattformens poster syns: plattformsadmin utanför demovyn (navigering.ts: narbar). */
@@ -279,13 +281,14 @@ function lagen(): Lagesbeskrivning[] {
         sv:
           `Du ser kundens arbetsyta, och allt du kör där är test. Delen ${PLATTFORM.sv} står kvar i sidofältet, så adminens ` +
           `sidor går att öppna mitt i besöket: kontrollera raden överst innan du beskriver en väg. ${s.installningar.sv} › ` +
-          "Plattformen och Team står inte i menyn under besöket. Ett besök startas också från en kunds rad under " +
-          `${PLATTFORM.sv} › Kunder, med knappen ${s.oppna.sv}.`,
+          `Plattformen och Team står inte i menyn under besöket. Ett besök startas också under ${PLATTFORM.sv} › Kunder: ` +
+          `med ögat på kundens rad (${s.oppnaArbetsytanFor.sv} och kundens namn), eller med knappen ${s.oppna.sv} på kundens egen sida.`,
         en:
           `You see the customer's workspace, and everything you run there is a test. The section ${PLATTFORM.en} stays in ` +
           `the sidebar, so the admin's pages can be opened in the middle of the visit: check the row at the top before you ` +
           `describe a path. ${s.installningar.en} › Platform and Team are not in the menu during the visit. A visit can also ` +
-          `be started from a customer's row under ${PLATTFORM.en} › Customers, with the button ${s.oppna.en}.`
+          `be started under ${PLATTFORM.en} › Customers: with the eye on the customer's row (${s.oppnaArbetsytanFor.en} and ` +
+          `the customer's name), or with the button ${s.oppna.en} on the customer's own page.`
       },
       in: [{ sv: "arbetsytans namn överst i sidofältet", en: "the workspace's name at the top of the sidebar" }, s.bytKund, { sv: "kundens namn", en: "the customer's name" }],
       ut: [s.avslutaBesoket],

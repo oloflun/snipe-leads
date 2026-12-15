@@ -141,6 +141,13 @@ test("skärmorden och lägena står ordagrant i sina källor", () => {
   kalla(SKARMORD.duTestarSom, "components/crm/app/Banderoll.tsx");
   kalla(SKARMORD.avslutaBesoket, "components/crm/app/Banderoll.tsx");
   kalla(SKARMORD.oppna, "components/crm/app/admin/kunder/OppnaKund.tsx");
+  // På kundens rad under Plattform › Kunder är knappen bara ögat, med sitt namn som verktygstips;
+  // ordet Öppna står på kundens egen sida (KundVy.tsx).
+  assert.ok(las("components/crm/app/admin/kunder/OppnaKund.tsx").includes(`sv: \`${SKARMORD.oppnaArbetsytanFor.sv} \${namn}\`, en: \`${SKARMORD.oppnaArbetsytanFor.en} \${namn}\``), "ögats verktygstips");
+  assert.match(las("components/crm/app/admin/kunder/KunderVy.tsx"), /<OppnaKund slug=\{r\.slug\} namn=\{r\.name\} ikon \/>/, "radens knapp är ögat");
+  assert.match(las("components/crm/app/admin/kunder/KundVy.tsx"), /<OppnaKund slug=\{rad\.slug\} namn=\{rad\.name\} variant="secondary" ikon=\{smal\} \/>/, "kundens sida har knappen med ord");
+  const besok = byggFunktionsgraf().lagen.find((l) => l.id === "kundbesok")!;
+  assert.ok(besok.text.sv.includes(`ögat på kundens rad (${SKARMORD.oppnaArbetsytanFor.sv}`) && !besok.text.sv.includes("rad under Plattform › Kunder, med knappen"), "kundbesökets väg in från listan");
   assert.match(las("components/crm/app/Banderoll.tsx"), /icon=\{<Icon icon=\{Eye\}/, "kundbesökets rad med ögat");
   // Menyknappen har inga ord på skärmen; Astryx ger den sitt namn för skärmläsare.
   for (const [fil, ord] of [["sv-SE", SKARMORD.oppnaNavigering.sv], ["en", SKARMORD.oppnaNavigering.en]] as const) {
