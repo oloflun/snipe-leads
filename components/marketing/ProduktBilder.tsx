@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { LiveText } from "@/components/marketing/LiveText";
+import { PUBLIKT_EXEMPELMEJL } from "@/lib/data/exempelmejl";
 import type { Locale, Localized } from "@/lib/i18n";
 import type { ProductKey } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -405,6 +406,62 @@ function IrisUtkastYta({ locale, kompakt = false }: Readonly<{ locale: Locale; k
   );
 }
 
+/* Knapparna i Email Studio, samma namn och ordning som i editorn
+   (components/email/EmailStudioEditor.tsx, STUDIO_ACTIONS). Står här och inte
+   importerade: editorn är en klientmodul, och ytorna renderas också på servern. */
+const STUDIO_KNAPPAR: Localized[] = [
+  { sv: "Kortare", en: "Shorter" },
+  { sv: "Skriv om", en: "Rewrite" },
+  { sv: "Förbättra", en: "Improve" },
+  { sv: "Personalisera", en: "Personalise" },
+  { sv: "Översätt", en: "Translate" },
+  { sv: "A/B-varianter", en: "A/B variants" },
+  { sv: "Uppföljning", en: "Follow-up" },
+  { sv: "Analysera", en: "Analyse" }
+];
+
+const STUDIO = {
+  amnesrad: { sv: "Ämnesrad", en: "Subject line" },
+  mejltext: { sv: "Mejltext", en: "Email body" }
+} satisfies Record<string, Localized>;
+
+/**
+ * Email Studio i hjälten (Sebbe 2026-12-15): samma mejl som Email Studio-panelen
+ * längre ner på startsidan (lib/data/exempelmejl.ts), i stället för utkastet till
+ * ett leadsbolag. Ytan är en bild; knapparna gör något i panelen och i demon.
+ */
+function EmailStudioYta({ locale, kompakt = false }: Readonly<{ locale: Locale; kompakt?: boolean }>) {
+  return (
+    <div aria-hidden className={cn("flex flex-col bg-paper text-left", !kompakt && "min-h-[420px]")}>
+      <div className="border-b border-ink/10 bg-paper2/60 px-4 py-2.5 sm:px-5">
+        <span className="text-[0.75rem] font-medium tracking-[0.02em] text-ink-subtle">Email Studio</span>
+      </div>
+      <div className="p-4 sm:p-5">
+        <p className="text-[0.6875rem] text-ink-subtle">
+          <T text={STUDIO.amnesrad} locale={locale} />
+        </p>
+        <div className={cn("mt-1 rounded-input border border-ink/12 bg-paper px-3 py-2 text-[0.8125rem] font-semibold text-ink", TEXTFALT)}>
+          {PUBLIKT_EXEMPELMEJL.subject[locale]}
+        </div>
+        <p className="mt-3 text-[0.6875rem] text-ink-subtle">
+          <T text={STUDIO.mejltext} locale={locale} />
+        </p>
+        {/* Mejlet skriver sig självt: texten skrivs fram när rutan har landat. */}
+        <div className={cn("mt-1 whitespace-pre-line rounded-input border border-ink/12 bg-paper px-3 py-2.5 text-[0.75rem] leading-[1.55] text-ink", TEXTFALT)}>
+          <LiveText text={PUBLIKT_EXEMPELMEJL.body[locale]} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-ink/10 pt-2.5 text-[0.6875rem] text-ink">
+          {STUDIO_KNAPPAR.map((knapp) => (
+            <span key={knapp.sv} className={cn("rounded-input px-1 py-0.5", RAD)}>
+              <T text={knapp} locale={locale} />
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* -- Ytan 4: kvittoagenten -------------------------------------------------- */
 
 function KvittoListYta({ locale }: Readonly<{ locale: Locale }>) {
@@ -563,7 +620,8 @@ export const PRODUKTYTOR = {
   widget: WidgetYta,
   inkorg: InkorgYta,
   irisLista: IrisListYta,
-  irisUtkast: IrisUtkastYta
+  irisUtkast: IrisUtkastYta,
+  emailStudio: EmailStudioYta
 } satisfies Record<string, Yta>;
 
 export type ProduktYta = keyof typeof PRODUKTYTOR;
