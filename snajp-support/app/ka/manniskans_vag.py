@@ -245,6 +245,10 @@ async def fyll_ur_git(storage: Any, github: Any, *, nu: datetime) -> list[str]:
     att_lasa = []
     for p in _senaste_per_arende(protokoll).values():
         a = arenden.get(p["arende_id"])
+        if a is None:
+            # Ärendet är äldre än kundens 200 senaste men protokollet yngre än `FONSTER`: det
+            # slås upp för sig, så att fler ärenden aldrig tränger ut ett protokoll.
+            a = await storage.hamta_plattformsarende(p["arende_id"])
         if a is None or a.get("status") not in KLARA_STATUSAR:
             continue
         if (p.get("manniskans_vag") or {}).get("git_vid") == a.get("status"):

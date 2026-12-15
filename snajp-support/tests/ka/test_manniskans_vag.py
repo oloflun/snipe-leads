@@ -209,6 +209,20 @@ async def test_en_runda_laser_hogst_git_per_runda_arenden():
 
 
 @pytest.mark.anyio
+async def test_ett_protokoll_vars_arende_trangts_ut_av_nyare_arenden_lases_anda():
+    """Fler än 200 nyare kundärenden: protokollets ärende står inte i rundans lista men läses."""
+    s, m = MemoryStorage(), pahittade()
+    a, _ = await _overtaget(s)
+    m.github.commits = _manniskans_commits(a["nummer"])
+    await _status(s, a, "i_main")
+    for _ in range(200):
+        await s.skapa_plattformsarende(dict(FALT))
+    assert a["id"] not in {x["id"] for x in await s.list_plattformsarenden(limit=200, kalla="kund")}
+    await mv.fyll_ur_git(s, m.github, nu=NU)
+    assert (await _vagen(s, a))["git_vid"] == "i_main"
+
+
+@pytest.mark.anyio
 async def test_ett_fel_hos_github_faller_aldrig_rundan_och_provas_igen():
     s, m = MemoryStorage(), pahittade()
     a, _ = await _overtaget(s)

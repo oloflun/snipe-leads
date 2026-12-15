@@ -314,14 +314,14 @@ UTSLAGETS_FALT = frozenset({"beslut", "andring_sha256", "bilder", "vyer", "skal"
 #: Utfallen för ändringens nya prov (`utslag.prov_forst` i kontraktet, uppgift 5.2): bara
 #: `faller_forst` betyder att ett nytt prov föll mot basen och att alla gick mot ändringen.
 PROV_FORST: tuple[str, ...] = ("faller_forst", "faller_inte_forst", "gar_inte_efter", "inga_nya_prov", "ej_kort")
-#: Kontraktets bildkrav (`bildkrav.utan_bilder`, version 3): en ändring i den här profilen som bara
-#: rör filer under de här mapparna kräver inga bilder. Allt annat kräver bilder som förut.
 #: Människans väg ur git (uppgift 6.4, `GitHubHttp.commits_med_numret`): grenen commits läses på,
 #: hur många sidor om 100 som högst läses, och hur många commits med numret som läses hela.
 COMMITGREN = "development"
 COMMITSIDOR = 5
 STORSTA_COMMITS = 20
 _ARENDENUMRET = re.compile(r"[A-Z]{1,3}-[0-9A-Z]{1,12}")
+#: Kontraktets bildkrav (`bildkrav.utan_bilder`, version 3): en ändring i den här profilen som bara
+#: rör filer under de här mapparna kräver inga bilder. Allt annat kräver bilder som förut.
 UTAN_BILDER_PROFIL = "backend"
 UTAN_BILDER_UNDER: tuple[str, ...] = ("snajp-support/",)
 
