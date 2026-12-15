@@ -160,7 +160,8 @@ export const KA_ESKALERINGAR = [
   "vantade_for_lange",
   "main_stangd",
   "main_vantade_for_lange",
-  "kontroll_main_foll"
+  "kontroll_main_foll",
+  "main_publicering_foll"
 ] as const;
 
 export type KaVarv = {

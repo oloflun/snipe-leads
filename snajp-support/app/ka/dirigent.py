@@ -52,6 +52,18 @@ miljöns läge och klassen igen och prövar de fem villkoren. Utfallet sparas p�
 (`main_kontroll`). Håller alla blir kundens status `i_main`; annars tar en människa ärendet, och
 kunden står kvar i `i_development`. Pausen håller kontrollen: med den på startas ingen granskning.
 
+Vägen till produktion (uppgift 8.2, förvalet i fråga 1 under Att bolla, `main_vagen.py`). Med
+`KA_MAIN_PA` på går bara en rättning i gränssnittet till `vantar_main`: en ändring i backenden, en
+med en migration, en som rör något utanför gränssnittets filer och en vars lås inte är på i main går
+dagens väg (`lost`, main med nästa release). I `vantar_main` startar dirigenten körar-repots
+publicering i main-läget en gång, med indata ur varvets egna fält och aldrig ur kundens svar, och
+läser sedan ändringsbegäran mot main på grenen `ka/<ärende>-v<varv>-main`. Numret skrivs på varvet
+(`main_andringsbegaran`) och plattformsadmin får ett mejl. Ingen merge mot main görs härifrån: kundens
+ja är information och släpper ingenting av sig självt. Fanns commiten redan i main (en release hann
+före) går varvet direkt till kontrollen i main. Föll publiceringen, eller var ändringsbegäran mot
+main inte rättningen som slogs ihop i development, tar en människa ärendet
+(`main_publicering_foll`). Med pausen på startas ingen publicering.
+
 **Avstängd som standard.** ``kor`` gör ingenting utan ``Settings.ka_pa`` (``KA_PA``)
 OCH motparter. Testerna kör de påhittade (``pahittade.py``). Jobbet
 (``app/jobs/ka_dirigent.py``) startas i backendens uppstart bara när ``KA_PA`` är sann,
@@ -132,7 +144,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, spar
-from . import kontroll_main, kunskap, manniskans_vag, ordlista, overlamning, tillstand, underlag
+from . import kontroll_main, kunskap, main_vagen, manniskans_vag, ordlista, overlamning, tillstand, underlag
 from . import grind as grindens_regler
 from .motparter import (
     BACKENDENS_PYTHON,
@@ -142,6 +154,7 @@ from .motparter import (
     Motparter,
     filer_i_diff,
     kontrollsumma,
+    mains_namn,
     publiceringens_namn,
     utan_bilder,
     vyer_for_filer,
@@ -334,7 +347,14 @@ async def _avisera_vantar(arende: dict[str, Any], kod: str) -> None:
     from ..config import get_settings
     from ..notifications.prioriterat_mejl import felrapportlank, skicka_prioriterat
 
-    if kod == kunskap.VANTAR:
+    if kod == "vantar_main":
+        # Vägen till produktion (uppgift 8.2): kunden har sagt ja, och rättningen väntar på main.
+        vad = (f"Felrapport {arende['nummer']} har en rättning som kunden godkänt. Ändringsbegäran "
+               f"\"{arende['nummer']}: rättningen till main\" väntar på att du slår ihop den.")
+        varfor = ("Ändringsbegäran mot main bär bara commiten som redan slogs ihop i development, och agenten "
+                  "slår aldrig ihop den. Slår du ihop den kontrolleras rättningen i main innan kunden får "
+                  "beskedet Ute i Snajp. Stänger du den tar en människa över ärendet.")
+    elif kod == kunskap.VANTAR:
         # Kunskapsfilen (uppgift 5.5): hjälpartiklarna väntar alltid på en människa.
         vad = f"Felrapport {arende['nummer']} har en ändring i hjälpartiklarna som väntar på att en människa slår ihop den."
         varfor = ("Hjälpartiklarna slås aldrig ihop av agenten. Läs artikeln mot rättningen och slå ihop "
@@ -1243,8 +1263,15 @@ class Dirigent:
         if sista.get("typ") == "utslag_samre":
             handelse = "kund_samre"
         elif sista.get("status") == "kund_godkand":
-            # Kontrollen i main (uppgift 8.2b): med brytaren på är kundens ja inte slutet.
-            handelse = "kund_lost_main" if kontroll_main.main_pa(self.settings) else "kund_lost"
+            # Kontrollen i main (uppgift 8.2b): med brytaren på är kundens ja inte slutet. Kundens
+            # svar väljer bara händelsen: inget i det når vägen till main (uppgift 8.2).
+            handelse = "kund_lost"
+            if kontroll_main.main_pa(self.settings):
+                hinder = await self._hinder_mot_main(arende, v, varven)
+                if hinder is None:
+                    handelse = "kund_lost_main"
+                else:
+                    self.logg.append(f"{arende['nummer']} v{v['varv']}: till main med nästa release ({hinder})")
         else:
             handelse = "kund_inte_riktigt"
         if await self.overga(arende, v, handelse) and handelse in ("kund_lost", "kund_lost_main"):
@@ -1252,12 +1279,86 @@ class Dirigent:
 
     # -- Kontrollen i main (uppgift 8.2b) ---------------------------------------------
 
+    async def _hinder_mot_main(self, arende: dict[str, Any], v: dict[str, Any],
+                               varven: list[dict[str, Any]]) -> str | None:
+        """Varför rättningen inte går till main som en egen ändringsbegäran (`main_vagen.hinder`),
+        eller None. Filerna läses ur den granskade ändringsfilen och prövas mot kontrollsumman;
+        låsen ur ärendets läge i den här miljön. En läsning som faller är ett hinder."""
+        filer: list[str] | None = None
+        try:
+            paket = await self.m.claude.andringen(korning=v["kodkorning"]) if v.get("kodkorning") else None
+        except (ArtefaktenHarLoptUt, KorningSaknas):
+            paket = None
+        except Exception:  # noqa: BLE001 - en fil som inte går att läsa går inte till main
+            log.warning("Vägen till main: ändringsfilen för %s gick inte att läsa.", arende.get("nummer"), exc_info=True)
+            paket = None
+        if paket is not None and self._summan_stammer(paket, v.get("andring_sha256")):
+            filer = filer_i_diff(paket.diff)
+        try:
+            lage: dict[str, Any] | None = await self._lage(arende)
+        except Exception:  # noqa: BLE001 - ett läge som inte går att läsa: låsen är inte prövade
+            log.warning("Vägen till main: läget för %s gick inte att läsa.", arende.get("nummer"), exc_info=True)
+            lage = None
+        return main_vagen.hinder(slag=v.get("slag") or "rattning", backend=self._kraver_manniskans_merge(v, varven),
+                                 filer=filer, lage=lage)
+
+    async def _oppna_mot_main(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
+        """Vägen till produktion (uppgift 8.2): öppnar ändringsbegäran mot main för rättningen som
+        kunden svarat ja till, en gång, och skriver dess nummer på varvet. Indata byggs bara ur
+        varvets egna fält (`main_vagen.indata`). Publiceringens körning och ändringsbegäran läses
+        innan något startas, som i `_i_publiceras`. Ingenting slås ihop härifrån."""
+        indata = main_vagen.indata(arende, v)
+        if indata is None:
+            await self.overga(arende, v, "main_publicering_fel")
+            return
+        nummer, varv = indata["arendenummer"], indata["varv"]
+        korning = await self.m.github.publiceringens_lage(arendenummer=nummer, varv=varv, main=True)
+        if korning == "fel":
+            # Arbetsflödet vägrade (commiten var inte rättningen i development, basen inte i main)
+            # eller föll: en människa, direkt.
+            await self.overga(arende, v, "main_publicering_fel")
+            return
+        pr = await self.m.github.andring_mot_main(mains_namn(nummer, varv))
+        if pr is None:
+            if korning == "saknas":
+                if self.pausad:
+                    self.logg.append(f"{nummer} v{varv}: ändringsbegäran mot main öppnas inte (pausad)")
+                    return
+                # Rättningen i development prövas igen före starten: ihopslagen, och den publicerade.
+                utv = await self.m.github.andring(indata["nummer"])
+                if not utv.ihopslagen or utv.version != indata["commit"]:
+                    await self.overga(arende, v, "main_publicering_fel")
+                    return
+                await self.m.github.publicera_main(**indata)
+                self.logg.append(f"{nummer} v{varv}: ändringsbegäran mot main startad")
+            elif korning == "klar":
+                # Arbetsflödet slutar grönt utan ändringsbegäran när commiten redan finns i main (en
+                # release hann före). Annars kommer ingen: en människa.
+                if await self.m.github.innehaller(topp=await self.m.github.grenens_topp(kontroll_main.MAINS_GREN),
+                                                  version=indata["commit"]):
+                    await self.overga(arende, v, "main_ihopslagen")
+                else:
+                    await self.overga(arende, v, "main_publicering_fel")
+            return
+        andring = await self.m.github.andring(pr)
+        if andring.version != indata["commit"]:
+            # Grenen bär något annat än commiten som slogs ihop i development: en människa.
+            await self.overga(arende, v, "main_publicering_fel", falt={"main_andringsbegaran": pr})
+            return
+        if await self.s.andra_ka_varv(v["id"], falt={"main_andringsbegaran": pr}, kraver_lage=("vantar_main",)):
+            self.logg.append(f"{nummer} v{varv}: ändringsbegäran #{pr} mot main väntar på en människa")
+            try:
+                await self.avisera_vantar(arende, "vantar_main")
+            except Exception:  # noqa: BLE001 - aviseringen får aldrig fälla flödet
+                log.warning("Aviseringen om %s kunde inte skickas.", nummer, exc_info=True)
+
     async def _i_vantar_main(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
-        """Läser ändringsbegäran mot main och väntar. Utan nummer har ingen öppnats än (uppgift
-        8.2): varvet väntar, och lägets sju dagar gäller. Ihopslagen: kontrollen i main. Stängd
+        """Läser ändringsbegäran mot main och väntar. Utan nummer öppnas den (uppgift 8.2,
+        `_oppna_mot_main`), och lägets sju dagar gäller. Ihopslagen: kontrollen i main. Stängd
         utan merge: en människa tar ärendet med kortet. Dirigenten slår aldrig ihop mot main."""
         nummer = v.get("main_andringsbegaran")
         if not isinstance(nummer, int) or isinstance(nummer, bool) or nummer <= 0:
+            await self._oppna_mot_main(arende, v)
             return
         andring = await self.m.github.andring(nummer)
         if andring.ihopslagen:
@@ -1285,8 +1386,13 @@ class Dirigent:
         if self.pausad:
             return  # granskningen är en start: den görs när pausen tagits bort
         nummer = arende["nummer"]
-        andring = await self.m.github.andring(int(v["main_andringsbegaran"]))
-        version = andring.ihopslagen_som if andring.ihopslagen else None
+        if v.get("main_andringsbegaran"):
+            andring = await self.m.github.andring(int(v["main_andringsbegaran"]))
+            version = andring.ihopslagen_som if andring.ihopslagen else None
+        else:
+            # Commiten fanns redan i main när ändringsbegäran skulle öppnas (uppgift 8.2): det är
+            # den versionen som ska vara driftsatt.
+            version = v.get("version")
         driftsatt = await self._driftsatt_i_main(version) if kontroll_main.ar_sha(version) else False
         if driftsatt is None:
             self.logg.append(f"{nummer} v{v['varv']}: väntar på driftsättningen i main")

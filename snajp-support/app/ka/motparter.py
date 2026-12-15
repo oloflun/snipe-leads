@@ -69,6 +69,18 @@ def kunskapens_namn(arendenummer: str, varv: int) -> str:
     return publiceringens_namn(arendenummer, varv) + KUNSKAPENS_TILLAGG
 
 
+#: Main-lägets tillägg till publiceringens namn och gren (kontraktets `main_lage.namntillagg`,
+#: version 5, uppgift 8.2): `ka/<ärende>-v<varv>-main`.
+MAINS_TILLAGG = "-main"
+#: Main-lägets gren, som dirigenten letar ändringsbegäran mot main på. Bara den formen godtas.
+_MAINS_GREN = re.compile(r"^ka/F-[A-Z0-9]{4,8}-v[1-9][0-9]{0,3}-main$")
+
+
+def mains_namn(arendenummer: str, varv: int) -> str:
+    """Main-lägets publicering heter som dess gren, `ka/<ärende>-v<varv>-main` (kontraktet)."""
+    return publiceringens_namn(arendenummer, varv) + MAINS_TILLAGG
+
+
 def ihopslagningens_namn(nummer: int, version: str) -> str:
     """Ihopslagningens körning heter `slaihop-<nummer>-<version>` (kontraktet)."""
     return f"slaihop-{int(nummer)}-{version}"
@@ -224,7 +236,21 @@ class GitHub(Protocol):
                         rubrik: str, text: str, commitrad: str, omvand: bool = False, kunskap: bool = False,
                         kunskap_sha256: str | None = None) -> None: ...
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets: ...
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False,
+                                  main: bool = False) -> Arbetsflodets: ...
+
+    async def publicera_main(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
+                             commit: str, nummer: int) -> None:
+        """Startar publiceringen i main-läget (uppgift 8.2, kontraktets `main_lage`): en egen
+        ändringsbegäran mot main med exakt `commit`, som slogs ihop i development genom
+        ändringsbegäran `nummer`. Ingen rubrik, text eller commitrad: arbetsflödet bygger dem av
+        ärendenumret. Arbetsflödet slår aldrig ihop den, och dirigenten gör det inte heller."""
+        ...
+
+    async def andring_mot_main(self, gren: str) -> int | None:
+        """Ändringsbegäran mot main från grenen `gren` (main-lägets `ka/<ärende>-v<varv>-main`) i det
+        publika repot, öppen, stängd eller ihopslagen, eller None när ingen finns. Bara en läsning."""
+        ...
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool: ...
 
@@ -329,6 +355,8 @@ COMMITGREN = "development"
 COMMITSIDOR = 5
 STORSTA_COMMITS = 20
 _ARENDENUMRET = re.compile(r"[A-Z]{1,3}-[0-9A-Z]{1,12}")
+#: Ärendenumret som publiceringens arbetsflöde godtar det (kontraktets `publicera.indata.arende`).
+_ARENDENUMRET_KONTRAKT = re.compile(r"F-[A-Z0-9]{4,8}")
 #: Kontraktets bildkrav (`bildkrav.utan_bilder`, version 3): en ändring i den här profilen som bara
 #: rör filer under de här mapparna kräver inga bilder. Allt annat kräver bilder som förut.
 UTAN_BILDER_PROFIL = "backend"
@@ -685,9 +713,48 @@ class GitHubHttp:
             namn = kunskapens_namn(arendenummer, varv)
         await self._starta_arbetsflode(PUBLICERA, namn, indata)
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets:
-        namn = (kunskapens_namn if kunskap else publiceringens_namn)(arendenummer, varv)
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False,
+                                  main: bool = False) -> Arbetsflodets:
+        if kunskap and main:
+            raise ValueError("Main-läget publicerar aldrig kunskapsfilen.")
+        namn = (kunskapens_namn if kunskap else mains_namn if main else publiceringens_namn)(arendenummer, varv)
         return await self._korningens_lage(PUBLICERA, namn)
+
+    async def publicera_main(self, *, arendenummer: str, varv: int, bas: str, kodkorning: str, andring_sha256: str,
+                             commit: str, nummer: int) -> None:
+        """Startar `publicera.yml` i main-läget (uppgift 8.2, kontraktets version 5). Bara
+        ärendenumret, varvet, id:n, kontrollsumman, commiten och ändringsbegärans nummer i
+        development följer med: ingen rubrik, text eller commitrad (kontraktets `tomma`), och aldrig
+        `omvand` eller `kunskap` (`uteslutar`). Allt prövas mot kontraktets mönster före starten."""
+        if not (_ARENDENUMRET_KONTRAKT.fullmatch(arendenummer or "")
+                and isinstance(varv, int) and not isinstance(varv, bool) and 0 < varv <= 9999
+                and re.fullmatch(r"[0-9a-f]{40}", bas or "") and re.fullmatch(r"[0-9a-f]{40}", commit or "")
+                and bas != commit and re.fullmatch(r"[0-9A-Za-z-]{1,64}", kodkorning or "")
+                and re.fullmatch(r"[0-9a-f]{64}", andring_sha256 or "")
+                and isinstance(nummer, int) and not isinstance(nummer, bool) and 0 < nummer <= 9_999_999):
+            raise ValueError("Main-lägets indata har fel form.")
+        indata: dict[str, str | bool] = {
+            "arende": arendenummer, "varv": str(varv), "bas": bas, "kodkorning": kodkorning,
+            "andring_sha256": andring_sha256, "main": True, "commit": commit, "nummer": str(nummer),
+        }
+        await self._starta_arbetsflode(PUBLICERA, mains_namn(arendenummer, varv), indata)
+
+    async def andring_mot_main(self, gren: str) -> int | None:
+        """"List pull requests" med `head` (ägaren och grenen, så att en gren i ett annat repo aldrig
+        räknas), `base` main och `state` all. Bara en ändringsbegäran vars mål är main, vars gren är
+        `gren` och som kommer ur det publika repot självt räknas. Flera: den med högst nummer."""
+        if not _MAINS_GREN.fullmatch(gren or ""):
+            raise ValueError("Bara main-lägets gren ka/<ärende>-v<varv>-main.")
+        agare = self.repo.split("/", 1)[0]
+        prs = (await self._anrop("GET", f"/repos/{self.repo}/pulls",
+                                 params={"head": f"{agare}:{gren}", "state": "all", "base": "main",
+                                         "per_page": 10})).json()
+        nummer = [
+            int(pr["number"]) for pr in prs if isinstance(pr, dict) and isinstance(pr.get("number"), int)
+            and (pr.get("base") or {}).get("ref") == "main" and (pr.get("head") or {}).get("ref") == gren
+            and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == self.repo
+        ] if isinstance(prs, list) else []
+        return max(nummer) if nummer else None
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
         """Startar `slaihop.yml` för exakt `version`, bara när ändringsbegäran är öppen mot

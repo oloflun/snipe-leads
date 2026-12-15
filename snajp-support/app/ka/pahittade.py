@@ -25,6 +25,7 @@ from .motparter import (
     bar_numret,
     ihopslagningens_namn,
     kunskapens_namn,
+    mains_namn,
     publiceringens_namn,
 )
 
@@ -99,6 +100,9 @@ class PahittadGitHub:
     toppar: dict[str, str] = field(default_factory=lambda: {"main": BAS})
     #: Grenens öppna ändringsbegäran, som publiceringens arbetsflöde öppnat.
     grenar: dict[str, int] = field(default_factory=dict)
+    #: Main-lägets gren och dess ändringsbegäran mot main, öppen eller inte (uppgift 8.2), som
+    #: publiceringens arbetsflöde öppnat. Testet lägger in den.
+    mot_main: dict[str, int] = field(default_factory=dict)
     andringar: dict[int, Andring] = field(default_factory=dict)
     #: Körningarna av publicera.yml och slaihop.yml, på namnet: "pagar", "klar" eller "fel".
     publiceringar: dict[str, Arbetsflodets] = field(default_factory=dict)
@@ -149,9 +153,20 @@ class PahittadGitHub:
         namn = (kunskapens_namn if kw.get("kunskap") else publiceringens_namn)(kw["arendenummer"], kw["varv"])
         self.publiceringar.setdefault(namn, "pagar")
 
-    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False) -> Arbetsflodets:
-        namn = (kunskapens_namn if kunskap else publiceringens_namn)(arendenummer, varv)
+    async def publiceringens_lage(self, *, arendenummer: str, varv: int, kunskap: bool = False,
+                                  main: bool = False) -> Arbetsflodets:
+        namn = (kunskapens_namn if kunskap else mains_namn if main else publiceringens_namn)(arendenummer, varv)
         return self.publiceringar.get(namn, "saknas")
+
+    async def publicera_main(self, **kw: Any) -> None:
+        if self.fall_nasta_publicering:
+            self.fall_nasta_publicering = False
+            raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
+        self.anrop.append(("publicera_main", kw))
+        self.publiceringar.setdefault(mains_namn(kw["arendenummer"], kw["varv"]), "pagar")
+
+    async def andring_mot_main(self, gren: str) -> int | None:
+        return self.mot_main.get(gren)
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
         if self.fall_nasta_ihopslagning:

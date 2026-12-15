@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "bildkrav": {
     "utan_bilder": { "profil": "backend", "bara_under": ["snajp-support/"] }
   },
@@ -53,18 +53,32 @@
         "rubrik": " (hjälpartikeln)",
         "text": "Ändringsbegäran ändrar bara hjälpartikeln: artiklarna, deras källistor och facit. Rättningen för samma ärende är en egen ändringsbegäran."
       },
+      "main_lage": {
+        "indata": "main",
+        "namntillagg": "-main",
+        "gren": "ka/{arende}-v{varv}-main",
+        "bas": "main",
+        "kraver": ["commit", "nummer"],
+        "tomma": ["rubrik", "text", "commitrad"],
+        "uteslutar": ["omvand", "kunskap"],
+        "rubrik": "{arende}: rättningen till main",
+        "text": "Rättningen för ärende {arende}: samma commit som slogs ihop i development genom #{nummer}, {commit}, och ingenting annat ur development. Flödet slår aldrig ihop den här ändringsbegäran: en människa gör det."
+      },
       "indata": {
         "arende": { "typ": "string", "kravs": true, "monster": "^F-[A-Z0-9]{4,8}$" },
         "varv": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,3}$" },
         "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
         "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
         "andring_sha256": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{64}$" },
-        "rubrik": { "typ": "string", "kravs": true },
-        "text": { "typ": "string", "kravs": true },
-        "commitrad": { "typ": "string", "kravs": true },
+        "rubrik": { "typ": "string", "kravs": false },
+        "text": { "typ": "string", "kravs": false },
+        "commitrad": { "typ": "string", "kravs": false },
         "omvand": { "typ": "boolean", "kravs": false, "standard": false },
         "kunskap": { "typ": "boolean", "kravs": false, "standard": false },
-        "kunskap_sha256": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{64}$" }
+        "kunskap_sha256": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{64}$" },
+        "main": { "typ": "boolean", "kravs": false, "standard": false },
+        "commit": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{40}$" },
+        "nummer": { "typ": "string", "kravs": false, "monster": "^[1-9][0-9]{0,6}$" }
       },
       "artefakt": null,
       "interna_artefakter": [],

@@ -99,6 +99,9 @@ NASTA_STEG: dict[str, str] = {
     "main_stangd": "ta_rattningen",
     "main_vantade_for_lange": "ta_rattningen",
     "kontroll_main_foll": "ta_rattningen",
+    # Vägen till produktion (uppgift 8.2): ändringsbegäran mot main gick inte att öppna. Rättningen
+    # ligger i development och når main med nästa release, eller med en ändringsbegäran för hand.
+    "main_publicering_foll": "ta_rattningen",
 }
 #: Ett skäl kortet inte känner: ingen gissning, en människa läser och avgör.
 OKANT_STEG = "valj_spar"

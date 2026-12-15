@@ -200,6 +200,10 @@ async def test_publiceringen_startas_i_kontraktets_flode_med_kontraktets_indata(
     assert vag == f"{KORAR}/actions/workflows/{FLODEN['publicera']['fil']}/dispatches" and start["ref"] == "main"
     _prova_indata("publicera", start["inputs"])
     assert start["inputs"]["omvand"] is omvand
+    # Version 5 kräver inte längre texterna av GitHub (main-läget tar inga): utan main skickas de
+    # alltid, och aldrig main-lägets indata.
+    assert all(start["inputs"][n] for n in ("rubrik", "text", "commitrad"))
+    assert not {"main", "commit", "nummer"} & set(start["inputs"])
 
 
 async def test_kunskapsfilen_publiceras_i_kontraktets_flode_med_kontraktets_indata_och_namn():
@@ -340,8 +344,9 @@ def test_resultatets_och_utslagets_form_ar_kontraktets():
 def test_bildkravet_ar_kontraktets():
     """Kontraktets version 3: en ändring i backendens profil som bara rör `bara_under` kräver inga
     bilder. Dirigenten läser samma regel (`motparter.utan_bilder`). Version 4 ändrade bara
-    kunskapsfilens filer (facit i snajp-support/tests/sokfragor.py)."""
-    assert K["version"] == 4
+    kunskapsfilens filer (facit i snajp-support/tests/sokfragor.py), och version 5 lade till
+    publiceringens main-läge (uppgift 8.2, proven under Main-läget)."""
+    assert K["version"] == 5
     assert {"profil": motparter.UTAN_BILDER_PROFIL, "bara_under": list(motparter.UTAN_BILDER_UNDER)} \
         == K["bildkrav"]["utan_bilder"]
     assert motparter.UTAN_BILDER_PROFIL in K["uppdrag"]["profiler"]
@@ -352,3 +357,82 @@ def test_arendenumren_passar_kontraktets_monster():
 
     monster = FLODEN["publicera"]["indata"]["arende"]["monster"]
     assert all(re.fullmatch(monster, nytt_arendenummer()) for _ in range(50))
+
+
+# -- Main-läget (uppgift 8.2, kontraktets version 5) -------------------------------------------
+
+MAIN = FLODEN["publicera"]["main_lage"]
+COMMIT = "c" * 40
+
+
+def _main_indata(**andra) -> dict:
+    return {"arendenummer": "F-0046", "varv": 2, "bas": BAS, "kodkorning": KORNING, "andring_sha256": SUMMA,
+            "commit": COMMIT, "nummer": 41, **andra}
+
+
+async def test_main_laget_startas_i_kontraktets_flode_med_kontraktets_indata_och_namn():
+    """Main-läget: `main` sant, kontraktets krävda fält (`kraver`), inga av dess tomma fält (rubrik,
+    text, commitrad) och inga av de uteslutna (omvand, kunskap). Körningen heter som grenen, med
+    kontraktets tillägg."""
+    natet = Natet()
+    await _github(natet).publicera_main(**_main_indata())
+    [(vag, start)] = natet.starter
+    assert vag == f"{KORAR}/actions/workflows/{FLODEN['publicera']['fil']}/dispatches" and start["ref"] == "main"
+    indata = start["inputs"]
+    _prova_indata("publicera", indata)
+    assert indata[MAIN["indata"]] is True
+    assert all(indata.get(n) for n in MAIN["kraver"])
+    assert not set(MAIN["tomma"]) & set(indata) and not set(MAIN["uteslutar"]) & set(indata)
+    assert (indata["commit"], indata["nummer"], indata["bas"]) == (COMMIT, "41", BAS)
+    namn = _namn(FLODEN["publicera"]["run_name"], arende="F-0046", varv=2) + MAIN["namntillagg"]
+    assert motparter.mains_namn("F-0046", 2) == namn == _namn(MAIN["gren"], arende="F-0046", varv=2)
+    assert MAIN["bas"] == "main"
+
+
+@pytest.mark.parametrize("fel", [
+    {"commit": "C" * 40}, {"commit": BAS}, {"bas": "a" * 39}, {"nummer": 0}, {"nummer": True}, {"nummer": 10_000_000},
+    {"varv": 0}, {"varv": "2"}, {"arendenummer": "F-0046\nmain"}, {"arendenummer": "main"},
+    {"kodkorning": "a b"}, {"andring_sha256": "a" * 63},
+])
+async def test_main_laget_vagrar_indata_utanfor_kontraktet(fel):
+    natet = Natet()
+    with pytest.raises(ValueError):
+        await _github(natet).publicera_main(**_main_indata(**fel))
+    assert natet.starter == []
+
+
+async def test_main_lagets_korning_las_pa_kontraktets_namn():
+    namn = motparter.mains_namn("F-0046", 2)
+    natet = Natet(korningar=[_korning(namn, slutsats="failure")])
+    gh = _github(natet)
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=2, main=True) == "fel"
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=2) == "saknas"
+    with pytest.raises(ValueError):
+        await gh.publiceringens_lage(arendenummer="F-0046", varv=2, main=True, kunskap=True)
+
+
+async def test_andringsbegaran_mot_main_las_bara_ur_det_publika_repot_mot_main():
+    """Bara en ändringsbegäran mot main, från main-lägets gren och ur det publika repot självt."""
+    gren = motparter.mains_namn("F-0046", 2)
+
+    def pr(nummer, *, bas="main", huvud=gren, repo="exempel/snajp"):
+        return {"number": nummer, "base": {"ref": bas}, "head": {"ref": huvud, "repo": {"full_name": repo}}}
+
+    fragor: list[httpx.Request] = []
+
+    def svar(r: httpx.Request) -> httpx.Response:
+        fragor.append(r)
+        return httpx.Response(200, json=[pr(7, bas="development"), pr(8, repo="annan/snajp"),
+                                         pr(9, huvud="ka/F-0046-v2"), pr(5), pr(6)])
+
+    gh = GitHubHttp(repo="exempel/snajp", nyckel="nyckel", korar_repo="exempel/korare",
+                    transport=httpx.MockTransport(svar))
+    assert await gh.andring_mot_main(gren) == 6
+    [fraga] = fragor
+    assert fraga.method == "GET" and fraga.url.path == "/repos/exempel/snajp/pulls"
+    assert (fraga.url.params["head"], fraga.url.params["base"], fraga.url.params["state"]) == (
+        f"exempel:{gren}", "main", "all")
+    for fel in ("ka/F-0046-v2", "main", "ka/F-0046-v2-main/x", "ka/F-0046-v2-mainx"):
+        with pytest.raises(ValueError):
+            await gh.andring_mot_main(fel)
+    assert len(fragor) == 1

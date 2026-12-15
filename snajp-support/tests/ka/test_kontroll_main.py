@@ -34,6 +34,9 @@ MAIN_PR = 512
 #: Commiten ihopslagningen mot main gav, och versionen som körs i miljön (en senare commit).
 IHOP = "1" * 40
 MILJON = "2" * 40
+#: Rättningens commit, som slogs ihop i development: main-lägets publicering (uppgift 8.2) tar bara
+#: en commits hash.
+UTV = "3" * 40
 
 
 def varv(lage: str, **kw):
@@ -248,6 +251,9 @@ async def _kundens_ja(p: MainProv, settings=MAIN) -> dict:
     await p.s.create_tenant(slug=SLUG, name="Exempel AB")
     a = await p.s.skapa_plattformsarende(FALT)
     await _ett_varv_till_kunden(p, a)
+    v = (await p.varv(a["id"]))[-1]
+    await p.s.andra_ka_varv(v["id"], falt={"version": UTV, "ihopslagen_version": UTV}, kraver_lage=("hos_kunden",))
+    p.m.github.andringar[v["andringsbegaran"]] = Andring(version=UTV, kontroller="grona", oppen=False, ihopslagen=True)
     await p.s.andra_plattformsarende(a["id"], status="kund_godkand", kraver_status=("redo_att_testa",),
                                      handelse={"typ": "utslag", "meddelande": None, "synlig_for_kund": True,
                                                "aktor": "kund"})
@@ -295,6 +301,8 @@ async def test_kundens_ja_vantar_pa_main_och_kunden_ser_i_development():
     for dagar in (1, 6):
         await p.kor(nu=sedan + timedelta(days=dagar), settings=MAIN)
     assert (await p.varv(a["id"]))[-1]["lage"] == "vantar_main"
+    # Publiceringen i main-läget startades en gång, och pågår utan ändringsbegäran.
+    assert [x[0] for x in p.m.github.anrop].count("publicera_main") == 1
     # Ingen merge mot main görs av dirigenten.
     assert [x for x in p.m.github.anrop if x[0] == "sla_ihop" and x[1]["nummer"] == MAIN_PR] == []
     await p.kor(nu=sedan + timedelta(days=7, minutes=1), settings=MAIN)

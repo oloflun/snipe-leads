@@ -19,7 +19,8 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
                                                   eskalerad
     hos_kunden ──kund_lost──▶ lost (klart i development)
                ──kund_lost_main (KA_MAIN_PA på)──▶ vantar_main ──main_ihopslagen──▶ kontroll_main
-                                                      │ main_stangd, sju dagar     │ main_kontroll_ja
+                                                      │ main_stangd, main_publicering_fel, sju dagar
+                                                      │                            │ main_kontroll_ja
                                                       ▼                            ▼
                                                   eskalerad                lost ("Ute i Snajp", i_main)
                                                                            │ main_kontroll_nej, 45 minuter
@@ -136,6 +137,8 @@ HANDELSER: tuple[str, ...] = (
     "kund_lost", "kund_inte_riktigt", "kund_samre", "tidsgrans", "lagets_tidsgrans", "stoppa",
     # Kontrollen i main (uppgift 8.2b).
     "kund_lost_main", "main_ihopslagen", "main_stangd", "main_kontroll_ja", "main_kontroll_nej",
+    # Vägen till produktion (uppgift 8.2): ändringsbegäran mot main gick inte att öppna.
+    "main_publicering_fel",
 )
 
 #: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
@@ -154,6 +157,9 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     # Kontrollen i main (uppgift 8.2b): ändringsbegäran mot main stängdes utan merge, ingen slog
     # ihop den på sju dagar, eller kontrollen i main höll inte (eller hann inte göras).
     "main_stangd", "main_vantade_for_lange", "kontroll_main_foll",
+    # Vägen till produktion (uppgift 8.2): publiceringen i main-läget föll, varvets fält räckte inte
+    # för den, eller ändringsbegäran mot main var inte rättningen som slogs ihop i development.
+    "main_publicering_foll",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -277,6 +283,7 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("hos_kunden", "kund_lost_main"): Overgang("vantar_main"),
         ("vantar_main", "main_ihopslagen"): Overgang("kontroll_main"),
         ("vantar_main", "main_stangd"): Overgang("eskalerad", eskalera="main_stangd"),
+        ("vantar_main", "main_publicering_fel"): Overgang("eskalerad", eskalera="main_publicering_foll"),
         ("kontroll_main", "main_kontroll_ja"): Overgang("lost"),
         ("kontroll_main", "main_kontroll_nej"): Overgang("eskalerad", eskalera="kontroll_main_foll"),
         ("hos_kunden", "tidsgrans"): Overgang("utgangen"),
