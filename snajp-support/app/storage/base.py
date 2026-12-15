@@ -3949,6 +3949,8 @@ def kontrollera_skuggans_utfall(utfall: Any) -> None:
         if isinstance(varde, list) and len(varde) <= 50 and all(_ar_kod(x) for x in varde):
             continue
         raise ValueError(f"Skuggans utfall bär något annat än koder och tal i {namn!r}.")
+
+
 def kontrollera_main_kontroll(utfall: Any) -> None:
     """Kontrollens utfall i main (migration 226, uppgift 8.2b): None, eller ett objekt med `utfall`
     `ja` eller `nej`, villkoren som sant eller falskt och `delas_av` som ett heltal från noll. Inget

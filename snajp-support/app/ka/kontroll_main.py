@@ -15,7 +15,8 @@ de fem förutsätter: att det granskaren ser är main med rättningen i.
   ihopslagningen (dirigenten läser det, `Dirigent._driftsatt_i_main`).
 - `sett`: granskaren har sett kundens sida i main, i kundens vy och läge, på bred skärm och i
   telefon, och ser inte längre det kunden beskrev (`stammer_med_kunden` är `nej`), utan fel på
-  sidan. Bara en rapport räknas, aldrig en överlämning.
+  sidan och utan anrop som föll (`sidfel` noll, `svarsfel` tom). Bara en rapport räknas, aldrig
+  en överlämning.
 - `las`: de lås i miljön som rör ärendet är på i main och gick att läsa (uppgift 2.5). Ett lås
   som är av hade lämnat ärendet till en människa i sorteringen; här prövas det igen i main.
 - `andra_kunder`: samma läge hos andra kunder är räknat, och ingen annan kund delar det. Delar
@@ -85,10 +86,14 @@ def sett(granskning: Mapping[str, Any] | None) -> bool:
     rad = _ordbok(granskning.get("rapport"))
     bilder = rad.get("bilder") if isinstance(rad.get("bilder"), list) else []
     sidfel = rad.get("sidfel")
+    # Ett anrop som föll på sidan är ett fel som sidfelet (samma som `granskare/spar.py`): ett
+    # anrop som inte går att läsa som en lista räknas som fel.
+    svarsfel = rad.get("svarsfel", [])
     return (
         {"bred", "telefon"} <= set(bilder)
         and rad.get("stammer_med_kunden") == "nej"
         and isinstance(sidfel, int) and not isinstance(sidfel, bool) and sidfel == 0
+        and isinstance(svarsfel, list) and not svarsfel
     )
 
 

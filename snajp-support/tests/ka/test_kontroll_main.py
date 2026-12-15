@@ -160,10 +160,13 @@ def test_alla_villkor_haller_och_utfallet_ar_ja():
         ({"granskning": granskningen(stammer_med_kunden="oklart")}, "sett"),
         ({"granskning": granskningen(bilder=["bred"])}, "sett"),
         ({"granskning": granskningen(sidfel=2)}, "sett"),
+        ({"granskning": granskningen(svarsfel=[{"metod": "POST", "vag": "/api/x", "status": 500}])}, "sett"),
+        ({"granskning": granskningen(svarsfel="ett")}, "sett"),
         ({"granskning": {"utfall": "overlamning", "skal": "fangsten_foll"}}, "sett"),
         ({"granskning": None}, "sett"),
         ({"lage": {"las": {"LEADS_AUTOPILOT": "av"}, "kunde_inte_lasas": []}}, "las"),
         ({"lage": {"kunde_inte_lasas": ["las"]}}, "las"),
+        ({"lage": {"las": {"LEADS_AUTOPILOT": "pa"}, "kunde_inte_lasas": ["las"]}}, "las"),
         ({"lage": {}}, "las"),
         ({"delas_av": 2}, "andra_kunder"),
         ({"delas_av": None}, "andra_kunder"),
@@ -405,6 +408,10 @@ async def test_en_fraga_till_kunden_under_tiden_haller_tillbaka_ute_i_snajp():
     v = (await p.varv(a["id"]))[-1]
     assert (v["lage"], v["main_kontroll"]["svaret"]) == ("eskalerad", False)
     assert v["main_kontroll"]["sett"] is True
+    # Kortet: granskaren såg kundens sida i main, så det läget står som sett.
+    varven = await p.varv(a["id"])
+    kort = overlamning.kort(await p.arende(a["id"]), varven, await p.s.list_granskningar(a["id"]), settings=MAIN)
+    assert kort["lagen"] == {"byggt_i_development": True, "slappt_i_main": True, "sett_i_kundens_vy": True}
 
 
 @pytest.mark.anyio
