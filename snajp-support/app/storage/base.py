@@ -3470,6 +3470,26 @@ class Storage(Protocol):
         Ordnade på updated_at."""
         ...
 
+    # -- Protokollet (migration 225, planen 2026-12-13 uppgift 6.3) ---------------------------
+    #
+    # Ett protokoll per varv som slutar hos en människa (`ka.lardomar.LARDOMSLAGEN`), skrivet av
+    # lagringen i samma skrivning som för varvet dit (`skapa_ka_varv`, `andra_ka_varv`): i
+    # Postgres av utlösaren `ka_lardom_av_varvet`. Agentens del räknas ur varvet
+    # (`ka.lardomar.agentens_del`). Samma radskydd som varven: oskopat, bara backendens roll.
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Protokollen för ärendena (alla när `arende_ids` är None), skapade från `sedan`.
+        Ordnade på ärende och varvnummer."""
+        ...
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        """Skriver människans del (`manniskans_vag`, `skillnad`, `atgard`) och stämplar updated_at.
+        Agentens del skrivs aldrig härifrån. Fält i fel form ger ValueError
+        (`ka.lardomar.kontrollera_falt`). None när protokollet saknas."""
+        ...
+
     # -- Dirigentens inställningar (migration 212, planen 2026-12-13 uppgift 1.9) ---
     #
     # En enda rad som plattformsadmin ändrar utan driftsättning: pausen, och spärren som

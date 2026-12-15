@@ -6448,6 +6448,7 @@ class MemoryStorage:
             "skugga": skugga is True, "skuggans_utfall": None, "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
+        self._lardom_efter_skrivning(rad)
         return copy.deepcopy(rad)
 
     async def andra_ka_varv(
@@ -6464,6 +6465,7 @@ class MemoryStorage:
             raise BedomningenArLast("Varvet bär redan agentens första bedömning, och den skrivs aldrig om.")
         rad.update(copy.deepcopy(falt))
         rad["updated_at"] = _now()
+        self._lardom_efter_skrivning(rad)
         return copy.deepcopy(rad)
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
@@ -6501,6 +6503,55 @@ class MemoryStorage:
         rader = [copy.deepcopy(v) for v in self._ka_varv().values() if (v.get("kunskap") or {}).get("lage") in lagen]
         forst = datetime.min.replace(tzinfo=timezone.utc)
         return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
+
+    # -- Protokollet (migration 225, uppgift 6.3) -------------------------------
+
+    def _ka_lardomar(self) -> dict[str, dict[str, Any]]:
+        return self.__dict__.setdefault("ka_lardomar_lager", {})
+
+    def _lardom_efter_skrivning(self, varv: dict[str, Any]) -> None:
+        """Som utlösaren `ka_lardom_av_varvet` i migration 225: ett varv i ett av lärdomslägena får
+        sitt protokoll, och agentens del följer varvet. Människans del och updated_at rörs inte."""
+        from ..ka.lardomar import LARDOMSLAGEN, agentens_del
+
+        if varv.get("lage") not in LARDOMSLAGEN:
+            return
+        arende = self._plattformsarenden().get(varv["arende_id"])
+        if arende is None:
+            return
+        # Som jsonb i Postgres: en kopia utan Pythons egna typer.
+        agentens = json.loads(json.dumps(agentens_del(varv, arende["nummer"]), default=str))
+        befintlig = next((p for p in self._ka_lardomar().values() if p["varv_id"] == varv["id"]), None)
+        if befintlig is not None:
+            befintlig.update(agentens)
+            return
+        nu = _now()
+        rad = {"id": str(uuid.uuid4()), "arende_id": varv["arende_id"], "varv_id": varv["id"], **agentens,
+               "manniskans_vag": None, "skillnad": None, "atgard": None, "created_at": nu, "updated_at": nu}
+        self._ka_lardomar()[rad["id"]] = rad
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        ider = {str(a) for a in arende_ids} if arende_ids is not None else None
+        grans = _tid(sedan)
+        rader = [copy.deepcopy(p) for p in self._ka_lardomar().values()
+                 if (ider is None or p["arende_id"] in ider)
+                 and (grans is None or (_tid(p["created_at"]) or grans) >= grans)]
+        return sorted(rader, key=lambda p: (p["arende_id"], p["varv"]))
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        from ..ka.lardomar import kontrollera_falt
+
+        kontrollera_falt(falt)
+        rad = self._ka_lardomar().get(str(lardom_id))
+        if rad is None:
+            return None
+        rad.update(json.loads(json.dumps(falt)))
+        rad["updated_at"] = _now()
+        return copy.deepcopy(rad)
 
     # -- Dirigentens inställningar (migration 212) -----------------------------
 

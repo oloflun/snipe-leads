@@ -9014,6 +9014,69 @@ class PostgresStorage:
             )
         return [self._ka_varv_ut(r) for r in rader]
 
+    # -- Protokollet (migration 225, uppgift 6.3) -------------------------------
+    #
+    # Raden skrivs av utlösaren `ka_lardom_av_varvet` när ett varv lämnas i ett lärdomsläge, i
+    # samma transaktion som skrivningen av varvet. Här läses den, och människans del skrivs.
+
+    _KA_LARDOM_KOLUMNER = """
+        id, arende_id, varv_id, nummer, varv, slutlage, skal, skugga, bedomning, losning, bortrensat,
+        manniskans_vag, skillnad, atgard, created_at, updated_at
+    """
+    _KA_LARDOM_JSONB = ("bedomning", "losning", "manniskans_vag", "skillnad")
+
+    def _ka_lardom_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
+        return _avkoda_jsonb(_row(rad), *self._KA_LARDOM_JSONB) if rad is not None else None
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        ider: list[str] | None = None
+        if arende_ids is not None:
+            ider = []
+            for a in arende_ids:
+                try:
+                    ider.append(str(uuid.UUID(str(a))))
+                except ValueError:
+                    continue
+            if not ider:
+                return []
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_LARDOM_KOLUMNER} from ka_lardomar "
+                "where ($1::uuid[] is null or arende_id = any($1::uuid[])) "
+                "and ($2::timestamptz is null or created_at >= $2::timestamptz) "
+                "order by arende_id, varv",
+                ider,
+                sedan,
+            )
+        return [self._ka_lardom_ut(r) for r in rader]
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        from ..ka.lardomar import LARDOMENS_FALT, kontrollera_falt
+
+        kontrollera_falt(falt)
+        try:
+            uuid.UUID(str(lardom_id))
+        except ValueError:
+            return None
+        satt: list[str] = []
+        varden: list[Any] = [str(lardom_id)]
+        for namn in LARDOMENS_FALT:  # fast ordning och fasta namn, aldrig ur anroparen
+            if namn not in falt:
+                continue
+            jsonb = namn in self._KA_LARDOM_JSONB
+            varden.append(json.dumps(falt[namn]) if jsonb and falt[namn] is not None else falt[namn])
+            satt.append(f"{namn} = ${len(varden)}{'::jsonb' if jsonb else '::text'}")
+        satt.append("updated_at = now()")
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"update ka_lardomar set {', '.join(satt)} where id = $1::uuid "
+                f"returning {self._KA_LARDOM_KOLUMNER}",
+                *varden,
+            )
+        return self._ka_lardom_ut(rad)
+
     # -- Dirigentens inställningar (migration 212) -----------------------------
     #
     # En enda rad (id = true). Samma radskydd som varven: bara backendens roll utan
