@@ -65,6 +65,8 @@ FORBJUDNA = (
     r"kundlista\w* (är )?skyddad",
     r"styr aldrig agenten",
     r"varje (besök|gång)",
+    # Supportens besök i arbetsytan står inte i tabellen förrän Snajp bekräftat det mot koden.
+    r"besök\w*.{0,80}\b(inga|inte|aldrig)\b.{0,40}\b(mejl|svar|utskick)",
     r"\b(garanterar|lovar)\b",
 )
 

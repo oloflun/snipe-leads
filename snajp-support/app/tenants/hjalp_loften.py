@@ -22,7 +22,7 @@ Ren data utan backendens beroenden, så att filen går att läsa var som helst.
 
 from __future__ import annotations
 
-RUBRIK = "Hur Snajp skyddar er data: andra kunder, språkmodellen och supportens besök"
+RUBRIK = "Hur Snajp skyddar er data: andra kunder och språkmodellen"
 
 #: Löftena, i den ordning artikeln säger dem. `belagg`: (fil, ord) som ska stå i filen. `prov`:
 #: provfilerna som håller löftet. `brytare`: alltid None (se modulens docstring).
@@ -30,7 +30,8 @@ LOFTEN: tuple[dict, ...] = (
     {
         "id": "andra_kunder",
         # Varje kunds rader skyddas i databasen per arbetsyta, och både backenden och webben
-        # ansluter med roller som inte kan gå förbi skyddet. Appen väljer arbetsytan, databasen
+        # ansluter med roller som inte kan gå förbi skyddet (vilken roll en tjänst ansluter med
+        # står i miljöns anslutning, inte i koden). Appen väljer arbetsytan, databasen
         # släpper bara fram dess rader. Leads och listor står inte med, och meningen säger därför
         # vad den gäller i stället för "era uppgifter": plattformsadmin kan kopiera en lista till
         # en annan kund (app/api/admin_listor.py), och webbpoolen ger bolagsnivå vidare.
@@ -44,7 +45,11 @@ LOFTEN: tuple[dict, ...] = (
             ("db/migrations/030_snajp_web_role.sql", "nobypassrls"),
             ("snajp-support/app/storage/postgres.py", "set_config('app.tenant_id'"),
         ),
-        "prov": ("snajp-support/tests/db/test_rls_isolation.py", "snajp-support/tests/db/test_crm_lagring.py"),
+        "prov": (
+            "snajp-support/tests/db/test_rls_isolation.py",
+            "snajp-support/tests/db/test_rls_tackning.py",
+            "snajp-support/tests/db/test_crm_lagring.py",
+        ),
         "brytare": None,
     },
     {
@@ -61,20 +66,6 @@ LOFTEN: tuple[dict, ...] = (
             ("lib/llm/modellval.ts", "EU_REGIONER"),
         ),
         "prov": ("snajp-support/tests/invariants/test_inv_data_006.py",),
-        "brytare": None,
-    },
-    {
-        "id": "supportens_besok",
-        # Under ett kundbesök stoppar proxyn varje väg som skickar eller svarar.
-        "text": (
-            "Snajps support kan titta i er arbetsyta för att hjälpa er. Från ett sådant besök går "
-            "inga mejl och inga svar till era kunder eller leads."
-        ),
-        "belagg": (
-            ("app/api/snajp-support/_auth.ts", "impersonation_no_send"),
-            ("app/api/snajp-support/_auth.ts", "UTSKICK_VAGAR"),
-        ),
-        "prov": ("tests/invariants/test_inv_sec_015.py",),
         "brytare": None,
     },
 )

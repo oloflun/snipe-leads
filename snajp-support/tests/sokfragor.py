@@ -65,7 +65,7 @@ _TAL_SUPPORT = "Snajp CRM: talen på Support-översikten, vad de räknar och var
 _TAL_MENY = "Snajp CRM: talen i menyn, på Konversationer, Samtal och Överlämnade"
 _LAGEN = "Snajp CRM: var du står i menyn, på datorn och på telefonen"
 # Löftestabellen och lagrummen (fas 7). Rubriken på löftena står i app/tenants/hjalp_loften.py.
-_LOFTEN = "Hur Snajp skyddar er data: andra kunder, språkmodellen och supportens besök"
+_LOFTEN = "Hur Snajp skyddar er data: andra kunder och språkmodellen"
 _LAGRUM = "Snajp CRM: lagrummen bakom stycket om personuppgifter i foten"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
