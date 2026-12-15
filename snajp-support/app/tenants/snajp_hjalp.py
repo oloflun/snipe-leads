@@ -9,10 +9,11 @@ anonyma vägen ska inte kunna nå kundernas samtal.
 ## Kunskapsbasen
 
 Snajps befintliga artiklar (snajp_kb.py) plus produkthjälp för den inloggade
-ytan. Ett undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" är skriven för
+ytan. Två undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" är skriven för
 chatten på snajp.se, som inte vet var en inloggad kund står, och hänvisar hit.
 Den följer därför inte med. Här står "Arbetsytans meny" och "Snajp CRM:
-menyn och var du hittar saker" i dess ställe.
+menyn och var du hittar saker" i dess ställe. Inte heller "Dataskydd och var
+uppgifterna finns": hjälpen bär löftestabellen i dess ställe (hjalp_loften.py).
 
 Varje påstående nedan är belagt i koden eller gränssnittets texter, med
 källan i en kommentar. Ändras gränssnittet ska artikeln ändras i samma
@@ -60,7 +61,7 @@ from __future__ import annotations
 
 import re
 
-from . import egen_kb, hjalp_funktionsgraf
+from . import egen_kb, hjalp_funktionsgraf, hjalp_loften
 from .snajp_hjalp_crm import PRODUKTHJALP_CRM
 from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
@@ -82,8 +83,10 @@ CRM = "crm"
 #: det står här och härleds inte ur sluggen (se app/tenants/__init__.py).
 HJALP_TENANT_NAME = "Snajp Hjälp"
 
-#: snajp_kb.py-artiklar som INTE följer med till hjälpen (se docstringen).
-UTESLUTNA_SNAJP_RUBRIKER: tuple[str, ...] = ("Hitta rätt på arbetsytan",)
+#: snajp_kb.py-artiklar som INTE följer med till hjälpen (se docstringen). "Dataskydd och var
+#: uppgifterna finns" lovar mer än löftestabellen, som hjälpen bär i dess ställe
+#: (hjalp_loften.py, planen för den autonoma supportagenten, fas 7).
+UTESLUTNA_SNAJP_RUBRIKER: tuple[str, ...] = ("Hitta rätt på arbetsytan", "Dataskydd och var uppgifterna finns")
 
 PRODUKTHJALP: list[dict] = [
     {
@@ -402,7 +405,7 @@ def _med_skelett(artikel: dict) -> dict:
 
 def _artiklar() -> list[dict]:
     snajp = [a for a in SNAJP_KB if a["title"] not in UTESLUTNA_SNAJP_RUBRIKER]
-    return snajp + PRODUKTHJALP + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
+    return snajp + PRODUKTHJALP + [hjalp_loften.artikel()] + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
 
 
 #: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen för båda gränssnitten.
@@ -419,6 +422,8 @@ def _nyckel(rubrik: str | None) -> str:
 FORLEGADE_RUBRIKER: tuple[str, ...] = (
     # Erbjudandena flyttade till produkterna i planen P6 steg 8.
     "Snajp CRM: Kampanjer och erbjudanden",
+    # Snajps artikel om dataskyddet följer inte längre med hit (UTESLUTNA_SNAJP_RUBRIKER).
+    "Dataskydd och var uppgifterna finns",
 )
 
 

@@ -49,9 +49,9 @@ def test_artiklarna_ar_hela_och_unika():
         assert artikel["category"] in KB_CATEGORIES
         assert artikel.get("yta") in (None, KLASSISK, CRM)
         assert "supportbot" not in artikel["content"].lower()
-    # Snajps artiklar följer med, utom den med den gamla menyn.
+    # Snajps artiklar följer med, utom den med den gamla menyn och dataskyddet (löftestabellen i dess ställe).
     assert "Hitta rätt på arbetsytan" not in rubriker
-    assert {a["title"] for a in SNAJP_KB} - {"Hitta rätt på arbetsytan"} <= set(rubriker)
+    assert {a["title"] for a in SNAJP_KB} - set(snajp_hjalp.UTESLUTNA_SNAJP_RUBRIKER) <= set(rubriker)
     for rubrik in ("Så kör du Iris", "Så godkänner du ett utkast", "Så lägger du till en produkt",
                    "Så lägger du till kunskap i kunskapsbasen",
                    "Rapportera ett fel i Snajp, och vad som händer sedan"):

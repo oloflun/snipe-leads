@@ -1337,6 +1337,47 @@ PRODUKTHJALP_CRM: list[dict] = [
         ),
     },
     {
+        # Lagrummen bakom fotens stycke till namngivna personer (planen för den autonoma
+        # supportagenten, fas 7). Samma lagrum som Varför behövs det här? i Fotkort.tsx, som lästes
+        # i källorna när kortet skrevs: dataskyddsförordningen i EU:s svenska text,
+        # marknadsföringslagen (2008:486) och riktlinjerna om öppenhet. tests/test_hjalp_loften.py
+        # fäller när kortet och artikeln går isär. Ändras ett lagrum: läs källan, inte kortet.
+        "title": "Snajp CRM: lagrummen bakom stycket om personuppgifter i foten",
+        "noder": ("installning:mejl/signatur",),
+        "kontrolltal": "f438a864630a",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/Fotkort.tsx", f"{_INST}/SignaturSektion.tsx"),
+        "etiketter": ("Foten under signaturen", "Varför behövs det här?", "Skriv en egen fot"),
+        "content": (
+            "I mejl till en namngiven person har foten ett stycke om personuppgifter. Skälen och "
+            "lagrummen står under Varför behövs det här? i kortet Foten under signaturen:\n"
+            "• En adress som pekar ut en person, som fornamn.efternamn@bolaget.se, är en personuppgift "
+            "också i arbetet: dataskyddsförordningen (GDPR) artikel 4.1. Adresser som info@ hör till "
+            "bolaget och omfattas inte (skäl 14). Därför står stycket bara i mejl till namngivna "
+            "personer.\n"
+            "• Mottagaren har inte själv gett er adressen. Då ska hen få veta vem som behandlar "
+            "uppgiften, varför, varifrån den kommer och vilka rättigheter hen har (artikel 14.1 och "
+            "14.2), senast i det första mejlet (artikel 14.3 b).\n"
+            "• Rätten att invända mot direktmarknadsföring ska sägas uttryckligen vid den första "
+            "kontakten, tydligt och skilt från annan information (artikel 21.4). Enbart en länk till "
+            "policyn gör normalt inte det.\n"
+            "• Resten får stå i policyn. EU:s dataskyddsmyndigheter godtar information i lager, men det "
+            "första lagret bör säga vem ni är, varför ni skriver och vilka rättigheter mottagaren har "
+            "(riktlinjerna om öppenhet, WP260 rev.01, punkt 35 och 36).\n"
+            "• Företagsnamnet och avregistreringslänken krävs i alla mejl, också till bolag "
+            "(marknadsföringslagen 9 § och 20 §).\n"
+            "Brister i informationen kan leda till tillsyn och sanktionsavgift (artikel 83.5 b).\n"
+            "Valet är ert: ni är personuppgiftsansvariga för era utskick, och Snajp är ert "
+            "personuppgiftsbiträde. Vill ni ha en annan fot, tryck Inställningar i sidofältet, sedan "
+            "Mejl under Företaget och fliken Signatur, och slå på Skriv en egen fot i kortet Foten under "
+            "signaturen. Skriver ni en egen fot utan upplysningarna är det ert ansvar att mottagaren får "
+            "dem på annat sätt, till exempel i policyn som foten länkar till. En egen fot ska säga "
+            "företagsnamnet, och länken till er integritetspolicy och avregistreringslänken lägger "
+            "Snajp alltid in sist. Det här är Snajps sammanfattning och ingen juridisk rådgivning."
+        ),
+    },
+    {
         # UtskicksuppgifterKort.tsx (fältet, Hittad på er webbplats), leads/send_guard.py regel 2
         # (stoppar mejl till en personlig adress utan länk, och kräver ett nytt godkännande),
         # leads/policylank.py och api/beredskap.py (sökningen fyller bara ett tomt fält),

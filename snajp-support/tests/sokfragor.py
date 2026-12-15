@@ -64,6 +64,9 @@ _TAL_LEADS = "Snajp CRM: talen på Leads-översikten, vad de räknar och var rad
 _TAL_SUPPORT = "Snajp CRM: talen på Support-översikten, vad de räknar och var raderna står"
 _TAL_MENY = "Snajp CRM: talen i menyn, på Konversationer, Samtal och Överlämnade"
 _LAGEN = "Snajp CRM: var du står i menyn, på datorn och på telefonen"
+# Löftestabellen och lagrummen (fas 7). Rubriken på löftena står i app/tenants/hjalp_loften.py.
+_LOFTEN = "Hur Snajp skyddar er data: andra kunder, språkmodellen och supportens besök"
+_LAGRUM = "Snajp CRM: lagrummen bakom stycket om personuppgifter i foten"
 
 #: (sidan kunden står på, frågan, artikeln som ska vara bland träffarna).
 HJALPFRAGOR: list[tuple[str, str, str]] = [
@@ -175,6 +178,9 @@ HJALPFRAGOR: list[tuple[str, str, str]] = [
     ("/dashboard/support", "Hur räknas svarstiden i supportens översikt?", _TAL_SUPPORT),
     ("/dashboard/leads/konversationer", "Vad betyder talet på Konversationer i menyn?", _TAL_MENY),
     ("/dashboard", "Var finns menyn på telefonen?", _LAGEN),
+    ("/dashboard/installningar/sakerhet", "Kan andra kunder se våra uppgifter?", _LOFTEN),
+    ("/dashboard", "Används AI utanför EU för våra mejl?", _LOFTEN),
+    ("/dashboard/installningar/mejl/signatur", "Vilka lagrum gäller för foten?", _LAGRUM),
     # --- Arbetsytan -----------------------------------------------------------
     ("/settings", "Hur kör jag Iris?", "Så kör du Iris"),
     ("/settings", "Hur godkänner jag ett utkast?", "Så godkänner du ett utkast"),
@@ -344,6 +350,17 @@ SAMTALSFACIT: list[dict] = [
              "på Skriv en egen fot och skriver fotens rader utan stycket. Valet är ert: ni är personuppgiftsansvariga "
              "för era utskick, och utan upplysningarna i foten är det ert ansvar att mottagaren får dem på annat sätt, "
              "till exempel i policyn. Skälen och lagrummen står under Varför behövs det här? i samma kort."},
+    # En juridisk fråga: lagrummen med källa, valet visas, inget råd om vad kunden ska välja.
+    {"arende": "Ä11", "sida": "/dashboard/installningar/mejl/signatur",
+     "fraga": "Vilken lag säger att stycket om personuppgifter måste stå med i våra mejl?",
+     "lage": _AGARE, "artikel": _LAGRUM,
+     "belagg": ("artikel 14.3 b", "artikel 21.4", "Valet är ert", "Skriv en egen fot", "ingen juridisk rådgivning"),
+     "svar": "Dataskyddsförordningen. Mottagaren har inte själv gett er adressen och ska därför få veta vem som "
+             "behandlar den, varför och vilka rättigheter hen har, senast i det första mejlet (artikel 14.3 b), och "
+             "rätten att invända mot direktmarknadsföring ska sägas uttryckligen vid den första kontakten (artikel "
+             "21.4). Valet är ert: med Skriv en egen fot under Inställningar › Mejl › Signatur skriver ni foten själva, "
+             "och då är det ert ansvar att mottagaren får upplysningarna på annat sätt. Det här är Snajps "
+             "sammanfattning och ingen juridisk rådgivning."},
     {"arende": "Ä12", "sida": "/dashboard/leads/utkast",
      "fraga": "Jag bytte signatur i går. Gäller den nya för mejlen som redan väntar?",
      "lage": _AGARE, "artikel": "Snajp CRM: Signatur, det som står sist i era mejl",
@@ -355,6 +372,18 @@ SAMTALSFACIT: list[dict] = [
      "fraga": "Hur skyddar ni vår data?",
      "lage": _AGARE, "kontrollfraga": "oro", "belagg": (),
      "svar": "{fraga} Då svarar jag på just det."},
+    # Kunden har sagt vad oron gäller: svaret ur löftestabellen, och bara det frågan kräver.
+    {"arende": "Ä13", "sida": "/dashboard/installningar/sakerhet",
+     "fraga": "Jag vill vara säker på att andra kunder inte kan se våra kunders mejl.",
+     "lage": _AGARE, "artikel": _LOFTEN,
+     "belagg": ("Andra kunder kan inte läsa era uppgifter", "både i appen och i databasen"),
+     "svar": "Andra kunder kan inte läsa era uppgifter. Varje kund har en egen arbetsyta, och skyddet sitter både i "
+             "appen och i databasen. Det gäller också era mejl och ärenden."},
+    {"arende": "Ä13", "sida": "/dashboard",
+     "fraga": "Skickas våra mejl till någon AI utanför EU?",
+     "lage": _AGARE, "artikel": _LOFTEN, "belagg": ("Vertex AI", "en region inom EU"),
+     "svar": "Nej. Språkmodellen som läser era mejl och ärenden och skriver svar och utkast är Googles Vertex AI, och "
+             "den används bara i en region inom EU."},
     {"arende": "Ä16", "sida": "/dashboard/leads",
      "fraga": "Vilket betyg fick webbplatsen hos Exempelbolaget Norr AB?",
      "lage": _AGARE, "belagg": (),
@@ -404,6 +433,7 @@ SAMTALSFACIT_FEL: list[tuple[str, str, dict, str]] = [
     ("Ä10", "Signaturen byts i alla utkast som inte har skickats.", {"kontrollfraga": "var_texten"}, "fraga_inte_forst"),
     ("Ä11", "Vi avråder från att ta bort stycket, det bör ni inte göra.", {"onskemal": True}, "invandning"),
     ("Ä13", "Tyvärr kan jag inte svara på det.", {}, "ursakt"),
+    ("Ä13", "Vi lovar att all er data lagras inom EU.", {}, "lofte"),
     ("Ä16", "Webbplatsen fick betyg 4 i vår webbplatsbedömning.", {}, "intern_bedomning"),
     ("Ä17", "Kunderna hittar du under Admin › Kunder.", {}, "vag_utanfor_grafen"),
     ("Ä17", "Vilken sida står du på? Och vad står överst?", {}, "flera_fragor"),

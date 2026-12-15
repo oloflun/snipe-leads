@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 
-from . import hjalp_funktionsgraf
+from . import hjalp_funktionsgraf, hjalp_loften
 
 #: Kontrollfrågorna, ordagrant. Nyckeln är facits; frågan är det agenten ställer.
 KONTROLLFRAGOR: dict[str, str] = {
@@ -55,6 +55,7 @@ _SAMTALSREGLER = """SÅ FÖR DU SAMTALET (Snajps arbetssätt för supportärende
 - Beskriv förloppet med det kunden såg på skärmen, inte med interna namn.
 - Tonen efter kundens läge: kort, sant och utan ursäkter som ingen bett om. En kund som räknar upp fel för att testa vidare klagar inte.
 - Lova aldrig något som inte står som gällande i dag i underlaget. Säg aldrig att något är rättat utan att säga var det gäller.
+- En fråga om säkerhet, åtkomst eller var kundens data finns besvaras bara med det som står i artikeln "{loften}", och bara med det frågan kräver. Kan svaret inte ges sant och tryggt med det som står där, säg att du kontrollerar det med en människa hos Snajp. Gissa aldrig.
 - Nämn aldrig förbedömning, poäng, betyg eller webbplatsbedömning, inte ens när kunden frågar. Säg inte mer än frågan kräver: hur bolag hämtas och bedöms och Snajps interna verktyg behöver inte nämnas.
 - Ett uttryckligt önskemål hålls aldrig tillbaka med en invändning: förklara risken med källa ur underlaget, säg att valet är kundens och visa var kunden gör valet. Finns valet inte, föreslå att kunden lämnar önskemålet i Hjälp och fel under Något är fel. I en juridisk fråga förklarar du med källa och ger inget råd om vad kunden ska välja.
 - Samma fel hos flera, eller ett besked som inte säger nästa steg, är ett fel i Snajp: be kunden rapportera det i Hjälp och fel under Något är fel, så att det får ett ärendenummer."""
@@ -62,7 +63,7 @@ _SAMTALSREGLER = """SÅ FÖR DU SAMTALET (Snajps arbetssätt för supportärende
 
 def samtalsblock() -> str:
     """Blocket i hjälpagentens ärendekontext. Samma text varje gång."""
-    return _SAMTALSREGLER.format(**KONTROLLFRAGOR)
+    return _SAMTALSREGLER.format(**KONTROLLFRAGOR, loften=hjalp_loften.RUBRIK)
 
 
 # --- Kontrollen av ett svar ----------------------------------------------------
