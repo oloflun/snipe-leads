@@ -676,6 +676,13 @@ class Settings(BaseSettings):
     # (`ka_varv.skuggans_utfall`, migration 223). Läget står på varvet från starten, så att en
     # brytare som slås om mitt i ett varv inte ändrar det. Env: KA_SKUGGA.
     ka_skugga: bool = False
+    # Människans väg utan skrivarbete (den autonoma supportagenten, uppgift 6.4,
+    # app/ka/manniskans_vag.py). AV som standard i varje miljö. På: dirigentens runda läser commits
+    # som bär ärendenumret genom GitHub-motparten när ärendet en människa tagit över är klart, och
+    # adminens väg POST /api/admin/ka/manniskans-vag tar emot sessionens sammanfattning i koder och
+    # filnamn. Båda skriver bara protokollets fält manniskans_vag (migration 225). Av: ingen läsning,
+    # och vägen svarar 404. Env: KA_MANNISKANS_VAG_PA.
+    ka_manniskans_vag_pa: bool = False
     # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
     # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
     # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och

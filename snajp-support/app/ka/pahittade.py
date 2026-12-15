@@ -9,6 +9,7 @@ loggas i ``anrop``, så att ett test kan se exakt vad dirigenten bad om.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from .motparter import (
@@ -16,10 +17,12 @@ from .motparter import (
     Andringspaket,
     ArtefaktenHarLoptUt,
     Arbetsflodets,
+    Commit,
     Granskning,
     Kodning,
     KorningSaknas,
     Motparter,
+    bar_numret,
     ihopslagningens_namn,
     kunskapens_namn,
     publiceringens_namn,
@@ -108,6 +111,14 @@ class PahittadGitHub:
     #: varje läsning som (sökväg, ref). Läsningarna står inte i `anrop`.
     filer: dict[str, str] = field(default_factory=dict)
     lasta_filer: list[tuple[str, str]] = field(default_factory=list)
+    #: Commits på development, nyast först (människans väg, uppgift 6.4), och varje läsning som
+    #: (ärendenummer, sedan). Läsningarna står inte i `anrop`.
+    commits: list[Commit] = field(default_factory=list)
+    lasta_commits: list[tuple[str, datetime]] = field(default_factory=list)
+
+    async def commits_med_numret(self, arendenummer: str, *, sedan: datetime) -> list[Commit]:
+        self.lasta_commits.append((arendenummer, sedan))
+        return [c for c in self.commits if bar_numret(c.meddelande, arendenummer)]
 
     async def grenens_topp(self, gren: str) -> str:
         return self.toppar[gren]

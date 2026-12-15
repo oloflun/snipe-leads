@@ -120,7 +120,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, spar
-from . import kunskap, ordlista, overlamning, tillstand, underlag
+from . import kunskap, manniskans_vag, ordlista, overlamning, tillstand, underlag
 from . import grind as grindens_regler
 from .motparter import (
     BACKENDENS_PYTHON,
@@ -1288,8 +1288,16 @@ async def kor(
     oppna_id = {a["id"] for a in arenden}
     kunskaper = [v for v in await storage.list_ka_varv_med_kunskap(lagen=kunskap.VANTANDE)
                  if v["arende_id"] not in oppna_id] if kunskap.kunskap_pa(settings) else []
+    # Människans väg ur git (uppgift 6.4): protokollen vars ärende en människa gjort klart. Bara
+    # läsningar, bakom sin egen brytare, och ett fel här fäller aldrig rundan.
+    vagens: list[str] = []
+    if manniskans_vag.pa(settings):
+        try:
+            vagens = await manniskans_vag.fyll_ur_git(storage, motparter.github, nu=nu)
+        except Exception:  # noqa: BLE001 - människans väg får aldrig fälla rundan
+            log.warning("Dirigenten: människans väg kunde inte fyllas.", exc_info=True)
     if not arenden and not kunskaper:
-        return []
+        return vagens
     alla = await storage.list_ka_varv(arende_ids=[a["id"] for a in arenden]) if arenden else []
     per_arende: dict[str, list[dict[str, Any]]] = {}
     for varv in alla:
@@ -1333,7 +1341,7 @@ async def kor(
             await dirigent._kunskapen(arende, v, far_starta=not stoppat)
         except Exception:  # noqa: BLE001 - en kunskapsfil får aldrig fälla rundan
             log.warning("Dirigenten: en kunskapsfil kunde inte drivas vidare.", exc_info=True)
-    return dirigent.logg
+    return [*vagens, *dirigent.logg]
 
 
 async def _las_sparr(

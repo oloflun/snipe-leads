@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse
 from .adminlogg import ADMIN_RUBRIK, _uuid, logga_for_kund
 from .deps import kraev_uuid, require_master_key
 from .plattformsarenden import adminvy, varv_per_arende
-from .schemas import KaPausRequest, PlattformsarendeStatus, PlattformsarendeStatusRequest
+from .schemas import KaManniskansVagRequest, KaPausRequest, PlattformsarendeStatus, PlattformsarendeStatusRequest
 from ..demoforfragan import ar_demoforfragan
 from ..granskare.session import granskare_pa
 from ..granskare.ytan import granskningar_for
@@ -237,6 +237,34 @@ async def kodande_agentens_lage(request: Request) -> dict:
     """Den kodande agentens paus, spärr och månadskostnad (planen 2026-12-13, uppgift 1.9).
     Läses ur databasen, så att läget står kvar efter en omladdning."""
     return await _ka_lage(request)
+
+
+@router.post("/ka/manniskans-vag")
+async def ta_emot_manniskans_vag(request: Request, payload: KaManniskansVagRequest) -> dict:
+    """Människans väg utan skrivarbete (planen 2026-12-13, uppgift 6.4): skillen
+    sessionsgenomgang skickar sessionens sammanfattning i koder, tal och filnamn för ett
+    ärendenummer när sessionen avslutas. Den läggs i det senaste protokollets `manniskans_vag`,
+    och commits som bär numret läses samtidigt när GitHub-motparten finns. Bakom brytaren
+    `KA_MANNISKANS_VAG_PA` (404 när den är av) och routerns master-nyckel. Svaret ekar aldrig
+    det som nekades."""
+    from datetime import datetime, timezone
+
+    from ..config import get_settings
+    from ..ka import manniskans_vag
+
+    if not manniskans_vag.pa(get_settings()):
+        raise HTTPException(status_code=404, detail="Not Found")
+    motparter = getattr(request.app.state, "ka_motparter", None)
+    try:
+        rad = await manniskans_vag.ta_emot_sessionen(
+            request.app.state.storage, getattr(motparter, "github", None), nummer=payload.nummer,
+            sammanfattning=payload.sessionen, nu=datetime.now(timezone.utc),
+        )
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Sammanfattningen bär bara koder, tal och filnamn i repot.") from None
+    if rad is None:
+        raise HTTPException(status_code=404, detail="Ärendet har inget protokoll.")
+    return {"nummer": rad["nummer"], "varv": rad["varv"], "manniskans_vag": rad["manniskans_vag"]}
 
 
 @router.post("/ka/paus")

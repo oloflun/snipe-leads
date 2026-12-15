@@ -1335,6 +1335,17 @@ class KaPausRequest(BaseModel):
     pausad: bool
 
 
+class KaManniskansVagRequest(BaseModel):
+    """POST /api/admin/ka/manniskans-vag — sessionens sammanfattning för ett ärendenummer, från
+    skillen sessionsgenomgang (den autonoma supportagenten, uppgift 6.4). Bara koder, tal och
+    filnamn; formen prövas i app/ka/manniskans_vag.py:las_sessionen."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    nummer: str = Field(..., min_length=3, max_length=16)
+    sessionen: dict[str, object]
+
+
 class KbForslagChattRequest(BaseModel):
     """POST /api/kb/forslag — text ur Hjälprutans samtal som ett väntande
     förslag i kundens egen kunskapsbas. Samma längder som KbArticle; förslaget

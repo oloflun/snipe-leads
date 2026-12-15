@@ -24,8 +24,9 @@ fria text räcker för att släppa något.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
 
@@ -146,6 +147,29 @@ class Andring:
     vyer: tuple[str, ...] = field(default=())
 
 
+@dataclass(frozen=True)
+class Commit:
+    """En commit på development i det publika repot vars meddelande bär ett ärendenummer
+    (uppgift 6.4, `GitHub.commits_med_numret`). `meddelande` lämnar aldrig minnet: människans väg
+    tar bara commitens slag och område ur första raden (`manniskans_vag.vag_ur_commits`)."""
+
+    sha: str
+    meddelande: str
+    #: Filerna commiten rör, som GitHub räknar upp dem.
+    filer: tuple[str, ...] = ()
+    #: Commiten finns i main (main innehåller den, eller är samma commit).
+    i_main: bool = False
+
+
+def bar_numret(meddelande: str, nummer: str) -> bool:
+    """Bär commitmeddelandet ärendenumret som ett eget ord? `F-AC3D` i "(F-AC3D)" eller "F-AC3D:",
+    aldrig som en del av ett längre ord som `F-AC3DX` eller `XF-AC3D`."""
+    if not nummer:
+        return False
+    monster = rf"(?<![A-Za-z0-9_-]){re.escape(nummer)}(?![A-Za-z0-9_])"
+    return re.search(monster, meddelande or "") is not None
+
+
 class Claude(Protocol):
     """Köraren. Varje start med ett id köraren redan känner är samma körning (ingen ny), och
     `kodningens_lage`, `andringen` och `granskningens_utslag` kastar `KorningSaknas` för ett
@@ -202,6 +226,11 @@ class GitHub(Protocol):
     async def sla_ihop(self, nummer: int, *, version: str) -> bool: ...
 
     async def ihopslagningens_lage(self, nummer: int, *, version: str) -> Arbetsflodets: ...
+
+    async def commits_med_numret(self, arendenummer: str, *, sedan: datetime) -> list[Commit]:
+        """Commits på development sedan `sedan` vars meddelande bär ärendenumret (`bar_numret`),
+        nyast först, med filerna och om commiten nått main (uppgift 6.4). Bara läsningar."""
+        ...
 
 
 class Railway(Protocol):
@@ -263,8 +292,7 @@ class Motparter:
 
 import hashlib  # noqa: E402
 import math  # noqa: E402
-import re  # noqa: E402
-from datetime import datetime, timezone  # noqa: E402
+from datetime import timezone  # noqa: E402
 from typing import Any, Awaitable, Callable  # noqa: E402
 from urllib.parse import urlsplit  # noqa: E402
 
@@ -288,6 +316,12 @@ UTSLAGETS_FALT = frozenset({"beslut", "andring_sha256", "bilder", "vyer", "skal"
 PROV_FORST: tuple[str, ...] = ("faller_forst", "faller_inte_forst", "gar_inte_efter", "inga_nya_prov", "ej_kort")
 #: Kontraktets bildkrav (`bildkrav.utan_bilder`, version 3): en ändring i den här profilen som bara
 #: rör filer under de här mapparna kräver inga bilder. Allt annat kräver bilder som förut.
+#: Människans väg ur git (uppgift 6.4, `GitHubHttp.commits_med_numret`): grenen commits läses på,
+#: hur många sidor om 100 som högst läses, och hur många commits med numret som läses hela.
+COMMITGREN = "development"
+COMMITSIDOR = 5
+STORSTA_COMMITS = 20
+_ARENDENUMRET = re.compile(r"[A-Z]{1,3}-[0-9A-Z]{1,12}")
 UTAN_BILDER_PROFIL = "backend"
 UTAN_BILDER_UNDER: tuple[str, ...] = ("snajp-support/",)
 
@@ -540,6 +574,37 @@ class GitHubHttp:
         prs = (await self._anrop("GET", f"/repos/{self.repo}/pulls",
                                  params={"head": f"{agare}:{gren}", "state": "open", "base": "development"})).json()
         return int(prs[0]["number"]) if prs else None
+
+    async def commits_med_numret(self, arendenummer: str, *, sedan: datetime) -> list[Commit]:
+        """Människans väg ur git (uppgift 6.4). "List commits" på development från `sedan`, högst
+        `COMMITSIDOR` sidor, och för varje commit vars meddelande bär numret: "Get a commit" för
+        filerna och "Compare two commits" (main...commiten) för om den nått main. Status `behind`
+        eller `identical` betyder att main innehåller commiten. Bara läsningar i det publika repot."""
+        if not _ARENDENUMRET.fullmatch(arendenummer or ""):
+            raise ValueError("Ärendenumret har fel form.")
+        if sedan.tzinfo is None:
+            sedan = sedan.replace(tzinfo=timezone.utc)
+        sedan_text = sedan.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        traffar: list[tuple[str, str]] = []
+        for sida in range(1, COMMITSIDOR + 1):
+            rader = (await self._anrop("GET", f"/repos/{self.repo}/commits", params={
+                "sha": COMMITGREN, "since": sedan_text, "per_page": _PER_SIDA, "page": sida})).json()
+            for c in rader if isinstance(rader, list) else []:
+                sha = str((c or {}).get("sha") or "")
+                meddelande = str(((c or {}).get("commit") or {}).get("message") or "")
+                if re.fullmatch(r"[0-9a-f]{40}", sha) and bar_numret(meddelande, arendenummer):
+                    traffar.append((sha, meddelande))
+            if not isinstance(rader, list) or len(rader) < _PER_SIDA or len(traffar) >= STORSTA_COMMITS:
+                break
+        ut: list[Commit] = []
+        for sha, meddelande in traffar[:STORSTA_COMMITS]:
+            detalj = (await self._anrop("GET", f"/repos/{self.repo}/commits/{sha}")).json()
+            filer = tuple(str(f.get("filename") or "") for f in (detalj.get("files") or []) if isinstance(f, dict))
+            jamfor = (await self._anrop("GET", f"/repos/{self.repo}/compare/main...{sha}",
+                                        params={"per_page": 1})).json()
+            ut.append(Commit(sha=sha, meddelande=meddelande, filer=filer,
+                             i_main=jamfor.get("status") in ("behind", "identical")))
+        return ut
 
     def _kontrollera_korar_repo(self) -> None:
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", self.korar_repo or ""):

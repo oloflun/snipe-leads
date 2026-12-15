@@ -610,6 +610,8 @@ def test_agentens_adminvagar_ar_bara_lage_och_paus_och_kraver_master_nyckeln():
     vagar = [r for r in alla if r.path.startswith("/api/admin/ka")]
     assert sorted((r.path, tuple(sorted(r.methods))) for r in vagar) == [
         ("/api/admin/ka/lage", ("GET",)),
+        # Människans väg (uppgift 6.4): skillen sessionsgenomgang lämnar sessionens sammanfattning.
+        ("/api/admin/ka/manniskans-vag", ("POST",)),
         ("/api/admin/ka/paus", ("POST",)),
     ]
     assert all(require_master_key in beroenden(r.dependant) for r in vagar)
