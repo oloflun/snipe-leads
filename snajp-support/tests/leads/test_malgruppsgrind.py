@@ -250,10 +250,33 @@ def test_behovssignal_ger_motivering_med_behov_signal_och_kalla():
     assert behovsmotivering(next(r for r in ut["score_breakdown"] if r["nyckel"] == PRODUKTMATCH))
 
 
-def test_utan_behovstyp_kvalificeras_inte():
-    ut = bedom(PROFIL, _fynd(), korpus=KORPUS)
+def test_utan_behovstyp_och_utan_behov_i_texten_kvalificeras_inte():
+    fynd = _fynd(resonemang="Bolaget är verksamt.", belagg=[{"url": KALLA, "citat": "Vi är en elfirma i Mölndal"}])
+    ut = bedom(PROFIL, fynd, korpus=KORPUS)
     assert ut["qualified"] is False and ut["niva"] == "C"
     assert any("ingen behovssignal" in d for d in ut["disqualifiers"])
+
+
+# Första hela körningen med grinden (development 2026-12-15): 17 av 29 bolag med
+# ett belagt "ja" fälldes för att typen inte stod exakt "forsaljning".
+@pytest.mark.parametrize("kp", [
+    {"behov_typ": "försäljning"},
+    {"behov_typ": "Försäljning/kundtillväxt"},
+    {"behovstyp": "forsaljning"},
+    {},  # utan typ: "lever på nya uppdrag" i modellens mening räcker
+])
+def test_behovstypen_lases_som_modellen_skriver_den(kp):
+    ut = bedom(PROFIL, _fynd(**kp), korpus=KORPUS)
+    assert ut["qualified"] is True
+    assert ut["motivering"].startswith("Försäljning: ")
+
+
+def test_kundhantering_laggs_ur_ordet_och_ur_meningen():
+    from app.leads.bedomning import behovstyp_ur
+
+    assert behovstyp_ur({"behov_typ": "Kundtjänst och support"}) == "kundhantering"
+    assert behovstyp_ur({"resonemang": "Har ett stort ärendeflöde med bokningar."}) == "kundhantering"
+    assert behovstyp_ur({"resonemang": "Bolaget är verksamt."}) is None
 
 
 def test_obelagd_behovssignal_kvalificeras_inte():
@@ -291,3 +314,19 @@ def test_utan_grind_ar_bedomningen_som_forut():
     assert ut["qualified"] is True and not ut["motivering"].startswith("Försäljning")
     nej = bedom({}, {"bedomningar": []}, korpus=KORPUS)
     assert any("Ingen belagd koppling" in d for d in nej["disqualifiers"])
+
+
+def test_modellens_omskrivna_signaler_stryks():
+    matta = [
+        "Antalet anställda ökade från 5 till 8 (bokslut 2026-08 mot 2025-08).",
+        "Bolaget registrerade en ny adress 2026-09-14, vilket kan betyda nya lokaler.",
+    ]
+    modellens = [
+        "Antalet anställda ökade från 5 till 8 enligt bokslutet för augusti 2026.",
+        "Bolaget registrerade en ny adress 2026-09-14.",
+        "Aktiv marknadsföring av ställningslösningar på webben",
+        "Vann ett ramavtal med 3 kommuner 2026",
+    ]
+    assert n.utan_dubbletter(matta, modellens) == [
+        *matta, "Aktiv marknadsföring av ställningslösningar på webben", "Vann ett ramavtal med 3 kommuner 2026",
+    ]

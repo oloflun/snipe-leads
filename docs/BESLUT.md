@@ -101,6 +101,18 @@ grinden i `sources/merinfo.py:sok` och `korning.sokrunda`, och i
 standard; påslagna för Snajp i `scripts/snajp_malgrupp.py`. Invariant INV-LEADS-ICP-001.
 Ingen migration.
 
+
+**Första hela körningen med grinden (Sebbe: "kör en hel Iris-körning med grinden i development"):**
+en testkörning för Snajp i development, med 10 bolag, research och utkast. Testkörningar går alltid
+till granskning, så inget skickades. Grinden fällde 68 bolag som för stora och 12 för koncern redan
+i registret, och de 10 levererade hade 1–19 anställda, var säljdrivna och fick motivering och
+nyckeltalssignaler. Men 17 av 29 undersökta bolag fälldes sent, efter research, för att modellen
+inte skrev behovstypen exakt `forsaljning`, fast den svarat ja med ett citat (Sverige Fog: "lever
+på att skaffa nya uppdrag"). Typen läses nu tåligt och härleds ur modellens mening när fältet
+saknas (`bedomning.behovstyp_ur`); utan något behov i texten fälls bolaget som förut. Samtidigt
+stryks modellens omskrivningar av de mätta signalerna (`nyckeltal.utan_dubbletter`), och prompten
+kräver en hel mening som behovscitat, inte en rubrik.
+
 ## 2026-12-15 — Påhittade telefonnummer, avbrutna körningar och driftsiffror (Sebbe)
 
 **Beslutet:** Tre saker som syntes när den publika demon filmades för LinkedIn. (1) Varje

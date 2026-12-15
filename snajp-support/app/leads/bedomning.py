@@ -288,11 +288,45 @@ def produkt_ur_kriterierna(
 BEHOVSTYPER = {"forsaljning": "Försäljning", "kundhantering": "Kundhantering"}
 INGEN_BEHOVSSIGNAL = "ingen behovssignal"
 
+# Hur modellen faktiskt skriver behovstypen. Första hela körningen med grinden
+# (development 2026-12-15) fällde 17 av 29 bolag med ett belagt "ja" på kp för
+# att typen inte stod exakt "forsaljning": den kom som "försäljning", med andra
+# ord eller inte alls. Typen läses därför tåligt, och saknas den härleds den ur
+# modellens egen mening och citaten. Hittas ingen typ fälls bolaget som förut.
+_TYPORD = (
+    ("kundhantering", ("kundhanter", "kundtjanst", "kundservice", "kundsupport", "support", "arende", "bokning",
+                       "bestallning", "hyresgast", "medlem", "aterkommande kundkontakt")),
+    ("forsaljning", ("forsalj", "salj", "kundtillvaxt", "nya kunder", "nya uppdrag", "skaffa kunder",
+                     "skaffa nya", "nykund", "offert", "uppdrag")),
+)
+
+
+def _utan_accent(text: str) -> str:
+    return (text or "").casefold().translate(str.maketrans("åäöéü", "aaoeu"))
+
+
+def behovstyp_ur(b: dict[str, Any]) -> str | None:
+    """Behovstypen i modellens utslag för kp, eller None. Först fältet (under
+    de namn modellen använt), sedan modellens mening och citaten."""
+    falt = _utan_accent(str(b.get("behov_typ") or b.get("behovstyp") or b.get("behov") or "").strip())
+    falt = falt.replace("-", "").replace("_", "").replace(" ", "")
+    if falt in BEHOVSTYPER:
+        return falt
+    for typ, ord_ in _TYPORD:
+        if falt and any(o.replace(" ", "") in falt for o in ord_):
+            return typ
+    citat = " ".join(str((x or {}).get("citat") or "") for x in (b.get("belagg") or []) if isinstance(x, dict))
+    text = _utan_accent(f"{b.get('resonemang') or ''} {citat}")
+    for typ, ord_ in _TYPORD:
+        if any(o in text for o in ord_):
+            return typ
+    return None
+
 
 def _behovstyp_rad(etikett: str, b: dict[str, Any], korpus: str) -> dict[str, Any]:
     """kp under målgruppsgrinden: ett belagt ja OCH en behovstyp, annars "ingen
     behovssignal". Produktvalet fäller inte här (behovet avgör, som behovskravet)."""
-    typ = str(b.get("behov_typ") or "").strip().casefold()
+    typ = behovstyp_ur(b) or ""
     utfall = UTSLAG.get(str(b.get("utslag") or "").casefold(), OKAND)
     belagg = verifierade_belagg(b.get("belagg"), korpus)
     resonemang = str(b.get("resonemang") or "").strip()

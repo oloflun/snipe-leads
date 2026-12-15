@@ -97,7 +97,9 @@ _RESEARCH_V2_UPPGIFT = (
     "uppskattning), bedomningar (lista — ETT objekt per kriterium k1, k2 … OCH "
     "per uteslutning u1, u2 … i IRIS-PROFILEN, OCH ALLTID ett för "
     "produktmatchningen kp, i formen {kriterie_id, belagg: "
-    "[{url, citat}], resonemang, utslag}; skriv belagg och resonemang FÖRE "
+    "[{url, citat}], resonemang, utslag} (kp har också fältet behov_typ när "
+    "uppgiften ber om det; kp:s citat är en hel mening som visar behovet, "
+    "aldrig en rubrik eller ett enstaka ord); skriv belagg och resonemang FÖRE "
     "utslag; citat ORDAGRANT ur källmaterialet eller ur MÄTTA WEBBSIGNALER; "
     "utslag är \"ja\", \"nej\" eller \"okänt\"; för en uteslutning betyder "
     "\"ja\" att bolaget ÄR det som ska uteslutas), motivering (2–3 meningar "
@@ -633,10 +635,12 @@ async def _research_v2(
     bedomning["lagesbeskrivning"] = str(fynd.get("lagesbeskrivning") or "").strip()[:1500] or None
     # Nyckeltalens signaler först (mätta, med siffror och period), sedan
     # modellens trigger_events (Sebbe 2026-12-15).
-    bedomning["signaler"] = list(dict.fromkeys(
-        [s.text for s in nyckelsignaler]
-        + [str(x).strip() for x in (fynd.get("trigger_events") or []) if str(x).strip()]
-    ))[:10] or None
+    from ..leads.nyckeltal import utan_dubbletter
+
+    bedomning["signaler"] = utan_dubbletter(
+        [s.text for s in nyckelsignaler],
+        [str(x).strip() for x in (fynd.get("trigger_events") or []) if str(x).strip()],
+    )[:10] or None
     if not prospect_row.get("contact_phone") and fynd.get("contact_phone"):
         bedomning["contact_phone"] = str(fynd["contact_phone"]).strip()[:40]
     fynd = {

@@ -199,3 +199,25 @@ def som_material(sig: list[Signal], url: str | None) -> str:
     return f"## Nyckeltal och registerhändelser (källa: {url or 'allabolag.se'})\n" + "\n".join(
         f"- {s.text}" for s in sig
     )
+
+
+def utan_dubbletter(matta: list[str], modellens: list[str]) -> list[str]:
+    """De mätta signalerna först, sedan modellens som inte säger samma sak.
+
+    Modellen skrev om de mätta raderna med egna ord ("Antalet anställda ökade
+    från 5 till 8 enligt bokslutet"), så två rader sa samma sak (första hela
+    körningen med grinden, development 2026-12-15). En rad av modellen vars
+    siffror alla redan står i en mätt rad är en upprepning."""
+    import re
+
+    def tal(text: str) -> set[str]:
+        return {t.lstrip("0") or "0" for t in re.findall(r"\d+", text)}
+
+    ut = list(dict.fromkeys(matta))
+    for rad in dict.fromkeys(modellens):
+        egna = tal(rad)
+        if rad in ut or (len(egna) >= 2 and any(egna <= tal(m) for m in matta)):
+            continue
+        ut.append(rad)
+    return ut
+
