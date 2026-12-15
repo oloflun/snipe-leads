@@ -644,12 +644,17 @@ async def bygg(
     # Fas 7: underlagets åtta delar och kontots sort. Utan kundraden läses inget av dem.
     if not tenant:
         return bild
+    from . import omfang
+
     nu = nu or datetime.now(timezone.utc)
     kanda = slug or ""
+    # Kön räknas över hela kunden (storage/omfangsregister.py: utskickskons_lage). Den vars
+    # insyn bara når en del av kundens leads (omfang.aktivt) får ingen kö i bilden.
+    hela_kunden = omfang.aktivt() is None
     falt: dict[str, Any] = {
         "konto": await _forsok("kontots sort", _kontosort(storage, tenant_id, slug), None),
         "avsandare": await _forsok("avsändaren", _avsandarlage(storage, tenant_id, tenant, kanda), None),
-        "ko": await _forsok("utskickskön", _kolage(storage, tenant_id, nu), None),
+        "ko": await _forsok("utskickskön", _kolage(storage, tenant_id, nu), None) if hela_kunden else None,
         "autopilot": await _forsok("autopiloten", _autopilotlage(storage, tenant_id, kanda, nu), None),
         "fot": await _forsok("foten", _fotlage(storage, tenant_id, tenant), None),
     }

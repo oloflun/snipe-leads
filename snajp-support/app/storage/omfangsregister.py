@@ -59,7 +59,8 @@ OSKOPADE_LASNINGAR: dict[str, str] = {
     "manuellt_uppfoljda": "Räknar manuella uppföljningar; tal.",
     "antal_godkanda_utkast": "Autopilotens förslag: antalet godkända utkast; ett tal.",
     "utskickskons_lage": "Köns läge för miljöns läsning och de proaktiva kontrollerna: antal per status, spärrarnas "
-    "koder, antal försenade och senaste utskickets tid. Bakgrundsjobb, och inga bolag eller rader lämnar.",
+    "koder, antal försenade och senaste utskickets tid. Bakgrundsjobb, och inga bolag eller rader lämnar. "
+    "Hjälpens lägesbild läser den bara för den som ser hela kunden (hjalp_lagesbild.bygg).",
     "weekly_analytics": "Veckostatistiken: antal per vecka, inga bolag.",
     "antal_skickade": "Antal skickade och svarade sedan ett datum; två tal.",
     # Skrivningar vars id prövats mot omfånget före vägen (api/deps.py:_prova_adressens_id).

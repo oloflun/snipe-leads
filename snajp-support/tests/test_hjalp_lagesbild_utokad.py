@@ -563,3 +563,42 @@ async def test_vagen_lamnar_de_nya_delarna_bara_med_brytaren_och_for_den_inlogga
             bild = hl.prova(kuvert, anvandare=ANVANDARE, nyckel=NYCKEL)
             assert bild is not None and bild.konto == "demokonto"
             assert bild.felrapporter is not None and bild.felrapporter.oppna == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("roll, insyn", [
+    ("saljare", {"produkter": None, "tilldelade": True}),
+    ("saljare", {"produkter": ["00000000-0000-4000-8000-000000000501"]}),
+    ("lasare", None),
+])
+async def test_kon_lamnas_bara_till_den_som_ser_hela_kunden(monkeypatch, roll, insyn):
+    """Kön räknas över hela kunden (storage/omfangsregister: utskickskons_lage). Den vars
+    insyn är begränsad får ingen kö i bilden, ägaren får den."""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.config import DEFAULT_TENANT_SLUG, get_settings
+    from app.main import app
+
+    huvud = {"X-API-Key": get_settings().snajp_demo_api_key, "X-Snajp-User": ANVANDARE, "X-Snajp-Roll": roll}
+    if insyn is not None:
+        huvud["X-Snajp-Insyn"] = json.dumps(insyn)
+    monkeypatch.setattr(get_settings(), "hjalp_lagesbild_nyckel", NYCKEL)
+    monkeypatch.setattr(get_settings(), "hjalp_lagesbild_utokad", True)
+    async with app.router.lifespan_context(app):
+        storage = app.state.storage
+        kund_id = next(k for k, v in storage.tenants.items() if v.get("slug") == DEFAULT_TENANT_SLUG)
+        storage.send_queue[kund_id] = [
+            {"id": f"q{nr}", "status": "blocked", "scheduled_at": NU, "gate_checks": {"send_guard_regel": "mejlval"}}
+            for nr in range(3)
+        ]
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            kuvert = (await client.get("/api/lagesbild", headers=huvud)).json()["lagesbild"]
+            bild = hl.prova(kuvert, anvandare=ANVANDARE, nyckel=NYCKEL)
+            assert bild is not None and bild.ko is None and "ko" not in kuvert["bild"]
+            # Resten av den utökade bilden står kvar.
+            assert bild.avsandare is not None and bild.konto is not None
+
+            agare = {**huvud, "X-Snajp-Roll": "agare"}
+            kuvert = (await client.get("/api/lagesbild", headers=agare)).json()["lagesbild"]
+            bild = hl.prova(kuvert, anvandare=ANVANDARE, nyckel=NYCKEL)
+            assert bild is not None and bild.ko is not None and bild.ko.stoppade == 3
