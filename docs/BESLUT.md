@@ -7,6 +7,42 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-15 — Studsar genom kundens egen inkorg räknas i leveransstoppet (Sebbe, ur Antons handoff)
+
+**Beslutet:** En leveransrapport om permanent studs som kommer till kundens kopplade inkorg
+(RFC 3464, `multipart/report; report-type=delivery-status`, `Action: failed`, `Status: 5.x.x`)
+markerar utskicket som studsat och spärrar adressen hos kunden, precis som Resends webhook gör för
+mejl från Snajp-adressen. Leveransstoppet (send_guard regel 5e) räknar den därmed.
+
+**Resonemanget:** Antons handoff 2026-12-12 listade luckan under "Öppet för agenten": studsar från
+mejl som går genom kundens egen Gmail räknas inte i leveransstoppet. Sedan 2026-12-08 kan ett
+utskick gå från kundens inkorg (Gmail API, Microsoft Graph eller SMTP), och då når studsen aldrig
+Resend. Den kom tillbaka som ett mejl från mailer-daemon, lästes som nyhetsbrev och lämnades. En
+kund som skickade till en dålig lista genom sin Gmail såg därför aldrig stoppet, och studsade
+adresser kontaktades igen. Det är just den skada stoppet finns för: en avsändardomän med hög studs
+spärras av mottagarna, och för kundens egen Gmail är det kundens vardagliga adress som tar skadan.
+Sebbe bad 2026-12-15 att arbetet fortsätter från Antons senaste handoff. Huvuduppgiften där,
+supportagenten, bygger Anton själv på grenen `ka/autonom-supportagent`, så den här punkten togs i
+stället.
+
+**Avgränsningen:** Bara rapportens egna fält avgör, aldrig ämnet eller texten, och en tillfällig
+studs (4.x.x) räknas inte, samma som Resend-vägen. Rapporten knyts till ett utskick: först genom
+det studsade mejlets Message-ID mot utskickets `leverantor_id` (Graph och SMTP), annars genom
+mottagaren bland utskick från just den inkorgens adress de senaste 30 dagarna. Det andra steget
+behövs eftersom Gmail API byter ut Message-ID och `leverantor_id` där är Gmails eget id. En
+rapport som inte träffar något utskick (kundens eget mejl studsade) gör ingenting. En
+vidarebefordrad rapport räknas inte. Läskvitton och rapporter i annat format räknas inte heller.
+Ett utskick från Snajp-adressen kan aldrig träffas här, så ingen studs räknas två gånger.
+
+**Kostnad:** inga betalda anrop. En indexerad läsning per studsrapport i synken, och ingen när
+inkorgen saknar studsar. Noll kr i månaden i dag och vid 10 kunder.
+
+**I koden.** `snajp-support/app/email_pipeline/studs.py` (tolkning och knytning),
+`connectors/imap.py` (fältet `studs` på det inlästa mejlet), `poller.sync_mailbox` (anropet,
+som aldrig fäller synken), `storage.utskick_for_studs` (Postgres och minnet, i
+`omfangsregister.OSKOPADE_LASNINGAR`). Tester: `tests/email_pipeline/test_studs.py` och
+databasprovet i `tests/db/test_avsandare_db.py`.
+
 ## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
 
 **Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna

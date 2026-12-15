@@ -207,3 +207,62 @@ async def test_vidaresandningens_underlag_i_postgres():
         await agare.execute("delete from platform_events where tenant_id = any($1::uuid[])", [a, b])
         await _stada(agare, [a, b])
         await agare.close()
+
+
+@pytest.mark.anyio
+async def test_studsen_i_inkorgen_hittar_utskicket_i_postgres():
+    """En leveransrapport i kundens inkorg knyts till utskicket som gick från
+    inkorgens adress till trådens mottagare (email_pipeline/studs.py). Ett
+    utskick vars leverantor_id är originalets Message-ID går före det senaste;
+    utan träff tas det senaste, aldrig ett från en annan adress, en annan kund
+    eller utanför fönstret."""
+    from app.storage.postgres import PostgresStorage
+
+    agare = await _agare()
+    a, b = uuid.uuid4(), uuid.uuid4()
+    for tid in (a, b):
+        await agare.execute(
+            "insert into ss_tenants (id, slug, name) values ($1, $2, 'Studstest')", tid, f"studs-{tid.hex[:12]}"
+        )
+    ta, tb = await _trad(agare, a), await _trad(agare, b)
+    lead_a, lead_b = f"vd@{a.hex[:10]}.test", f"vd@{b.hex[:10]}.test"
+    inkorg = f"anna@{a.hex[:8]}.test"
+    pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=2)
+    try:
+        pg = PostgresStorage(pool)
+        nu = datetime.now(timezone.utc)
+
+        async def skickat(kund, trad, *, fran, lev, dagar):
+            koat = await pg.queue_outreach_message(
+                str(kund), thread_id=trad, body="Hej.", subject="Fråga",
+                humanizer_variant="snajp:humanizer-svenska", scheduled_at=nu,
+            )
+            await pg.mark_outreach_message_sent(
+                str(kund), koat["message"]["id"], nu - timedelta(days=dagar),
+                avsandare={"fran_adress": fran, "fran_namn": "Anna", "svar_till": None, "leverantor_id": lev},
+            )
+            return koat["message"]["id"]
+
+        forsta = await skickat(a, ta, fran=inkorg.upper(), lev="<ett@x.test>", dagar=5)
+        senaste = await skickat(a, ta, fran=inkorg, lev="18c1f0b", dagar=1)
+        await skickat(a, ta, fran=f"bolag@via.{a.hex[:6]}.test", lev="re_1", dagar=0)
+        await skickat(b, tb, fran=inkorg, lev="<ett@x.test>", dagar=1)
+
+        async def uppslag(kund, mottagare, original_id, dagar=30):
+            return await pg.utskick_for_studs(
+                str(kund), fran_adress=inkorg, mottagare=mottagare, original_id=original_id, dagar=dagar
+            )
+
+        assert await uppslag(a, lead_a.upper(), "<ett@x.test>") == forsta
+        assert await uppslag(a, lead_a, "<CAx@mail.gmail.com>") == senaste
+        assert await uppslag(a, lead_a, None) == senaste
+        assert await uppslag(a, "okand@annan.test", None) is None
+        assert await uppslag(a, lead_b, "<ett@x.test>") is None
+        assert await uppslag(a, lead_a, None, dagar=0) is None
+
+        await pg.markera_leverans(str(a), senaste, utfall="studs", at=nu)
+        assert await pg.leveransutfall(str(a)) == {"skickade": 3, "studsade": 1, "klagomal": 0}
+    finally:
+        await pool.close()
+        await _stada(agare, [a, b])
+        await agare.close()

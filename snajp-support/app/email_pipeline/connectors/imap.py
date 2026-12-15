@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from ..models import InboundAttachment, InboundEmail
+from ..studs import las_studs
 
 logger = logging.getLogger("snajp-support.imap")
 
@@ -372,6 +373,7 @@ def _las_meddelande(msg_data: list, msg_uid: bytes) -> InboundEmail:
         till=mottagaradresser(message),
         autentisering=[" ".join(str(v).split()) for v in message.get_all("Authentication-Results") or []],
         snajp_markt=ar_snajp_markt(message),
+        studs=las_studs(message),
     )
 
 
