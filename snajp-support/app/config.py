@@ -624,6 +624,12 @@ class Settings(BaseSettings):
     # nyckeln som signerar och prövar lägesbilden. Tom = ingen lägesbild skickas och
     # ingen godtas; hjälpen svarar då som förut, utan tal. Env: HJALP_LAGESBILD_NYCKEL.
     hjalp_lagesbild_nyckel: str = ""
+    # Den utökade lägesbilden (planen 2026-12-13, fas 7, app/hjalp_lagesbild.py): mejlvalet och
+    # avsändarens hinder, inkorgarnas kopplingssätt, kön per stoppskäl, autopiloten, foten, den
+    # frågandes öppna felrapporter och kontots sort, allt som koder, heltal och tider. AV som
+    # standard i varje miljö. Av: lägesbilden är densamma som före fas 7. Verkar bara när
+    # HJALP_LAGESBILD_NYCKEL också är satt. Env: HJALP_LAGESBILD_UTOKAD.
+    hjalp_lagesbild_utokad: bool = False
     # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
     # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
     # GitHub och Railway är inställda och KA_POLL_SEKUNDER är över noll. Env: KA_PA.
@@ -723,7 +729,7 @@ class Settings(BaseSettings):
     snajp_supportadress: str = ""
 
     @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
-                     "ka_skugga", mode="before")
+                     "ka_skugga", "hjalp_lagesbild_utokad", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

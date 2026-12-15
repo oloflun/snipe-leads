@@ -741,6 +741,15 @@ Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen
 som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
 variabeln i någon miljö.
 
+**Tillägg 2026-12-15 (planen 2026-12-13, fas 7): `HJALP_LAGESBILD_UTOKAD` (av).** Med
+brytaren på tjänsten `api` bär lägesbilden också mejlvalet och avsändarens hinder, hur
+varje inkorg är kopplad, om den kan skicka och när den senast hämtades, utskickskön per
+stoppskäl och när nästa godkända mejl går, autopiloten och varför den står still, fotens
+form och vilka uppgifter som saknas för den, den frågandes egna öppna felrapporter hos
+kunden och kontots sort. Allt som koder, heltal och tider (INV-HJALP-004). Bara `1` och
+`true` räknas som på. Verkar bara när `HJALP_LAGESBILD_NYCKEL` också är satt. Av: bilden
+är densamma som före fas 7. Agenten har inte satt variabeln i någon miljö.
+
 ## Den kodande agenten: `KA_PA` (av) ▸ Anton
 
 Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje

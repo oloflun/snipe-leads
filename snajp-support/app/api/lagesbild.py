@@ -10,6 +10,11 @@ aldrig hjälpens vägar: det som korsar gränsen är det signerade sammandraget.
 Svaret är alltid 200 med `{"lagesbild": <kuvert> | null}`. Null när
 HJALP_LAGESBILD_NYCKEL saknas i miljön, när användaren saknas eller inte är ett
 uuid, och för hjälpens egen kund. Rutan frågar då som förut, utan tal.
+
+Med brytaren HJALP_LAGESBILD_UTOKAD på (fas 7, av som standard) bär bilden också
+underlagets åtta delar och kontots sort (se app/hjalp_lagesbild.py). Kunden kommer
+alltid ur nyckeln, aldrig ur anropet, och felrapporterna är bara den inloggades egna
+hos just den kunden.
 """
 
 from __future__ import annotations
@@ -33,5 +38,9 @@ async def hamta_lagesbild(request: Request, tenant: dict = Depends(require_tenan
     slug = testlage.slug_ur(tenant)
     if slug == settings.hjalp_tenant_slug:
         return {"lagesbild": None}
-    bild = await hjalp_lagesbild.bygg(request.app.state.storage, tenant["tenant_id"], slug=slug)
+    # Användaren är den inloggade (eller granskarens biljett, deps._satt_granskarens_anvandare):
+    # bara dennes egna felrapporter hos just den här kunden räknas i den utökade bilden.
+    bild = await hjalp_lagesbild.bygg(
+        request.app.state.storage, tenant["tenant_id"], slug=slug, anvandare=anvandare, settings=settings
+    )
     return {"lagesbild": hjalp_lagesbild.signera(bild, anvandare=anvandare, nyckel=nyckel)}
