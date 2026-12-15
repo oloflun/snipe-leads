@@ -1,5 +1,13 @@
 # Snipra Status
 
+## 2026-12-15 — Claude — hjältens rutor hackar inte längre, och skuggan svävar
+
+- **Rutorna står still i vila, och skuggan under dem svävar** (`88726b67`, Sebbes beställning). Förut flyttades rutorna i hela bildpunkter från huvudtråden, och det gav trappsteg ungefär var tionde sekund. I bråkdelar blev texten i stället grumlig. Skälen står i `docs/BESLUT.md` 2026-12-15.
+- **Skuggan är tydligare** (`a659f3bb`): den mörknar himlen runt rutan, och en kontaktskugga försvinner när rutan stiger.
+- **Ligger i `development` och i release-PR 147**, vars beskrivning nu tar upp ändringen och studsrättningen `8286e546`. `main` hackar tills Anton mergar.
+- **Lägg aldrig tillbaka rörelse på rutan i vila.** Ska något mer leva, animera något utan text.
+- Logg: `session-logs/2026-12-15-session-log-2.md`.
+
 ## 2026-12-15 — Claude — studsar genom kundens egen inkorg räknas i leveransstoppet
 
 - **Rättat och i `development`** (`8286e546`), och därmed i release-PR 147. Verify är grön, med databasprovet mot en riktig Postgres.
