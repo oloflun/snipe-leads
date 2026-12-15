@@ -151,3 +151,20 @@ async def test_produktens_korningar_hittar_aldre_korningar_an_de_hundra_senaste(
         )
     rader = await s.list_leads_korningar(tid, limit=20, sammandrag=True, produkt_id=golv["id"])
     assert [r["job_id"] for r in rader] == ["gammal"]
+
+
+def test_sammanfattningens_driftsiffror_syns_bara_for_plattformsadmin():
+    """Sebbe 2026-12-15: "64 betalda sidhämtningar, 20 ur cachen" är kostnad, inte
+    kundens utfall. Den skärs ur för kunden, också ur körningar som redan är
+    sparade med meningen, men står kvar för plattformsadmin."""
+    from app.api.leads import _utan_kandidater
+
+    sv = "24 undersökta → 5 Iris-leads. 64 betalda sidhämtningar, 20 ur cachen. 3 hämtningar föll hos tjänsten (kredit, kvot eller tidsgräns)."
+    en = "24 examined → 5 Iris leads. 1 paid page fetch, 20 from the cache."
+    rad = {"job_id": "k", "korning": {"klar": True, "sammanfattning": sv, "sammanfattning_en": en}}
+
+    kund = _utan_kandidater(rad)["korning"]
+    assert kund["sammanfattning"] == "24 undersökta → 5 Iris-leads. 3 hämtningar föll hos tjänsten (kredit, kvot eller tidsgräns)."
+    assert kund["sammanfattning_en"] == "24 examined → 5 Iris leads."
+    assert _utan_kandidater(rad, drift=True)["korning"]["sammanfattning"] == sv
+    assert rad["korning"]["sammanfattning"] == sv, "den sparade raden ska inte ändras"

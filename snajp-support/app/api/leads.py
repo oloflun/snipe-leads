@@ -2266,12 +2266,20 @@ def _utan_kandidater(rad: dict, *, drift: bool = False) -> dict:
 
     Inte heller driftens uppgifter (granskningen S9 2026-12-06): efterkontrollens
     kostnad och felklass, och listspårets felklass, som blir bara att det föll.
-    Med `drift` (master eller ett giltigt adminbevis från plattformsadmin,
+    Sammanfattningens mening om betalda sidhämtningar och cachen skärs också
+    (Sebbe 2026-12-15). Med `drift` (master eller ett giltigt adminbevis från plattformsadmin,
     app/api/adminbevis.py) står de kvar; arbetsminnet skärs ändå."""
     k = rad.get("korning")
     if not isinstance(k, dict):
         return rad
-    bar_drift = not drift and ("efterkontroll" in k or isinstance(k.get("listspar_fel"), str))
+    from ..leads.korning import utan_driftsiffror
+
+    sammanfattning = {f: utan_driftsiffror(k.get(f)) for f in ("sammanfattning", "sammanfattning_en") if f in k}
+    bar_drift = not drift and (
+        "efterkontroll" in k
+        or isinstance(k.get("listspar_fel"), str)
+        or any(v != k.get(f) for f, v in sammanfattning.items())
+    )
     if not (_ARBETSMINNE & k.keys()) and not bar_drift:
         return rad
     from ..leads.efterkontroll import efterkontroll_for_kund
@@ -2281,6 +2289,8 @@ def _utan_kandidater(rad: dict, *, drift: bool = False) -> dict:
         ut["efterkontroll"] = efterkontroll_for_kund(ut["efterkontroll"], drift=drift)
     if ut.get("listspar_fel") and not drift:
         ut["listspar_fel"] = True
+    if not drift:
+        ut.update(sammanfattning)
     return {**rad, "korning": ut}
 
 

@@ -851,7 +851,7 @@ function NyttForetag({ oppen, rader, stang, spara }: Readonly<{ oppen: boolean; 
                 />
                 <TextInput label={text(FALTNAMN.orgnr)} placeholder="556677-8899" value={falt.orgnr} onChange={(v) => satt("orgnr")(v.slice(0, 20))} width="100%" />
                 <TextInput label={text(FALTNAMN.kontaktperson)} placeholder={text({ sv: "Förnamn Efternamn", en: "First Last" })} value={falt.kontaktperson} onChange={(v) => satt("kontaktperson")(v.slice(0, 200))} width="100%" />
-                <TextInput label={text(FALTNAMN.kontaktnummer)} type="tel" placeholder="070-174 06 00" value={falt.kontaktnummer} onChange={(v) => satt("kontaktnummer")(v.slice(0, 50))} width="100%" />
+                <TextInput label={text(FALTNAMN.kontaktnummer)} type="tel" placeholder="070-174 06 50" value={falt.kontaktnummer} onChange={(v) => satt("kontaktnummer")(v.slice(0, 50))} width="100%" />
                 <TextInput label={text(FALTNAMN.kontaktmail)} type="email" placeholder={text({ sv: "namn@bolag.test", en: "name@company.test" })} value={falt.kontaktmail} onChange={(v) => satt("kontaktmail")(v.slice(0, 254))} width="100%" />
               </div>
               <TextArea label={text(FALTNAMN.anteckningar)} isOptional placeholder={text({ sv: "Vad sades, nästa steg, återkom när", en: "What was said, next step, call back when" })} value={falt.anteckningar} onChange={satt("anteckningar")} rows={3} maxLength={5000} width="100%" />

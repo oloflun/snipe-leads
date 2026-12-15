@@ -166,7 +166,7 @@ export function utfallston(rad: KorningsRad): Utfallston {
 }
 
 /** Läget som etikettens nyckel: det styr både ordet och färgen. */
-export type Lage = "koad" | "pagar" | "pausad" | "avbryts" | "vilar" | "klar" | "under" | "stannade" | "fel";
+export type Lage = "koad" | "pagar" | "pausad" | "avbryts" | "vilar" | "klar" | "avbruten" | "under" | "stannade" | "fel";
 
 export function lage(rad: KorningsRad): Lage {
   if (rad.status === "failed") return "fel";
@@ -176,6 +176,8 @@ export function lage(rad: KorningsRad): Lage {
     if (rad.korning?.vilande) return "vilar";
     return rad.status === "queued" && !rad.korning ? "koad" : "pagar";
   }
+  // En körning som kunden avbröt är inte klar, hur många leads den än hann med (Sebbe 2026-12-15).
+  if (rad.status === "completed" && rad.korning?.klar && rad.korning.slut_orsak === "avbruten") return "avbruten";
   const ton = utfallston(rad);
   return ton === "stannade" ? "stannade" : ton === "under" ? "under" : "klar";
 }
@@ -214,6 +216,7 @@ export const LAGE: Record<Lage, { namn: Localized; badge: "yellow" | "neutral" |
   avbryts: { namn: { sv: "Avbryts", en: "Cancelling" }, badge: "neutral", prick: "mineral" },
   vilar: { namn: { sv: "Letar vidare", en: "Still looking" }, badge: "neutral", prick: "ockra" },
   klar: { namn: { sv: "Klar", en: "Done" }, badge: "green", prick: "mossa" },
+  avbruten: { namn: { sv: "Avbruten", en: "Cancelled" }, badge: "neutral", prick: "mineral" },
   under: { namn: { sv: "Klar, under målet", en: "Done, under target" }, badge: "yellow", prick: "ockra" },
   stannade: { namn: { sv: "Stannade utan leads", en: "Stalled without leads" }, badge: "red", prick: "fara" },
   fel: { namn: { sv: "Misslyckades", en: "Failed" }, badge: "red", prick: "fara" }

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { felText, korningsTyp, utfallText, type KorningsRad } from "./korning.ts";
+import { LAGE, felText, korningsTyp, lage, utfallText, type KorningsRad } from "./korning.ts";
 
 const text = (l: { sv: string; en: string }) => l.en;
 const rad = (korning: Record<string, unknown> | null): KorningsRad =>
@@ -27,4 +27,14 @@ test("ett känt körningsfel visas på läsarens språk, ett okänt som backende
   assert.ok(!/[åäö]/i.test(felText(hang, text)));
   assert.ok(!/[åäö]/i.test(utfallText({ ...rad(null), status: "failed", error: hang } as KorningsRad, text)));
   assert.equal(felText("Budgeten är slut.", text), "Budgeten är slut.");
+});
+
+test("en körning som kunden avbröt heter Avbruten, inte Klar (Sebbe 2026-12-15)", () => {
+  const klar = (k: Record<string, unknown>) => ({ ...rad({ mal: 20, levererade: 2, klar: true, ...k }), status: "completed" }) as KorningsRad;
+  assert.equal(lage(klar({ slut_orsak: "avbruten" })), "avbruten");
+  assert.deepEqual(LAGE.avbruten.namn, { sv: "Avbruten", en: "Cancelled" });
+  assert.equal(LAGE.avbruten.badge, "neutral");
+  // Utan avbrottet är 2 av 20 en körning under målet, och 20 av 20 är klar.
+  assert.equal(lage(klar({ slut_orsak: "slut" })), "under");
+  assert.equal(lage(klar({ levererade: 20, slut_orsak: "klar" })), "klar");
 });
