@@ -88,8 +88,8 @@ export const TEAM: Teammedlem[] = [
     roll: { sv: "Grundare & Teknikchef", en: "Founder & CTO" },
     bio: "",
     citat: {
-      sv: "Jag har tillbringat större delen av mitt arbetsliv med att arbeta med olika typer av system och tekniska lösningar. Jag har alltid haft en stor nyfikenhet och vilja att göra det där lilla extra som inte bara gör att något fungerar, utan tar användarupplevelsen till en helt ny nivå. Det är den filosofin som genomsyrat hela utvecklandet av Snajp, där vi hela tiden försöker flytta fram gränserna för vad en sådan här tjänst kan leverera.",
-      en: "I have spent most of my working life working with different kinds of systems and technical solutions. I have always had a deep curiosity and a drive to do that little extra that doesn't just make something work, but takes the user experience to a whole new level. That philosophy has run through the entire development of Snajp, where we keep pushing the limits of what a service like this can deliver."
+      sv: "Jag har alltid haft en stor nyfikenhet och vilja att göra det där lilla extra som inte bara gör att något fungerar, utan tar användarupplevelsen till en helt ny nivå. Det är den filosofin som genomsyrat hela utvecklandet av Snajp, där vi hela tiden försöker flytta fram gränserna för vad en sådan här tjänst kan leverera.",
+      en: "I have always had a deep curiosity and a drive to do that little extra that doesn't just make something work, but takes the user experience to a whole new level. That philosophy has run through the entire development of Snajp, where we keep pushing the limits of what a service like this can deliver."
     },
     foto: "/images/team/anton-lundin.webp"
   }
