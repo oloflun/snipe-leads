@@ -884,6 +884,26 @@ blir en överlämning. Slutkontrollen öppnar `KA_SLUTKONTROLL_URSPRUNG` i stäl
 värd, så förhandsmiljön (uppgift 8.1) behöver en egen fångst eller en tjänst som tillåter båda, innan
 inställningen sätts.
 
+### Påslagningen, miljö för miljö (planen 2026-12-13, uppgift 8.3 och 8.4) ▸ Anton
+
+Varje steg är Antons ja (S8) och görs på tjänsten `api` om inget annat står. Värdena står inte här.
+Först `development`, sedan `main`. I varje miljö först appens egna kraschrapporter, sedan kundernas
+ärenden, och var och en först i skuggläget. Mellan två steg körs
+`python scripts/ka_veckorapport.py --env <miljön>`: mätningen (uppgift 8.5) ska visa noll läckor
+innan nästa steg tas.
+
+1. `GRANSKARE_PA` (på `api` och `web`): kraschrapporterna bär kraschens spår, och utan spår tar
+   dirigenten ingen.
+2. Kraschrapporterna i skuggläget: `KA_PA`, `KA_POLL_SEKUNDER`, `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA`
+   och `KA_BARA_KRASCHRAPPORTER`.
+3. Kraschrapporterna skarpt: `KA_SKUGGA` av.
+4. Kundernas ärenden i skuggläget, fem riktiga ärenden (8.3): `KA_SKUGGA` på och
+   `KA_BARA_KRASCHRAPPORTER` av.
+5. Kundernas ärenden skarpt: `KA_SKUGGA` av.
+
+En krasch i backenden tas först när också `KA_BACKEND_PA` är på. `KA_MASKNING_PA`, `KA_KUNSKAP_PA`
+och `KA_MAIN_PA` ingår inte i den här ordningen: när de slås på är ett eget beslut.
+
 ### Ingångarna: `MEJLINGANG_PA`, `MEJLINGANG_BETRODDA`, `SNAJP_SUPPORTADRESS` och `CHATT_HJALP_PA` (av) ▸ Anton
 
 Kundens ingångar till hjälpen (planen 2026-12-13, fas 4): ett mejl till Snajps egna adresser från en

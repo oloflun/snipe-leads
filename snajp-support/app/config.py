@@ -696,6 +696,18 @@ class Settings(BaseSettings):
     # fem villkor prövas av kod. Bara då sätts kundens status i_main ("Ute i Snajp"); annars tar en
     # människa ärendet med kortet. Hör hemma i miljön där kunderna är. Env: KA_MAIN_PA.
     ka_main_pa: bool = False
+    # Systemets kraschrapporter hos dirigenten (den autonoma supportagenten, uppgift 8.4,
+    # app/ka/kraschrapporter.py). AV som standard i varje miljö. Av: dirigenten tar bara kundens
+    # ärenden, som förut. På: den tar också appens egna kraschrapporter som bär kraschens spår,
+    # efter kundens ärenden och den som kommit flest gånger först, högst samma tak per dygn som en
+    # kund. Demoförfrågningar, stoppade utskick och övriga systemärenden tas aldrig. Slås på före
+    # kundernas ärenden, miljö för miljö (checklistan i DEPLOY.md). Env: KA_KRASCHRAPPORTER_PA.
+    ka_kraschrapporter_pa: bool = False
+    # Bara kraschrapporterna (uppgift 8.4, planens ordning: först appens egna kraschrapporter, sedan
+    # kundernas ärenden). AV som standard i varje miljö. Av: kundens ärenden tas som förut. På:
+    # dirigenten tar inga nya kundärenden, bara kraschrapporter (med KA_KRASCHRAPPORTER_PA på); ett
+    # kundärende som redan har ett varv drivs vidare till slutet. Env: KA_BARA_KRASCHRAPPORTER.
+    ka_bara_kraschrapporter: bool = False
     # Grenen och versionen den här tjänsten är driftsatt ur. Railway sätter dem själv för en tjänst
     # som driftsätts ur GitHub; kontrollen i main läser dem (kontroll_main.miljons_version). Sätts
     # aldrig för hand. Env: RAILWAY_GIT_BRANCH, RAILWAY_GIT_COMMIT_SHA.
@@ -747,7 +759,8 @@ class Settings(BaseSettings):
     snajp_supportadress: str = ""
 
     @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
-                     "ka_skugga", "ka_main_pa", "hjalp_lagesbild_utokad", mode="before")
+                     "ka_skugga", "ka_main_pa", "ka_kraschrapporter_pa", "ka_bara_kraschrapporter",
+                     "hjalp_lagesbild_utokad", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben

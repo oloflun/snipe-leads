@@ -84,6 +84,14 @@ aldrig en demoförfrågan (``demoforfragan.far_lamnas_till_agent``), aldrig ett
 adminbesök och aldrig ett ärende som en människa stoppat. Högst
 ``TAK_PER_KUND_DYGN`` nya ärenden per kund och dygn.
 
+Undantaget är appens egna kraschrapporter (uppgift 8.4, `kraschrapporter.py`), bakom
+`KA_KRASCHRAPPORTER_PA`: de tas efter kundens ärenden, den som kommit flest gånger först, med
+plattformen som en kund för taket. De sorteras inte (ingen kundsida att granska), underlaget
+skrivs av kod utan modell, de går aldrig till slutkontrollen, och löst är när kraschen inte kommit
+igen på sju dagar. Demoförfrågningar, stoppade utskick och övriga systemärenden tas aldrig.
+Med `KA_BARA_KRASCHRAPPORTER` på (planens första steg) tas inga nya kundärenden. En brytare som
+slås av tar inga nya, men ett ärende som redan har ett varv drivs vidare till slutet.
+
 Sorteringen (planen 2026-12-13, uppgift 2.4, `granskare/spar.py`). Med `GRANSKARE_PA` på
 tas ett nytt ärende först när granskaren skrivit sin rapport, och bara en rättning i
 gränssnittet går vidare till underlaget och den kodande agenten. Ett ärende i spåren miljö,
@@ -154,7 +162,8 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from ..granskare import granskning, klass, miljolage, slutkontroll, spar
-from . import kontroll_main, kunskap, main_vagen, manniskans_vag, ordlista, overlamning, tillstand, underlag
+from . import kontroll_main, kraschrapporter, kunskap, main_vagen, manniskans_vag, ordlista, overlamning, tillstand
+from . import underlag
 from . import grind as grindens_regler
 from .motparter import (
     BACKENDENS_PYTHON,
@@ -329,7 +338,10 @@ def las_kunskapens_grind() -> Grind | None:
 
 
 def _arendetext(arende: dict[str, Any]) -> str:
-    """Ärendets råa text för grindens prövning. Lämnar aldrig dirigenten."""
+    """Ärendets råa text för grindens prövning. Lämnar aldrig dirigenten. För en kraschrapport
+    (uppgift 8.4) bara det som pekar ut en kund: `kraschrapporter.grindens_text`."""
+    if kraschrapporter.ar_kraschrapport(arende):
+        return kraschrapporter.grindens_text(arende)
     delar = [arende.get(f) for f in ("gjorde", "hande", "vantade", "rapportor_namn", "kund_tenant_slug")]
     delar += [h.get("meddelande") for h in arende.get("handelser") or [] if h.get("aktor") == "kund"]
     return "\n".join(str(d) for d in delar if d)
@@ -657,11 +669,15 @@ class Dirigent:
         if self.pausad or self.sparr:
             self.logg.append(f"{arende['nummer']}: tas inte ({'pausad' if self.pausad else self.sparr})")
             return
-        if self.granskare and not await self._sortera(arende):
+        krasch = kraschrapporter.ar_kraschrapport(arende)
+        if krasch and not kraschrapporter.pa(self.settings):
+            return  # brytaren slogs av: en påbörjad drivs vidare, ingen ny tas (uppgift 8.4)
+        # En kraschrapport sorteras inte (uppgift 8.4): ingen kundsida att granska, spåret är beviset.
+        if not krasch and self.granskare and not await self._sortera(arende):
             return
         # Agentens första bedömning (uppgift 6.2): sorteringens utslag när den gav ärendet till den
         # kodande agenten. Sparas i samma skrivning som skapar varvet och är låst därefter.
-        bed = self._forsta_bedomning.pop(str(arende.get("id")), None)
+        bed = kraschrapporter.bedomning(arende) if krasch else self._forsta_bedomning.pop(str(arende.get("id")), None)
         kund = str(arende.get("kund_workspace_id"))
         # Skuggläget (uppgift 6.1) räknas inte mot kundens tak: taket gäller rättningar kunden får.
         if not self.skugga and tagna_idag.get(kund, 0) >= TAK_PER_KUND_DYGN:
@@ -818,6 +834,29 @@ class Dirigent:
     async def _i_underlag(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if self.pausad:
             return  # underlaget leder till en ny körning: det skrivs när pausen tagits bort
+        if kraschrapporter.ar_kraschrapport(arende):
+            # Uppgift 8.4: kod skriver underlaget ur felrapporteringens fasta rader, utan modell.
+            res = kraschrapporter.underlag_for(arende, varv=int(v["varv"]),
+                                               backend_pa=underlag.backend_pa(self.settings))
+        else:
+            res = await self._kundens_underlag(arende, v)
+        if res.underlag is None:
+            await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
+            return
+        if res.eskalera:
+            await self.overga(arende, v, "underlag_traff", falt={"underlag": res.underlag}, eskalering=res.eskalera)
+            return
+        # Körningens id och basen skrivs med läget, och starten görs därefter: faller den
+        # görs samma start om nästa runda (`_i_kodar`).
+        nytt = await self.overga(arende, v, "underlag_klart", falt={
+            "underlag": res.underlag, "gren": gren_for(arende["nummer"], v["varv"]), "kodkorning": ny_korning(),
+            "bas": await self._bas(v), "forsok": 0,
+        })
+        if nytt:
+            await self._skicka_kodning(arende, nytt, varven)
+
+    async def _kundens_underlag(self, arende: dict[str, Any], v: dict[str, Any]) -> underlag.Resultat:
+        """Kundens underlag: modellsteget, maskningen och kontrollen (`underlag.skriv_underlag`)."""
         indata = dict(arende)
         if int(v["varv"]) > 1:
             kommentarer = [h.get("meddelande") for h in arende.get("handelser") or []
@@ -836,22 +875,8 @@ class Dirigent:
                 indata["tidigare"] = tidigare
         # Maskningen (uppgift 3.1 till 3.3, `KA_MASKNING_PA`): kundens ordlista, bara med brytaren på.
         lista = await ordlista.las(self.s, arende) if getattr(self.settings, "ka_maskning_pa", False) is True else None
-        res = await underlag.skriv_underlag(indata, modell=self.modell, ordlista=lista,
-                                            backend_pa=underlag.backend_pa(self.settings))
-        if res.underlag is None:
-            await self.overga(arende, v, "underlag_traff", eskalering=res.eskalera)
-            return
-        if res.eskalera:
-            await self.overga(arende, v, "underlag_traff", falt={"underlag": res.underlag}, eskalering=res.eskalera)
-            return
-        # Körningens id och basen skrivs med läget, och starten görs därefter: faller den
-        # görs samma start om nästa runda (`_i_kodar`).
-        nytt = await self.overga(arende, v, "underlag_klart", falt={
-            "underlag": res.underlag, "gren": gren_for(arende["nummer"], v["varv"]), "kodkorning": ny_korning(),
-            "bas": await self._bas(v), "forsok": 0,
-        })
-        if nytt:
-            await self._skicka_kodning(arende, nytt, varven)
+        return await underlag.skriv_underlag(indata, modell=self.modell, ordlista=lista,
+                                             backend_pa=underlag.backend_pa(self.settings))
 
     async def _bas(self, v: dict[str, Any]) -> str:
         """Varvets bas: commiten på main som kodningen utgår från. Samma i varvets alla körningar."""
@@ -1237,15 +1262,17 @@ class Dirigent:
         Dirigenten startar aldrig en ihopslagning här."""
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen:
-            await self.overga(arende, v, self._ihopslagen(v), falt=self._ihopslagningens_falt(andring))
+            await self.overga(arende, v, self._ihopslagen(v, arende), falt=self._ihopslagningens_falt(andring))
         elif not andring.oppen:
             await self.overga(arende, v, "andringsbegaran_stangd")
 
-    def _ihopslagen(self, v: dict[str, Any]) -> str:
+    def _ihopslagen(self, v: dict[str, Any], arende: dict[str, Any]) -> str:
         """Händelsen när ändringen slagits ihop med development. Med `GRANSKARE_PA` på går en
         rättning till slutkontrollen (uppgift 8.1b) innan kunden får något att testa. En
-        återställning går som förut: den har ingen rättning att se."""
-        if self.granskare and (v.get("slag") or "rattning") != "aterstallning":
+        återställning går som förut: den har ingen rättning att se. En kraschrapport heller inte
+        (uppgift 8.4): slutkontrollen jämför kundens vy med kundens ord, och här finns ingen kund."""
+        if self.granskare and (v.get("slag") or "rattning") != "aterstallning" \
+                and not kraschrapporter.ar_kraschrapport(arende):
             return "ihopslagen_kontroll"
         return "ihopslagen"
 
@@ -1258,7 +1285,7 @@ class Dirigent:
     async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen and andring.version == v.get("version"):
-            await self.overga(arende, v, self._ihopslagen(v), falt=self._ihopslagningens_falt(andring))
+            await self.overga(arende, v, self._ihopslagen(v, arende), falt=self._ihopslagningens_falt(andring))
             return
         if andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
             await self.overga(arende, v, "merge_fel")
@@ -1311,6 +1338,9 @@ class Dirigent:
         await self.overga(arende, v, handelse, falt={"slutkontroll": utfall})
 
     async def _i_hos_kunden(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        if kraschrapporter.ar_kraschrapport(arende):
+            await self._kraschen_hos_kunden(arende, v)
+            return
         if tillstand.har_gatt_ut(v, self.nu):
             if await self.overga(arende, v, "tidsgrans"):
                 await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
@@ -1339,6 +1369,18 @@ class Dirigent:
         else:
             handelse = "kund_inte_riktigt"
         if await self.overga(arende, v, handelse) and handelse in ("kund_lost", "kund_lost_main"):
+            await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
+
+    async def _kraschen_hos_kunden(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
+        """Ingen kund svarar på en kraschrapport (uppgift 8.4). Kommer samma fel igen efter
+        ihopslagningen är det som kundens "inte riktigt"; har det inte kommit igen på
+        `tillstand.SVARSTID` är det som kundens ja. Kontrollen i main gäller bara kundens ja."""
+        if kraschrapporter.kom_igen(arende, sedan=v.get("updated_at")):
+            self.logg.append(f"{arende['nummer']} v{v['varv']}: kraschen kom igen")
+            await self.overga(arende, v, "kund_inte_riktigt")
+            return
+        if tillstand.har_gatt_ut(v, self.nu) and await self.overga(arende, v, "kund_lost"):
+            self.logg.append(f"{arende['nummer']} v{v['varv']}: kraschen har inte kommit igen")
             await self.m.railway.riv_forhandsmiljo(arende_id=arende["id"])
 
     # -- Kontrollen i main (uppgift 8.2b) ---------------------------------------------
@@ -1525,7 +1567,7 @@ async def kor(
     pausad = bool(installningar.get("pausad"))
     sparr = await _las_sparr(storage, installningar, nu=nu, settings=settings,
                              avisera_sparr=avisera_sparr or _avisera_sparr)
-    arenden = [
+    kundens = [
         # Bara kundens egna, öppna ärenden ur frågan, inte de 200 senaste av alla:
         # systemets ärenden (stoppade utskick) trängde förut ut kundens rapporter ur
         # fönstret (granskningen 2026-12-06, M2). Klassens och beskedets systemärenden tas
@@ -1536,6 +1578,12 @@ async def kor(
         if a.get("kalla") == "kund" and a.get("ingang") in KUNDINGANGAR
         and far_lamnas_till_agent(a) and a.get("status") != "stangd"
     ]
+    # Appens egna kraschrapporter (uppgift 8.4, `kraschrapporter.py`). Läses också med brytaren
+    # av, så att en påbörjad drivs vidare till slutet; en ny tas bara med brytaren på och när
+    # regeln släpper den (`far_tas`), se nedan.
+    krascher = [a for a in await storage.list_plattformsarenden(limit=200, kalla="system", oppna=True)
+                if kraschrapporter.ar_kraschrapport(a) and a.get("status") != "stangd"]
+    arenden = [*kundens, *krascher]
     # Kunskapsfiler som väntar i ärenden utanför listan (stängda): de läses ändå (uppgift 5.5).
     oppna_id = {a["id"] for a in arenden}
     kunskaper = [v for v in await storage.list_ka_varv_med_kunskap(lagen=kunskap.VANTANDE)
@@ -1554,6 +1602,13 @@ async def kor(
     per_arende: dict[str, list[dict[str, Any]]] = {}
     for varv in alla:
         per_arende.setdefault(varv["arende_id"], []).append(varv)
+    # En brytare som är av tar inga nya, men det som redan har ett varv drivs vidare (uppgift 8.4).
+    krasch_pa, backend = kraschrapporter.pa(settings), underlag.backend_pa(settings)
+    krascher = [a for a in krascher
+                if a["id"] in per_arende or (krasch_pa and kraschrapporter.far_tas(a, backend_pa=backend))]
+    if kraschrapporter.bara_kraschrapporter(settings):
+        kundens = [a for a in kundens if a["id"] in per_arende]
+    arenden = [*kundens, *krascher]
     idag = nu.astimezone(_SVERIGE).date().isoformat()
     tagna_idag: dict[str, int] = {}
     for a in arenden:
@@ -1577,8 +1632,10 @@ async def kor(
         kunskapens_grind=kunskapens_grind if kunskapens_grind is not None else las_kunskapens_grind(),
         slutkontrollmodell=slutkontrollmodell,
     )
-    dirigent.oppna = arenden
-    for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):
+    # Klassen (uppgift 2.5) räknar kunder: kraschrapporterna hör inte dit.
+    dirigent.oppna = kundens
+    # Kundens ärenden först, äldst först; sedan kraschrapporterna i regelns ordning (uppgift 8.4).
+    for a in [*sorted(kundens, key=lambda x: str(x.get("created_at"))), *kraschrapporter.ordning(krascher)]:
         try:
             await dirigent.ett_arende(a, per_arende.get(a["id"], []), tagna_idag)
         except tillstand.OgiltigOvergang:

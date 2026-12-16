@@ -41,6 +41,13 @@ till den kodande agenten som en rättning.
 
 Skuggläget (uppgift 6.1) publicerar aldrig och kan inte lösa något. Dess ärenden står för sig:
 hur ofta granskaren sa ja, hur många som gick till en människa och med vilket skäl.
+
+## Mätningen (uppgift 8.5)
+
+Under `matning` står `matning.mat`: andel lösta utan människa, tid från anmälan till löst,
+kostnad per ärende och läckor, för kundens ärenden och appens kraschrapporter (uppgift 8.4) var
+för sig. Tiden räknas från ärendets skapande och kräver ärendena (`arenden`, som `hamta` läser);
+utan dem står den tom.
 """
 
 from __future__ import annotations
@@ -55,7 +62,7 @@ from zoneinfo import ZoneInfo
 from ..granskare import spar
 from ..storage.base import ARENDENUMMER_ALFABET
 from . import lardomar as protokollet
-from . import raknaren, tillstand
+from . import matning, raknaren, tillstand
 from .tillstand import _tid, ar_skugga
 
 _SVERIGE = ZoneInfo("Europe/Stockholm")
@@ -83,6 +90,9 @@ _NYCKLAR: frozenset[str] = frozenset({
     "losta", "till_manniska", "utgangna", "pagar", "andel_losta", "tid_min", "median", "max", "varv", "summa",
     "granskarvarv", "kostnad_ore", "granskarens_ja", "skal", "antal", "backend", "kunskap", "ihopslagna",
     "utan_andring", "rader", "ratt", "fel", "formen_hel",
+    # Mätningen (uppgift 8.5, `matning.mat`).
+    "matning", *matning.GRUPPER, "avgjorda", "utan_manniska", "andel_utan_manniska", "tid_till_lost_min",
+    "kostnad_per_arende_ore", "medel", "lackor",
 })
 
 
@@ -213,12 +223,13 @@ def _facit(facit: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def bygg(
     varv: Iterable[Mapping[str, Any]], *, sedan: datetime, till: datetime,
     lardomar: Iterable[Mapping[str, Any]] = (), kunskapsvarv: Iterable[Mapping[str, Any]] = (),
-    facit: Mapping[str, Any] | None = None,
+    facit: Mapping[str, Any] | None = None, arenden: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Veckans rapport ur varven. `sedan` (med) till `till` (utan). `lardomar` ger ärendenumren
     (`list_ka_lardomar`), `kunskapsvarv` kunskapsfilerna som slagits ihop
-    (`list_ka_varv_med_kunskap`), `facit` kedjans facit (`scripts/ka_facit.sammanstall`).
-    Kontrollerad med `kontrollera` innan den lämnas ut."""
+    (`list_ka_varv_med_kunskap`), `facit` kedjans facit (`scripts/ka_facit.sammanstall`),
+    `arenden` ärendena per id för mätningen (uppgift 8.5). Kontrollerad med `kontrollera` innan
+    den lämnas ut."""
     sedan, till = _tid(sedan), _tid(till)
     if sedan is None or till is None or till <= sedan:
         raise ValueError("Veckans gränser saknas eller står i fel ordning.")
@@ -285,6 +296,7 @@ def bygg(
             "kunskap": raknaren.kunskapens_ihopslagningar(list(kunskapsvarv), sedan=sedan, till=till_med),
         },
         "facit": _facit(facit),
+        "matning": matning.mat(alla, arenden=arenden or {}, sedan=sedan, till=till),
     }
     kontrollera(rapport)
     return rapport
@@ -321,13 +333,16 @@ def kontrollera(rapport: Any) -> None:
 
 async def hamta(storage: Any, *, sedan: datetime, till: datetime, facit: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Veckans rapport ur lagringen. Läser bara: varven som ändrats sedan veckans början, hela
-    ärendenas varv, deras protokoll och kunskapsfilerna som slagits ihop."""
+    ärendenas varv, deras protokoll, kunskapsfilerna som slagits ihop och ärendena själva (för
+    mätningens tid och grupp, uppgift 8.5)."""
     rorda = await storage.list_ka_varv_sedan(sedan=sedan)
     ider = sorted({str(v["arende_id"]) for v in rorda if _var_igang(v, _tid(sedan), _tid(till))})
     varv = await storage.list_ka_varv(arende_ids=ider) if ider else []
     protokoll = await storage.list_ka_lardomar(arende_ids=ider) if ider else []
     kunskap = await storage.list_ka_varv_med_kunskap(lagen=("ihopslagen",))
-    return bygg(varv, sedan=sedan, till=till, lardomar=protokoll, kunskapsvarv=kunskap, facit=facit)
+    arenden = {i: a for i in ider if (a := await storage.hamta_plattformsarende(i)) is not None}
+    return bygg(varv, sedan=sedan, till=till, lardomar=protokoll, kunskapsvarv=kunskap, facit=facit,
+                arenden=arenden)
 
 
 # -- Som text, på svenska eller engelska ---------------------------------------------------------
@@ -371,6 +386,20 @@ _TEXT: dict[str, dict[str, str]] = {
     "facit_fel": {"sv": " Föll: {fel}.", "en": " Failed: {fel}."},
     "facit_form": {"sv": " Facits form är inte hel.", "en": " The answer key is incomplete."},
     "facit_inget": {"sv": "Kedjans facit kördes inte.", "en": "The chain answer key was not run."},
+    "matning": {"sv": "Mätningen:", "en": "Measurement:"},
+    "matrad": {"sv": "{namn}: {arenden} ärenden, {avgjorda} avgjorda, {utan} lösta utan människa ({andel}). "
+                     "Tid från anmälan till löst i minuter: median {median}, längst {max}. "
+                     "Kostnad per ärende: median {kmedian} kr, medel {kmedel} kr.",
+               "en": "{namn}: {arenden} cases, {avgjorda} settled, {utan} solved without a human ({andel}). "
+                     "Time from report to solved in minutes: median {median}, longest {max}. "
+                     "Cost per case: median SEK {kmedian}, mean SEK {kmedel}."},
+    "lackor": {"sv": "Läckor: {n} (ska vara noll){nr}.", "en": "Leaks: {n} (should be zero){nr}."},
+}
+
+_GRUPPERNAS_NAMN: dict[str, dict[str, str]] = {
+    "kund": {"sv": "Kundens ärenden", "en": "Customer cases"},
+    "krasch": {"sv": "Appens kraschrapporter", "en": "App crash reports"},
+    "totalt": {"sv": "Totalt", "en": "Total"},
 }
 
 
@@ -433,4 +462,20 @@ def som_text(rapport: Mapping[str, Any], sprak: str = "sv") -> str:
         if not f["formen_hel"]:
             rad += t("facit_form")
         ut.append(rad)
+    m = rapport.get("matning")
+    if m:
+        ut += ["", t("matning")]
+        for g in matning.GRUPPER:
+            r = m[g]
+            if g != "totalt" and not r["arenden"]:
+                continue
+            tid, kost = r["tid_till_lost_min"] or {}, r["kostnad_per_arende_ore"]
+            ut.append("  " + t("matrad", namn=_GRUPPERNAS_NAMN[g][sprak], arenden=r["arenden"], avgjorda=r["avgjorda"],
+                                utan=r["utan_manniska"],
+                                andel="–" if r["andel_utan_manniska"] is None else f"{r['andel_utan_manniska']} %",
+                                median=streck(tid.get("median")), max=streck(tid.get("max")),
+                                kmedian="–" if kost is None else _kronor(kost["median"], sprak),
+                                kmedel="–" if kost is None else _kronor(kost["medel"], sprak)))
+        lack = m["lackor"]
+        ut.append("  " + t("lackor", n=lack["antal"], nr=f": {', '.join(lack['arenden'])}" if lack["arenden"] else ""))
     return "\n".join(ut) + "\n"
