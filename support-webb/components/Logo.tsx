@@ -30,7 +30,7 @@ export function Logo({
     <Image
       src={`/snajp-logo${fil}.svg`}
       alt="Snajp"
-      width={1032}
+      width={1070}
       height={540}
       className={cn("h-[49px] w-auto object-contain", className)}
       priority

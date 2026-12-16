@@ -7,6 +7,20 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-16 — Mellanrummen i logotypen ökade 50 % (Anton)
+
+**Beslutet:** i båda logotypfilerna (hela loggan och S:et, svart och vitt) är det kortaste avståndet
+mellan S:ets två delar och mellan varje par bokstäver 1,5 gånger det i Antons original.
+
+**Resonemanget:** Antons ord: "i färdiga versionen verkar mellanrummet mellan delarna i S:et och de
+övriga bokstäverna mindre, kan du öka mellanrummet mellan alla bokstäverna med 50 %?"
+
+**Hur:** bokstäverna flyttas vågrätt, så att S→n 22,9 → 34,4, n→a 14,5 → 21,7, a→j 8,5 → 12,7 och
+j→p 23,0 → 34,4 (filens enheter). S:ets övre del flyttas 39,8 åt vänster, den kortaste förflyttning
+som ger 34,7 → 52,0 mellan delarna. Ingen form ändras. Hela loggan är därför 1069,5 bred i stället för
+1032. VectorCraft-datan (`<metadata>`) är borttagen ur repots kopior, eftersom den beskrev det gamla
+avståndet. Originalen i Antons OneDrive är orörda.
+
 ## 2026-12-16 — Antons logotypfiler överallt, och större på dashboarden och i mobilen (Anton)
 
 **Beslutet:** Antons fyra filer (`snajp-logo.svg`, `snajp-logo-white.svg`, `snajp-s-logo.svg`,

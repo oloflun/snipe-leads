@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
  *
  * `compact` ger S:et ensamt (`snajp-s-logo.svg` / `-white`). Allt annat ger
  * hela logotypen (`snajp-logo.svg` / `-white`). Antons filer sedan 2026-12-16,
- * inlagda som de är (docs/BESLUT.md). Filerna har luft runt märket: hela
+ * med mellanrummen mellan S:ets delar och bokstäverna ökade 50 % på Antons
+ * begäran samma dag (docs/BESLUT.md). Filerna har luft runt märket: hela
  * logotypen fyller ungefär 72 % av höjden och nästan hela bredden, S:et
  * ungefär 60 % av sin kvadrat. Höjderna nedan är räknade på det.
  *
@@ -87,7 +88,7 @@ export function Logo({
     <Image
       src={`/snajp-logo${fil}.svg`}
       alt="Snajp"
-      width={1032}
+      width={1070}
       height={540}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
