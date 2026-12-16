@@ -345,8 +345,9 @@ def test_bildkravet_ar_kontraktets():
     """Kontraktets version 3: en ändring i backendens profil som bara rör `bara_under` kräver inga
     bilder. Dirigenten läser samma regel (`motparter.utan_bilder`). Version 4 ändrade bara
     kunskapsfilens filer (facit i snajp-support/tests/sokfragor.py), och version 5 lade till
-    publiceringens main-läge (uppgift 8.2, proven under Main-läget)."""
-    assert K["version"] == 5
+    publiceringens main-läge (uppgift 8.2, proven under Main-läget). Version 6 gav main-lägets text
+    avsnitten om säkerhet och AI som huvudrepots kontroll kräver (tests/ka/test_pr_textens_avsnitt.py)."""
+    assert K["version"] == 6
     assert {"profil": motparter.UTAN_BILDER_PROFIL, "bara_under": list(motparter.UTAN_BILDER_UNDER)} \
         == K["bildkrav"]["utan_bilder"]
     assert motparter.UTAN_BILDER_PROFIL in K["uppdrag"]["profiler"]
