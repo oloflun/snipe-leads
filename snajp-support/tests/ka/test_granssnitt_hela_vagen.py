@@ -25,6 +25,7 @@ Inget här når nätet, GitHub, Railway eller en modell. Alla namn och värden �
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -103,13 +104,18 @@ def anyio_backend():
 
 
 @pytest.fixture(autouse=True)
-def _utan_mejl_och_paus(monkeypatch):
-    async def inget_mejl(**_kw):
+def mejlen(monkeypatch) -> list[str]:
+    """Dagens mejl om en ny felrapport, fångat: ärendenumren i den ordning de skulle ha skickats."""
+    skickade: list[str] = []
+
+    async def inget_mejl(**kw):
+        skickade.append(kw["nummer"])
         return True
 
     monkeypatch.setattr(plattformsarenden, "skicka_felrapport", inget_mejl)
     monkeypatch.setattr(miljolage, "PAUS_SEKUNDER", 0)
     monkeypatch.setattr(get_settings(), "ka_github_repo", REPO)
+    return skickade
 
 
 # -- Världen: motparterna svarar på det dirigenten bett om ---------------------------------------
@@ -259,6 +265,8 @@ async def _anmal(c, w: Varld) -> dict[str, Any]:
     await w.s.create_tenant(slug=SLUG, name=BOLAG)
     svar = await c.post("/api/plattformsarenden", headers=await hjalpnyckel(c), json=ANMALAN)
     assert svar.status_code == 201, svar.text
+    # Mejlet till Snajp går efter svaret: vänta in det, som provet för vägen gör.
+    await asyncio.gather(*list(plattformsarenden._pagaende))
     w.arende = await w.s.hamta_plattformsarende(svar.json()["id"])
     assert (w.arende["status"], w.arende["kalla"], w.arende["ingang"]) == ("mottagen", "kund", "hjalpruta")
     return w.arende
@@ -410,10 +418,12 @@ async def test_en_artikel_som_fortfarande_vantar_haller_tillbaka_ute_i_snajp():
 
 
 @pytest.mark.anyio
-async def test_med_alla_brytare_av_gar_samma_arende_som_i_dag():
+async def test_med_alla_brytare_av_gar_samma_arende_som_i_dag(mejlen):
     async with app.router.lifespan_context(app), _klient() as c:
         w = Varld(app.state.storage, settings=ALLA_AV)
         a = await _anmal(c, w)
+        # Som i dag: anmälan ger Snajp ett mejl om den nya felrapporten, och bara det.
+        assert mejlen == [a["nummer"]]
         hjalp = await hjalpnyckel(c)
         fore = await _kundens_vy(c, hjalp)
         admin_fore = await _adminens_vy(c, a["id"])
@@ -430,10 +440,11 @@ async def test_med_alla_brytare_av_gar_samma_arende_som_i_dag():
         assert fore["status"] == "mottagen" and fore["ka"] is None
         assert await _adminens_vy(c, a["id"]) == admin_fore
         assert admin_fore["ka_varv"] == []
+        assert mejlen == [a["nummer"]]
 
 
 @pytest.mark.anyio
-async def test_i_skugglaget_andras_inget_kunden_ser():
+async def test_i_skugglaget_andras_inget_kunden_ser(mejlen):
     async with app.router.lifespan_context(app), _klient() as c:
         w = Varld(app.state.storage, settings=SKUGGA)
         a = await _anmal(c, w)
@@ -455,6 +466,8 @@ async def test_i_skugglaget_andras_inget_kunden_ser():
         efter = await _kundens_vy(c, hjalp)
         assert efter == fore, (fore, efter)
         assert efter["status"] == "mottagen" and efter["ka"] is None
+        # Dagens mejl om anmälan gick som vanligt, och inget mer.
+        assert mejlen == [a["nummer"]]
         anrop = w.alla_anrop()
         for ord in KUNDORD:
             assert ord not in anrop, ord
