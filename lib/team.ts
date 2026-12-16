@@ -45,7 +45,7 @@
  * ## Citatet är personens egna ord
  *
  * `citat` är det personen själv säger, i jag-form. Båda texterna kom
- * från Sebbe 2026-12-14 (docs/BESLUT.md). `null`
+ * från Sebbe 2026-12-14; Antons byttes mot hans egen text 2026-12-16 (docs/BESLUT.md). `null`
  * utelämnas på samma sätt som en tom bio.
  *
  * Foton: lägg dem i public/images/team/ och peka `foto` dit. Saknas fotot
@@ -88,8 +88,8 @@ export const TEAM: Teammedlem[] = [
     roll: { sv: "Grundare & Teknikchef", en: "Founder & CTO" },
     bio: "",
     citat: {
-      sv: "Jag har över 5 år av erfarenhet av att bygga tekniska lösningar och system åt företag. Med en djup förståelse för hur system hänger ihop vet jag vad som krävs för att göra något som inte bara fungerar, utan som också är enkelt och smidigt att använda. Det är den förståelsen som ligger bakom Snajp.",
-      en: "I have over 5 years of experience building technical solutions and systems for businesses. With a deep understanding of how systems fit together, I know what it takes to make something that not only works, but is also simple and smooth to use. That understanding is what lies behind Snajp."
+      sv: "Jag har alltid haft en stor nyfikenhet och vilja att göra det där lilla extra som inte bara gör att det fungerar, utan tar användarupplevelsen till en helt ny nivå. Det är den filosofin som genomsyrat hela utvecklandet av Snajp, där vi hela tiden försöker flytta fram gränserna för vad en sådan här tjänst kan leverera.",
+      en: "I have always had a deep curiosity and a drive to do that little extra that doesn't just make things work, but takes the user experience to a whole new level. That philosophy has run through the entire development of Snajp, where we keep pushing the limits of what a service like this can deliver."
     },
     foto: "/images/team/anton-lundin.webp"
   }

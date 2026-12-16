@@ -167,7 +167,7 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
     # läsa byggs den vanliga foten, som bär alla upplysningar.
     from ..leads import egen_fot as egen_fot_modul
 
-    foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    foretagsnamn = str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or "").strip()
     policy_url = str(tenant.get("policy_url") or "").strip()
     try:
         installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")

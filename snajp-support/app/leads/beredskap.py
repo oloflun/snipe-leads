@@ -362,7 +362,7 @@ async def utskicksberedskap(
     krav: list[dict[str, Any]] = []
 
     # Företagsnamnet (regel 1). Samma fält som spärren läser.
-    namn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    namn = str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or "").strip()
     if not namn:
         krav.append(_krav("foretagsnamn", uppfyllt=False, galler=galler(ALLA, False), lage=(
             "Företagsnamnet saknas. Utan det stoppas varje utskick, eftersom mottagaren ska kunna se vem som skriver.",

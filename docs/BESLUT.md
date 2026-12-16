@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-16 — Snajp AI Handelsbolag, den korta foten och den orange loggan som standard i signaturerna (Anton)
+
+**Beslutet:** bolaget heter Snajp AI Handelsbolag, org.nr 969805-3783 (`lib/bolag.ts`, Snajp-tenanten, sökmotorns
+organisationsdata). Namnet och numret står i sidfoten, i integritetspolicyns ansvarigrad och i villkorens och
+ångerrättens ingress. Snajps utskick får den korta foten: bolagsnamnet med org.nr, länken till policyn och
+avregistreringslänken. Integritetspolicyn bär resten av upplysningarna i art. 14 för våra egna utskick (ändamål,
+uppgifter, källor inklusive Kaspr, rättslig grund, mottagare, lagringstid, rätten att invända). Signaturerna pekar
+på `/epost/snajp-logga-v3.png` (orange överdel). Migration 212 gör datadelen för Snajps två avsändarkonton och
+byter foten i osända utkast; sändvägen bygger om signatur och fot även för redan schemalagda utkast.
+Arbetsytans namn och avsändarnamnet är fortfarande Snajp: det juridiska namnet bor i ett eget fält
+(`ss_customer_details.juridiskt_namn`) som bara foten och spärrens regel 1 läser. Antons citat under Vårt team är bytt
+mot hans egen text.
+
+**Resonemanget:** Antons ord: "lägg till den logotypen som standard för våra signaturer och se till att det följer med
+i mergen och byts ut i alla utkast, även de som ligger för att skickas imorgon … Lägg även till Snajp AI Handelsbolag
+som namn och org nmr 969805-3783 och lägg till informationen i sidfoten samt de länkar och flikar som bör innehålla
+det. Ändra även foten i signaturen till det. Se även till att all nödvändig information ligger under vår
+integritetspolicy, så att vi kan använda den korta foten i signaturen". Nytt filnamn för loggan eftersom
+mejlklienternas bildproxy cachar per adress. Policytexten är inte juristgranskad.
+
 ## 2026-12-16 — S:ets övre del orange i stället, även i e-postloggan (Anton)
 
 **Beslutet:** provet flyttas: S:ets övre del är ochre (#EF911D) och den nedre svart eller vit, i alla fyra logotypfilerna.

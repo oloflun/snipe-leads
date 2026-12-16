@@ -563,7 +563,8 @@ class PostgresStorage:
                        d.orgnr,
                        d.foretagsadress as postal_address,
                        d.policy_url,
-                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla
+                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla,
+                       to_jsonb(d) ->> 'juridiskt_namn' as juridiskt_namn
                 from ss_tenants t
                 left join ss_customer_details d on d.tenant_id = t.id
                 where t.id = $1

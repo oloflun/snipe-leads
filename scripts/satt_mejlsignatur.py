@@ -17,7 +17,7 @@ Nyckeln läses här ur .env.deploy och skrivs aldrig ut.
 Standardvärdena är Snajps egen signatur (beställd 2026-10-04, samma som
 Gmail-signaturen för snajpsupport@gmail.com) — flaggorna finns för att sätta
 en annan tenants. Logotypens URL byggs av miljöns WEB_URL om den inte anges:
-PNG:n ligger i `public/epost/snajp-logga.png` och måste alltså vara DEPLOYAD
+PNG:n ligger i `public/epost/snajp-logga-v3.png` och måste alltså vara DEPLOYAD
 i miljön innan mottagare kan se den.
 
 Vägen går via API:t, inte SQL: samma pydantic-validering (SignaturRequest)
@@ -178,7 +178,7 @@ def main() -> int:
     web_url = store.get(f"{prefix}_WEB_URL", "").rstrip("/")
     signatur = {
         **STANDARD,
-        **({"logotyp_url": f"{web_url}/epost/snajp-logga.png"} if web_url else {}),
+        **({"logotyp_url": f"{web_url}/epost/snajp-logga-v3.png"} if web_url else {}),
         **{f: getattr(args, f) for f in FALT if getattr(args, f) is not None},
         "aktiv": not args.av,
     }

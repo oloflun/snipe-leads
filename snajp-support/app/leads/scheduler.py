@@ -297,7 +297,7 @@ async def _sex_reglerna(storage, tenant_id: str, thread: dict, message: dict, *,
 
     return check_send_guard(
         avsandare=Avsandare(
-            foretagsnamn=str(tenant.get("company_name") or tenant.get("name") or ""),
+            foretagsnamn=str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or ""),
             orgnr=str(tenant.get("orgnr") or ""),
             postadress=str(tenant.get("postal_address") or ""),
             minimal_fot=await _minimal_fot(storage, tenant_id),

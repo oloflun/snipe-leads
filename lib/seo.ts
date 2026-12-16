@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BOLAG } from "@/lib/bolag";
 import { KANONISK_ORIGIN, kanoniskUrl } from "@/lib/kanonisk";
 import { PAKET, type Paket } from "@/lib/pricing";
 import { TEAM } from "@/lib/team";
@@ -66,6 +67,8 @@ export function organisation(kontaktMejl: string): Nod {
     "@type": "Organization",
     "@id": ORG_ID,
     name: "Snajp",
+    legalName: BOLAG.namn,
+    identifier: { "@type": "PropertyValue", propertyID: "Organisationsnummer", value: BOLAG.orgnr },
     url: KANONISK_ORIGIN,
     logo: kanoniskUrl("/icons/icon-512.png"),
     email: kontaktMejl,
