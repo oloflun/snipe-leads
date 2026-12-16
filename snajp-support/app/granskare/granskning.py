@@ -71,19 +71,27 @@ def _paketet(settings: Any, fangstens_svar: Any, nummer: Any) -> dict[str, Any] 
         return None
 
 
-def sidans_adress(settings: Any, sida: Any) -> str | None:
-    """Adressen fångsten öppnar: appens ursprung ur `PUBLIK_BAS_URL` och ärendets sökväg. None
-    när ursprunget saknas eller inte är http eller https, eller när sidan inte är en sökväg."""
+def adress_for(ursprung: Any, sida: Any) -> str | None:
+    """Adressen fångsten öppnar: ursprunget och ärendets sökväg. None när ursprunget saknas
+    eller inte är http eller https med en värd och utan inloggning i adressen, eller när sidan
+    inte är en sökväg. Samma regel för kundens miljö (`sidans_adress`) och förhandsmiljön
+    (slutkontrollen, uppgift 8.1b)."""
     sida = str(sida or "")
     if not _SOKVAG.match(sida):
         return None
     try:
-        bas = urlsplit(str(getattr(settings, "publik_bas_url", "") or "").strip())
+        bas = urlsplit(str(ursprung or "").strip())
     except ValueError:
         return None
     if bas.scheme not in ("http", "https") or not bas.hostname or bas.username or bas.password:
         return None
     return f"{bas.scheme}://{bas.netloc}{sida}"
+
+
+def sidans_adress(settings: Any, sida: Any) -> str | None:
+    """Adressen fångsten öppnar: appens ursprung ur `PUBLIK_BAS_URL` och ärendets sökväg. None
+    när ursprunget saknas eller inte är http eller https, eller när sidan inte är en sökväg."""
+    return adress_for(getattr(settings, "publik_bas_url", ""), sida)
 
 
 async def granska(

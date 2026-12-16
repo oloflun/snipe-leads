@@ -876,9 +876,13 @@ Tjänsten `api`:
 | `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Läggs in med skillen `api-key-setup` |
 | `GRANSKARE_PER_RUNDA` | 3 | Granskningar en runda av dirigenten högst startar. Fångstens anrop går i följd och får ta upp till 120 s vardera. Resten tas nästa runda, äldst först. Under 1 räknas som 1 |
 
+| `KA_SLUTKONTROLL_URSPRUNG` | tom | Slutkontrollen i kundens vy (uppgift 8.1b): förhandsmiljöns ursprung, http eller https utan inloggning i adressen. Med `GRANSKARE_PA` på går en ihopslagen rättning till läget `slutkontroll`, där granskaren öppnar ärendets sida här och jämför med kundens väntat och faktiskt innan kunden får Redo att testa. Tom: ingen fångst anropas, och varje slutkontroll går till en människa i stället för till kunden |
+
 Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GRANSKARE_VARD` ska därför ha
 samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen
-blir en överlämning.
+blir en överlämning. Slutkontrollen öppnar `KA_SLUTKONTROLL_URSPRUNG` i stället: tjänsten når bara en
+värd, så förhandsmiljön (uppgift 8.1) behöver en egen fångst eller en tjänst som tillåter båda, innan
+inställningen sätts.
 
 ### Ingångarna: `MEJLINGANG_PA`, `MEJLINGANG_BETRODDA`, `SNAJP_SUPPORTADRESS` och `CHATT_HJALP_PA` (av) ▸ Anton
 

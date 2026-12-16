@@ -102,6 +102,10 @@ NASTA_STEG: dict[str, str] = {
     # Vägen till produktion (uppgift 8.2): ändringsbegäran mot main gick inte att öppna. Rättningen
     # ligger i development och når main med nästa release, eller med en ändringsbegäran för hand.
     "main_publicering_foll": "ta_rattningen",
+    # Slutkontrollen i kundens vy (uppgift 8.1b): den gick inte att pröva, eller det stämde inte och
+    # varvtaket var nått. Rättningen ligger i development; kunden har inte fått något att testa.
+    "slutkontrollen_foll": "ta_rattningen",
+    "slutkontrollen_hollt_inte": "ta_rattningen",
 }
 #: Ett skäl kortet inte känner: ingen gissning, en människa läser och avgör.
 OKANT_STEG = "valj_spar"
@@ -143,8 +147,10 @@ REGLER: dict[str, str] = {
 OVERLAMNAT: tuple[str, ...] = ("eskalerad", "aterstalld")
 #: Varvlägen som bara nås efter att ändringen slagits ihop med development.
 _EFTER_MERGE: tuple[str, ...] = (
-    "hos_kunden", "lost", "nytt_varv", "aterstalls", "utgangen", "vantar_main", "kontroll_main",
+    "slutkontroll", "hos_kunden", "lost", "nytt_varv", "aterstalls", "utgangen", "vantar_main", "kontroll_main",
 )
+#: Skäl som bara ges efter ihopslagningen med development (slutkontrollen, uppgift 8.1b).
+_EFTER_MERGE_SKAL: tuple[str, ...] = ("slutkontrollen_foll", "slutkontrollen_hollt_inte")
 
 #: Lägets fält som följer med bedömningen, och vilken form de får ha.
 _LAGETS_ORDBOKAR = ("las", "inloggning")
@@ -253,12 +259,25 @@ def _provat(varv: list[dict[str, Any]], granskningar: list[dict[str, Any]] | Non
         "granskarens_skal": _koder(granskare.get("skal")) if granskare else [],
         "granskarvarv": max((_heltal(v.get("granskarvarv")) for v in ordnade), default=0),
         "bilder": sum(len(v.get("bilder") or []) if isinstance(v.get("bilder"), list) else 0 for v in ordnade),
-        # Kundtaket nås från hos_kunden: det varvet har också varit hos kunden.
-        "hos_kunden": sum(1 for v in rattningar if v.get("lage") in _EFTER_MERGE
+        # Kundtaket nås från hos_kunden: det varvet har också varit hos kunden. Ett varv som
+        # slutkontrollen skickade tillbaka (uppgift 8.1b) nådde aldrig kunden.
+        "hos_kunden": sum(1 for v in rattningar if (v.get("lage") in _EFTER_MERGE and not _tillbaka_fran_slutkontrollen(v))
                           or (v.get("lage") == "eskalerad" and v.get("eskalering") == "kundtaket")),
         "granskning": (granskningar[0].get("utfall") if granskningar and
                        granskningar[0].get("utfall") in ("rapport", "overlamning") else None),
     }
+
+
+def _slutkontrollen(v: Mapping[str, Any]) -> str | None:
+    """Varvets slutkontroll (uppgift 8.1b): utfallet som kod, eller None utan kontroll."""
+    rad = v.get("slutkontroll")
+    return _kod(rad.get("utfall")) if isinstance(rad, Mapping) else None
+
+
+def _tillbaka_fran_slutkontrollen(v: Mapping[str, Any]) -> bool:
+    """Gick varvet tillbaka från slutkontrollen, eller in i den utan att det stämde?"""
+    utfall = _slutkontrollen(v)
+    return v.get("lage") == "slutkontroll" or (utfall is not None and utfall != "stammer")
 
 
 def _har_status(arende: Mapping[str, Any], status: str) -> bool:
@@ -284,16 +303,18 @@ def _lagen(arende: Mapping[str, Any], varv: list[dict[str, Any]], aktuellt: Mapp
     """De tre lägena. Byggt i development: ändringen slogs ihop och är inte återställd.
     Släppt i main: ärendet har stått i `i_main`, eller kontrollen i main (uppgift 8.2b) såg
     versionen driftsatt där. Sett i kundens vy: granskaren har sett kundens sida i main
-    (kontrollens villkor `sett`), aldrig härlett ur att något släppts. Slutkontrollen i
-    förhandsmiljön (uppgift 8.1b) sätter det också när den finns."""
+    (kontrollens villkor `sett`), eller slutkontrollen i förhandsmiljön (uppgift 8.1b) såg att
+    det stämde, aldrig härlett ur att något släppts."""
     aterstalld = aktuellt.get("slag") == "aterstallning" and aktuellt.get("lage") == "aterstalld"
-    ihop = any(v.get("lage") in _EFTER_MERGE for v in varv) or _har_status(arende, "i_development")
+    ihop = (any(v.get("lage") in _EFTER_MERGE or _slutkontrollen(v) is not None
+                or (v.get("lage") == "eskalerad" and v.get("eskalering") in _EFTER_MERGE_SKAL) for v in varv)
+            or _har_status(arende, "i_development"))
     kontrollen = _kontrollen(varv) or {}
     i_main = _har_status(arende, "i_main") or kontrollen.get("driftsatt") is True
     return {
         "byggt_i_development": (ihop or i_main) and not aterstalld,
         "slappt_i_main": i_main,
-        "sett_i_kundens_vy": kontrollen.get("sett") is True,
+        "sett_i_kundens_vy": kontrollen.get("sett") is True or any(_slutkontrollen(v) == "stammer" for v in varv),
     }
 
 

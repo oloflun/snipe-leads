@@ -354,10 +354,14 @@ class ModellenSaknas(RuntimeError):
     """Ingen klient för bilder finns här."""
 
 
-def _vertexmodell(settings: Any) -> Modell:
+def _vertexmodell(settings: Any, *, form: dict[str, Any] | None = None, namn: str = "granskarens_rapport") -> Modell:
+    """Modellsteget på repots klient för bilder. `form` är svarets tvingade form: rapportens
+    (`SVARSFORM`) som standard, slutkontrollens för granskarens andra uppdrag (uppgift 8.1b)."""
+    form = form or SVARSFORM
+
     async def modell(meddelanden: list[dict[str, Any]]) -> str:
         """Repots klient för bilder: Vertex där servicekontot finns. Inga verktyg, och
-        svaret tvingat i `SVARSFORM`."""
+        svaret tvingat i formen."""
         from ..agent import llm
 
         klient = llm.get_vision_client()
@@ -367,7 +371,7 @@ def _vertexmodell(settings: Any) -> Modell:
             model=settings.vision_model,
             messages=meddelanden,
             response_format={"type": "json_schema",
-                             "json_schema": {"name": "granskarens_rapport", "schema": SVARSFORM}},
+                             "json_schema": {"name": namn, "schema": form}},
             temperature=0.0,
             max_tokens=4000,
         )

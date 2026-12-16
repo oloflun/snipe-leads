@@ -17,6 +17,10 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
                                                       │ andringsbegaran_stangd, sju dagar utan något
                                                       ▼
                                                   eskalerad
+    merge / vantar_manniska ──ihopslagen_kontroll (GRANSKARE_PA på)──▶ slutkontroll
+    slutkontroll ──slutkontroll_stammer──▶ hos_kunden
+                 ──slutkontroll_stammer_inte──▶ nytt_varv (högst tre varv, sedan eskalerad)
+                 ──slutkontroll_foll, 45 minuter──▶ eskalerad (slutkontrollen_foll)
     hos_kunden ──kund_lost──▶ lost (klart i development)
                ──kund_lost_main (KA_MAIN_PA på)──▶ vantar_main ──main_ihopslagen──▶ kontroll_main
                                                       │ main_stangd, main_publicering_fel, sju dagar
@@ -65,6 +69,16 @@ något inte, stängs ändringsbegäran mot main eller går tiden ut, tar en män
 kortet, och kundens status står kvar i `i_development`. Gränserna har egna skäl, så att en
 människa som inte hunnit eller en driftsättning som dröjer aldrig räknas mot säkringen.
 
+Slutkontrollen i kundens vy (uppgift 8.1b, `granskare/slutkontroll.py`). Med `GRANSKARE_PA` på
+går ihopslagningen (dirigentens händelse `ihopslagen_kontroll`) till `slutkontroll` i stället för
+direkt till kunden. Granskaren öppnar samma sida i förhandsmiljön, med rättningen och kundens data,
+och jämför med det kunden väntade sig och det som hände. Stämmer det går varvet till `hos_kunden`
+och kunden får "Redo att testa". Stämmer det inte går ärendet tillbaka: ett nytt varv, som när
+kunden svarar "inte riktigt", inom samma varvtak (`slutkontrollen_hollt_inte` när taket är nått).
+Kunden ser Rättning pågår under tiden och får aldrig något att testa. Gick det inte att pröva
+(fångsten föll, granskaren kunde inte avgöra, eller tiden gick ut) tar en människa ärendet med
+`slutkontrollen_foll`, som inte räknas mot säkringen.
+
 Varvtaken avgörs här, av kod: två underkännanden hos granskaren och tre varv hos
 kunden, sedan eskalering. Ett återställningsvarv som slagits ihop slutar alltid i
 `aterstalld`, som eskaleras till en människa.
@@ -89,6 +103,8 @@ SVARSTID = timedelta(days=7)
 #: Ordningen (planen 2026-12-13, uppgift 1.4): ändringen publiceras först efter granskarens ja.
 AKTIVA: tuple[str, ...] = (
     "underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning", "merge", "vantar_manniska",
+    # Slutkontrollen i kundens vy (uppgift 8.1b): efter ihopslagningen, bara med GRANSKARE_PA på.
+    "slutkontroll",
     "hos_kunden",
     # Kontrollen i main (uppgift 8.2b): efter kundens ja, bara med KA_MAIN_PA på.
     "vantar_main", "kontroll_main",
@@ -119,6 +135,8 @@ TIDSGRANSER: dict[str, timedelta] = {
     "vantar_main": MAINS_TID,
     # Driftsättningen i main och granskarens besök där (uppgift 8.2b).
     "kontroll_main": timedelta(minutes=45),
+    # Granskarens besök i förhandsmiljön (uppgift 8.1b).
+    "slutkontroll": timedelta(minutes=45),
 }
 #: Skälet när lägets gräns passeras, där det inte är `tidsgransen`. I `vantar_manniska` väntar
 #: varvet på en människa, inte på en körning: det får inte räknas mot säkringen (uppgift 5.3).
@@ -128,6 +146,8 @@ TIDSGRANSENS_SKAL: dict[str, str] = {
     # körning som dog. Ingen av dem räknas mot säkringen.
     "vantar_main": "main_vantade_for_lange",
     "kontroll_main": "kontroll_main_foll",
+    # Uppgift 8.1b: ett besök som inte hann göras är ingen körning som dog.
+    "slutkontroll": "slutkontrollen_foll",
 }
 
 HANDELSER: tuple[str, ...] = (
@@ -139,6 +159,8 @@ HANDELSER: tuple[str, ...] = (
     "kund_lost_main", "main_ihopslagen", "main_stangd", "main_kontroll_ja", "main_kontroll_nej",
     # Vägen till produktion (uppgift 8.2): ändringsbegäran mot main gick inte att öppna.
     "main_publicering_fel",
+    # Slutkontrollen i kundens vy (uppgift 8.1b).
+    "ihopslagen_kontroll", "slutkontroll_stammer", "slutkontroll_stammer_inte", "slutkontroll_foll",
 )
 
 #: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
@@ -160,6 +182,9 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     # Vägen till produktion (uppgift 8.2): publiceringen i main-läget föll, varvets fält räckte inte
     # för den, eller ändringsbegäran mot main var inte rättningen som slogs ihop i development.
     "main_publicering_foll",
+    # Slutkontrollen i kundens vy (uppgift 8.1b): den gick inte att pröva (fångsten föll, granskaren
+    # kunde inte avgöra, tiden gick ut), eller det stämde inte och varvtaket var nått.
+    "slutkontrollen_foll", "slutkontrollen_hollt_inte",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -286,6 +311,9 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("vantar_main", "main_publicering_fel"): Overgang("eskalerad", eskalera="main_publicering_foll"),
         ("kontroll_main", "main_kontroll_ja"): Overgang("lost"),
         ("kontroll_main", "main_kontroll_nej"): Overgang("eskalerad", eskalera="kontroll_main_foll"),
+        # Slutkontrollen i kundens vy (uppgift 8.1b): kunden får något att testa först när det stämmer.
+        ("slutkontroll", "slutkontroll_stammer"): Overgang("hos_kunden"),
+        ("slutkontroll", "slutkontroll_foll"): Overgang("eskalerad", eskalera="slutkontrollen_foll"),
         ("hos_kunden", "tidsgrans"): Overgang("utgangen"),
     }
     if (lage, handelse) in tabell:
@@ -297,12 +325,20 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
             return Overgang("eskalerad", {"granskarvarv": antal}, eskalera="granskartaket")
         return Overgang("kodar", {"granskarvarv": antal})
 
-    if handelse == "ihopslagen" and lage in ("merge", "vantar_manniska"):
+    if handelse in ("ihopslagen", "ihopslagen_kontroll") and lage in ("merge", "vantar_manniska"):
         # En människas merge går vidare som en vanlig (uppgift 5.3). En återställning som slagits
-        # ihop är slutet på flödet: en människa tar över.
+        # ihop är slutet på flödet: en människa tar över. Med slutkontrollen (uppgift 8.1b) går en
+        # rättning till granskaren innan kunden får något att testa.
         if slag == "aterstallning":
             return Overgang("aterstalld", eskalera="aterstalld")
-        return Overgang("hos_kunden")
+        return Overgang("slutkontroll" if handelse == "ihopslagen_kontroll" else "hos_kunden")
+
+    if (lage, handelse) == ("slutkontroll", "slutkontroll_stammer_inte"):
+        # Tillbaka i stället för till kunden (uppgift 8.1b): ett nytt varv, inom samma tak som
+        # kundens "inte riktigt".
+        if nummer >= KUNDTAK:
+            return Overgang("eskalerad", eskalera="slutkontrollen_hollt_inte")
+        return Overgang("nytt_varv", nytt_varv=(nummer + 1, "rattning"))
 
     if lage == "hos_kunden" and handelse == "kund_inte_riktigt":
         if nummer >= KUNDTAK:
@@ -333,6 +369,8 @@ KUNDSTATUS: dict[str, str | None] = {
     "merge": "rattning_pagar",
     # Kunden ser Rättning pågår medan ändringen väntar på en människa (uppgift 5.3).
     "vantar_manniska": "rattning_pagar",
+    # Statusen står kvar (Rättning pågår) medan granskaren gör slutkontrollen (uppgift 8.1b).
+    "slutkontroll": None,
     "hos_kunden": "redo_att_testa",
     # Kontrollen i main (uppgift 8.2b): kunden har sagt ja och rättningen ligger i development.
     "vantar_main": "i_development",

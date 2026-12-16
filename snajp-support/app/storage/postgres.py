@@ -8879,7 +8879,7 @@ class PostgresStorage:
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
         bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
-        ihopslagen_version, ihopslagen_at, kunskap, skugga, skuggans_utfall, main_kontroll,
+        ihopslagen_version, ihopslagen_at, kunskap, skugga, skuggans_utfall, main_kontroll, slutkontroll,
         created_at, updated_at
     """
 

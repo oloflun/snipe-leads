@@ -40,6 +40,16 @@ bilderna och om en människa hade behövt slå ihop. Ett skuggat varv räknas in
 för dygnet och aldrig av räknaren (uppgift 5.4). Kostnaden är verklig och räknas mot månadens
 tak, och en körning som dör räknas mot säkringen som annars.
 
+Slutkontrollen i kundens vy (uppgift 8.1b, `granskare/slutkontroll.py`). Med `GRANSKARE_PA` på
+går en rättning som slagits ihop med development (automatiskt eller av en människa) till läget
+`slutkontroll` i stället för direkt till kunden. Där öppnar granskaren ärendets sida i
+förhandsmiljön (`KA_SLUTKONTROLL_URSPRUNG`, tills förhandsmiljön i uppgift 8.1 finns), med
+rättningen och kundens data, och jämför med det kunden väntade sig och det som hände. Stämmer det
+får kunden "Redo att testa" med förhandsvisningen. Stämmer det inte går ärendet tillbaka: ett nytt
+varv inom varvtaket, och skälet följer med till den kodande agenten som en kod ur kontraktet. Gick
+det inte att pröva (fångsten föll, ingen adress, granskaren kunde inte avgöra, tiden gick ut) tar
+en människa ärendet. Kunden ser Rättning pågår under hela kontrollen. Pausen håller den.
+
 Kontrollen i main (uppgift 8.2b, `KA_MAIN_PA`, `kontroll_main.py`). Med brytaren på går kundens
 ja till `vantar_main` i stället för `lost`: förhandsmiljön rivs och kunden ser `i_development`.
 Dirigenten läser ändringsbegäran mot main (`main_andringsbegaran`, som uppgift 8.2 öppnar) varje
@@ -143,7 +153,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from ..granskare import granskning, klass, miljolage, spar
+from ..granskare import granskning, klass, miljolage, slutkontroll, spar
 from . import kontroll_main, kunskap, main_vagen, manniskans_vag, ordlista, overlamning, tillstand, underlag
 from . import grind as grindens_regler
 from .motparter import (
@@ -186,7 +196,7 @@ SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen")
 #: som leder till den). Pausen håller bara ett varv vars start den hoppade över
 #: (`Dirigent._pausen_hoppade_over_starten`); en körning som startat före pausen står kvar
 #: under lägets tidsgräns och eskaleras som vanligt (Review Focus 1).
-PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas", "kontroll_main")
+PAUSHALLNA: tuple[str, ...] = ("underlag", "kodar", "granskas", "kontroll_main", "slutkontroll")
 #: Hur långt bakåt varven läses för säkringen, utöver månadens början.
 SAKRINGENS_FONSTER = timedelta(days=30)
 
@@ -449,6 +459,7 @@ class Dirigent:
         avisera_sortering: Avisera | None = None,
         avisera_vantar: Avisera | None = None,
         kunskapens_grind: Grind | None = None,
+        slutkontrollmodell: Any = None,
     ) -> None:
         self.s = storage
         self.m = motparter
@@ -481,6 +492,9 @@ class Dirigent:
         self.skugga = skugga_pa(settings)
         #: Rapportens modell (uppgift 2.3). None: repots klient för bilder, Vertex i EU.
         self.granskningsmodell = granskningsmodell
+        #: Slutkontrollens modell (uppgift 8.1b). None: repots klient för bilder, Vertex i EU, med
+        #: slutkontrollens form.
+        self.slutkontrollmodell = slutkontrollmodell
         #: Granskningar rundan får starta än (K3, `GRANSKARE_PER_RUNDA`). Aldrig under en, så
         #: att ett ärende aldrig väntar för evigt.
         tak = getattr(settings, "granskare_per_runda", GRANSKNINGAR_PER_RUNDA)
@@ -612,9 +626,10 @@ class Dirigent:
         eskalering för mycket än ett ärende som står kvar."""
         if v["lage"] not in PAUSHALLNA:
             return False
-        if v["lage"] in ("underlag", "kontroll_main"):
-            # Kontrollen i main (uppgift 8.2b) startar granskningen i samma runda och stämplar
-            # inget före: med pausen på startas den aldrig, så pausen håller alltid där.
+        if v["lage"] in ("underlag", "kontroll_main", "slutkontroll"):
+            # Kontrollen i main (uppgift 8.2b) och slutkontrollen (uppgift 8.1b) startar granskningen
+            # i samma runda och stämplar inget före: med pausen på startas den aldrig, så pausen
+            # håller alltid där.
             return True
         sedan = tillstand._tid(v.get("updated_at"))
         return self.pausad_at is not None and sedan is not None and sedan >= self.pausad_at
@@ -836,16 +851,18 @@ class Dirigent:
             "bas": await self._bas(v), "forsok": 0,
         })
         if nytt:
-            await self._skicka_kodning(arende, nytt)
+            await self._skicka_kodning(arende, nytt, varven)
 
     async def _bas(self, v: dict[str, Any]) -> str:
         """Varvets bas: commiten på main som kodningen utgår från. Samma i varvets alla körningar."""
         return v.get("bas") or await self.m.github.grenens_topp("main")
 
-    async def _skicka_kodning(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
+    async def _skicka_kodning(self, arende: dict[str, Any], v: dict[str, Any],
+                              varven: list[dict[str, Any]] | None = None) -> None:
         """Startar varvets kodning, allt ur varvet. Samma anrop görs om när starten föll. Med
         pausen på startas ingenting: körningens id står på varvet, och köraren känner det inte,
-        så samma start görs efter återupptagandet."""
+        så samma start görs efter återupptagandet. Gick förra varvet tillbaka från slutkontrollen
+        (uppgift 8.1b) följer skälet med som en kod ur kontraktet (`slutkontroll.skal_till_agenten`)."""
         if self.pausad:
             self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen startas inte, agenten är pausad")
             return
@@ -857,7 +874,9 @@ class Dirigent:
         await self.m.claude.starta_kodning(
             korning=v["kodkorning"], arendenummer=arende["nummer"], varv=int(v["varv"]), bas=v["bas"],
             underlag=v.get("underlag") or {},
-            granskarens_skal=tuple((v.get("granskare_utslag") or {}).get("skal") or ()),
+            granskarens_skal=tuple(dict.fromkeys(
+                [*((v.get("granskare_utslag") or {}).get("skal") or ()),
+                 *slutkontroll.skal_till_agenten(varven, v)])),
             svarspaket=paket, **extra,
         )
 
@@ -884,14 +903,14 @@ class Dirigent:
                                     "gren": v.get("gren") or gren_for(arende["nummer"], v["varv"])}
             nytt = await self.s.andra_ka_varv(v["id"], falt=falt, kraver_lage=("kodar",))
             if nytt:
-                await self._skicka_kodning(arende, nytt)
+                await self._skicka_kodning(arende, nytt, varven)
             return
         try:
             kodning = await self.m.claude.kodningens_lage(korning=korning)
         except KorningSaknas:
             # Starten nådde aldrig köraren: samma id igen, så att det aldrig blir två körningar.
             self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningens start görs om")
-            await self._skicka_kodning(arende, v)
+            await self._skicka_kodning(arende, v, varven)
             return
         kostnad: dict[str, Any] = {}
         ore = int(kodning.kostnad_ore) if kodning.lage != "pagar" else 0
@@ -911,7 +930,7 @@ class Dirigent:
             }, kraver_lage=("kodar",))
             if nytt:
                 self.logg.append(f"{arende['nummer']} v{v['varv']}: kodningen föll, försök {nytt['forsok']}")
-                await self._skicka_kodning(arende, nytt)
+                await self._skicka_kodning(arende, nytt, varven)
         elif kodning.lage == "klar" and kodning.andring_sha256:
             # Ändringen ligger som fil hos köraren; ingenting är publicerat. Kontrollsumman som
             # köraren uppger är den som grinden, granskaren och publiceringen prövar mot.
@@ -1050,7 +1069,7 @@ class Dirigent:
             falt["kodkorning"] = ny_korning()
         nytt = await self.overga(arende, v, "granskare_nej", falt=falt)
         if nytt and nytt["lage"] == "kodar":
-            await self._skicka_kodning(arende, nytt)
+            await self._skicka_kodning(arende, nytt, varven)
 
     async def _det_som_hade_publicerats(
         self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]], *, bilder: int,
@@ -1218,9 +1237,17 @@ class Dirigent:
         Dirigenten startar aldrig en ihopslagning här."""
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen:
-            await self.overga(arende, v, "ihopslagen", falt=self._ihopslagningens_falt(andring))
+            await self.overga(arende, v, self._ihopslagen(v), falt=self._ihopslagningens_falt(andring))
         elif not andring.oppen:
             await self.overga(arende, v, "andringsbegaran_stangd")
+
+    def _ihopslagen(self, v: dict[str, Any]) -> str:
+        """Händelsen när ändringen slagits ihop med development. Med `GRANSKARE_PA` på går en
+        rättning till slutkontrollen (uppgift 8.1b) innan kunden får något att testa. En
+        återställning går som förut: den har ingen rättning att se."""
+        if self.granskare and (v.get("slag") or "rattning") != "aterstallning":
+            return "ihopslagen_kontroll"
+        return "ihopslagen"
 
     async def _sla_ihop(self, arende: dict[str, Any], v: dict[str, Any]) -> None:
         """Startar ihopslagningen för exakt den publicerade versionen. Falskt från GitHub (ändringen
@@ -1231,7 +1258,7 @@ class Dirigent:
     async def _i_merge(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         andring = await self.m.github.andring(int(v["andringsbegaran"]))
         if andring.ihopslagen and andring.version == v.get("version"):
-            await self.overga(arende, v, "ihopslagen", falt=self._ihopslagningens_falt(andring))
+            await self.overga(arende, v, self._ihopslagen(v), falt=self._ihopslagningens_falt(andring))
             return
         if andring.ihopslagen or not andring.oppen or andring.version != v.get("version"):
             await self.overga(arende, v, "merge_fel")
@@ -1245,6 +1272,43 @@ class Dirigent:
             # Starten nådde aldrig GitHub: den görs en gång. Pågår eller lyckades den väntar
             # dirigenten; ändringsbegäran visar ihopslagningen nästa runda.
             await self._sla_ihop(arende, v)
+
+    # -- Slutkontrollen i kundens vy (uppgift 8.1b) -----------------------------------------
+
+    #: Slutkontrollens utfall och händelsen det ger. Allt annat än `stammer` och `stammer_inte` går
+    #: till en människa.
+    _SLUTKONTROLLENS_HANDELSE: dict[str, str] = {
+        "stammer": "slutkontroll_stammer",
+        "stammer_inte": "slutkontroll_stammer_inte",
+    }
+
+    async def _i_slutkontroll(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
+        """Granskaren öppnar ärendets sida i förhandsmiljön, med rättningen och kundens data, och
+        jämför med det kunden väntade sig och det som hände (`granskare/slutkontroll.py`). Stämmer
+        det går varvet till kunden (Redo att testa). Stämmer det inte går ärendet tillbaka, ett nytt
+        varv, i stället för till kunden. Gick det inte att pröva tar en människa ärendet. Utfallet
+        sparas på varvet i samma övergång. Pausen håller kontrollen, och rundans tak för
+        granskningar gäller som för de andra."""
+        if self.pausad:
+            return  # granskningen är en start: den görs när pausen tagits bort
+        nummer = arende["nummer"]
+        if not self.granskare:
+            # Brytaren slogs av mitt i: ingen granskning startas, och kunden får ingenting som inte
+            # setts. En människa tar ärendet.
+            await self.overga(arende, v, "slutkontroll_foll",
+                              falt={"slutkontroll": slutkontroll.utan_granskning("brytaren_av")})
+            return
+        if self.granskningar_kvar <= 0:
+            self.logg.append(f"{nummer} v{v['varv']}: väntar på slutkontrollen (rundans tak)")
+            return
+        self.granskningar_kvar -= 1
+        g = await slutkontroll.kontrollera(self.s, arende, self.m.fangst, varv=int(v["varv"]),
+                                           settings=self.settings, nu=self.nu, modell=self.slutkontrollmodell)
+        utfall = slutkontroll.utfall(g)
+        handelse = self._SLUTKONTROLLENS_HANDELSE.get(utfall["utfall"], "slutkontroll_foll")
+        self.logg.append(f"{nummer} v{v['varv']}: slutkontrollen {utfall['utfall']}"
+                         + (f" ({utfall['skal']})" if utfall.get("skal") else ""))
+        await self.overga(arende, v, handelse, falt={"slutkontroll": utfall})
 
     async def _i_hos_kunden(self, arende: dict[str, Any], v: dict[str, Any], varven: list[dict[str, Any]]) -> None:
         if tillstand.har_gatt_ut(v, self.nu):
@@ -1437,6 +1501,7 @@ async def kor(
     avisera_sortering: Avisera | None = None,
     avisera_vantar: Avisera | None = None,
     kunskapens_grind: Grind | None = None,
+    slutkontrollmodell: Any = None,
 ) -> list[str]:
     """En runda över kundens öppna ärenden. Returnerar vad som hände, en rad per steg.
 
@@ -1510,6 +1575,7 @@ async def kor(
         avisera_sortering=avisera_sortering or (avisera if avisera else _avisera_sortering),
         avisera_vantar=avisera_vantar or (avisera if avisera else _avisera_vantar),
         kunskapens_grind=kunskapens_grind if kunskapens_grind is not None else las_kunskapens_grind(),
+        slutkontrollmodell=slutkontrollmodell,
     )
     dirigent.oppna = arenden
     for a in sorted(arenden, key=lambda x: str(x.get("created_at"))):

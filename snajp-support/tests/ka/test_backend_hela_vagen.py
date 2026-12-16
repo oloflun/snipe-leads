@@ -51,14 +51,15 @@ from tests.ka.test_dirigent import APPENS_BAS, APPFIL, backenddiff, backendmodel
 from tests.ka.test_kunskapsfilen import CRM, CRM_BAS, kunskapsfil
 
 #: Backendspåret och kunskapsfilen på, med granskaren (sorteringen) och miljön som i
-#: granskarens prov: ingen riktig kunddata, så modellerna får vara påhittade.
-BACKEND_PA = instaellningar(ka_backend_pa=True, ka_kunskap_pa=True)
-BACKEND_AV = instaellningar(ka_backend_pa=False, ka_kunskap_pa=True)
+#: granskarens prov: ingen riktig kunddata, så modellerna får vara påhittade. Slutkontrollen
+#: (uppgift 8.1b) öppnar sidan i förhandsmiljön innan kunden får något att testa.
+PREVIEW = "https://forhand-exempel.invalid"
+BACKEND_PA = instaellningar(ka_backend_pa=True, ka_kunskap_pa=True, ka_slutkontroll_ursprung=PREVIEW)
+BACKEND_AV = instaellningar(ka_backend_pa=False, ka_kunskap_pa=True, ka_slutkontroll_ursprung=PREVIEW)
 #: Minneslagringen stämplar med den verkliga klockan: rundorna körs vid samma tid, så att inget
 #: läge passerar sin tidsgräns medan provet går.
 NU = datetime.now(timezone.utc)
 REPO = "exempel-org/exempel-repo"
-PREVIEW = "https://forhand-exempel.invalid"
 PR, KUNSKAPENS_PR = 23, 31
 RAPPORTOR = "00000000-0000-4000-8000-0000000000c1"
 SLUG = "provbolag-backend"
@@ -167,6 +168,9 @@ class Varld:
         self.m = pahittade(fangst=self.fangst)
         self.m.github.filer.update({APPFIL: APPENS_BAS, CRM: CRM_BAS})
         self.granskningsmodell = _Modell(modellens_svar("backend"))
+        #: Slutkontrollens påhittade modell (uppgift 8.1b): det stämmer.
+        self.slutmodell = _Modell(json.dumps({"visar_vantat": "ja", "visar_faktiskt": "nej",
+                                              "granskaren_sag": "Listan visar raderna.", "visshet": "hog"}))
         self.arende: dict[str, Any] | None = None
         self.aviseringar: list[tuple[str, str]] = []
         self.logg: list[str] = []
@@ -184,7 +188,8 @@ class Varld:
         self.logg += await d.kor(self.s, self.m, settings=self.settings, nu=NU, avisera=self.avisera,
                                  grind=d.las_grind(), modell=backendmodell,
                                  granskningsmodell=self.granskningsmodell,
-                                 kunskapens_grind=d.las_kunskapens_grind())
+                                 kunskapens_grind=d.las_kunskapens_grind(),
+                                 slutkontrollmodell=self.slutmodell)
 
     async def tills(self, *lagen: str, hogst: int = 12) -> dict[str, Any]:
         for _ in range(hogst):
@@ -341,9 +346,12 @@ async def test_ett_backendfel_fran_anmalan_till_en_andringsbegaran_som_en_mannis
         assert admin["ka_varv"][-1]["lage"] == "vantar_manniska"
         assert admin["ka_varv"][-1]["andringsbegaran_url"] == f"https://github.com/{REPO}/pull/{PR}"
 
-        # En människa slår ihop ändringsbegäran som den är: varvet går vidare till kunden.
+        # En människa slår ihop ändringsbegäran som den är: varvet går vidare till kunden, efter
+        # slutkontrollen i förhandsmiljön (uppgift 8.1b).
         w.m.github.andringar[PR] = Andring(version="c-b1", kontroller="grona", oppen=False, ihopslagen=True)
         v = await w.tills("hos_kunden")
+        assert v["slutkontroll"]["utfall"] == "stammer" and w.slutmodell.anrop == 1
+        assert w.fangst.anrop[-1]["adress"] == PREVIEW + "/dashboard/leads"
         kund = await _kundens_vy(c, hjalp)
         assert kund["status"] == "redo_att_testa" and kund["testversion_url"] == PREVIEW
         assert kund["ka"]["i_forhandsvisning"] is True
@@ -367,7 +375,7 @@ async def test_ett_backendfel_fran_anmalan_till_en_andringsbegaran_som_en_mannis
 
         # Hela vägen, ett varv, och ingen ihopslagning startad av dirigenten.
         assert w.vag() == ["underlag", "kodar", "grind", "granskas", "publiceras", "forhandsvisning",
-                           "vantar_manniska", "hos_kunden", "lost"]
+                           "vantar_manniska", "slutkontroll", "hos_kunden", "lost"]
         assert w.anrop("sla_ihop") == [] and len(w.anrop("starta_kodning")) == 1
         # Inget av kundens ord nådde köraren, GitHub eller Railway.
         anrop = json.dumps(w.m.claude.anrop + w.m.github.anrop + w.m.railway.anrop, ensure_ascii=False,

@@ -713,6 +713,12 @@ class Settings(BaseSettings):
     # GRANSKARE_NYCKEL.
     granskare_url: str = ""
     granskare_nyckel: str = ""
+    # Slutkontrollen i kundens vy (den autonoma supportagenten, uppgift 8.1b,
+    # app/granskare/slutkontroll.py): förhandsmiljöns ursprung (http eller https), som granskaren
+    # öppnar ärendets sida i innan kunden får "Redo att testa". Gäller bara med GRANSKARE_PA på.
+    # Förhandsmiljön med kundens data (uppgift 8.1) finns inte än: tom i varje miljö, och tom går
+    # varje slutkontroll till en människa i stället för till kunden. Env: KA_SLUTKONTROLL_URSPRUNG.
+    ka_slutkontroll_ursprung: str = ""
     # Granskningar en runda av dirigenten högst startar (K3, app/ka/dirigent.py:
     # GRANSKNINGAR_PER_RUNDA). Resten tas nästa runda, äldst först. Under ett räknas som ett.
     # Env: GRANSKARE_PER_RUNDA.

@@ -3912,11 +3912,13 @@ KA_VARV_FALT: tuple[str, ...] = (
     "skuggans_utfall",
     # Kontrollen i main (migration 226, uppgift 8.2b): villkorens utfall, bara koder, sant och tal.
     "main_kontroll",
+    # Slutkontrollen i kundens vy (migration 227, uppgift 8.1b): utfallet, bara koder och tal.
+    "slutkontroll",
 )
 #: jsonb-kolumnerna bland dem, och kunskapsfilen, som bara `andra_ka_kunskap` skriver (migration 222).
 KA_VARV_JSONB: tuple[str, ...] = (
     "underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning", "kunskap", "skuggans_utfall",
-    "main_kontroll",
+    "main_kontroll", "slutkontroll",
 )
 #: Skuggans utfall (migration 223, uppgift 6.1): bara de här fälten, och bara koder och tal.
 KA_SKUGGANS_FALT: tuple[str, ...] = (
@@ -3972,6 +3974,31 @@ def kontrollera_main_kontroll(utfall: Any) -> None:
         raise ValueError("delas_av i kontrollen i main är inte ett heltal från noll.")
 
 
+def kontrollera_slutkontroll(utfall: Any) -> None:
+    """Slutkontrollens utfall (migration 227, uppgift 8.1b): None, eller ett objekt med `utfall` ur
+    `granskare.slutkontroll.UTFALL`, `skal` som None eller en av dess koder, `sidfel` och `svarsfel`
+    som heltal från noll och `visar_vantat`/`visar_faktiskt` som None, ja, nej eller oklart. Inget
+    annat fält och inget annat värde, så att inget av kundens ord kan sparas där."""
+    from ..granskare.slutkontroll import ALLA_SKAL, UTFALL, UTFALLETS_FALT, VISAR
+
+    if utfall is None:
+        return
+    if not isinstance(utfall, dict) or utfall.get("utfall") not in UTFALL:
+        raise ValueError("Slutkontrollen saknar sitt utfall.")
+    okanda = set(utfall) - set(UTFALLETS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i slutkontrollen: {sorted(okanda)}")
+    if utfall.get("skal") is not None and utfall["skal"] not in ALLA_SKAL:
+        raise ValueError("Slutkontrollens skäl är ingen känd kod.")
+    for namn in ("sidfel", "svarsfel"):
+        tal = utfall.get(namn, 0)
+        if not isinstance(tal, int) or isinstance(tal, bool) or tal < 0:
+            raise ValueError(f"{namn} i slutkontrollen är inte ett heltal från noll.")
+    for namn in ("visar_vantat", "visar_faktiskt"):
+        if utfall.get(namn) is not None and utfall[namn] not in VISAR:
+            raise ValueError(f"{namn} i slutkontrollen är ingen känd kod.")
+
+
 #: Kunskapsfilens lägen (migration 222, uppgift 5.5): fälld eller godkänd av grinden, under
 #: publicering, öppen och väntande på en människa, ihopslagen eller stängd av henne, en publicering
 #: som föll, och avbruten (varvet slutade innan kunskapsfilen publicerades).
@@ -4014,6 +4041,8 @@ def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
         kontrollera_skuggans_utfall(falt["skuggans_utfall"])
     if "main_kontroll" in falt:
         kontrollera_main_kontroll(falt["main_kontroll"])
+    if "slutkontroll" in falt:
+        kontrollera_slutkontroll(falt["slutkontroll"])
     if falt.get("bedomning") is not None and not isinstance(falt["bedomning"], dict):
         raise ValueError("Bedömningen på ett varv är ett objekt eller null.")
 
