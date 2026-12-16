@@ -31,6 +31,14 @@ from .motparter import (
 
 #: Den påhittade toppen på `main`, som varje kodning utgår från.
 BAS = "0123456789abcdef" * 2 + "01234567"
+#: Avsnitten som en påhittad kodnings text bär efter sin sammanfattning: säkerhets- och AI-frågan ur
+#: huvudrepots mall, med en rad ikryssad i var (INV-PROC-001, `grind.pr_textens_brister`).
+PR_AVSNITT = (
+    "\n\n## Säkerhet och dataskydd\n\n"
+    "- [x] Ändringen rör inte persondata, åtkomst och behörighet, hemligheter, nätverk, loggning eller beroenden.\n\n"
+    "## AI-påverkan\n\n"
+    "- [x] Ingen prompt, modell, modellvariabel, region, autonominivå eller AI-grind ändras.\n"
+)
 
 
 @dataclass

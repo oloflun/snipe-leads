@@ -15,7 +15,7 @@ import pytest
 
 from app.ka import dirigent as d
 from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning, ihopslagningens_namn, publiceringens_namn
-from app.ka.pahittade import BAS, pahittade
+from app.ka.pahittade import BAS, PR_AVSNITT, pahittade
 from app.storage.memory import MemoryStorage
 
 PA = SimpleNamespace(ka_pa=True)
@@ -89,7 +89,7 @@ class Prov:
         self.m.claude.paket[v["kodkorning"]] = Andringspaket(
             diff=diff, commitrad=commitrad or f"fix(crm): knappen Spara ({nummer})",
             rubrik=rubrik or f"{nummer}: villkoret för knappen Spara",
-            text=text or f"Ärende {nummer}. Rättar villkoret för knappen.", vyer=("hittat_pa_av_agenten",), sha256=summa)
+            text=text or f"Ärende {nummer}. Rättar villkoret för knappen.{PR_AVSNITT}", vyer=("hittat_pa_av_agenten",), sha256=summa)
 
     def granska(self, v, beslut="ja", version="v1", bilder=("b",), vyer=(VY,)):
         """Varvets granskning ger sitt utslag för ändringen `version`."""
@@ -170,7 +170,7 @@ async def test_hela_vagen_fran_anmalan_till_kundens_ja_utan_manniska():
     assert publicering == {
         "arendenummer": a["nummer"], "varv": 1, "bas": BAS, "kodkorning": v["kodkorning"],
         "andring_sha256": sha("v1"), "rubrik": f"{a['nummer']}: villkoret för knappen Spara",
-        "text": f"Ärende {a['nummer']}. Rättar villkoret för knappen.",
+        "text": f"Ärende {a['nummer']}. Rättar villkoret för knappen.{PR_AVSNITT}",
         "commitrad": f"fix(crm): knappen Spara ({a['nummer']})", "omvand": False,
     }
     assert v["grind_utslag"]["andring_sha256"] == v["granskare_utslag"]["andring_sha256"] == sha("v1")
@@ -261,6 +261,27 @@ async def test_grinden_laser_andringsfilen_hos_koraren_och_ingen_andringsbegaran
     assert {"regel": "kundens ord", "var": "ändringsbegäran"} in v["grind_utslag"]["brister"]
     # Grinden läste inget hos GitHub: den publika sidan rördes aldrig.
     assert p.m.github.anrop == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", [
+    "Ärende-teknik: villkoret för knappen rättat.",
+    "Villkoret rättat." + PR_AVSNITT.replace("[x]", "[ ]"),
+], ids=["utan_avsnitt", "utan_kryss"])
+async def test_en_text_utan_sakerhets_och_ai_fragan_falls_av_grinden_fore_publiceringen(text):
+    """Huvudrepots kontroll av säkerhets- och AI-frågan (INV-PROC-001) undantar aldrig agentens grenar.
+    En text som den hade fällt fälls av grinden, innan granskningen och publiceringen."""
+    p = Prov()
+    a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor()
+    await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1], text=text)
+    await p.kor()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "grinden_fallde")
+    assert {b["regel"] for b in v["grind_utslag"]["brister"]} == {"ändringsbegärans avsnitt"}
+    assert not any(x[0] == "starta_granskning" for x in p.m.claude.anrop) and p.publiceringar() == []
 
 
 @pytest.mark.anyio
@@ -622,7 +643,7 @@ async def test_samre_ger_en_aterstallning_som_gar_samma_vag_och_slutar_hos_en_ma
     assert p.publiceringar()[-1] == {
         "arendenummer": a["nummer"], "varv": 2, "bas": BAS, "kodkorning": forsta["kodkorning"],
         "andring_sha256": forsta["andring_sha256"], "rubrik": f"{a['nummer']}: återställer varv 1",
-        "text": f"Återställer ändringen från varv 1 i ärende {a['nummer']}. Ingen ny kod.",
+        "text": d.aterstallningens_text(a["nummer"], 1),
         "commitrad": f"revert(ka): {a['nummer']} varv 1 återställs", "omvand": True,
     }
     assert [k for namn, k in p.m.claude.anrop if namn == "starta_kodning"] == kodningar_fore
@@ -858,7 +879,7 @@ async def _backend_till_grinden(p: Prov, a: dict, settings, diff: str) -> dict:
     if v["lage"] != "kodar":
         return v
     p.koda_klart(a["nummer"], v, diff=diff, commitrad=f"fix(leads): tomma rader räknas inte ({a['nummer']})",
-                 rubrik=f"{a['nummer']}: räknaren", text=f"Ärende {a['nummer']}. Räknaren hoppar över tomma rader.")
+                 rubrik=f"{a['nummer']}: räknaren", text=f"Ärende {a['nummer']}. Räknaren hoppar över tomma rader.{PR_AVSNITT}")
     for _ in range(2):  # ändringen klar -> grind, grindens utslag
         await d.kor(p.s, p.m, settings=settings, nu=NU, avisera=p.avisera, grind=d.las_grind(), modell=backendmodell)
     return (await p.varv(a["id"]))[-1]

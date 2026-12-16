@@ -42,7 +42,7 @@ from app.ka import tillstand
 from app.ka.motparter import (
     Andring, Andringspaket, Granskning, Kodning, kunskapens_namn, mains_namn, publiceringens_namn,
 )
-from app.ka.pahittade import BAS, PahittadFangst, pahittade
+from app.ka.pahittade import BAS, PR_AVSNITT, PahittadFangst, pahittade
 from app.main import app
 from tests.api.test_plattformsarenden import MASTER, _klient, hjalpnyckel
 from tests.granskare.test_granskningens_start import BAS_URL, instaellningar, modellens_svar
@@ -199,7 +199,7 @@ class Varld:
             self.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=SUMMA, kostnad_ore=3000)
             self.m.claude.paket[v["kodkorning"]] = Andringspaket(
                 diff=DIFF, commitrad=f"fix(crm): knappen Spara ({nummer})", rubrik=f"{nummer}: knappen Spara",
-                text=f"Ärende {nummer}. Rättar villkoret för knappen.", vyer=(VY,), sha256=SUMMA,
+                text=f"Ärende {nummer}. Rättar villkoret för knappen.{PR_AVSNITT}", vyer=(VY,), sha256=SUMMA,
                 kunskap=self.kunskap,
                 kunskap_sha256=hashlib.sha256(self.kunskap.encode("utf-8")).hexdigest() if self.kunskap else None)
         elif v["lage"] == "granskas" and v.get("granskorning") and v["granskorning"] not in self.besvarade:

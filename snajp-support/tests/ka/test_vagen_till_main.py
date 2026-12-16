@@ -21,7 +21,7 @@ import pytest
 from app.ka import dirigent as d
 from app.ka import main_vagen as mv
 from app.ka.motparter import Andring, Andringspaket, kontrollsumma, mains_namn
-from app.ka.pahittade import BAS
+from app.ka.pahittade import BAS, PR_AVSNITT
 from tests.ka.test_dirigent import FALT, VY
 from tests.ka.test_kontroll_main import IHOP, MAIN, MAIN_PR, MILJON, UTV, MainProv, _kundens_ja, installningar
 
@@ -235,7 +235,7 @@ async def _migration(p, a, v):
             "new file mode 100644\n--- /dev/null\n+++ b/db/migrations/20261215130000_227_x.sql\n@@ -0,0 +1 @@\n"
             "+select 1;\n")
     summa = kontrollsumma(diff)
-    p.m.claude.paket[v["kodkorning"]] = Andringspaket(diff=diff, commitrad="fix: x", rubrik="r", text="t",
+    p.m.claude.paket[v["kodkorning"]] = Andringspaket(diff=diff, commitrad="fix: x", rubrik="r", text="t" + PR_AVSNITT,
                                                       vyer=(VY,), sha256=summa)
     await p.s.andra_ka_varv(v["id"], falt={"andring_sha256": summa}, kraver_lage=("hos_kunden",))
 

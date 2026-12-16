@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "bildkrav": {
     "utan_bilder": { "profil": "backend", "bara_under": ["snajp-support/"] }
   },
@@ -62,7 +62,7 @@
         "tomma": ["rubrik", "text", "commitrad"],
         "uteslutar": ["omvand", "kunskap"],
         "rubrik": "{arende}: rättningen till main",
-        "text": "Rättningen för ärende {arende}: samma commit som slogs ihop i development genom #{nummer}, {commit}, och ingenting annat ur development. Flödet slår aldrig ihop den här ändringsbegäran: en människa gör det."
+        "text": "Rättningen för ärende {arende}: samma commit som slogs ihop i development genom #{nummer}, {commit}, och ingenting annat ur development. Flödet slår aldrig ihop den här ändringsbegäran: en människa gör det.\n\n## Säkerhet och dataskydd\n\n- [x] Besvarad i #{nummer}, som bär samma commit.\n\n## AI-påverkan\n\n- [x] Besvarad i #{nummer}, som bär samma commit.\n"
       },
       "indata": {
         "arende": { "typ": "string", "kravs": true, "monster": "^F-[A-Z0-9]{4,8}$" },

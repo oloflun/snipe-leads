@@ -295,6 +295,20 @@ def gren_for(nummer: str, varv: int) -> str:
     return publiceringens_namn(nummer, varv)
 
 
+def aterstallningens_text(nummer: str, forra_varv: int) -> str:
+    """Återställningens fasta text, utan kundens ord. Den bär avsnitten som huvudrepots kontroll av
+    säkerhets- och AI-frågan kräver (INV-PROC-001), med den rad ikryssad som alltid är sann för en
+    återställning: den tar bara bort en ändring som redan prövats, och lägger ingen ny kod."""
+    return (
+        f"Återställer ändringen från varv {forra_varv} i ärende {nummer}. Ingen ny kod.\n\n"
+        "## Säkerhet och dataskydd\n\n"
+        f"- [x] Återställningen tar bara bort ändringen från varv {forra_varv}, som redan prövats av grinden "
+        "och huvudrepots kontroller. Ingen ny kod.\n\n"
+        "## AI-påverkan\n\n"
+        f"- [x] Ingen ny kod: ändringen från varv {forra_varv} läggs baklänges och inget annat ändras.\n"
+    )
+
+
 def ny_korning() -> str:
     """Ett nytt id för en körning hos köraren. Skapas av dirigenten, aldrig av köraren."""
     return uuid.uuid4().hex
@@ -984,6 +998,9 @@ class Dirigent:
             extra = {"profil": "backend", "bas_filer": await self._bas_filer(paket.diff, v.get("bas") or "")}
         fynd = self.grind(paket.diff, _arendetext(arende), commits=paket.commitrad,
                           text=f"{paket.rubrik}\n\n{paket.text}", **extra)
+        # Huvudrepots kontroll av säkerhets- och AI-frågan (INV-PROC-001) undantar aldrig agentens
+        # grenar: en text utan avsnitten fälls här, innan något publiceras.
+        fynd = [*fynd, *grindens_regler.pr_textens_brister(paket.text)]
         return [{"regel": b.regel, "var": b.var} for b in fynd]
 
     async def _bas_filer(self, diff: str, bas: str) -> dict[str, str]:
@@ -1182,7 +1199,7 @@ class Dirigent:
         if omvand:
             forra_varv = int(kalla["varv"])
             rubrik = f"{nummer}: återställer varv {forra_varv}"
-            text = f"Återställer ändringen från varv {forra_varv} i ärende {nummer}. Ingen ny kod."
+            text = aterstallningens_text(nummer, forra_varv)
             commitrad = f"revert(ka): {nummer} varv {forra_varv} återställs"
         else:
             if await self._prova(arende, v, paket):

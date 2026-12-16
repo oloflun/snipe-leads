@@ -1444,6 +1444,42 @@ def prova(
     return list({(b.regel, b.var, b.vad): b for b in brister}.values())
 
 
+# -- Ändringsbegärans avsnitt (INV-PROC-001) ------------------------------------------------------
+#
+# Huvudrepots kontroll `säkerhets- och AI-frågan besvarad` (scripts/pr_granskning.py) körs på varje
+# ändringsbegäran från agentens grenar och undantar dem aldrig. Dirigenten prövar därför texten med
+# samma regel innan något publiceras: en text utan avsnitten fälls här, med ett skäl, i stället för
+# att ändringsbegäran blir röd efter publiceringen. Regeln är en kopia av `brister` där (skripten
+# ligger utanför appens avbild); tests/ka/test_pr_textens_avsnitt.py prövar att de två är lika.
+
+#: Avsnitten ur .github/pull_request_template.md som ändringsbegäran ska bära, med en ikryssad rad.
+PR_AVSNITT: tuple[str, ...] = ("Säkerhet och dataskydd", "AI-påverkan")
+_PR_RUBRIK = re.compile(r"^#{2,3}\s+(.+?)\s*$", re.MULTILINE)
+_PR_IKRYSSAD = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+\S", re.MULTILINE)
+
+
+def _pr_avsnitt(text: str, rubrik: str) -> str | None:
+    traffar = list(_PR_RUBRIK.finditer(text or ""))
+    for i, m in enumerate(traffar):
+        if m.group(1).strip().lower() == rubrik.lower():
+            slut = traffar[i + 1].start() if i + 1 < len(traffar) else len(text)
+            return text[m.end() : slut]
+    return None
+
+
+def pr_textens_brister(text: str) -> list[Brist]:
+    """Brister i ändringsbegärans text mot säkerhets- och AI-frågan. Tom lista = besvarad."""
+    ut: list[Brist] = []
+    for rubrik in PR_AVSNITT:
+        avsnitt = _pr_avsnitt(text, rubrik)
+        if avsnitt is None:
+            ut.append(Brist("ändringsbegärans avsnitt", "ändringsbegäran", f"avsnittet '## {rubrik}' saknas"))
+        elif not _PR_IKRYSSAD.search(avsnitt):
+            ut.append(Brist("ändringsbegärans avsnitt", "ändringsbegäran",
+                            f"avsnittet '## {rubrik}' har ingen ikryssad rad"))
+    return ut
+
+
 # -- Kunskapsfilen (planen 2026-12-13, uppgift 5.5) -----------------------------------------------
 #
 # Kunskapsfilen (`kunskap.patch`) är den kodande agentens ändring i hjälpartiklarna, deras

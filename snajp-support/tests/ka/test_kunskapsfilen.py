@@ -21,6 +21,7 @@ from app.ka import dirigent as d
 from app.ka import kunskap as kunskapen
 from app.ka import raknaren
 from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning, kunskapens_namn
+from app.ka.pahittade import PR_AVSNITT
 from tests.ka.test_dirigent import FALT, NU, PA, VY, Prov, andring_for, sha
 
 ROT = Path(__file__).resolve().parents[3]
@@ -50,7 +51,7 @@ def koda_med_kunskap(p: Prov, nummer: str, v: dict, kunskap: str | None, *, kuns
     p.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=sha("v1"))
     p.m.claude.paket[v["kodkorning"]] = Andringspaket(
         diff=diff, commitrad=f"fix(crm): knappen Spara ({nummer})", rubrik=f"{nummer}: villkoret för knappen Spara",
-        text=f"Ärende {nummer}. Rättar villkoret för knappen.", vyer=(VY,), sha256=sha("v1"),
+        text=f"Ärende {nummer}. Rättar villkoret för knappen.{PR_AVSNITT}", vyer=(VY,), sha256=sha("v1"),
         kunskap=kunskap, kunskap_sha256=kunskap_sha256 or (_summa(kunskap) if kunskap is not None else None))
 
 

@@ -43,7 +43,7 @@ from app.ka import overlamning, raknaren, tillstand
 from app.ka.motparter import (
     Andring, Andringspaket, Granskning, Kodning, kunskapens_namn, publiceringens_namn,
 )
-from app.ka.pahittade import BAS, PahittadFangst, pahittade
+from app.ka.pahittade import BAS, PR_AVSNITT, PahittadFangst, pahittade
 from app.main import app
 from tests.api.test_plattformsarenden import MASTER, _klient, hjalpnyckel
 from tests.granskare.test_granskningens_start import instaellningar, modellens_svar
@@ -211,7 +211,7 @@ class Varld:
                                                                kostnad_ore=4000)
             self.m.claude.paket[v["kodkorning"]] = Andringspaket(
                 diff=self.diff, commitrad=f"fix(leads): räknaren hoppar över tomma rader ({nummer})",
-                rubrik=f"{nummer}: räknaren", text=f"Ärende {nummer}. Räknaren hoppar över tomma rader.",
+                rubrik=f"{nummer}: räknaren", text=f"Ärende {nummer}. Räknaren hoppar över tomma rader.{PR_AVSNITT}",
                 vyer=(), sha256=_summa(self.diff), kunskap=self.kunskap, kunskap_sha256=_summa(self.kunskap))
         elif v["lage"] == "granskas" and v.get("granskorning") and v["granskorning"] not in self.besvarade:
             # Köraren hämtar kodningens ändring, prövar summan och kör det nya provet två gånger.

@@ -41,7 +41,7 @@ import pytest
 from app.ka import dirigent as d
 from app.ka import tillstand
 from app.ka.motparter import Andring, Andringspaket, Granskning, Kodning, kontrollsumma, publiceringens_namn
-from app.ka.pahittade import pahittade
+from app.ka.pahittade import PR_AVSNITT, pahittade
 from app.storage.memory import MemoryStorage
 
 #: En påslagen miljö med planens förval för taken (config.py, uppgift 1.9).
@@ -194,7 +194,7 @@ class Manus:
         w.m.claude.kodningar[v["kodkorning"]] = Kodning("klar", andring_sha256=summa, kostnad_ore=KOSTNAD)
         w.m.claude.paket[v["kodkorning"]] = Andringspaket(
             diff=diff, commitrad=f"fix(crm): villkoret för knappen ({nummer})",
-            rubrik=f"{nummer}: villkoret för knappen", text=f"Ärende {nummer}. Rättar villkoret för knappen.",
+            rubrik=f"{nummer}: villkoret för knappen", text=f"Ärende {nummer}. Rättar villkoret för knappen.{PR_AVSNITT}",
             vyer=(VY,), sha256=summa)
 
 
