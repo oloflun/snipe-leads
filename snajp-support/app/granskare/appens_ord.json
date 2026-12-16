@@ -291,6 +291,7 @@
   "avvecklade",
   "avvisade",
   "awaiting_review",
+  "axel",
   "b",
   "b-customer",
   "backend",
@@ -320,6 +321,7 @@
   "begar",
   "begard_at",
   "begransningar_synkade_at",
+  "behall_autopilot",
   "behandlad_at",
   "behandlingen_ar_begransad",
   "behorigheter",
@@ -1362,6 +1364,7 @@
   "kommuner",
   "kompakt",
   "komprimerad",
+  "koncern_max_bolag",
   "konfidens",
   "konfig",
   "konflikt",
@@ -1628,6 +1631,7 @@
   "mal_konfigurerat",
   "malgrupp",
   "malgruppsfilter",
+  "malgruppsgrind",
   "manaden",
   "manadens_kostnad_ore",
   "manadsvarde",
@@ -1817,6 +1821,7 @@
   "nyckel_id",
   "nyckel_konfigurerad",
   "nyckel_saknas",
+  "nyckeltalssignaler",
   "nycklar",
   "nyheter",
   "nytt",
@@ -2439,6 +2444,7 @@
   "skriv",
   "skrivande",
   "skrivande_verktyg",
+  "skrivet",
   "skrivs",
   "skugga",
   "skuggans_utfall",
@@ -2899,6 +2905,7 @@
   "utkast_uppdaterade",
   "utkast_vantar",
   "utlagg",
+  "utlandsk_moder",
   "utskick",
   "utslag",
   "uttryck",
@@ -3716,6 +3723,10 @@
    "senare",
    "utan",
    "utgangna"
+  ],
+  "axel": [
+   "x",
+   "y"
   ],
   "b-customer": [
    "kund"
@@ -5226,6 +5237,7 @@
    "agent",
    "auto",
    "av",
+   "avbruten",
    "avbryts",
    "b",
    "belagg",
@@ -6299,6 +6311,7 @@
    "alla",
    "auto",
    "av",
+   "avbruten",
    "avbryts",
    "b",
    "belagg",
@@ -6894,6 +6907,7 @@
    "agent",
    "auto",
    "av",
+   "avbruten",
    "avbryts",
    "b",
    "belagg",
@@ -7083,6 +7097,7 @@
    "alla",
    "auto",
    "av",
+   "avbruten",
    "avbryts",
    "b",
    "belagg",
@@ -9038,6 +9053,10 @@
    "vy",
    "webbplats"
   ],
+  "slug": [
+   "kund-d2ae900d",
+   "snajp"
+  ],
   "slutlage": [
    "aterstalld",
    "eskalerad",
@@ -10064,6 +10083,7 @@
    "agent",
    "auto",
    "av",
+   "avbruten",
    "avbryts",
    "b",
    "belagg",

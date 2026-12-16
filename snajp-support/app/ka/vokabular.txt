@@ -193,7 +193,6 @@ annonsplattformar
 annorlunda
 another
 anpassa
-anpassade
 anpassar
 anrop
 anropades
@@ -726,6 +725,7 @@ booking
 bookkeeping
 bor
 borde
+bordet
 bort
 borta
 bortkopplad
@@ -749,8 +749,6 @@ bound
 box
 bra
 brackets
-brandsäkerheten
-brandutrustning
 bransch
 branschen
 branscher
@@ -792,6 +790,7 @@ builds
 built
 bunden
 business
+businesses
 busy
 but
 butik
@@ -1074,6 +1073,7 @@ criteria
 crm
 csv
 cta
+cto
 ctrl
 currency
 current
@@ -1130,6 +1130,7 @@ decision
 decisions
 declined
 declining
+deep
 default
 defect
 defibrillator
@@ -1249,6 +1250,7 @@ distinct
 distribution
 dit
 ditt
+djup
 dns
 do
 docs
@@ -1309,6 +1311,7 @@ dubblett
 dubbletter
 due
 duger
+dull
 duo
 duplicate
 duplicates
@@ -1403,6 +1406,7 @@ engelskspråkig
 engine
 english
 engångsinläsning
+enkelt
 enkla
 enligt
 enough
@@ -1421,7 +1425,6 @@ entry
 entydigt
 environment
 epost
-equipment
 er
 era
 erased
@@ -1435,6 +1438,7 @@ erbjudandet
 erbjudandets
 erbjuder
 erbjuds
+erfarenhet
 erforetag
 error
 errors
@@ -1528,6 +1532,7 @@ expects
 expense
 expenses
 expensive
+experience
 expire
 expired
 explanation
@@ -1671,14 +1676,12 @@ finishes
 finishing
 finnas
 finns
-fire
 firma
 firms
 first
 firstname
 fit
 fits
-fitted
 five
 fix
 fixed
@@ -1762,6 +1765,7 @@ fotens
 foto
 foton
 found
+founder
 four
 frakt
 fram
@@ -1934,11 +1938,14 @@ förslagslista
 först
 första
 förstå
+förståelse
+förståelsen
 förstått
 försvinner
 försvunna
 försvunnit
 försäkringar
+försäljning
 försäljningstakten
 försämrar
 försök
@@ -2297,6 +2304,7 @@ händelsen
 händelsens
 händelser
 händer
+hänger
 hänsyn
 hänt
 hänvisa
@@ -3127,6 +3135,7 @@ levererade
 levererar
 levereras
 levererat
+lies
 lift
 lifted
 lifts
@@ -3199,7 +3208,6 @@ logo
 logs
 lokal
 lokala
-lokalen
 lokaler
 lokalhyra
 lokaliserad
@@ -3314,6 +3322,7 @@ lösenordshanterare
 lösenordsinloggning
 lösenordslänk
 löser
+lösningar
 löst
 lösts
 machine
@@ -3371,6 +3380,8 @@ marknadsföringslagen
 marknadsinsikt
 marks
 maskinellt
+mass
+massmejl
 master
 masternyckeln
 match
@@ -3505,6 +3516,7 @@ mirror
 mirrors
 misreading
 missade
+missat
 missed
 missing
 misslyckad
@@ -4798,6 +4810,7 @@ saknades
 saknar
 saknas
 sales
+salesperson
 salesy
 saljer
 same
@@ -4894,6 +4907,7 @@ selection
 selections
 selects
 sell
+selling
 sells
 senare
 senast
@@ -4964,6 +4978,7 @@ sidan
 sidans
 side
 sidebar
+sides
 sideways
 sidfel
 sidfoten
@@ -5002,6 +5017,7 @@ signering
 signeringshemligheten
 signing
 signs
+simple
 simulated
 simulerades
 simuleras
@@ -5092,7 +5108,6 @@ skrivs
 skrivskyddat
 skrivyta
 skrollat
-skräddarsydd
 skräppost
 skräpposten
 skräppostfilter
@@ -5151,6 +5166,8 @@ slår
 slås
 small
 smaller
+smidigt
+smooth
 smtp
 små
 småföretag
@@ -5464,6 +5481,7 @@ suspend
 suspended
 suspending
 suspension
+suttit
 sv
 svar
 svara
@@ -5537,7 +5555,6 @@ säkerhet
 säkerhetsalternativ
 säkerhetsfilter
 säkerhetsinställningar
-säkerhetslösningar
 säkert
 sälja
 säljare
@@ -5604,7 +5621,6 @@ taget
 tagit
 tagits
 tagna
-tailored
 tajmingen
 tak
 take
@@ -5921,6 +5937,7 @@ tråd
 trådar
 trådarna
 tråden
+tråkiga
 tröskel
 tröskeln
 tue
@@ -5984,6 +6001,7 @@ underlaget
 underleverantörerna
 underline
 understand
+understanding
 understood
 understruken
 undersöka
@@ -6487,6 +6505,7 @@ xls
 xlsx
 xoxb
 year
+years
 yes
 yesterday
 yet
