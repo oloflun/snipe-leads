@@ -374,6 +374,9 @@ async def test_ett_granssnittsfel_fran_anmalan_till_ute_i_snajp():
         assert kund["status"] == "i_main" and not kund["testversion_url"]
         admin = await _adminens_vy(c, a["id"])
         assert admin["status"] == "i_main" and admin["ka_varv"][-1]["lage"] == "lost"
+        # Kunden ser varje steg en gång: inga två synliga statushändelser i rad med samma status.
+        steg = [h.get("status") for h in kund["handelser"] if h.get("typ") == "status"]
+        assert all(x != y for x, y in zip(steg, steg[1:])), steg
 
         # Hela vägen: två granskningar i samma varv, och ingen ihopslagning mot main av dirigenten.
         assert w.vag() == ["underlag", "kodar", "grind", "granskas", "kodar", "grind", "granskas", "publiceras",

@@ -570,7 +570,9 @@ class Dirigent:
                 handelse={
                     "typ": "status",
                     "meddelande": f"{vem} ({kod})." if kod else None,
-                    "synlig_for_kund": not kod,
+                    # Kunden ser en rad per steg: står ärendet redan i samma status blir
+                    # händelsen intern, så att förloppet inte visar samma steg flera gånger.
+                    "synlig_for_kund": not kod and status != arende.get("status"),
                     "aktor": "system",
                 },
                 **testversion,
