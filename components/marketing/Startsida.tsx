@@ -38,8 +38,8 @@ type Agent = "leads" | "support";
 
 const COPY = {
   rubrik: {
-    sv: "AI-agenter för leads och kundtjänst, på *svenska*.",
-    en: "AI agents for leads and customer service, in *Swedish*."
+    sv: "AI-agenter för leads och kundtjänst, på *svenska.*",
+    en: "AI agents for leads and customer service, in *Swedish.*"
   },
   lasMer: { sv: "Läs mer", en: "Read more" },
   omOss: { sv: "Om oss", en: "About us" }

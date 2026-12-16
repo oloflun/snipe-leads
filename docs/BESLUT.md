@@ -7,6 +7,17 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-16 — S:ets nedre del orange, punkten i rubriken orange, ny logga i signaturens förhandsvisningar (Anton)
+
+**Beslutet:** prov: i alla fyra logotypfilerna är S:ets nedre del ochre (#EF911D, `--ochre` 0.74 0.16 64), övre delen och
+bokstäverna som förut. Punkten efter "på svenska" i startsidans rubrik är orange (ingår i betoningen). Signaturens redigerare
+och förhandsvisning visar e-postloggan från webben man står på (`lib/crm/signaturlogga.ts`); vid sparning skrivs adressen
+tillbaka till `https://www.snajp.se/epost/snajp-logga.png`, så sparade signaturer ändras inte. E-postloggan (PNG) är svart som förut.
+
+**Resonemanget:** Antons ord: "Fortfarande den gamla signaturen som syns, lägg in den nya logotypen så det syns i båda
+förhandsvisningarna. Testa även att göra den nedre delen av S:et till samma orange-färg som i rubriken och på resten av sidan.
+En sak till: gör också punkten efter 'på svenska' orange."
+
 ## 2026-12-16 — Logotypen tillbaka till Antons original, mellanrummen som i filerna (Anton)
 
 **Beslutet:** ökningen av mellanrummen med 50 % (posten nedan) är återställd. Repots fyra

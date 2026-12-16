@@ -379,7 +379,7 @@ const SIGNATURER: {
   standard: {
     aktiv: true,
     html:
-      '<p><b>Kim Exempel</b><br>Försäljningschef</p><p><span style="color: #1f6f5c"><b>Exempelbolaget AB</b></span><br>Storgatan 1, 903 26 Umeå<br><a href="tel:+46701740653">070-174 06 53</a> · <a href="https://exempelbolaget.se">exempelbolaget.se</a></p>',
+      '<p><b>Kim Exempel</b><br>Försäljningschef</p><p><span style="color: #1f6f5c"><b>Exempelbolaget AB</b></span><br>Storgatan 1, 903 26 Umeå<br><a href="tel:+46701740653">070-174 06 53</a> · <a href="https://exempelbolaget.se">exempelbolaget.se</a></p><p><img src="https://www.snajp.se/epost/snajp-logga.png" alt="Snajp" width="180"></p>',
     galler: "alla",
     fran_falt: false
   },
