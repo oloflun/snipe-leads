@@ -664,6 +664,8 @@ export const ADMIN: Record<string, Localized> = {
   frKaBackend: { sv: "Backendändringar i månaden", en: "Backend changes this month" },
   frKaBackendVarde: { sv: "{k} av {n} ihopslagna utan en människas ändring", en: "{k} of {n} merged without human edits" },
   frKaBackendInga: { sv: "inga ihopslagna än", en: "none merged yet" },
+  /* Kunskapsfilen (planen 2026-12-13, uppgift 5.5): räknaren bredvid backendens, med samma mall. */
+  frKaKunskapRaknare: { sv: "Kunskapsfiler i månaden", en: "Knowledge files this month" },
   frKaPausForklaring: {
     sv: "Knappen gäller alla ärenden, inte bara det här.",
     en: "The button applies to every report, not only this one."
@@ -693,7 +695,12 @@ export const ADMIN: Record<string, Localized> = {
   frKaLage_forhandsvisning: { sv: "Förhandsvisningen byggs", en: "Building the preview" },
   frKaLage_merge: { sv: "Slås ihop", en: "Merging" },
   frKaLage_vantar_manniska: { sv: "Väntar på dig", en: "Waiting for you" },
+  // Slutkontrollen (uppgift 8.1b): granskaren ser kundens sida med rättningen innan kunden får testa.
+  frKaLage_slutkontroll: { sv: "Slutkontroll i kundens vy", en: "Final check in the customer's view" },
   frKaLage_hos_kunden: { sv: "Hos kunden", en: "With the customer" },
+  // Kontrollen i main (uppgift 8.2b): kunden har sagt ja, och mergen mot main är ditt tryck.
+  frKaLage_vantar_main: { sv: "Väntar på din merge i main", en: "Waiting for your merge to main" },
+  frKaLage_kontroll_main: { sv: "Kontrolleras i main", en: "Being checked in main" },
   frKaLage_lost: { sv: "Löst", en: "Solved" },
   frKaLage_nytt_varv: { sv: "Nytt varv", en: "New round" },
   frKaLage_aterstalls: { sv: "Återställs", en: "Being reverted" },
@@ -701,6 +708,14 @@ export const ADMIN: Record<string, Localized> = {
   frKaLage_eskalerad: { sv: "Eskalerad", en: "Escalated" },
   frKaLage_stoppad: { sv: "Stoppad", en: "Stopped" },
   frKaLage_utgangen: { sv: "Inget svar på sju dagar", en: "No answer in seven days" },
+  // Skuggläget (uppgift 6.1): flödet gick till granskarens utslag, och kunden såg ingenting.
+  frKaLage_skuggad: { sv: "Skuggläge, inget publicerat", en: "Shadow mode, nothing published" },
+  frKaSkugga: { sv: "Skuggläge", en: "Shadow mode" },
+  frKaSkugga_hade_publicerats: { sv: "Hade publicerats", en: "Would have been published" },
+  frKaSkugga_publiceringen_hade_fallit: { sv: "Publiceringen hade fallit", en: "Publishing would have failed" },
+  frKaSkugga_andringen_kunde_inte_lasas: { sv: "Ändringen gick inte att läsa", en: "The change could not be read" },
+  frKaSkugga_kontrollfraga: { sv: "Kontrollfrågan hade ställts", en: "The check question would have been asked" },
+  frKaSkuggansForm: { sv: "{filer} filer, +{tillagda} −{borttagna} rader", en: "{filer} files, +{tillagda} −{borttagna} lines" },
   frKaEsk_underlaget_bar_personuppgifter: {
     sv: "Underlaget bar personuppgifter eller ett styrförsök",
     en: "The brief carried personal data or an attempt to steer the agent"
@@ -741,12 +756,51 @@ export const ADMIN: Record<string, Localized> = {
     sv: "Ingen slog ihop eller stängde ändringsbegäran på sju dagar",
     en: "Nobody merged or closed the pull request in seven days"
   },
+  frKaEsk_main_stangd: {
+    sv: "Ändringsbegäran mot main stängdes utan att slås ihop",
+    en: "The pull request to main was closed without being merged"
+  },
+  frKaEsk_main_vantade_for_lange: {
+    sv: "Ingen slog ihop ändringsbegäran mot main på sju dagar",
+    en: "Nobody merged the pull request to main in seven days"
+  },
+  frKaEsk_kontroll_main_foll: {
+    sv: "Kontrollen i main höll inte, eller hann inte göras på 45 minuter",
+    en: "The check in main did not hold, or could not be done within 45 minutes"
+  },
+  frKaEsk_main_publicering_foll: {
+    sv: "Ändringsbegäran mot main gick inte att öppna för rättningen som slogs ihop i development",
+    en: "The pull request to main could not be opened for the fix that was merged into development"
+  },
+  frKaEsk_slutkontrollen_foll: {
+    sv: "Granskaren kunde inte se kundens sida med rättningen, eller inte avgöra om felet var borta. Kunden har inte fått något att testa",
+    en: "The reviewer could not see the customer's page with the fix, or could not tell whether the fault was gone. The customer has not been given anything to test"
+  },
+  frKaEsk_slutkontrollen_hollt_inte: {
+    sv: "Felet syntes fortfarande i kundens vy efter tre varv. Kunden har inte fått något att testa",
+    en: "The fault was still visible in the customer's view after three rounds. The customer has not been given anything to test"
+  },
   /* Backendspåret (planen 2026-12-13, uppgift 5.3): raden "väntar på dig" i panelen. */
   frKaVantar: {
     sv: "Ändringen rör backenden, och agenten slår aldrig ihop den själv. Läs ändringsbegäran. Slår du ihop den går rättningen vidare till kunden som vanligt. Stänger du den lämnas ärendet över till dig. Kunden ser Rättning på gång så länge.",
     en: "The change touches the backend, and the agent never merges it itself. Read the pull request. If you merge it, the fix goes on to the customer as usual. If you close it, the report is handed over to you. Meanwhile the customer sees Fix in progress."
   },
   frKaVantarLank: { sv: "Öppna ändringsbegäran", en: "Open the pull request" },
+  /* Kunskapsfilen (planen 2026-12-13, uppgift 5.5): hjälpartiklarnas ändring, en egen ändringsbegäran på varvets rad. */
+  frKaKunskap: { sv: "Kunskapsfil", en: "Knowledge file" },
+  frKaKunskapLage_falld: { sv: "fälld av grinden", en: "failed by the gate" },
+  frKaKunskapLage_godkand: { sv: "godkänd av grinden", en: "passed by the gate" },
+  frKaKunskapLage_publiceras: { sv: "publiceras", en: "being published" },
+  frKaKunskapLage_vantar_manniska: { sv: "väntar på dig", en: "waiting for you" },
+  frKaKunskapLage_ihopslagen: { sv: "ihopslagen", en: "merged" },
+  frKaKunskapLage_stangd: { sv: "stängd utan att slås ihop", en: "closed without merging" },
+  frKaKunskapLage_publicering_fel: { sv: "publiceringen föll", en: "publishing failed" },
+  frKaKunskapLage_avbruten: { sv: "avbruten innan kodgranskaren sa ja", en: "cancelled before the code reviewer said yes" },
+  frKaKunskapVantar: {
+    sv: "Agenten föreslår en ändring i hjälpartiklarna, och den slås aldrig ihop av sig själv. Läs ändringsbegäran och slå ihop den eller stäng den. Rättningen går vidare till kunden oavsett.",
+    en: "The agent proposes a change to the help articles, and it is never merged by itself. Read the pull request and merge or close it. The fix goes on to the customer either way."
+  },
+  frKaKunskapLank: { sv: "Öppna kunskapsfilen", en: "Open the knowledge file" },
   /* Överlämningskortet (planen 2026-12-13, uppgift 2.9, lib/crm/overlamning.ts). */
   frOv: { sv: "Överlämningen", en: "The handover" },
   frOvFragaRubrik: { sv: "Ditt ja behövs", en: "Your yes is needed" },
@@ -854,6 +908,26 @@ export const ADMIN: Record<string, Localized> = {
   frOvLage_sett_i_kundens_vy: { sv: "Sett i kundens vy", en: "Seen in the customer's view" },
   frOvJa: { sv: "Ja", en: "Yes" },
   frOvInteAn: { sv: "Inte än", en: "Not yet" },
+  /* Kontrollen i main (uppgift 8.2b): villkoren för "Ute i Snajp", ett i taget. */
+  frOvMain: { sv: "Kontrollen i main", en: "The check in main" },
+  frOvMain_driftsatt: { sv: "Rättningen är driftsatt i main", en: "The fix is deployed in main" },
+  frOvMain_sett: {
+    sv: "Granskaren såg kundens sida i main, utan felet",
+    en: "The reviewer saw the customer's page in main, without the fault"
+  },
+  frOvMain_las: { sv: "Låsen rättningen beror på är på i main", en: "The switches the fix depends on are on in main" },
+  frOvMain_andra_kunder: { sv: "Ingen annan kund har samma läge", en: "No other customer has the same state" },
+  frOvMain_svaret: {
+    sv: "Svaret kan ges: ingen fråga väntar, och klickvägen finns",
+    en: "The answer can be given: no question is waiting, and the click path exists"
+  },
+  frOvMain_kunskapen: {
+    sv: "Beskedet säger nästa steg, och artikeln är uppdaterad",
+    en: "The message says the next step, and the article is updated"
+  },
+  frOvMainDelas: { sv: "{n} kunder har samma läge", en: "{n} customers have the same state" },
+  frOvMainHoll: { sv: "Höll", en: "Held" },
+  frOvMainHollInte: { sv: "Höll inte", en: "Did not hold" },
   frOvRegel: { sv: "Kravet", en: "The requirement" },
   frOvGrund_lag: { sv: "Lag", en: "Law" },
   frOvGrund_snajps_val: { sv: "Snajps eget val", en: "Snajp's own choice" },

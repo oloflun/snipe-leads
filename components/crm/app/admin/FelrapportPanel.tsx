@@ -43,6 +43,7 @@ import {
   atgard,
   atgarderFor,
   kaKanStoppas,
+  kaKunskapen,
   kaVantarPaDig,
   statuskropp,
   validera,
@@ -56,7 +57,7 @@ import { lageston } from "@/lib/crm/adminfelrapporter";
 import { bytAgentpaus, bytLage, hamtaBild, hamtaGranskningsbild, lasAgentlaget, stoppaAgenten } from "@/lib/crm/adminfelrapportanrop";
 import { arGranskning, bildvyer, granskningslage, type Granskning, type Granskningsbildvy } from "@/lib/crm/granskning";
 import { agentstatus, backendensRad, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
-import { OV_LAGEN, arOverlamning, klickvag, type Overlamning } from "@/lib/crm/overlamning";
+import { OV_LAGEN, OV_MAIN_VILLKOR, arOverlamning, klickvag, kontrollenIMain, type Overlamning } from "@/lib/crm/overlamning";
 import { CrmFel } from "@/lib/crm/api";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
@@ -516,7 +517,7 @@ function Granskarensrapport({ r, olast }: Readonly<{ r: Granskning | Overlamning
 }
 
 /** Ett varvläge, en eskaleringskod eller en av överlämningskortets koder med adminytans ord. En okänd kod visas som den kom. */
-function kaText(prefix: "frKaLage_" | "frKaEsk_" | `frOv${string}_`, varde: string, locale: Locale): string {
+function kaText(prefix: "frKaLage_" | "frKaEsk_" | "frKaKunskapLage_" | "frKaSkugga_" | `frOv${string}_`, varde: string, locale: Locale): string {
   const nyckel = `${prefix}${varde}`;
   return nyckel in ADMIN ? a(nyckel, locale) : varde;
 }
@@ -533,9 +534,34 @@ function granskarensUtslag(g: NonNullable<KaVarv["granskare"]>, locale: Locale):
   return `${a("frKaGranskare", locale)}: ${beslut}${skal}`;
 }
 
+/**
+ * Skuggläget (uppgift 6.1): vad som skulle ha publicerats, ur varvets koder och tal. Null för ett varv
+ * som inte är skuggat, och för ett skuggat varv som eskalerades: där står skälet på sin egen rad.
+ */
+function skuggansRad(v: KaVarv, locale: Locale): string | null {
+  const u = v.skugga ? v.skuggans_utfall : null;
+  const utfall = typeof u?.utfall === "string" ? u.utfall : null;
+  if (!u || !utfall || !SKUGGANS_UTFALL.includes(utfall)) return null;
+  const tal = (namn: string) => (typeof u[namn] === "number" ? (u[namn] as number) : null);
+  const filer = tal("filer");
+  const form =
+    filer !== null
+      ? ` · ${a("frKaSkuggansForm", locale)
+          .replace("{filer}", String(filer))
+          .replace("{tillagda}", String(tal("tillagda") ?? 0))
+          .replace("{borttagna}", String(tal("borttagna") ?? 0))}`
+      : "";
+  return `${kaText("frKaSkugga_", utfall, locale)}${form}`;
+}
+
+/** Skuggans utfall som har en egen text (snajp-support/app/ka/dirigent.py). */
+const SKUGGANS_UTFALL = ["hade_publicerats", "publiceringen_hade_fallit", "andringen_kunde_inte_lasas", "kontrollfraga"];
+
 function kaTon(lage: KaVarv["lage"]): Parameters<typeof Prick>[0]["ton"] {
   // Väntar på dig (uppgift 5.3) står i samma ton som det som lämnats över: en människa har nästa drag.
-  if (lage === "eskalerad" || lage === "stoppad" || lage === "aterstalld" || lage === "vantar_manniska") return "ockra";
+  // Väntar på din merge i main (uppgift 8.2b) likaså: mergen mot main är ditt tryck.
+  if (lage === "eskalerad" || lage === "stoppad" || lage === "aterstalld" || lage === "vantar_manniska" || lage === "vantar_main")
+    return "ockra";
   if (lage === "lost") return "mossa";
   if (lage === "hos_kunden") return "bla";
   return KA_SLUTLAGEN.includes(lage) ? "mineral" : "bla";
@@ -610,7 +636,10 @@ function KodandeAgenten({
         <p className="text-[0.8125rem] text-ink-muted">{a(agent?.pa ? "frKaIngenPa" : "frKaIngen", locale)}</p>
       ) : (
         <ol className="flex flex-col divide-y divide-ink/[0.08] border-y border-ink/[0.08]">
-          {varv.map((v) => (
+          {varv.map((v) => {
+            /** Kunskapsfilen (uppgift 5.5): hjälpartiklarnas egen ändringsbegäran på varvets rad. */
+            const kunskap = kaKunskapen(v);
+            return (
             <li key={v.varv} className="flex min-w-0 flex-col gap-1 py-2.5">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <Prick ton={kaTon(v.lage)} />
@@ -619,10 +648,16 @@ function KodandeAgenten({
                   {v.slag === "aterstallning" ? ` · ${a("frKaAterstallning", locale)}` : ""}
                 </span>
                 <Badge variant={kaTon(v.lage) === "ockra" ? "yellow" : kaTon(v.lage) === "mossa" ? "green" : "neutral"} label={kaText("frKaLage_", v.lage, locale)} />
+                {/* Skuggläget har en egen etikett bara när läget inte redan säger det (till exempel ett skuggat varv som eskalerades). */}
+                {v.skugga && v.lage !== "skuggad" ? <Badge variant="neutral" label={a("frKaSkugga", locale)} /> : null}
               </span>
+              {skuggansRad(v, locale) ? <span className="break-words text-[0.8125rem] text-ink">{skuggansRad(v, locale)}</span> : null}
               <span className="break-words text-[0.8125rem] text-ink2">
                 {[
                   v.andringsbegaran ? `${a("frKaAndring", locale)} #${v.andringsbegaran}` : null,
+                  kunskap
+                    ? `${a("frKaKunskap", locale)}${kunskap.andringsbegaran ? ` #${kunskap.andringsbegaran}` : ""}: ${kaText("frKaKunskapLage_", kunskap.lage, locale)}`
+                    : null,
                   v.grind ? a(v.grind.godkand ? "frKaGrindOk" : "frKaGrindNej", locale) : null,
                   v.granskare ? granskarensUtslag(v.granskare, locale) : null,
                   v.granskarvarv ? `${a("frKaGranskarvarv", locale)} ${v.granskarvarv}` : null,
@@ -661,6 +696,21 @@ function KodandeAgenten({
                   ) : null}
                 </span>
               ) : null}
+              {kunskap?.vantar ? (
+                <span className="flex min-w-0 flex-col items-start gap-1.5">
+                  <span className="break-words text-[0.8125rem] text-ink">{a("frKaKunskapVantar", locale)}</span>
+                  {kunskap.url ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label={`${a("frKaKunskapLank", locale)}${kunskap.andringsbegaran ? ` #${kunskap.andringsbegaran}` : ""}`}
+                      endContent={<Icon icon={ExternalLink} size="sm" />}
+                      href={kunskap.url}
+                      target="_blank"
+                    />
+                  ) : null}
+                </span>
+              ) : null}
               {v.forhandsvisning_url ? (
                 <span>
                   <Button size="sm" variant="ghost" label={a("frKaForhandsvisning", locale)} endContent={<Icon icon={ExternalLink} size="sm" />} href={v.forhandsvisning_url} target="_blank" />
@@ -670,7 +720,8 @@ function KodandeAgenten({
                 <Timestamp value={v.updated_at} format="relative" />
               </span>
             </li>
-          ))}
+            );
+          })}
         </ol>
       )}
       {kaKanStoppas(arende) ? (
@@ -717,6 +768,13 @@ function KodandeAgenten({
               <span>
                 {a("frKaBackend", locale)}:{" "}
                 {agent.backend.ihopslagna === 0 ? a("frKaBackendInga", locale) : backendensRad(agent.backend, a("frKaBackendVarde", locale))}
+              </span>
+            ) : null}
+            {/* Kunskapsfilens räknare (uppgift 5.5) bredvid backendens, med samma mall: bara när kunskapsfilen är på. */}
+            {agent.kunskap ? (
+              <span>
+                {a("frKaKunskapRaknare", locale)}:{" "}
+                {agent.kunskap.ihopslagna === 0 ? a("frKaBackendInga", locale) : backendensRad(agent.kunskap, a("frKaBackendVarde", locale))}
               </span>
             ) : null}
           </p>
@@ -820,6 +878,27 @@ function Overlamningen({
           ))}
         </span>
       </MetadataListItem>
+
+      {kontrollenIMain(ov) ? (
+        <MetadataListItem label={a("frOvMain", locale)} icon={ikon(ListChecks)}>
+          <span className="flex min-w-0 flex-col gap-1">
+            {OV_MAIN_VILLKOR.map((v) => {
+              const km = kontrollenIMain(ov)!;
+              const delas = v === "andra_kunder" && !km[v] && km.delas_av > 1 ? ` (${a("frOvMainDelas", locale).replace("{n}", String(km.delas_av))})` : "";
+              return (
+                <span key={v} className="flex items-center gap-2 text-[0.875rem] text-ink">
+                  <Prick ton={km[v] ? "mossa" : "ockra"} />
+                  <span className="min-w-0">
+                    {a(`frOvMain_${v}`, locale)}:{" "}
+                    <span className={km[v] ? "text-ink" : "text-ink-muted"}>{a(km[v] ? "frOvMainHoll" : "frOvMainHollInte", locale)}</span>
+                    {delas}
+                  </span>
+                </span>
+              );
+            })}
+          </span>
+        </MetadataListItem>
+      ) : null}
 
       {ov.regler.length ? (
         <MetadataListItem label={a("frOvRegel", locale)} icon={ikon(Scale)}>

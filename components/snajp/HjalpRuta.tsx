@@ -63,7 +63,14 @@ export type Arende = {
    * kunden: vilket försök det är och om rättningen ligger i en förhandsvisning. Inga lägen,
    * koder eller grenar. Saknas eller är null när agenten inte rör ärendet.
    */
-  ka?: { forsok: number; av: number; i_forhandsvisning: boolean; aterstalls: boolean } | null;
+  ka?: {
+    forsok: number;
+    av: number;
+    i_forhandsvisning: boolean;
+    aterstalls: boolean;
+    /** Efter kundens ja (uppgift 8.2b): rättningen väntar på att släppas i main, eller kontrolleras där. Saknas i äldre svar. */
+    main?: "vantar" | "kontroll" | null;
+  } | null;
 };
 
 /** Kundens ord för lägena. De interna stegen syns bara för plattformsadmin. */
@@ -388,6 +395,15 @@ const T = {
   kaAterstalls: {
     sv: "Vi tar bort ändringen igen, och en person hos Snajp tittar på felet.",
     en: "We are removing the change again, and a person at Snajp is looking at the issue."
+  },
+  // Uppgift 8.2b: efter kundens ja, tills rättningen är kontrollerad i Snajp ("Ute i Snajp").
+  kaMainVantar: {
+    sv: "Tack! Rättningen väntar nu på att släppas i Snajp. Vi säger till när den är ute.",
+    en: "Thank you! The fix is now waiting to be released in Snajp. We will let you know when it is live."
+  },
+  kaMainKontroll: {
+    sv: "Rättningen är släppt. Vi kontrollerar att den fungerar i ert konto innan vi säger att den är ute.",
+    en: "The fix is released. We are checking that it works in your account before we say it is live."
   },
   nyFlik: { sv: "öppnas i en ny flik", en: "opens in a new tab" },
   fungerade: { sv: "Fungerade det?", en: "Did it work?" },
@@ -855,6 +871,9 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
         <p className={cn(meta, "mt-1.5")}>{text(kaForsok(arende.ka.forsok, arende.ka.av))}</p>
       ) : null}
       {arende.ka?.aterstalls ? <p className={cn(meta, "mt-1.5")}>{text(T.kaAterstalls)}</p> : null}
+      {arende.status === "i_development" && arende.ka?.main ? (
+        <p className={cn(meta, "mt-1.5")}>{text(arende.ka.main === "kontroll" ? T.kaMainKontroll : T.kaMainVantar)}</p>
+      ) : null}
 
       {handelser.length ? (
         <div className="mt-3">

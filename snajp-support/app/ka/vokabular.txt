@@ -1175,7 +1175,9 @@ demovyn
 den
 denied
 denna
+depends
 depleted
+deployed
 deras
 deregistered
 derive
@@ -1290,6 +1292,7 @@ draws
 drift
 driftar
 driften
+driftsatt
 driftsatts
 driva
 driver
@@ -1586,6 +1589,7 @@ fakturor
 fakturorna
 fall
 fallen
+fallit
 fann
 fanns
 far
@@ -1653,6 +1657,7 @@ filtrera
 filtrerar
 filtret
 filtypen
+final
 finance
 finances
 find
@@ -1979,6 +1984,7 @@ genomgång
 genomläst
 genomlästa
 ger
+ges
 get
 gets
 gett
@@ -2223,6 +2229,7 @@ hittills
 hjälp
 hjälpa
 hjälpartikeln
+hjälpartiklarna
 hjälpen
 hjälpens
 hjälper
@@ -2342,6 +2349,7 @@ igen
 igenom
 igång
 ihop
+ihopslagen
 ihopslagna
 ikon
 ikonen
@@ -2763,6 +2771,7 @@ kontrollerades
 kontrollerar
 kontrolleras
 kontrollerat
+kontrollfrågan
 kontrollsiffra
 kontrollsiffran
 kontrollsumma
@@ -2905,6 +2914,9 @@ kunskap
 kunskapsartikel
 kunskapsbas
 kunskapsbasen
+kunskapsfil
+kunskapsfilen
+kunskapsfiler
 kursiv
 kurvan
 kvalificerad
@@ -3278,6 +3290,7 @@ lång
 långsam
 långt
 lås
+låsen
 låser
 låses
 låset
@@ -4265,6 +4278,7 @@ prompt
 prompten
 prompts
 proof
+proposes
 proprietorship
 prospect
 prospects
@@ -4309,6 +4323,9 @@ prövat
 public
 publicera
 publiceras
+publicerat
+publicerats
+publiceringen
 publik
 publika
 published
@@ -5107,6 +5124,7 @@ sleep
 slippa
 slipper
 slog
+slogs
 slow
 slug
 sluggen
@@ -5119,9 +5137,11 @@ slutat
 slutet
 slutför
 slutföra
+slutkontroll
 slutkund
 släpp
 släppa
+släppas
 släpper
 släpps
 släppt
@@ -5369,6 +5389,7 @@ ställer
 stället
 ställs
 ställt
+ställts
 stäm
 stämma
 stämmer
@@ -5494,6 +5515,7 @@ synkens
 synkroniserar
 synlig
 syns
+syntes
 system
 systemanvändartoken
 systemen

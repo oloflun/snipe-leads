@@ -224,3 +224,11 @@ test("kunskapsfilen på varvets rad: läget och numret, länken bara om den är 
   assert.equal(kaKunskapen({} as never), null);
   assert.equal(kaKunskapen(undefined), null);
 });
+
+test("varje läge för kunskapsfilen har en text på båda språken", async () => {
+  const { KA_KUNSKAPSLAGEN } = await import("./plattformsarenden.ts");
+  const { ADMIN } = await import("./sprak.ts");
+  for (const lage of KA_KUNSKAPSLAGEN) {
+    assert.ok(ADMIN[`frKaKunskapLage_${lage}`]?.sv && ADMIN[`frKaKunskapLage_${lage}`]?.en, lage);
+  }
+});

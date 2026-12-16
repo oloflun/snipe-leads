@@ -107,6 +107,7 @@ export const KA_LAGEN = [
   "forhandsvisning",
   "merge",
   "vantar_manniska",
+  "slutkontroll",
   "hos_kunden",
   "vantar_main",
   "kontroll_main",
@@ -161,7 +162,9 @@ export const KA_ESKALERINGAR = [
   "main_stangd",
   "main_vantade_for_lange",
   "kontroll_main_foll",
-  "main_publicering_foll"
+  "main_publicering_foll",
+  "slutkontrollen_foll",
+  "slutkontrollen_hollt_inte"
 ] as const;
 
 export type KaVarv = {
