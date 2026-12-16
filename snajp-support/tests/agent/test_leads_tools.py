@@ -192,3 +192,29 @@ async def test_ett_godkant_utkast_ersatts_aldrig_av_ett_nytt():
     assert len(storage.send_queue[TENANT]) == 1 and post["status"] == "queued"
     pending = await storage.get_pending_outreach_message(TENANT, "thread-1")
     assert "Godkänd text." in pending["body"]
+
+
+@pytest.mark.anyio
+async def test_flaggat_lead_tvingas_till_granskning():
+    """Målgruppsgrinden (INV-LEADS-ICP-001): okänd storlek eller okänt ägande
+    går aldrig ut utan att en människa sett leadet, och skälet står på posten."""
+    storage = MemoryStorage()
+    await storage.set_agent_settings(TENANT, agent_type="leads", settings={"autonomy": "first_contact"})
+    flaggad = {"id": "p-1", "company_name": "Exempelbolaget",
+               "score_breakdown": [{"nyckel": "malgrupp", "flagga": "okand_storlek_agande"}]}
+
+    async def trad(_t, _id):
+        return {"id": "thread-fl", "prospect_id": "p-1"}
+
+    async def prospekt(_t, _id):
+        return flaggad
+
+    storage.get_outreach_thread = trad
+    storage.get_prospect = prospekt
+    ctx = OutreachContext(storage=storage, tenant_id=TENANT, thread_id="thread-fl",
+                          prospect_email="info@exempelbolaget.se", sequence_index=0)
+
+    result = await _koa(ctx, "Vi hjälper er hitta nya kunder.")
+
+    assert storage.send_queue[TENANT][0]["status"] == "awaiting_review"
+    assert "Okänd storlek/okänt ägande" in result

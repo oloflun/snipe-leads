@@ -45,7 +45,54 @@ export type Automation = {
   jev_bortval: boolean;
   autopilot: { pa: boolean; leads_per_dag: number };
   struktur: "produkt" | "a" | "b";
+  /** Högst så många uppföljningar utan svar, 0 till 4. Saknas i en äldre backend. */
+  max_uppfoljningar?: number;
 };
+
+/** Tonen i Iris svar och uppföljningar (2026-12-13, leads/svarston.py). */
+export type Svarston = {
+  ton: "avslappnad" | "neutral" | "formell";
+  tilltal: "spegla" | "du" | "ni";
+  avslutning: "halsningar" | "mvh" | "vanliga_halsningar";
+};
+/** Backendens standard (svarston.STANDARD), när svaret saknar fältet. */
+export const SVARSTON_STANDARD: Svarston = { ton: "avslappnad", tilltal: "spegla", avslutning: "halsningar" };
+export const TONER: { v: Svarston["ton"]; namn: Localized; exempel: Localized }[] = [
+  {
+    v: "avslappnad",
+    namn: { sv: "Avslappnad", en: "Relaxed" },
+    exempel: {
+      sv: "Kul att höra! Jag tänker att vi bokar in ett möte under nästa vecka, hur ser det ut för dig på tisdag?",
+      en: "Great to hear! How about we book a meeting next week, does Tuesday work for you?"
+    }
+  },
+  {
+    v: "neutral",
+    namn: { sv: "Neutral", en: "Neutral" },
+    exempel: {
+      sv: "Tack för svaret. Ska vi ta ett kort möte nästa vecka? Tisdag passar bra för min del.",
+      en: "Thanks for your reply. Shall we have a short meeting next week? Tuesday works well for me."
+    }
+  },
+  {
+    v: "formell",
+    namn: { sv: "Formell", en: "Formal" },
+    exempel: {
+      sv: "Tack för ditt svar. Jag föreslår att vi bokar ett kort möte under nästa vecka. Skulle tisdag passa dig?",
+      en: "Thank you for your reply. I suggest we arrange a short meeting next week. Would Tuesday suit you?"
+    }
+  }
+];
+export const TILLTAL: { v: Svarston["tilltal"]; namn: Localized }[] = [
+  { v: "spegla", namn: { sv: "Som de själva skriver", en: "The way they write" } },
+  { v: "du", namn: { sv: "Alltid du", en: "Always \"du\" (informal)" } },
+  { v: "ni", namn: { sv: "Alltid ni", en: "Always \"ni\" (formal)" } }
+];
+export const AVSLUTNINGAR: { v: Svarston["avslutning"]; namn: Localized }[] = [
+  { v: "halsningar", namn: { sv: "Hälsningar,", en: "Hälsningar, (Best,)" } },
+  { v: "mvh", namn: { sv: "Mvh,", en: "Mvh, (Best,)" } },
+  { v: "vanliga_halsningar", namn: { sv: "Vänliga hälsningar,", en: "Vänliga hälsningar, (Best regards,)" } }
+];
 export type CrmSynk = { leverantor: "hubspot" | "pipedrive" | null; integration_id: string | null };
 
 /** `settings.signatur` som backenden normaliserat den (app/leads/signatur.py). `null` när den saknas eller är avstängd. */
@@ -121,6 +168,8 @@ export type Konfig = {
   behov: string;
   /** Saknas i ett svar från en backend före del E. */
   moten?: Motesinstallningar;
+  /** Saknas i ett svar från en backend före 2026-12-13. */
+  svarston?: Svarston;
   options: {
     geo: { value: string; label: string }[];
     sni: { value: string; label: string }[];
@@ -134,7 +183,8 @@ export type Konfigandring = Partial<{
   autonomy: Autonomi;
   icp: Partial<Icp>;
   eskalering: Partial<Eskalering>;
-  automation: Partial<{ per_typ: Partial<Record<LeadTyp, Partial<PerTyp>>>; jev_bortval: boolean; autopilot: Partial<Automation["autopilot"]>; struktur: "produkt" | "a" | "b" }>;
+  automation: Partial<{ per_typ: Partial<Record<LeadTyp, Partial<PerTyp>>>; jev_bortval: boolean; autopilot: Partial<Automation["autopilot"]>; struktur: "produkt" | "a" | "b"; max_uppfoljningar: number }>;
+  svarston: Partial<Svarston>;
   crm_synk: CrmSynk;
   signatur: Signaturfalt & { aktiv: boolean };
   produkter: Produkt[];
@@ -196,6 +246,8 @@ export const LOGOTYP_MAX = 500;
 export const BEHOV_MAX = 240;
 export const LEADS_PER_DAG = { min: 1, max: 50 } as const;
 export const UPPFOLJNING_DAGAR = { min: 0, max: 60 } as const;
+/** Högsta antalet uppföljningar (automation.MAX_UPPFOLJNINGAR), och standarden när inget valts. */
+export const UPPFOLJNINGAR_MAX = { min: 0, max: 4, standard: 2 } as const;
 
 export const LEAD_TYPER: LeadTyp[] = ["iris", "lista", "import", "inkorg"];
 export const LEAD_TYP_NAMN: Record<LeadTyp, Localized> = {

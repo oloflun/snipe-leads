@@ -100,7 +100,7 @@ def att_gora(rad: dict[str, Any], idag: date) -> bool:
     if nu == "kontakta_inte":
         return bool(rad.get("olasta"))
     if nu == "ej_intresserad":
-        return bool(rad.get("olasta") or aterkom_forfallet(rad, idag))
+        return bool(rad.get("olasta") or rad.get("utkast_id") or aterkom_forfallet(rad, idag))
     return bool(rad.get("olasta") or rad.get("utkast_id") or aterkom_forfallet(rad, idag))
 
 

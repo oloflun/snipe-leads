@@ -97,7 +97,7 @@ def test_noll_dagar_hoppar_over_traden_helt():
 def test_egen_vantetid_galler_bara_forsta_steget():
     regler = {"per_typ": {"iris": {"uppfoljning_dagar": 10}}}
     assert trad_som_ar_forfallna([_trad()], now=NU, automation=regler) == []
-    steg2 = _trad(outbound_sent_count=2, last_outbound_sent_at=(NU - timedelta(days=6)).isoformat())
+    steg2 = _trad(outbound_sent_count=2, last_outbound_sent_at=(NU - timedelta(days=8)).isoformat())
     assert len(trad_som_ar_forfallna([steg2], now=NU, automation=regler)) == 1
 
 

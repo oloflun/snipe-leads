@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Logo } from "@/components/Logo";
 import { SidMeny } from "@/components/marketing/SidMeny";
 import { Sidfot } from "@/components/marketing/Sidfot";
+import { LoggaHem, TillStartsidan } from "@/components/marketing/TillStartsidan";
 // Förladdar Fraunces på den här sidan (lib/fonts-rubrik.ts säger varför).
 import "@/lib/fonts-rubrik";
 
@@ -33,9 +33,7 @@ export function InnehallsSida({
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-ink/10">
         <div className="mx-auto flex max-w-[1480px] items-center justify-between px-6 py-5 md:px-10">
-          <Link href="/" className="focus-ring" aria-label="Till startsidan">
-            <Logo />
-          </Link>
+          <LoggaHem />
           {/* Menyn står MED här, inte bara på landningssidorna.
               Två skäl. Den som landat på /faq från ett sökresultat ska kunna
               nå bokningen utan att först gå hem — annars är innehållssidorna
@@ -43,9 +41,7 @@ export function InnehallsSida({
               annars kod som aldrig kan utlösas: menyn hade bara funnits på
               sidor som ingen menypost pekar på. */}
           <div className="flex items-center gap-1">
-            <Link href="/" className="focus-ring rounded-input px-3 py-2 text-sm text-ink-muted hover:text-ink">
-              Till startsidan
-            </Link>
+            <TillStartsidan />
             {/* tone="ink": huvudet står på papper. Förvalet är ljus text för fotot,
                 och "Meny" syntes inte här (Sebbe 2026-11-17). */}
             <SidMeny tone="ink" />

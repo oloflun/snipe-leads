@@ -86,8 +86,8 @@ export function MotesSektion() {
       <div className="flex flex-col gap-4">
         <Text type="supporting" color="secondary">
           {text({
-            sv: `När ett lead vill ses föreslår Iris tider ur mötestiderna här, och bekräftelsen bär tiden. Tiderna gäller ${m.tidszon === "Europe/Stockholm" ? "svensk tid" : m.tidszon}.`,
-            en: `When a lead wants to meet, Iris suggests times from the meeting hours here, and the confirmation carries the time. Times are in ${m.tidszon === "Europe/Stockholm" ? "Swedish time" : m.tidszon}.`
+            sv: `När ett lead vill ses föreslår Iris en av mötesdagarna här. Är kalendern kopplad föreslår Iris två lediga tider. Bekräftelsen bär tiden. Tiderna gäller ${m.tidszon === "Europe/Stockholm" ? "svensk tid" : m.tidszon}.`,
+            en: `When a lead wants to meet, Iris suggests one of the meeting days here. With a connected calendar, Iris suggests two free times. The confirmation carries the time. Times are in ${m.tidszon === "Europe/Stockholm" ? "Swedish time" : m.tidszon}.`
           })}
         </Text>
         <LastITestlage

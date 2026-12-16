@@ -40,7 +40,7 @@ def test_facken_foljer_svepets_policy():
         _trad("vantar", skickade=1, dagar_sedan=10),
         _trad("skrivs", skickade=1, dagar_sedan=10),
         _trad("svarat", skickade=1, dagar_sedan=10, last_inbound_at=NU.isoformat()),
-        _trad("klar", skickade=5, dagar_sedan=30),
+        _trad("klar", skickade=3, dagar_sedan=30),
         _trad("aldrig", skickade=0, dagar_sedan=30),
     ]
     fack = fordela(
@@ -56,7 +56,12 @@ def test_facken_foljer_svepets_policy():
     assert namn["vantar"] == ["vantar"] and fack["vantar"][0]["queue_item_id"] == "q1"
     assert namn["skrivs"] == ["skrivs"]
     alla = sum(namn.values(), [])
-    assert "svarat" not in alla and "klar" not in alla and "aldrig" not in alla
+    assert "svarat" not in alla and "aldrig" not in alla
+    # Efter kundens två uppföljningar (standard) står leadet som Inget svar.
+    assert namn["inget_svar"] == ["klar"]
+    assert fack["inget_svar"][0]["nummer"] == 2 and fack["inget_svar"][0]["av"] == 2
+    langre = fordela(tradar, lagen={}, utkastjobb={}, automation={"max_uppfoljningar": 4}, now=NU)
+    assert langre["inget_svar"] == [] and "klar" in [r["prospect_id"] for r in langre["forfallna"]]
 
 
 def test_skickade_numreras_ur_trådens_antal():

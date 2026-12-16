@@ -112,6 +112,7 @@ UTAN_KRAV: dict[tuple[str, str | None], str] = {
     ("provperiod_tre_manader", None): "Texten nämner en provperiod som inte gäller: rättas i utkastet.",
     ("motesautomatik", None): "Iris egen möteslogistik lämnas över till en människa.",
     ("mote_bekraftelse", None): "Mötestiden håller inte längre: ett beslut om mötet.",
+    ("inaktuell_dag", None): "Dagen i utkastet har passerat: texten ändras, inget krav saknas.",
     ("takt", None): "Minsta tid mellan två utskick: mejlet går i tur och ordning.",
     ("leverans", None): "Mejltjänsten tog inte emot mejlet: mottagarens adress eller leverantören, inte kundens uppgifter.",
     ("avsandare_okand", None): "Avsändaren gick inte att läsa just nu: ett tillfälligt fel hos Snajp, mejlet prövas igen.",
@@ -361,7 +362,7 @@ async def utskicksberedskap(
     krav: list[dict[str, Any]] = []
 
     # Företagsnamnet (regel 1). Samma fält som spärren läser.
-    namn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    namn = str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or "").strip()
     if not namn:
         krav.append(_krav("foretagsnamn", uppfyllt=False, galler=galler(ALLA, False), lage=(
             "Företagsnamnet saknas. Utan det stoppas varje utskick, eftersom mottagaren ska kunna se vem som skriver.",

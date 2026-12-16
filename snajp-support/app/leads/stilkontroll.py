@@ -338,6 +338,28 @@ class Grindregler:
         return cls(tak or MAX_ORD_MEJL, MAX_ORD, False, ingangskrav=True)
 
 
+#: Reglerna i en uppföljning (Sebbe 2026-12-13): kort, och den får sluta med en
+#: fråga. Att den gör det prövas av tonfiltret (svarston.granska).
+UPPFOLJNINGSREGLER = Grindregler(90, MAX_ORD, None)
+
+#: Första mejlets markörer som inte gäller en uppföljning. Villkoren dikterar
+#: erbjudandets mening och handlingen; `agent_efter_loftet` letar efter
+#: produkten efter första mejlets ingång (fem falska av sex i provet i
+#: development 2026-10-31); ingångsreglerna (A, 2026-11-06) gäller första
+#: mejlet, och en uppföljning får börja i det vi sett ("Jag såg att ni
+#: rekryterar …"). Du till personen och ni om företaget är vanligt tilltal i en
+#: tråd som redan är igång.
+EJ_I_UPPFOLJNING = frozenset({
+    "lang_mening", "samma_uppmaning", "agent_efter_loftet", "kravande_ingang", "jag_ser_att", "du_och_ni",
+    "ni_till_person",
+})
+
+
+def i_uppfoljning(fynd: Sequence[Anmarkning]) -> list[Anmarkning]:
+    """Fynden som gäller en uppföljning."""
+    return [a for a in fynd if a.kod not in EJ_I_UPPFOLJNING]
+
+
 def kontrollera(
     text: str,
     *,

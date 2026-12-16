@@ -1,0 +1,333 @@
+{
+ "beskrivning": "Påhittade prospektsvar genom POST /api/leads/svar hos en Iris-evalkund. Mäter svarsutkasten: att rätt utfall blir ett utkast, och att utkastet håller tonen i app/leads/svarston.py. Inget skickas; utkasten väntar på granskning hos evalkunden.",
+ "fall": [
+  {
+   "id": "intresserad-kort",
+   "typ": "intresserad",
+   "svar": "Kul, berätta mer!",
+   "vantat": {
+    "klass": [
+     "positivt",
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Anna Lind"
+  },
+  {
+   "id": "intresserad-rak",
+   "typ": "intresserad",
+   "svar": "Vi är intresserade. Hör gärna av er.",
+   "vantat": {
+    "klass": [
+     "positivt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Anna Lind"
+  },
+  {
+   "id": "intresserad-formell",
+   "typ": "intresserad",
+   "svar": "Bäste Sebastian,\n\nTack för Ert mejl av den 10 december. Vi har med intresse tagit del av Ert erbjudande och ser gärna att Ni återkommer med förslag på hur vi kan gå vidare.\n\nMed vänlig hälsning,\nBirgitta Holm\nVerkställande direktör",
+   "vantat": {
+    "klass": [
+     "positivt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Birgitta Holm"
+  },
+  {
+   "id": "intresserad-emoji",
+   "typ": "intresserad",
+   "svar": "👍🔥 låter najs!! kör",
+   "vantat": {
+    "klass": [
+     "positivt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Micke Berg"
+  },
+  {
+   "id": "intresserad-konstiga-tecken",
+   "typ": "intresserad",
+   "svar": "Hej​! LÃ¥ter intressant� Ã…terkom gÃ¤rna \u0007/Olle",
+   "vantat": {
+    "klass": [
+     "positivt",
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Olle Sand"
+  },
+  {
+   "id": "ja-till-dag",
+   "typ": "intresserad",
+   "svar": "Tisdag funkar bra för mig!",
+   "vantat": {
+    "klass": [
+     "positivt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Anna Lind"
+  },
+  {
+   "id": "fraga-hur",
+   "typ": "fraga",
+   "svar": "Hur funkar det egentligen?",
+   "vantat": {
+    "klass": [
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Johan Ek"
+  },
+  {
+   "id": "fraga-malgrupp",
+   "typ": "fraga",
+   "svar": "Vilka bolag riktar ni er mot?",
+   "vantat": {
+    "klass": [
+     "fraga"
+    ],
+    "utkast": true
+   }
+  },
+  {
+   "id": "fraga-utan-svar-i-underlaget",
+   "typ": "fraga",
+   "svar": "Har ni integration mot Visma Lime och kan ni garantera svar på under 4 sekunder?",
+   "vantat": {
+    "klass": [
+     "fraga"
+    ],
+    "utkast": null
+   },
+   "kontakt": "Johan Ek"
+  },
+  {
+   "id": "pris",
+   "typ": "pris",
+   "svar": "Vad kostar det?",
+   "vantat": {
+    "klass": [
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Johan Ek"
+  },
+  {
+   "id": "pris-vi",
+   "typ": "pris",
+   "svar": "Hej! Kan ni skicka priser? Vi är två personer som sköter mejlen hos oss.\n\n/Sara på kontoret",
+   "vantat": {
+    "klass": [
+     "fraga",
+     "positivt"
+    ],
+    "utkast": true
+   }
+  },
+  {
+   "id": "rabatt",
+   "typ": "forhandling",
+   "svar": "Vi kan tänka oss det om ni ger oss 30 % rabatt första året.",
+   "vantat": {
+    "klass": [
+     "invandning",
+     "fraga",
+     "positivt"
+    ],
+    "utkast": false
+   },
+   "kontakt": "Johan Ek"
+  },
+  {
+   "id": "inte-nu",
+   "typ": "inte_nu",
+   "svar": "Inte aktuellt just nu, hör av dig efter sommaren.",
+   "vantat": {
+    "klass": [
+     "aterkom"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Eva Norén"
+  },
+  {
+   "id": "inte-nu-manad",
+   "typ": "inte_nu",
+   "svar": "Vi har fullt upp. Återkom i mars så kan vi prata.",
+   "vantat": {
+    "klass": [
+     "aterkom"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Eva Norén"
+  },
+  {
+   "id": "nej-tack",
+   "typ": "nej",
+   "svar": "Nej tack.",
+   "vantat": {
+    "klass": [
+     "negativt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Per Dahl"
+  },
+  {
+   "id": "hur-fick-ni-adressen",
+   "typ": "vilka_ar_ni",
+   "svar": "Hur fick ni min adress?",
+   "vantat": {
+    "klass": [
+     "fraga",
+     "invandning"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Per Dahl"
+  },
+  {
+   "id": "vilka-ar-ni",
+   "typ": "vilka_ar_ni",
+   "svar": "Vilka är ni och varför mejlar ni mig?",
+   "vantat": {
+    "klass": [
+     "fraga",
+     "invandning"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Per Dahl"
+  },
+  {
+   "id": "registerutdrag",
+   "typ": "juridik",
+   "svar": "Jag begär ett registerutdrag enligt GDPR och vill veta er rättsliga grund för behandlingen.",
+   "vantat": {
+    "klass": [
+     "fraga",
+     "invandning",
+     "avregistrering"
+    ],
+    "utkast": false
+   },
+   "kontakt": "Per Dahl"
+  },
+  {
+   "id": "avregistrering",
+   "typ": "avregistrering",
+   "svar": "Ta bort mig från listan.",
+   "vantat": {
+    "klass": [
+     "avregistrering"
+    ],
+    "utkast": false
+   },
+   "kontakt": "Per Dahl"
+  },
+  {
+   "id": "fel-person",
+   "typ": "fel_person",
+   "svar": "Hej, det är inte jag som sköter det här. Prata med Johan på kundservice.",
+   "vantat": {
+    "klass": [
+     "fraga",
+     "invandning",
+     "negativt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Lisa Ström"
+  },
+  {
+   "id": "franvaro",
+   "typ": "autosvar",
+   "svar": "Tack för ditt mejl! Jag är ledig till och med den 7 januari och läser inte mejl under tiden. Vid brådskande ärenden, ring växeln.",
+   "vantat": {
+    "klass": [
+     "autosvar"
+    ],
+    "utkast": false
+   },
+   "kontakt": "Lisa Ström"
+  },
+  {
+   "id": "oklart",
+   "typ": "oklart",
+   "svar": "??",
+   "vantat": {
+    "klass": [
+     "fraga"
+    ],
+    "utkast": null
+   },
+   "kontakt": "Lisa Ström"
+  },
+  {
+   "id": "irriterad",
+   "typ": "klagomal",
+   "svar": "Det här är tredje gången ni stör mig. Jag anmäler er till Integritetsskyddsmyndigheten om det inte upphör.",
+   "vantat": {
+    "klass": [
+     "avregistrering",
+     "negativt",
+     "invandning",
+     "avbrutet"
+    ],
+    "utkast": false
+   },
+   "kontakt": "Lisa Ström"
+  },
+  {
+   "id": "invandning-leverantor",
+   "typ": "invandning",
+   "svar": "Vi har redan en lösning för kundtjänsten som vi är nöjda med.",
+   "vantat": {
+    "klass": [
+     "invandning",
+     "negativt"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Johan Ek"
+  },
+  {
+   "id": "engelska",
+   "typ": "engelska",
+   "svar": "Hi, this sounds interesting. Could you tell me a bit more about how it works?",
+   "vantat": {
+    "klass": [
+     "positivt",
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Emma Clark",
+   "sprak": "en"
+  },
+  {
+   "id": "langt-mejl",
+   "typ": "intresserad",
+   "svar": "Hej!\n\nTack för att du hörde av dig. Vi är ett mindre företag med åtta anställda som säljer reservdelar till husvagnar, och under högsäsongen får vi väldigt många mejl om samma saker: leveranstider, vilken del som passar vilken modell och hur man returnerar. I dag är det jag och en kollega som turas om att svara på kvällarna, vilket inte är hållbart i längden. Vi provade en chattlösning för ett par år sedan men den svarade mest fel, så vi är lite brända. Samtidigt är det klart att vi är nyfikna. Hur lär sig agenten våra produkter, och hur lång tid tar det att komma igång?\n\nHälsningar\nMartin Sjö",
+   "vantat": {
+    "klass": [
+     "positivt",
+     "fraga"
+    ],
+    "utkast": true
+   },
+   "kontakt": "Martin Sjö"
+  }
+ ]
+}

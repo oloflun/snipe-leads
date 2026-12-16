@@ -154,6 +154,10 @@
   align-self: center;
   padding-inline: 0 4px;
 }
+/* Mobilens toppfält: större märke (Anton 2026-12-16), runt 96 px brett. */
+.crm-rail[data-mode="topbar"] .crm-logga img {
+  height: 50px;
+}
 .crm-rail,
 .astryx-app-shell .astryx-app-shell-header {
   --color-text-primary: oklch(var(--rail-text));
@@ -219,8 +223,14 @@
   padding-inline: 8px;
   border-radius: 10px;
 }
+/* Större sedan 2026-12-16 (Anton: "gör logotyperna större på dashboarden"). Filen har luft
+   runt märket, så 58 px ger ett märke runt 110 px brett. Ytan växer med bilden. */
+.crm-logga {
+  height: auto;
+  min-height: 40px;
+}
 .crm-logga img {
-  height: 22px;
+  height: 58px;
 }
 /* Hopfällt: märket ensamt, centrerat i den smala kolumnen. */
 .crm-logga.crm-logga-mark {
@@ -230,7 +240,8 @@
   padding-inline: 0;
 }
 .crm-logga.crm-logga-mark img {
-  height: 22px;
+  /* S:et fyller ungefär 60 % av sin kvadrat: 36 px ger märket i 22 px som förut. */
+  height: 36px;
   max-width: none;
 }
 .crm-logga:focus-visible {

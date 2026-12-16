@@ -337,9 +337,35 @@ class LeadsConfigRequest(BaseModel):
     webbplats_kravs: bool | None = None
     #: Behovskravet som avgör produktmatchningen (kp); "" tar bort det.
     behov: str | None = Field(default=None, max_length=240)
+    #: Målgruppsgrinden (leads/malgruppsgrind.py, Sebbe 2026-12-15): {aktiv,
+    #: anstallda_max, koncern_max_bolag, utlandsk_moder}. {"aktiv": false} stänger av.
+    malgruppsgrind: "MalgruppsgrindRequest | None" = None
+    #: Signaler ur bokslut och registerhändelser i researchen (leads/nyckeltal.py).
+    nyckeltalssignaler: bool | None = None
     #: Mötesinställningarna (planen 2026-12-04, del E): tidszon, längd,
     #: mötestider och förvald form. Normaliseras i app/leads/moten.py.
     moten: "MotesInstallningarRequest | None" = None
+    #: Tonen i Iris svar och uppföljningar (app/leads/svarston.py).
+    svarston: "SvarstonRequest | None" = None
+
+
+class MalgruppsgrindRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    aktiv: bool
+    anstallda_max: int | None = Field(default=None, ge=1, le=100000)
+    koncern_max_bolag: int | None = Field(default=None, ge=1, le=10000)
+    utlandsk_moder: bool | None = None
+
+
+class SvarstonRequest(BaseModel):
+    """Fältvis: ett val i taget, resten står kvar."""
+
+    model_config = {"extra": "forbid"}
+
+    ton: Literal["avslappnad", "neutral", "formell"] | None = None
+    tilltal: Literal["spegla", "du", "ni"] | None = None
+    avslutning: Literal["halsningar", "mvh", "vanliga_halsningar"] | None = None
 
 
 class MotesInstallningarRequest(BaseModel):
@@ -496,6 +522,8 @@ class AutomationRequest(BaseModel):
     #: Pröva mot Iris). Kör Iris väljer sin egen. "produkt" = produktens
     #: standardupplägg eller dess test (planen P6).
     struktur: Literal["a", "b", "produkt"] | None = None
+    #: Uppföljningar efter det första mejlet. 0 = inga.
+    max_uppfoljningar: int | None = Field(default=None, ge=0, le=4)
 
 
 class CrmSynkRequest(BaseModel):
@@ -778,6 +806,12 @@ class ProcessaOmRequest(BaseModel):
     #: leadets förra utkasts upplägg, så att Skapa om utkast behåller B.
     #: Också ett uppläggs id (planen P6).
     struktur: str | None = None
+
+    #: Autopiloten följer upp tråden även efter omskrivningen. Standard är att
+    #: en uppföljning som skapas om räknas som kundens egen, och då lämnar
+    #: autopiloten tråden (Anton 2026-11-30). Till för att skriva om en hel kö
+    #: utan att stänga av dess nästa uppföljningar.
+    behall_autopilot: bool = False
 
     _struktur_ok = field_validator("struktur", mode="before")(_strukturval)
 

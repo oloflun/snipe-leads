@@ -61,7 +61,7 @@ export type Eskaleringsregler = {
   osaker_kvalificering: boolean;
   /** Träffsäkerhet i procent, 0 till 100. */
   kvalificeringstroskel: number;
-  /** Svar om pris, rabatt eller budget får inget utkast; du aviseras. */
+  /** Svar om pris får ett utkast som du läser noga; du aviseras. Förhandling får aldrig ett utkast. */
   prisfragor: boolean;
   /** Avvisande svar aviserar dig; uppföljningen stoppas alltid. */
   negativt_svar: boolean;

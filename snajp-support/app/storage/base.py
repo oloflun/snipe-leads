@@ -1053,6 +1053,11 @@ class Storage(Protocol):
         (app/leads/svarsadress.py), aldrig här."""
         ...
 
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        """Trådens språk ('sv' eller 'en_confirmed'). Övergången avgörs av
+        `language_gate.confirm_language_state`, aldrig här (INV-LANG-001)."""
+        ...
+
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         """Körningens översikt (Anton 2026-12-04): för de här leadsen, hur många
         som fått ett första mejl (`kontaktade`), hur många uppföljningar som
@@ -1420,6 +1425,17 @@ class Storage(Protocol):
         """Sätter `leverans` ('studs' eller 'klagomal') på ett skickat
         meddelande. Ett klagomål skrivs aldrig över av en studs. Returnerar
         meddelandet (med thread_id) eller None om det inte finns hos tenanten."""
+        ...
+
+    async def utskick_for_studs(
+        self, tenant_id: str, *, fran_adress: str, mottagare: str, original_id: str | None, dagar: int = 30
+    ) -> str | None:
+        """Id på det skickade utskick en leveransrapport i kundens inkorg
+        gäller (email_pipeline/studs.py), eller None. Utskicket ska ha gått de
+        senaste `dagar` dagarna från `fran_adress` (inkorgens egen adress) till
+        `mottagare` (trådens mottagare: svarsadressen, annars prospektets
+        adress). Ett utskick vars `leverantor_id` är `original_id` går först,
+        sedan det senaste."""
         ...
 
     async def last_contact_with_company(

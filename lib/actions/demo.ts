@@ -1,5 +1,6 @@
 "use server";
 
+import type { Localized } from "@/lib/i18n";
 import { after } from "next/server";
 import { backendBas } from "@/app/api/snajp-support/_lib";
 import { BOKNINGSTAK, kandKalla, meddelaSnajp, putsaFalt } from "@/lib/demo/forfragan";
@@ -39,7 +40,8 @@ import { hasDatabase, sql } from "@/lib/db";
  * vi svarar från en människa. Cal.com är bortvalt (Antons beslut 2026-12-03).
  */
 
-export type Bokningsresultat = { ok: boolean; fel?: string };
+/** `fel` bär båda språken: besökarens språkval finns bara i webbläsaren. */
+export type Bokningsresultat = { ok: boolean; fel?: Localized };
 
 /** Så mycket text vi sparar per fält. Databasen har ingen längdgräns; den här
  *  finns för att en klistrad roman inte ska bli en rad på en megabyte. */
@@ -76,10 +78,10 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
   // lärt roboten vilket fält som avslöjade den.
   if (putsa(form.get("webbplats"), 200)) return { ok: true };
 
-  if (!namn) return { ok: false, fel: "Fyll i ditt namn." };
-  if (!epost) return { ok: false, fel: "Fyll i din e-postadress." };
+  if (!namn) return { ok: false, fel: { sv: "Fyll i ditt namn.", en: "Enter your name." } };
+  if (!epost) return { ok: false, fel: { sv: "Fyll i din e-postadress.", en: "Enter your email address." } };
   if (!seUtSomEpost(epost)) {
-    return { ok: false, fel: "E-postadressen ser inte ut att stämma. Kontrollera den gärna." };
+    return { ok: false, fel: { sv: "E-postadressen ser inte ut att stämma. Kontrollera den gärna.", en: "The email address does not look right. Please check it." } };
   }
 
   // Hastighetsgränsen per besökare, samma skurspärr som den anonyma chattens
@@ -87,7 +89,7 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
   // tak på fel nyckel hade stängt formuläret för alla.
   const ip = klientIp(await headers());
   if (ip && !BOKNINGSTAK.prova(ip).tillaten) {
-    return { ok: false, fel: "Det har kommit många förfrågningar på kort tid. Vänta en stund, eller mejla oss direkt." };
+    return { ok: false, fel: { sv: "Det har kommit många förfrågningar på kort tid. Vänta en stund, eller mejla oss direkt.", en: "We have had many requests in a short time. Wait a while, or email us directly." } };
   }
 
   if (!hasDatabase()) {
@@ -95,7 +97,7 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
     // och sa "tack" är den värsta varianten: kunden väntar, vi vet ingenting.
     return {
       ok: false,
-      fel: "Vi kan inte ta emot bokningen just nu. Mejla oss så återkommer vi."
+      fel: { sv: "Vi kan inte ta emot bokningen just nu. Mejla oss så återkommer vi.", en: "We cannot take your booking right now. Email us and we will get back to you." }
     };
   }
 
@@ -117,7 +119,7 @@ export async function bokaDemo(form: FormData): Promise<Bokningsresultat> {
     );
     return {
       ok: false,
-      fel: "Något gick fel när vi skulle spara förfrågan. Mejla oss så tar vi det den vägen."
+      fel: { sv: "Något gick fel när vi skulle spara förfrågan. Mejla oss så tar vi det den vägen.", en: "Something went wrong when we tried to save your request. Email us and we will sort it out that way." }
     };
   }
 

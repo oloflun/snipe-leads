@@ -101,7 +101,7 @@ def fornamn(namn: str | None, epost: str | None = None) -> str | None:
 _INTE_FORNAMN = frozenset({
     "scandinavia", "skandinavien", "sverige", "sweden", "swedish", "nordic", "norden", "europe",
     "norr", "norra", "söder", "södra", "väst", "västra", "öst", "östra", "inget", "ingen", "alla",
-    "butik", "butiken", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
+    "butik", "butiken", "brand", "marketing", "marknad", "sales", "office", "admin", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
 })
 #: Ändelser för substantiv och yrken ("Polarhandlare", "Försäljning",
 #: "Verksamhet") som inga vanliga svenska förnamn har.
@@ -253,19 +253,51 @@ def _ar_bolagstilltal(namnet: str, bolag: str | None) -> bool:
     return bool(namnformer & (bolagsformer | forsta))
 
 
+_HEJ_NAMN = re.compile(r"^\s*(?:hej|hejsan|hi|hello|dear)[ \t]+([A-ZÅÄÖ][a-zåäöé]+(?:-[A-ZÅÄÖ][a-zåäöé]+)?)\b[^\n]*\n", re.IGNORECASE)
+
+
+def utan_upprepat_namn(text: str) -> str:
+    """Namnet en gång, i hälsningsraden: "Hej Jonas, … Tack för ditt svar,
+    Jonas." blir "… Tack för ditt svar." (provet i development 2026-12-15,
+    sex utkast av sex). Bara första meningen efter hälsningen rörs, och bara
+    namnet som hälsningen redan bär. Idempotent."""
+    m = _HEJ_NAMN.match(text or "")
+    if not m or m.group(1)[0].islower():
+        return text
+    namn = re.escape(m.group(1))
+    resten = text[m.end():]
+    slut = re.search(r"[.!?](?=\s|$)", resten)
+    if not slut:
+        return text
+    forsta, efter = resten[: slut.end()], resten[slut.end():]
+    ny = re.sub(rf",?[ \t]+{namn}(?=[.!?]$)", "", forsta)
+    if ny == forsta:
+        # "Tack för ditt snabba svar Jonas, Just när …": namnet avslutar tacket.
+        ny = re.sub(rf",?[ \t]+{namn},[ \t]+(?=[A-ZÅÄÖ])", ". ", forsta)
+    if ny == forsta:
+        # "Tack, Jonas, för ditt svar."
+        ny = re.sub(rf",[ \t]*{namn},", "", forsta)
+    return text[: m.end()] + ny + efter
+
+
 def normalisera_utkast(
-    body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None
+    body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None,
+    svar: bool = False,
 ) -> str:
     """Hela hälsningspasset för ett utkast: rätt hälsningsrad + rätt tilltal.
 
     Körs på tre ställen med SAMMA funktion — vid köningen (nya utkast), vid
     läsning av granskningskön (utkast köade innan passet fanns) och vid
     godkännandet (sista nätet) — så att texten granskaren ser är texten som
-    skickas. Idempotent."""
+    skickas. Idempotent.
+
+    `svar`: utkastet besvarar någon som skrivit till oss. Det är en person
+    också när vi inte vet namnet, så tilltalet är textens eget (Sebbe
+    2026-12-13): "Hej, kul att höra! Hur ser det ut för dig på tisdag?"."""
     from .outreach_playbook import _intervallstreck, tilltala_med_ni
 
-    text = sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost)
-    if sprak != "en":
+    text = utan_upprepat_namn(sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost))
+    if sprak != "en" and not svar:
         # "Hej," utan namn tilltalar bolaget: mejlet säger ni rakt igenom.
         text = tilltala_med_ni(text)
     return _intervallstreck(text)
@@ -280,7 +312,7 @@ async def normalisera_tenantens_utkast(storage, tenant_id: str) -> dict[str, int
     2026-10-12: alla befintliga utskick ska uppdateras), körbar via
     POST /api/admin/leads/normalisera-utkast. Idempotent: andra svepet
     rättar noll. Skickade mejl rörs aldrig — bara rader med osänd text."""
-    from .signatur import HALSNING, dela_utkast, med_signatur_fore_fot, sla_ihop
+    from .signatur import dela_utkast, halsning_i, med_signatur_fore_fot, sla_ihop
     from .signatur import normalisera as normalisera_signatur
 
     settings = await storage.get_agent_settings(tenant_id, agent_type="leads")
@@ -305,14 +337,14 @@ async def normalisera_tenantens_utkast(storage, tenant_id: str) -> dict[str, int
         ny = sla_ihop(
             normalisera_utkast(
                 brodtext, kontakt=p.get("contact_name"), bolag=p.get("company_name"), sprak=sprak,
-                epost=p.get("contact_email"),
+                epost=p.get("contact_email"), svar=bool(trad.get("last_inbound_at")),
             ),
             svans,
             sig,
-            halsning=HALSNING[sprak],
+            halsning=halsning_i(settings, trad),
         )
         if sig:
-            ny = med_signatur_fore_fot(ny, sig, halsning=HALSNING[sprak])
+            ny = med_signatur_fore_fot(ny, sig, halsning=halsning_i(settings, trad))
         if ny != body:
             await storage.update_outreach_message_text(
                 tenant_id, lage["message_id"], subject=lage.get("subject") or "", body=ny

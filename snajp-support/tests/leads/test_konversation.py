@@ -61,7 +61,9 @@ def test_att_gora():
     assert konversation.att_gora({"status": "replied", "utkast_id": "x"}, idag)
     assert konversation.att_gora({"status": "replied", "aterkom_datum": "2026-11-22"}, idag)
     assert not konversation.att_gora({"status": "replied", "aterkom_datum": "2026-11-30"}, idag)
-    assert not konversation.att_gora({"status": "lost", "utkast_id": "x"}, idag)
+    # Ett nej får ett kort tack till granskning (2026-12-13): det ska synas.
+    assert konversation.att_gora({"status": "lost", "utkast_id": "x"}, idag)
+    assert not konversation.att_gora({"status": "lost"}, idag)
 
 
 # -- Mejl utanför Snajp ur citaten --------------------------------------------
@@ -150,8 +152,7 @@ async def _trad(storage) -> tuple[str, str]:
 async def _svara(storage, thread_id, body):
     steg, _ = _stegsvar({
         "sa:call-summary": {"klass": "fraga", "fraga_karna": "När passar ett möte?"},
-        "mk:sales-enablement": {"subject": "Re: demo", "body": "Hej Tomas, passar måndag kl 10?"},
-        "snajp:humanizer-svenska": {"final_subject": "Re: demo", "final_body": "Hej Tomas, passar måndag kl 10?"},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Hej Tomas, passar måndag kl 10?"}]},
     })
     with patch("app.leads.svar.run_step", new=steg), patch(
         "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)

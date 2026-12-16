@@ -66,7 +66,9 @@ UPPTRAPPNING_FONSTER_DAGAR = 7
 TAK_PER_DAG = 100
 
 #: Leveransstoppet (regel 5e, Sebbe 2026-10-24). Studsar och klagomål kommer
-#: från Resends webhook (api/sending_domains_api.py). Över gränserna står ALLA
+#: från Resends webhook (api/sending_domains_api.py) och, för utskick som gått
+#: genom kundens kopplade inkorg, från leveransrapporterna i samma inkorg
+#: (email_pipeline/studs.py, 2026-12-15). Över gränserna står ALLA
 #: tenantens utskick still tills händelserna är äldre än fönstret: en domän som
 #: fortsätter skicka med hög studs eller klagomål blir spärrad, och en spärr
 #: går inte att överklaga. Gränserna är leverantörernas egna (Google: under

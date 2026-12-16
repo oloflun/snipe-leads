@@ -442,6 +442,7 @@ class MemoryStorage:
             ("postal_address", "foretagsadress"),
             ("policy_url", "policy_url"),
             ("policy_url_kalla", "policy_url_kalla"),
+            ("juridiskt_namn", "juridiskt_namn"),
         ):
             if overlagd.get(nyckel) is None:
                 overlagd[nyckel] = detaljer.get(falt)
@@ -1537,6 +1538,28 @@ class MemoryStorage:
                 ut["klagomal"] += 1
         return ut
 
+    async def utskick_for_studs(
+        self, tenant_id: str, *, fran_adress: str, mottagare: str, original_id: str | None, dagar: int = 30
+    ) -> str | None:
+        grans = datetime.now(timezone.utc) - timedelta(days=dagar)
+        fran, till = fran_adress.strip().lower(), mottagare.strip().lower()
+        kandidater: list[tuple[bool, datetime, str]] = []
+        for m in self.outreach_messages.get(tenant_id, []):
+            t = m.get("sent_at")
+            if m.get("direction") != "outbound" or not t:
+                continue
+            if isinstance(t, str):
+                t = datetime.fromisoformat(t)
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            if t < grans or str(m.get("fran_adress") or "").lower() != fran:
+                continue
+            trad = await self.get_outreach_thread(tenant_id, m.get("thread_id")) or {}
+            if str(trad.get("mottagare") or "").strip().lower() != till:
+                continue
+            kandidater.append((bool(original_id) and m.get("leverantor_id") == original_id, t, m["id"]))
+        return max(kandidater)[2] if kandidater else None
+
     async def markera_leverans(self, tenant_id: str, message_id: str, *, utfall: str, at) -> dict[str, Any] | None:
         for m in self.outreach_messages.get(tenant_id, []):
             if m["id"] == message_id and m.get("direction") == "outbound":
@@ -2461,6 +2484,11 @@ class MemoryStorage:
         adress = (epost or "").strip().casefold() or None
         thread["svarsadress"] = adress
         thread["svarsnamn"] = ((namn or "").strip()[:200] or None) if adress else None
+
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        thread = self.outreach_threads.get(tenant_id, {}).get(thread_id)
+        if thread is not None:
+            thread["language_state"] = language_state
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
         valda = {str(p) for p in prospect_ids if self._syns_pid(tenant_id, p)}
@@ -5466,6 +5494,11 @@ class MemoryStorage:
             svar.append({
                 **item,
                 "language_state": trad.get("language_state"),
+                "last_inbound_at": trad.get("last_inbound_at"),
+                "outbound_sent_count": sum(
+                    1 for x in self.outreach_messages.get(tenant_id, [])
+                    if x.get("thread_id") == item["thread_id"] and x.get("direction") == "outbound" and x.get("sent_at")
+                ),
                 "subject": m.get("subject"),
                 "body": m.get("body"),
                 "message_id": m.get("id"),

@@ -549,6 +549,161 @@ async def registerfakta(orgnr: object) -> tuple[str, str] | None:
     return (traff["url"], fakta) if fakta else None
 
 
+# -- Bolagssidan (målgruppsgrinden och nyckeltalen, 2026-12-15) ----------------
+#
+# Sökträffen saknar SNI-kod, koncern och bokslut. Bolagssidan allabolag.se/<orgnr>
+# bär dem i samma __NEXT_DATA__ (props.pageProps.company), uppmätt 2026-12-15 på SR
+# Energy AB, Account i Mölndal AB och Stena Adactum AB. Bara BOLAGSNIVÅ läses:
+# roller, firmatecknare och ägare som är personer förs aldrig vidare (regel 1 och 6).
+#
+# Kontokoderna i `companyAccounts` (bolagets eget bokslut; `corporateAccounts` är
+# koncernens) jämförda mot sidans egna etiketter 2026-12-15 på Account i Mölndal AB:
+# SDI = Omsättning (tkr), resultat_e_finansnetto = Resultat efter finansnetto (tkr),
+# DR = Årets resultat (tkr), EKA = Soliditet (%), RG = Kassalikviditet (%),
+# TR = Vinstmarginal (%), ANT = antal anställda.
+
+_BOLAGSSIDA_VERSION = "#allabolag-bolag-v1"
+_KONTON = {
+    "SDI": "omsattning_tkr",
+    "resultat_e_finansnetto": "resultat_efn_tkr",
+    "DR": "arets_resultat_tkr",
+    "EKA": "soliditet",
+    "RG": "kassalikviditet",
+    "TR": "vinstmarginal",
+    "ANT": "anstallda",
+}
+_INTERVALL = re.compile(r"^\s*(\d+)\s*-\s*(\d+)\s*$")
+
+
+def _tal(v: object) -> float | None:
+    try:
+        return float(str(v).replace(",", ".")) if v not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _iso(datum: object) -> str | None:
+    """'22.06.2026' eller '2026-06-22' → '2026-06-22'."""
+    text = str(datum or "").strip()
+    m = re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", text)
+    if m:
+        return f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+    return text[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", text) else None
+
+
+def tolka_bolagssida_data(c: dict[str, Any]) -> dict[str, Any]:
+    """`props.pageProps.company` → bolagsfakta i vår form. Saknade fält blir None,
+    aldrig gissade. Bara bolagsnivå."""
+    from ..sni import normalisera_kod
+
+    siffror = re.sub(r"\D", "", str(c.get("orgnr") or ""))
+    rå_antal = c.get("numberOfEmployees") if c.get("numberOfEmployees") not in (None, "") else c.get("employees")
+    antal = _heltal(rå_antal)
+    intervall = None
+    m = _INTERVALL.match(str(rå_antal or ""))
+    if antal is None and m:
+        intervall = (int(m.group(1)), int(m.group(2)))
+    sni = []
+    for rad in c.get("naceIndustries") or []:
+        kod, _, titel = str(rad).strip().partition(" ")
+        if kod.isdigit():
+            sni.append({"kod": normalisera_kod(kod), "titel": titel.strip()})
+    ks = c.get("corporateStructure") if isinstance(c.get("corporateStructure"), dict) else None
+    koncern = None
+    if ks:
+        koncern = {
+            "antal_bolag": _heltal(ks.get("numberOfCompanies")),
+            "moderbolag": _text(ks.get("parentCompanyName")),
+            "moderbolag_orgnr": _text(ks.get("parentCompanyOrganisationNumber")),
+            "moderbolag_land": _text(ks.get("parentCompanyCountryCode")),
+        }
+    agare = [
+        {"namn": _text(s.get("name")), "orgnr": str(s.get("companyId"))}
+        for s in c.get("shareholders") or []
+        # Bara ägare som är bolag (tio siffror): en person som äger är en personuppgift.
+        if isinstance(s, dict) and re.fullmatch(r"\d{10}", str(s.get("companyId") or "")) and _text(s.get("name"))
+    ]
+    bokslut = []
+    for a in c.get("companyAccounts") or []:
+        if not isinstance(a, dict):
+            continue
+        rad: dict[str, Any] = {"period_slut": _iso(a.get("periodEnd")), "langd": _heltal(a.get("length"))}
+        for k in a.get("accounts") or []:
+            if isinstance(k, dict) and k.get("code") in _KONTON:
+                rad[_KONTON[k["code"]]] = _tal(k.get("amount"))
+        bokslut.append(rad)
+    bokslut.sort(key=lambda r: r.get("period_slut") or "", reverse=True)
+    return {
+        "orgnr": f"{siffror[:6]}-{siffror[6:]}" if len(siffror) == 10 else None,
+        "namn": _text(c.get("name")) or _text(c.get("legalName")),
+        "anstallda": antal,
+        "anstallda_intervall": intervall,
+        "bolagsform": _text((c.get("companyType") or {}).get("name")) if isinstance(c.get("companyType"), dict) else None,
+        "sni": sni,
+        "koncern": koncern,
+        "agare_bolag": agare,
+        "registrerad": _iso(c.get("registrationDate")),
+        "handelser": [
+            {"typ": str(h.get("type")), "datum": _iso(h.get("date"))}
+            for h in c.get("announcements") or []
+            if isinstance(h, dict) and h.get("type")
+        ],
+        "bokslut": bokslut,
+        "url": f"{BAS}/{siffror}" if len(siffror) == 10 else None,
+    }
+
+
+def tolka_bolagssida(html: str) -> dict[str, Any] | None:
+    m = _NEXT_DATA.search(html or "")
+    if not m:
+        return None
+    try:
+        c = json.loads(m.group("json"))["props"]["pageProps"]["company"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return tolka_bolagssida_data(c) if isinstance(c, dict) and c.get("orgnr") else None
+
+
+async def bolagssida(orgnr: object) -> dict[str, Any] | None:
+    """Bolagsfakta ur allabolag.se/<orgnr>, eller None när sidan inte gick att få.
+    Gratis, hövlig (samma takt som listsidorna) och cachad per kund som dem.
+    Kastar aldrig."""
+    from .. import sidhamtning
+
+    siffror = re.sub(r"\D", "", str(orgnr or ""))
+    if len(siffror) != 10:
+        return None
+    url = f"{BAS}/{siffror}"
+    kontext = sidhamtning.aktuell()
+    lager = kontext.storage if kontext and kontext.tenant_id else None
+    nyckel = url + _BOLAGSSIDA_VERSION
+    if lager is not None:
+        try:
+            rad = await lager.get_sidcache(kontext.tenant_id, nyckel)
+        except Exception:  # noqa: BLE001 — en trasig cacheläsning kostar bara en hämtning
+            rad = None
+        if rad and rad.get("innehall") and sidhamtning._farsk(rad, "lista"):
+            try:
+                data = json.loads(rad["innehall"])
+                kontext.cachetraffar += 1
+                return data
+            except ValueError:
+                pass
+    if not sidhamtning._direkt_forst():
+        return None
+    html, fel = await _hamta_html(url)
+    data = tolka_bolagssida(html) if html else None
+    if data is None:
+        logger.warning("allabolag: bolagssidan %s gick inte att läsa (%s).", url, fel or "ingen bolagsdata")
+        return None
+    if lager is not None:
+        try:
+            await lager.put_sidcache(kontext.tenant_id, nyckel, innehall=json.dumps(data, ensure_ascii=False), fel=None)
+        except Exception:  # noqa: BLE001
+            logger.exception("Sidcachen gick inte att skriva för %s", url)
+    return data
+
+
 # -- Självkontroll ----------------------------------------------------------------
 
 FIXTUR = Path(__file__).resolve().parents[3] / "tests" / "leads" / "fixtures" / "allabolag_redovisning_molndal_2026-10-15.html"

@@ -287,7 +287,7 @@ async def _spara_fot(request: Request, tenant: dict, varde: dict | None, *, poli
         try:
             varde = egen_fot_modul.normalisera(
                 varde,
-                foretagsnamn=str(kund.get("company_name") or kund.get("name") or "").strip(),
+                foretagsnamn=str(kund.get("juridiskt_namn") or kund.get("company_name") or kund.get("name") or "").strip(),
                 policy_url=lank,
             )
         except egen_fot_modul.EgenFotFel as fel:

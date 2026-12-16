@@ -491,7 +491,7 @@ export function Onboarding({
                     type: "tel",
                     isOptional: true,
                     description: text({ sv: "Om något brådskar ringer vi hellre än mejlar.", en: "If something is urgent we would rather call than email." }),
-                    placeholder: "070-174 06 00",
+                    placeholder: "070-174 06 50",
                     autoComplete: "tel"
                   })}
                 </>

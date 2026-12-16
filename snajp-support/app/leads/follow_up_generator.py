@@ -20,13 +20,13 @@ Två halvor, medvetet isärhållna:
     status: `draft`/`first_contact` ger awaiting_review, `meeting`/`auto_send`
     skickar självt (allowed_action, sequence > 0; Anton 2026-12-04).
 
-## Spakordningen (ponytail: fast ordning, se nedan)
+## Vinklarna och antalet (Sebbe 2026-12-13)
 
-Del H:s modell är "svagast spak först", ur mk:offers värdeekvation. Poängen
-per spak persisteras dock ingenstans i dag (offers-tabellen är oanvänd av
-kodvägarna), så v1 följer LEVERS kanoniska ordning och avslutar med breakup.
-# ponytail: fast spakordning; byt till build_follow_up_sequence(offers.
-# value_equation_scores) när offers-raderna faktiskt skrivs av researchflödet.
+Varje uppföljning ger något nytt och är kortare än den förra: en ny konkret sak
+om bolaget, sedan en detalj i en eller två meningar. Alla slutar med en lätt
+fråga. Antalet väljer kunden (`automation.max_uppfoljningar`, standard 2);
+därefter skrivs inget mer. Tonfiltret (`svarston.granska`) prövar längden,
+frågan och de förbjudna fraserna, och ett fällt utkast skrivs om en gång.
 
 ## Självbegränsningen
 
@@ -76,11 +76,12 @@ from . import context_pack as kontextpaket
 from . import dagstak
 from . import erbjudanden, sparad_research
 from . import stilkontroll as stil
-from .follow_up import LEVERS
+from . import svarston
 from .gissnings_gate import check_gissningar
 from .grounding_gate import build_permitted_facts, check_grounding
 from .language_gate import last_humanizer_variant
 from .signatur import dela_utkast, normalisera as normalisera_signatur
+from .timing_gate import is_blocked_day
 from .tilltal import amne_utan_namn, ett_bolagsnamn, fornamn, ratta_tilltal
 from .vilande import namner_vilande_produkt
 from .research_playbook import THINKING
@@ -89,18 +90,30 @@ logger = logging.getLogger("snajp-support.follow-up-generator")
 
 _ROLL = "en svensk playbook för en lågmäld uppföljning i en pågående mejltråd"
 
-#: Dagar sedan senast SKICKADE mejl innan nästa steg är förfallet, per
-#: sekvensnummer (1 = första uppföljningen). Stigande avstånd: varje tyst
-#: varv är ett svagare köpsignal, och tätare tryck läser som desperation.
-FOLLOW_UP_DELAYS: dict[int, timedelta] = {
-    1: timedelta(days=4),
-    2: timedelta(days=6),
-    3: timedelta(days=8),
-    4: timedelta(days=10),
-}
+#: VARDAGAR sedan senast skickade mejl innan nästa steg är förfallet, per
+#: sekvensnummer (1 = första uppföljningen; kundens val per lead-typ går före
+#: där). Stigande avstånd: varje tyst varv är en svagare köpsignal, och tätare
+#: tryck läser som desperation. Vardagar sedan 2026-12-13 (Sebbe): fyra
+#: kalenderdagar över en helg är bara två dagar för mottagaren.
+FOLLOW_UP_DELAYS: dict[int, int] = {1: 4, 2: 6, 3: 8, 4: 10}
 
-#: Max antal utgående per tråd: initialt + tre spak-uppföljningar + breakup.
-MAX_OUTBOUND = len(LEVERS) + 1
+#: Det längsta en sekvens kan bli, första mejlet inräknat. Hur många
+#: uppföljningar kunden faktiskt har styrs av automation.max_uppfoljningar
+#: (standard 2, Sebbe 2026-12-13); sedan står leadet som Inget svar.
+MAX_OUTBOUND = automationsregler.MAX_UPPFOLJNINGAR + 1
+
+
+def forfaller(senast: datetime, sekvens: int, *, dagar: int | None = None) -> datetime:
+    """När uppföljning `sekvens` är förfallen: så många vardagar efter det
+    senast skickade, samma klockslag. `dagar` är kundens val före den första."""
+    kvar = dagar if sekvens == 1 and dagar is not None else FOLLOW_UP_DELAYS[sekvens]
+    dag = senast
+    while kvar > 0:
+        dag += timedelta(days=1)
+        if not is_blocked_day(dag):
+            kvar -= 1
+    return dag
+
 
 #: En uppföljning som inte blev köad (stoppad av en grind, eller fel i
 #: kedjan) prövas igen först efter STOPP_PAUS, och efter MAX_STOPP stopp på
@@ -110,29 +123,47 @@ MAX_OUTBOUND = len(LEVERS) + 1
 STOPP_PAUS = timedelta(hours=24)
 MAX_STOPP = 3
 
-#: Vinkeln per sekvensnummer. Texten går in i stegets task — modellen får
-#: veta VAD uppföljningen ska trycka på, koden bestämmer VILKEN.
+#: Vinkeln per sekvensnummer: nytt värde varje gång, kortare för varje steg.
+#: Texten går in i stegets task — modellen får veta VAD uppföljningen ska
+#: trycka på, koden bestämmer VILKEN.
 _VINKLAR: dict[int, str] = {
     1: (
-        "Vinkel (dream_outcome): påminn kort om det utlovade utfallet — vad "
-        "vardagen ser ut som när problemet är löst. Inget annat erbjudande än det "
-        "under \"Erbjudandet i uppföljningen\"."
+        "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Nytt om bolaget\", och "
+        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: ett konkret exempel på vad "
+        "produkten gör, ur underlaget, och inget om bolaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
-        "Vinkel (perceived_likelihood): sänk tvivlet på att det fungerar — "
-        "ett konkret, verifierbart skäl att tro på leveransen. Inga påhittade "
-        "referenser eller siffror."
+        "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
+        "en lätt fråga som går att svara ja eller nej på. Inget om att de inte svarat."
     ),
     3: (
-        "Vinkel (time_delay): hur snabbt värdet kommer — vad som händer första "
-        "veckan. Inga datumlöften som inte står i underlaget."
-    ),
-    4: (
-        "Detta är ett BREAKUP-MEJL: sista kontakten. Kort, vänligt, inga "
-        "förebråelser. Säg att du slutar höra av dig, lämna dörren öppen med "
-        "ett enkelt sätt att återuppta kontakten."
+        "Vinkel: hur lite som krävs av dem för att prova, ur underlaget. En eller två korta meningar och en lätt "
+        "fråga. Inga datumlöften som inte står i underlaget."
     ),
 }
+_SISTA = (
+    "Det här är SISTA mejlet. En eller två korta meningar: säg att du slutar höra av dig och att de gärna får höra av "
+    "sig om det blir aktuellt. Vänligt, inga förebråelser och ingen sista säljpuff."
+)
+
+
+def _vinkel(sekvens: int, max_uppfoljningar: int) -> str:
+    return _SISTA if _ar_avsked(sekvens, max_uppfoljningar) else _VINKLAR[min(sekvens, 3)]
+
+
+def _ar_avsked(sekvens: int, max_uppfoljningar: int) -> bool:
+    """Ett avskedsmejl först efter tre försök eller fler: två korta mejl som
+    sedan tystnar läser naturligare än ett uttalat farväl."""
+    return sekvens >= 3 and sekvens >= max_uppfoljningar
+
+
+def _krav(sekvens: int, max_uppfoljningar: int) -> svarston.Krav:
+    """Tonfiltrets gränser. Dagar prövas inte: uppföljningen föreslår ingen tid."""
+    fraga = None if _ar_avsked(sekvens, max_uppfoljningar) else True
+    if sekvens == 1:
+        return svarston.Krav(max_ord=90, max_meningar=5, fraga=fraga, dagar=None)
+    return svarston.Krav(max_ord=70, max_meningar=3, fraga=fraga, dagar=None)
+
 
 FOLLOWUP_V1 = Playbook(
     name="leads/followup-v1",
@@ -199,7 +230,8 @@ def trad_som_ar_forfallna(
 
     `automation` (app/leads/automation.py) styr väntan före FÖRSTA
     uppföljningen per lead-typ; 0 dagar = tråden får inga uppföljningar alls.
-    Steg 2–4 följer FOLLOW_UP_DELAYS. None = standardreglerna.
+    Steg 2–4 följer FOLLOW_UP_DELAYS, i vardagar, och sekvensen slutar efter
+    kundens `max_uppfoljningar`. None = standardreglerna.
     """
     regler = automationsregler.normalisera(automation)
     forfallna: list[tuple[dict[str, Any], int]] = []
@@ -210,7 +242,7 @@ def trad_som_ar_forfallna(
         if dagar == 0:
             continue  # kunden har stängt av uppföljningar för typen
         sent = int(thread.get("outbound_sent_count") or 0)
-        if sent < 1 or sent >= MAX_OUTBOUND:
+        if sent < 1 or sent > regler["max_uppfoljningar"]:
             continue  # inget initialt skickat än, eller sekvensen färdig
         if thread.get("last_inbound_at"):
             continue  # svarade trådar ägs av svarshanteringen
@@ -223,8 +255,7 @@ def trad_som_ar_forfallna(
             senast = datetime.fromisoformat(senast)
         if senast.tzinfo is None:
             senast = senast.replace(tzinfo=now.tzinfo)
-        vanta = timedelta(days=dagar) if sent == 1 else FOLLOW_UP_DELAYS[sent]
-        if now - senast < vanta:
+        if now < forfaller(senast, sent, dagar=dagar):
             continue
         if _vilar_efter_stopp(thread, sent, now=now):
             continue  # stegets uppföljning stoppades nyss, eller för många gånger
@@ -398,7 +429,8 @@ async def skriv_om_uppfoljning(
     sekvens = int(thread.get("outbound_sent_count") or 0)
     if thread.get("last_inbound_at") or thread.get("prospect_status") in _AVSLUTADE or thread.get("arkiverad_at"):
         return {"thread_id": str(thread["id"]), "sekvens": sekvens, "queued": False, "hoppad": "avslutad"}
-    if not 1 <= sekvens < MAX_OUTBOUND:
+    installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
+    if not 1 <= sekvens <= automationsregler.normalisera(installningar.get("automation"))["max_uppfoljningar"]:
         return {"thread_id": str(thread["id"]), "sekvens": sekvens, "queued": False, "hoppad": "sekvensen_klar"}
     lager = await las_instruktioner(storage, tenant_id, agent_type="leads", tenant_namn=tenant_name)
     rad = await _en_uppfoljning(
@@ -420,14 +452,42 @@ async def skriv_om_uppfoljning(
     return rad
 
 
-#: Stilfynd som inte prövas i en uppföljning: villkoren dikterar
-#: erbjudandets mening och handlingen (som i första mejlet), och
-#: `agent_efter_loftet` letar efter produkten efter första mejlets ingång,
-#: medan en uppföljning namnger den i första stycket (fem falska av sex i
-#: provet i development 2026-10-31).
-#: kravande_ingang: A:s ingångsregel (2026-11-06) gäller första mejlet, och en
-#: uppföljning får börja "Om ni behöver …".
-_EJ_I_UPPFOLJNING = frozenset({"lang_mening", "samma_uppmaning", "agent_efter_loftet", "kravande_ingang"})
+#: Det som är värt att höra av sig om: något som händer hos dem, eller när
+#: deras kunder hör av sig. Ort, antal anställda, sortiment och grundningsår är
+#: ingen nyhet för den som läser.
+_NYHET = re.compile(
+    r"\b(?:öppna(?:r|t|de)|flyttar|flyttat|flyttade|rekryter\w+|anställer|expander\w+|växer|vuxit|lanser\w+|nyligen|"
+    r"förvärva\w*|söker\s+(?:\w+\s+){0,2}\w*(?:säljare|medarbetare|personal|montör|snickare|tekniker|konsult)\w*|"
+    r"(?:ny|nya|nytt)\s+(?:\w*butik|\w*lokal|\w*kontor|\w*sajt|\w*webbplats|\w*anläggning)\w*|"
+    r"\w*jour|\w*bokning\w*|dygnet\s+runt|kvällar|helger)\b",
+    re.IGNORECASE,
+)
+
+
+def _om_bolaget(lage: str, citat: list[str]) -> str:
+    """Promptens avsnitt om bolaget: bara meningarna med något nytt i.
+
+    Omskrivningen av 14 riktiga första uppföljningar 2026-12-14 pressade in
+    registerfakta när det inte fanns något nytt ("Postadressen i Göteborg är
+    417 07, och därifrån kan Iris …"). Utan nyhet handlar mejlet om produkten.
+    Citaten är bara deras egna sidor: webbplatsbedömningens mätvärden ligger i
+    ett eget fält och hör inte hemma här."""
+    rader = [m.strip() for t in (lage, *citat) for m in re.split(r"(?<=[.!?])\s+|\n", t) if _NYHET.search(m)]
+    if rader:
+        return "## Nytt om bolaget\n" + "\n".join(f"- {r}" for r in dict.fromkeys(rader)) + "\n\n"
+    return (
+        "## Om bolaget\nVi vet inget nytt om dem. Skriv ingenting om bolaget, branschen eller orten: "
+        "börja med produkten och vad den gör.\n\n"
+    )
+
+
+#: Gissad arbetsbelastning ("med nio anställda är det fullt upp").
+_FULLT_UPP = re.compile(
+    r"\b(?:fullt upp|mycket att (?:göra|stå i|hålla reda på)|går det åt (?:mycket )?tid|har (?:ni|du) knappt tid)\b", re.IGNORECASE
+)
+
+#: Gemen först efter hälsningsraden.
+_GEMEN_FORST = re.compile(r"\A(Hej\b[^\n]*\n+)([a-zåäö])")
 
 #: "Hon" först i en mening (stilkontroll: iris_hon).
 _HON_FORST = re.compile(r"((?:^|[.!?]\s+))Hon\b", re.MULTILINE)
@@ -441,8 +501,11 @@ def _stilfynd(
     bolag: str,
     amne_i_kod: bool,
     andra: list[str],
+    sekvens: int = 1,
+    max_uppfoljningar: int = 2,
+    underlag: str | None = None,
 ) -> list[str]:
-    """Stilgrindens fynd på en uppföljning, som text till omskrivningen.
+    """Ton- och stilgrindens fynd på en uppföljning, som text till omskrivningen.
     Samma markörer som första mejlet (app/leads/stilkontroll.py), erbjudandet
     intakt och inte byggd som de andra utkasten i kön (alla sex i provet
     började "Om ni hann se mitt förra mejl"); ämnesraden prövas bara när
@@ -450,14 +513,39 @@ def _stilfynd(
     body = str(utkast.get("body") or "")
     if not body.strip():
         return []
+    erbjudandet = stil.erbjudande_fynd(body, villkor=villkor, produkt=produkt)
+    if sekvens > 1:
+        # En eller två meningar: villkoren och produktens namn ryms inte.
+        erbjudandet = [a for a in erbjudandet if a.kod not in ("erbjudande_siffror", "erbjudande_produkt")]
     fynd = (
-        stil.kontrollera(body).anmarkningar
-        + stil.erbjudande_fynd(body, villkor=villkor, produkt=produkt)
+        stil.kontrollera(body, regler=stil.UPPFOLJNINGSREGLER).anmarkningar
+        + erbjudandet
         + stil.mot_andra(body, andra)
     )
     if not amne_i_kod:
         fynd += stil.amne_fynd(str(utkast.get("subject") or ""), bolag=bolag, produkt=produkt)
-    return [a.beskrivning for a in fynd if a.kod not in _EJ_I_UPPFOLJNING]
+    return [a.beskrivning for a in stil.i_uppfoljning(fynd)] + [
+        f.text for f in _tonfynd(body, sekvens, max_uppfoljningar, underlag)
+    ]
+
+
+def _tonfynd(text: str, sekvens: int, max_uppfoljningar: int, underlag: str | None) -> list[svarston.Fynd]:
+    """Tonfiltret, och påståenden som inte står i underlaget. Provet med
+    Geminis text 2026-12-14: tre av sex uppföljningar lovade något ingen
+    angett (uppstart på en kvart, exempel från en påhittad ort, godkännande
+    "i efterhand")."""
+    fynd = svarston.granska(text, _krav(sekvens, max_uppfoljningar))
+    if gissat := _FULLT_UPP.search(text):
+        fynd.append(svarston.Fynd(
+            f"\"{gissat.group(0)}\" är en gissning om hur mycket de har att göra: stryk den", True
+        ))
+    if svarston.brodtext(text).startswith("Med "):
+        fynd.append(svarston.Fynd(
+            "ingången börjar med \"Med …\" (\"Med nio anställda kan Iris …\"): säg rakt ut vem som gör vad", False
+        ))
+    if underlag is not None:
+        fynd += svarston.loften_utan_stod(text, underlag) + svarston.namn_utan_stod(text, underlag)
+    return fynd
 
 
 async def _en_uppfoljning(
@@ -499,6 +587,8 @@ async def _en_uppfoljning(
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     from .signatur import for_trad_id
 
+    max_uppf = automationsregler.normalisera(installningar.get("automation"))["max_uppfoljningar"]
+    ton = svarston.normalisera(installningar.get("svarston"))
     sig = await for_trad_id(storage, tenant_id, thread_id, installningar, trad=thread)
     skickat = "\n\n".join(
         f"{m.get('subject') or ''}\n{dela_utkast(m.get('body') or '', sig)[0]}"
@@ -508,6 +598,7 @@ async def _en_uppfoljning(
     prospect_id = str(thread.get("prospect_id") or "")
     prospekt = (await storage.get_prospect(tenant_id, prospect_id) or {}) if prospect_id else {}
     sparad = (await sparad_research.las(storage, tenant_id, prospect_id) or {}) if prospect_id else {}
+    citat = [str(c).strip()[:300] for c in sparad.get("citat") or [] if str(c).strip()][:6]
     ur_research = sparad.get("produkt")
     vald = erbjudanden.produkt_nu(
         str((ur_research.get("namn") if isinstance(ur_research, dict) else ur_research) or "") or None,
@@ -544,25 +635,25 @@ async def _en_uppfoljning(
             "nämn ingen annan av kundens produkter.\n\n"
             if produkttext else ""
         )
-        + (f"{erbjudanden.uppfoljningsblock(villkor)}\n\n" if erbjudande else "")
-        + (f"## Om bolaget\n{prospekt['lagesbeskrivning']}\n\n" if prospekt.get("lagesbeskrivning") else "")
+        + (f"{erbjudanden.uppfoljningsblock(villkor, kort=sekvens > 1)}\n\n" if erbjudande else "")
+        + _om_bolaget(str(prospekt.get("lagesbeskrivning") or ""), citat)
+        + f"## Tonen\n{svarston.tontext(ton)}\n\n"
         + f"{context_pack}\n\n"
         f"## Tidigare mejl i tråden (skriv INTE om dem, upprepa inte innehållet)\n{historik}\n\n"
-        f"## {_VINKLAR[sekvens]}"
+        f"## Uppdraget i det här mejlet\n{_vinkel(sekvens, max_uppf)}"
     )
 
     ledger = RunLedger(satisfied={"context_pack"})
     trace = RunTrace()
     steps = FOLLOWUP_V1.steps
     uppgift = (
-        "Skriv uppföljningsmejlet enligt vinkeln ovan. KORT: högst 90 ord i brödtexten, "
-        "kortare än det första mejlet; vinkeln och produkten i högst två meningar före "
-        "erbjudandet. En hänvisning till att du hört av dig förut är "
-        "valfri och i så fall en kort bisats med egna ord, aldrig förebrående; börja "
-        "gärna direkt i vinkeln. Påstå ingenting som inte står i underlaget, och gissa "
-        "aldrig hur deras vardag ser ut (ingen arbetsbelastning, inget \"fullt upp\"). Ämnesraden är två till "
-        "fem ord, utan bolagets namn och utan produkten. Skriv ingen hälsningsfras sist: "
-        "signaturen läggs på automatiskt. "
+        f"Skriv uppföljningsmejlet enligt uppdraget ovan, högst {_krav(sekvens, max_uppf).max_ord} ord och kortare än "
+        "det förra mejlet. Skriv som en människa som kom att tänka på en sak, inte som en påminnelse: nämn inte att de "
+        "inte svarat. Påstå ingenting som inte står i underlaget, och gissa aldrig hur deras vardag ser ut (ingen "
+        "arbetsbelastning, inget \"fullt upp\"). Börja inte med hur många anställda de har: det vet de. Korta "
+        "meningar, högst tjugo ord var, med ord man säger högt: \"hittar nya kunder åt er\", inte \"effektiviserar "
+        "prospekteringen\". Ämnesraden är två till fem ord, utan bolagets namn och utan "
+        "produkten. Skriv ingen hälsningsfras sist: signaturen läggs på automatiskt. "
         "Returnera JSON: subject (svenska, ren text), body (svenska, ren text)."
     )
 
@@ -618,31 +709,35 @@ async def _en_uppfoljning(
         if r.get("thread_id") != thread_id
     ]
 
+    # Allt uppföljningen får hämta fakta ur: samma sak som prompten visar.
+    underlag = "\n".join([
+        context_pack, skickat, str(prospekt.get("lagesbeskrivning") or ""), *citat, produkttext, str(villkor or ""),
+        *(erbjudande.amnen if erbjudande else ()), tenant_name, company_name, str(mottagare or ""), namn,
+        str(installningar.get("profil") or ""),
+    ])
+
     def fynd_i(utkast: dict[str, Any]) -> list[str]:
         return _stilfynd(utkast, villkor=villkor, produkt=produktnamn, bolag=company_name,
-                         amne_i_kod=amne_i_kod, andra=andra)
+                         amne_i_kod=amne_i_kod, andra=andra, sekvens=sekvens, max_uppfoljningar=max_uppf,
+                         underlag=underlag)
 
-    # Stilgrinden som i första mejlet (run_outreach_draft_v2): en omskrivning
-    # före humanizern, sedan högst två varv efter den, och den humaniserade
-    # versionen med minst fynd köas (vid lika den senaste).
-    fynd = fynd_i(draft)
-    if fynd:
-        draft = await skriv_om(draft, fynd)
-    slutligt = version(await humanisera(draft), draft)
-    kvar = fynd_i(slutligt)
-    basta, basta_fynd = slutligt, kvar
-    for _varv in range(2):
-        if not kvar:
-            break
-        draft = await skriv_om(slutligt, kvar)
-        slutligt = version(await humanisera(draft), draft)
-        kvar = fynd_i(slutligt)
+    # Högst EN omskrivning (Sebbe 2026-12-13; förut upp till tre): versionen med
+    # minst fynd köas, vid lika den senaste, och kvarvarande fynd tvingar
+    # granskning.
+    basta = version(await humanisera(draft), draft)
+    basta_fynd = fynd_i(basta)
+    if basta_fynd:
+        draft = await skriv_om(basta, basta_fynd)
+        nytt = version(await humanisera(draft), draft)
+        kvar = fynd_i(nytt)
         if len(kvar) <= len(basta_fynd):
-            basta, basta_fynd = slutligt, kvar
+            basta, basta_fynd = nytt, kvar
 
     subject = strip_markdown(basta.get("subject") or "").strip()
     body = sign_off(strip_markdown(basta.get("body") or "").strip(), tenant_name)
     body = ratta_tilltal(body, mottagare, prospect_email)
+    # "Hej Johan,\n\nni har jour": ny rad efter hälsningen börjar med versal.
+    body = _GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), body)
     subject, body = ett_bolagsnamn(amne_utan_namn(subject, company_name), body, company_name)
     if stil.produktslag(produktnamn):
         # Snajps agenter är aldrig "hon" (Snajps instruktion): humanizern förde
@@ -677,8 +772,19 @@ async def _en_uppfoljning(
         company_name=company_name,
     )
     verdict = check_grounding(f"{subject}\n\n{body}", facts)
-    gissningar = check_gissningar(f"{subject}\n\n{body}")
+    # En ämnesrad ur kundens egen lista är kundens ord och ingen gissning:
+    # "Hur vet ni vilka bolag ni borde ringa i dag?" stoppade annars samma
+    # leads varje gång, eftersom raden väljs ur leadets id.
+    egen_rad = bool(erbjudande) and subject.casefold() in {
+        x.casefold() for r in erbjudande.amnen for x in (r, erbjudanden.till_ni(r))
+    }
+    gissningar = check_gissningar(body if egen_rad else f"{subject}\n\n{body}")
     eskalerade = [s.skill for s in trace.steps if s.escalated]
+    # En platshållare, en punktlista eller en tidszon når aldrig kön.
+    # Prövas på modellens råa text: strip_markdown tar bort "[namn]" och lämnar
+    # en trasig mening efter sig.
+    ratext = str(basta.get("body") or "")
+    tonstopp = [f.text for f in _tonfynd(ratext, sekvens, max_uppf, underlag) if f.hart] if body else []
 
     utfall: dict[str, Any] = {
         "thread_id": thread_id,
@@ -689,12 +795,13 @@ async def _en_uppfoljning(
         "erbjudande": erbjudande.nyckel if erbjudande else None,
     }
 
-    if not body or not verdict.ok or gissningar or eskalerade:
+    if not body or not verdict.ok or gissningar or eskalerade or tonstopp:
         utfall["stoppad"] = {
             "tom": not body,
             "grounding": verdict.as_report(),
             "gissningar": list(gissningar),
             "eskalerade_steg": eskalerade,
+            "ton": tonstopp,
         }
     else:
         if ersatt:
@@ -722,6 +829,8 @@ async def _en_uppfoljning(
                 humanizer_variant=last_humanizer_variant(trace.skills_used),
                 # Kvarvarande stilfynd syns för granskaren som "Stil: …".
                 stilkontroll=True,
+                force_review=bool(basta_fynd),
+                avslutning=svarston.avslutning(ton, "sv"),
             )
         )
         utfall["queued"] = bool(svar.get("queued"))

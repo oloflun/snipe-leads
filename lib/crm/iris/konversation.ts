@@ -88,6 +88,10 @@ export const konversationsanrop = {
     }),
   sparaUtkast: (id: string, subject: string, brodtext: string) =>
     irisAnrop<{ message_id: string; handlingar?: string[] }>(`${vag(id)}/utkast`, { method: "PUT", body: JSON.stringify({ subject, brodtext }) }),
+  /** Byter utkastets text mot ett av Iris andra förslag. */
+  valj: (id: string, vinkel: string) => irisAnrop<{ message_id: string }>(`${vag(id)}/utkast/valj`, { method: "POST", body: JSON.stringify({ vinkel }) }),
+  /** Lägger in en tid som du valt i utkastet. `start` utan zon: arbetsytans tid. */
+  tid: (id: string, start: string) => irisAnrop<{ message_id: string; brodtext: string }>(`${vag(id)}/utkast/tid`, { method: "POST", body: JSON.stringify({ start }) }),
   skicka: (id: string, bekraftat: boolean) =>
     irisAnrop<{ utfall: string; besked: string; skal?: string | null; krav?: Kravsvar | null }>(`${vag(id)}/utkast/skicka`, { method: "POST", body: JSON.stringify({ bekraftat_handlingar: bekraftat }) }),
   kassera: (id: string) => irisAnrop<{ kasserat: string }>(`${vag(id)}/utkast/kassera`, { method: "POST" }),

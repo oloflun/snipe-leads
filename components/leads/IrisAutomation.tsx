@@ -56,7 +56,7 @@ const T = {
     sv: "Iris skriver ett utkast så fort researchen är klar. Utkastet väntar i Granskning.",
     en: "Iris writes a draft as soon as the research is done. The draft waits in Review."
   },
-  uppfoljning: { sv: "Uppföljning efter dagar", en: "Follow up after days" },
+  uppfoljning: { sv: "Uppföljning efter vardagar", en: "Follow up after weekdays" },
   uppfoljningHjalp: { sv: "0 betyder ingen uppföljning.", en: "0 means no follow-up." },
   jev: { sv: "Låt Jev välja bort automatiskt", en: "Let Jev rule out automatically" },
   jevHjalp: {

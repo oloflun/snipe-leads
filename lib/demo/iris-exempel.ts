@@ -37,7 +37,7 @@
  * hand på `companyId` (bolagets `id`, skickat som `context.companyId` från
  * EmailStudioEditor/lib/data/emails.ts `toRefineContext`), annars på
  * bolagsnamnet. Matchar inget bolag (t.ex. det fristående exempelmejlet på
- * marknadssidan, `lib/data/emails.ts` `PUBLIKT_EXEMPELMEJL`) svarar routen med
+ * marknadssidan, `lib/data/exempelmejl.ts` `PUBLIKT_EXEMPELMEJL`) svarar routen med
  * en ärlig mening om att demot bara har färdiga svar till de här sex
  * bolagen — den TEXT användaren själv skrivit i fältet spelar ingen roll,
  * för svaret är alltid det handskrivna, aldrig en omskrivning av inmatningen.
@@ -1097,7 +1097,7 @@ export function exempelOmgang(omgang: number, struktur?: Struktur): ExempelBolag
  *
  * Returnerar `undefined` när INGET av de sex bolagen matchar — det täcker
  * bland annat det fristående exempelmejlet på marknadssidan
- * (lib/data/emails.ts PUBLIKT_EXEMPELMEJL, bolagsnamn "E-Tech"), som inte är
+ * (lib/data/exempelmejl.ts PUBLIKT_EXEMPELMEJL, bolagsnamn "E-Tech"), som inte är
  * ett av de här sex och därför inte har något handskrivet svar.
  */
 export function finnExempelbolag(context: { companyId?: unknown; companyName?: unknown } | null | undefined): ExempelBolag | undefined {

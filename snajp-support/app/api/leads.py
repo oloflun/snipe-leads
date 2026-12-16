@@ -45,7 +45,7 @@ from ..leads.autonomy import kan_aktivera_auto_send
 from ..leads.autonomy import normalize as normalize_autonomy
 from ..leads.befordran import saknade_falt
 from ..leads.rollkoppling import med_rollflagga
-from ..leads import automation, crm_synk, erbjudanden, eskalering, utkaststruktur, webblank
+from ..leads import automation, crm_synk, erbjudanden, eskalering, svarston, utkaststruktur, webblank
 from ..leads.business_context import (
     MissingBusinessContextError,
     ar_ifyllt as business_context_ar_ifyllt,
@@ -75,7 +75,7 @@ from ..leads.icp import (
 )
 from ..leads.icp import is_empty as icp_ar_tomt
 from ..leads.halsning import normalisera_utkast
-from ..leads.signatur import HALSNING, bygg_signaturtext, dela_utkast, med_signatur_fore_fot, sla_ihop
+from ..leads.signatur import bygg_signaturtext, dela_utkast, halsning_i, med_signatur_fore_fot, sla_ihop
 from ..leads.signatur import for_trad_id
 from ..leads.signatur import normalisera as normalisera_signatur
 from ..leads.sni import SNI_NAMN, beskriv_kod
@@ -93,6 +93,7 @@ from .leads_produkter import require_skrivande_tenant
 from ..agent.leads_research_v2 import las_produkter
 from ..agentcore.baka_in import baka_in
 from ..leads import onskemal
+from ..leads.malgruppsgrind import normalisera as malgruppsgrind_normalisera
 from ..leads.profil import validera_segment
 from ..leads.soul import SOUL_KIND, SOUL_MAX_CHARS
 from .schemas import (
@@ -1791,8 +1792,11 @@ async def get_leads_config(request: Request, tenant: dict = Depends(require_tena
         "offentlig_sektor": bool(settings.get("offentlig_sektor")),
         "webbplats_kravs": settings.get("webbplats_kravs") is not False,
         "behov": str(settings.get("behov") or ""),
+        "malgruppsgrind": malgruppsgrind_normalisera(settings.get("malgruppsgrind")),
+        "nyckeltalssignaler": settings.get("nyckeltalssignaler") is True,
         # Mötesinställningarna (planen 2026-12-04, del E), normaliserade.
         "moten": moten_for_kunden(moten_installningar(settings)),
+        "svarston": svarston.normalisera(settings.get("svarston")),
         # Valen som finns att välja MELLAN, inte kundens val. UI:t ska kunna
         # rendera en lista utan att ha en egen kopia av geo.py och sni.py —
         # en andra kopia hade drivit isär, och symptomet blivit att ett
@@ -1854,6 +1858,8 @@ async def put_leads_config(
             regler["jev_bortval"] = andrat["jev_bortval"]
         if "struktur" in andrat:
             regler["struktur"] = andrat["struktur"]
+        if "max_uppfoljningar" in andrat:
+            regler["max_uppfoljningar"] = andrat["max_uppfoljningar"]
         if andrat.get("autopilot"):
             regler["autopilot"].update(andrat["autopilot"])
         merged["automation"] = automation.normalisera(regler)
@@ -1894,10 +1900,20 @@ async def put_leads_config(
         merged["webbplats_kravs"] = payload.webbplats_kravs
     if payload.behov is not None:
         merged["behov"] = payload.behov.strip()
+    # Målgruppsgrinden och nyckeltalen (Sebbe 2026-12-15): också profilindata.
+    if payload.malgruppsgrind is not None:
+        merged["malgruppsgrind"] = payload.malgruppsgrind.model_dump(exclude_none=True)
+    if payload.nyckeltalssignaler is not None:
+        merged["nyckeltalssignaler"] = payload.nyckeltalssignaler
     if payload.moten is not None:
         # Fältvis, som eskaleringen: ett formulär skickar bara sina fält.
         merged["moten"] = moten_normalisera(
             {**moten_installningar(current), **payload.moten.model_dump(exclude_none=True)}
+        )
+
+    if payload.svarston is not None:
+        merged["svarston"] = svarston.normalisera(
+            {**svarston.normalisera(current.get("svarston")), **payload.svarston.model_dump(exclude_none=True)}
         )
 
     # auto_send-grinden körs EFTER sammanslagningen, mot det ICP som faktiskt
@@ -1964,6 +1980,7 @@ async def put_leads_config(
         "crm_synk": _crm_synk_val(saved),
         "signatur": normalisera_signatur(saved.get("signatur")),
         "moten": moten_for_kunden(moten_installningar(saved)),
+        "svarston": svarston.normalisera(saved.get("svarston")),
     }
 
 
@@ -2257,12 +2274,20 @@ def _utan_kandidater(rad: dict, *, drift: bool = False) -> dict:
 
     Inte heller driftens uppgifter (granskningen S9 2026-12-06): efterkontrollens
     kostnad och felklass, och listspårets felklass, som blir bara att det föll.
-    Med `drift` (master eller ett giltigt adminbevis från plattformsadmin,
+    Sammanfattningens mening om betalda sidhämtningar och cachen skärs också
+    (Sebbe 2026-12-15). Med `drift` (master eller ett giltigt adminbevis från plattformsadmin,
     app/api/adminbevis.py) står de kvar; arbetsminnet skärs ändå."""
     k = rad.get("korning")
     if not isinstance(k, dict):
         return rad
-    bar_drift = not drift and ("efterkontroll" in k or isinstance(k.get("listspar_fel"), str))
+    from ..leads.korning import utan_driftsiffror
+
+    sammanfattning = {f: utan_driftsiffror(k.get(f)) for f in ("sammanfattning", "sammanfattning_en") if f in k}
+    bar_drift = not drift and (
+        "efterkontroll" in k
+        or isinstance(k.get("listspar_fel"), str)
+        or any(v != k.get(f) for f, v in sammanfattning.items())
+    )
     if not (_ARBETSMINNE & k.keys()) and not bar_drift:
         return rad
     from ..leads.efterkontroll import efterkontroll_for_kund
@@ -2272,6 +2297,8 @@ def _utan_kandidater(rad: dict, *, drift: bool = False) -> dict:
         ut["efterkontroll"] = efterkontroll_for_kund(ut["efterkontroll"], drift=drift)
     if ut.get("listspar_fel") and not drift:
         ut["listspar_fel"] = True
+    if not drift:
+        ut.update(sammanfattning)
     return {**rad, "korning": ut}
 
 
@@ -2555,11 +2582,12 @@ async def list_review_queue(
             continue
         ny_brodtext = normalisera_utkast(
             brodtext, kontakt=item.get("contact_name"), bolag=item.get("company_name"), sprak=sprak,
-            epost=item.get("prospect_email"),
+            epost=item.get("prospect_email"), svar=bool(item.get("last_inbound_at")),
         )
-        ny = sla_ihop(ny_brodtext, svans, sig, halsning=HALSNING[sprak])
+        halsning = halsning_i(settings, item)
+        ny = sla_ihop(ny_brodtext, svans, sig, halsning=halsning)
         if sig:
-            ny = med_signatur_fore_fot(ny, sig, halsning=HALSNING[sprak])
+            ny = med_signatur_fore_fot(ny, sig, halsning=halsning)
         if ny != (item.get("body") or "") and item.get("message_id"):
             await storage.update_outreach_message_text(
                 tenant["tenant_id"], item["message_id"], subject=item.get("subject") or "", body=ny
@@ -2621,14 +2649,14 @@ async def spara_utkasttext(
     if not ar_brodtext:
         text, _ = dela_utkast(text, sig)
     trad = await storage.get_outreach_thread(tenant_id, thread_id) or {}
-    sprak = "en" if trad.get("language_state") == "en_confirmed" else "sv"
-    text = sla_ihop(text, svans, sig, halsning=HALSNING[sprak])
+    halsning = halsning_i(settings, trad)
+    text = sla_ihop(text, svans, sig, halsning=halsning)
     # Signaturen ska alltid med (Sebbe 2026-10-11) — också när det lagrade
     # utkastet saknade den (köat innan signaturen fanns, eller signaturen
     # bytt sedan dess): svansen bar då ingen signatur att sätta tillbaka,
     # och en omskrivning via Förbättra/Personalisera sparades utan block.
     if sig:
-        text = med_signatur_fore_fot(text, sig, halsning=HALSNING[sprak])
+        text = med_signatur_fore_fot(text, sig, halsning=halsning)
     await storage.update_outreach_message_text(tenant_id, meddelande["id"], subject=amne, body=text)
     return {**meddelande, "subject": amne, "body": text}
 
@@ -3309,6 +3337,8 @@ async def _lagg_prospektjobb(
     #: Produkten körningen beställts för (planen P6): sätts på leadet, så att
     #: researchen och utkastet håller sig till den.
     produkt_id: str | None = None,
+    #: Se ProcessaOmRequest.behall_autopilot; gäller bara uppföljningar.
+    behall_autopilot: bool = False,
 ) -> list[dict]:
     """En research-rad per prospekt. Sökningen är redan klar här.
 
@@ -3346,6 +3376,7 @@ async def _lagg_prospektjobb(
                     "is_test": is_test,
                     "batch_id": batch_id,
                     "struktur": struktur,
+                    "behall_autopilot": behall_autopilot,
                 }
             )
         else:
@@ -3360,6 +3391,7 @@ async def _lagg_prospektjobb(
                     is_test=is_test,
                     batch_id=batch_id,
                     struktur=struktur,
+                    behall_autopilot=behall_autopilot,
                 ))
             )
         jobs.append({"job_id": job_id, "prospect_id": prospect["id"]})
@@ -4893,6 +4925,7 @@ async def _run_batch_prospect(
     #: "a"/"b" eller ett uppläggs id (körningens val); None = leadets förra
     #: utkasts upplägg, annars produktens.
     struktur: str | None = None,
+    behall_autopilot: bool = False,
 ) -> None:
     run_research_step, run_outreach_draft = _valj_leads_kedja()
     omkor_efter_kvot = False
@@ -4907,7 +4940,8 @@ async def _run_batch_prospect(
         trad = await uppfoljningstrad(storage, tenant["tenant_id"], prospect_id)
         if trad is not None:
             await _run_uppfoljningsjobb(
-                app_state, job_id, tenant, prospect_id=prospect_id, trad=trad, kvotforsok=kvotforsok
+                app_state, job_id, tenant, prospect_id=prospect_id, trad=trad, kvotforsok=kvotforsok,
+                behall_autopilot=behall_autopilot,
             )
             return
     if batch_id and await _styrning(app_state, tenant["tenant_id"], batch_id) == "avbruten":
@@ -5268,6 +5302,7 @@ async def _run_batch_prospect(
         await _run_batch_prospect(
             app_state, job_id, tenant, prospect_id=prospect_id, scope=scope, overrides=overrides,
             is_test=is_test, batch_id=batch_id, kvotforsok=kvotforsok + 1, struktur=struktur,
+            behall_autopilot=behall_autopilot,
         )
         return
     # Här och inte i finally: avbröts tasken (deploy, SIGTERM) finns inget
@@ -5304,7 +5339,8 @@ _UPPFOLJNING_EJ = {
 
 
 async def _run_uppfoljningsjobb(
-    app_state, job_id: str, tenant: dict, *, prospect_id: str, trad: dict, kvotforsok: int = 0
+    app_state, job_id: str, tenant: dict, *, prospect_id: str, trad: dict, kvotforsok: int = 0,
+    behall_autopilot: bool = False,
 ) -> None:
     """Skapa om utkast för ett lead som redan fått ett mejl: den väntande
     uppföljningen skrivs om med kundens erbjudande (follow_up_generator.
@@ -5333,9 +5369,10 @@ async def _run_uppfoljningsjobb(
             "produkt": rad.get("produkt"),
             "draft": {"subject": rad.get("subject"), "queued": bool(rad.get("queued"))},
         }
-        if rad.get("queued"):
+        if rad.get("queued") and not behall_autopilot:
             # Kunden följer upp det här leadet själv: autopiloten skriver inga
             # fler uppföljningar i tråden (Antons beslut 2026-11-30, dagstak.py).
+            # Undantaget är en omskrivning av kön, som bara byter texten.
             from ..leads import dagstak
 
             try:
@@ -5374,7 +5411,8 @@ async def _run_uppfoljningsjobb(
 
         await asyncio.sleep(KVOT_PAUS_S * (kvotforsok + 1) + random.uniform(0, 30))
         await _run_batch_prospect(
-            app_state, job_id, tenant, prospect_id=prospect_id, scope="utkast", kvotforsok=kvotforsok + 1
+            app_state, job_id, tenant, prospect_id=prospect_id, scope="utkast", kvotforsok=kvotforsok + 1,
+            behall_autopilot=behall_autopilot,
         )
         return
     if slutstatus is not None:
@@ -5474,6 +5512,7 @@ async def processa_om(
         is_test=payload.is_test,
         limit=len(hittade),
         struktur=payload.struktur,
+        behall_autopilot=payload.behall_autopilot,
     )
     return {
         "jobs": jobs,
@@ -6599,6 +6638,7 @@ async def hantera_leads_jobb(app_state, payload: dict) -> None:
         batch_id=payload.get("batch_id"),
         # Rått värde: None (äldre jobb, Skapa om utan val) = förra strukturen.
         struktur=payload.get("struktur"),
+        behall_autopilot=bool(payload.get("behall_autopilot")),
     )
 
 

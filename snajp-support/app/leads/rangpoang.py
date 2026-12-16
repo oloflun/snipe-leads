@@ -92,7 +92,24 @@ def rangpoang(rad: dict[str, Any]) -> int:
         "kontakt": kontakt,
         "tidpunkt": min(len(_lista(rad.get("signaler"))), SIGNAL_TAK) / SIGNAL_TAK,
     }
-    return round(sum(VIKT[k] * v for k, v in delar.items()))
+    poang = round(sum(VIKT[k] * v for k, v in delar.items()))
+    if flaggat(rad):
+        # Okänd storlek eller okänt ägande (malgruppsgrind, Sebbe 2026-12-15):
+        # lägre prioritet, sorteras under de flesta leads där båda är kända.
+        poang = min(poang, FLAGGTAK)
+    return poang
+
+
+#: Rangpoängens tak för ett lead med okänd storlek eller okänt ägande.
+FLAGGTAK = 40
+
+
+def flaggat(rad: dict[str, Any]) -> bool:
+    """Bedömningen bär flaggan okand_storlek_agande (bedomning.bedom)."""
+    return any(
+        isinstance(r, dict) and r.get("flagga") == "okand_storlek_agande"
+        for r in _lista(rad.get("score_breakdown"))
+    )
 
 
 def demo() -> None:

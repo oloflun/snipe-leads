@@ -14,6 +14,7 @@ import {
   LEADS_PER_DAG,
   LEAD_TYPER,
   LEAD_TYP_NAMN,
+  UPPFOLJNINGAR_MAX,
   UPPFOLJNING_DAGAR,
   installningsAnrop,
   type Automation,
@@ -234,10 +235,29 @@ function PerTypKort() {
       <div className="flex flex-col gap-3">
         <Text type="supporting" color="secondary">
           {text({
-            sv: "Med automatiska utkast skriver Iris ett utkast så fort researchen är klar, och det väntar i Utkast på ert ja. Uppföljningen går efter så många dagar utan svar; 0 betyder ingen uppföljning.",
-            en: "With automatic drafts Iris writes a draft as soon as the research is done, and it waits in Drafts for your approval. The follow-up goes after this many days without a reply; 0 means no follow-up."
+            sv: "Med automatiska utkast skriver Iris ett utkast så fort researchen är klar, och det väntar i Utkast på ert ja. Första uppföljningen skrivs efter så många vardagar utan svar; 0 betyder ingen uppföljning.",
+            en: "With automatic drafts Iris writes a draft as soon as the research is done, and it waits in Drafts for your approval. The first follow-up is written after this many weekdays without a reply; 0 means no follow-up."
           })}
         </Text>
+        <NumberInput
+          label={text({ sv: "Uppföljningar per bolag, högst", en: "Follow-ups per company, at most" })}
+          description={text({
+            sv: `${UPPFOLJNINGAR_MAX.min} till ${UPPFOLJNINGAR_MAX.max}. Sedan hör Iris inte av sig mer, och bolaget står under Uppföljningar, Inget svar.`,
+            en: `${UPPFOLJNINGAR_MAX.min} to ${UPPFOLJNINGAR_MAX.max}. After that Iris does not get in touch again, and the company shows under Follow-ups, No reply.`
+          })}
+          value={a.max_uppfoljningar ?? UPPFOLJNINGAR_MAX.standard}
+          onChange={(v) => {
+            if (v === (a.max_uppfoljningar ?? UPPFOLJNINGAR_MAX.standard)) return;
+            void kor(() => spara({ automation: { max_uppfoljningar: v } }, { automation: med(a, { max_uppfoljningar: v }) }));
+          }}
+          min={UPPFOLJNINGAR_MAX.min}
+          max={UPPFOLJNINGAR_MAX.max}
+          isIntegerOnly
+          hasNumberSteppers={false}
+          width={300}
+          isDisabled={!skriv.far || sparar}
+          disabledMessage={skriv.skal ?? undefined}
+        />
         <ul className="flex flex-col">
           {LEAD_TYPER.map((typ) => {
             const regel = a.per_typ[typ] ?? { utkast_auto: false, uppfoljning_dagar: 0 };
@@ -255,7 +275,7 @@ function PerTypKort() {
                 />
                 <div className="col-span-2 sm:col-span-1">
                   <NumberInput
-                    label={text({ sv: `${namn}: uppföljning efter dagar`, en: `${namn}: follow up after days` })}
+                    label={text({ sv: `${namn}: uppföljning efter vardagar`, en: `${namn}: follow up after weekdays` })}
                     isLabelHidden
                     value={regel.uppfoljning_dagar}
                     onChange={(v) => v !== regel.uppfoljning_dagar && andra(typ, { uppfoljning_dagar: v })}
@@ -263,7 +283,7 @@ function PerTypKort() {
                     max={UPPFOLJNING_DAGAR.max}
                     isIntegerOnly
                     hasNumberSteppers={false}
-                    units={text({ sv: "dagar", en: "days" })}
+                    units={text({ sv: "vardagar", en: "weekdays" })}
                     width="100%"
                     isDisabled={!skriv.far || sparar}
                     disabledMessage={skriv.skal ?? undefined}

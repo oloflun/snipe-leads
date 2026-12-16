@@ -5,6 +5,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Panelkort } from "@/components/crm/app/kit";
 import { Utfallsrad, Vaxelrad, useIrisKonfig, useKortsparning } from "@/components/crm/app/installningar/iris/delar";
 import { MotesSektion } from "@/components/crm/app/installningar/iris/MotesSektion";
+import { TonSektion } from "@/components/crm/app/installningar/iris/TonSektion";
 import type { Eskalering } from "@/lib/crm/iris/installningar";
 import { useLocale } from "@/lib/i18n";
 
@@ -69,8 +70,8 @@ export function OverlamningSektion() {
             <Vaxelrad
               etikett={text({ sv: "Pris och budget", en: "Price and budget" })}
               beskrivning={text({
-                sv: "Ett svar om pris, rabatt eller budget får inget utkast. Du får ett mejl och svaret väntar på dig.",
-                en: "A reply about price, discounts or budget gets no draft. You get an email and the reply waits for you."
+                sv: "Frågar någon om pris skriver Iris ett utkast, och du får ett mejl för att läsa det noga. Vill de förhandla skriver Iris inget, oavsett valet.",
+                en: "When someone asks about price, Iris writes a draft and you get an email to read it carefully. If they want to negotiate, Iris writes nothing, whatever the choice."
               })}
               varde={r.prisfragor}
               onByt={(prisfragor) => andra({ prisfragor })}
@@ -104,6 +105,7 @@ export function OverlamningSektion() {
           <Utfallsrad utfall={utfall} />
         </div>
       </Panelkort>
+      <TonSektion />
       <MotesSektion />
     </div>
   );

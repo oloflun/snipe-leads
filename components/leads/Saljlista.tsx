@@ -164,7 +164,7 @@ const T = {
   platsNamn: { sv: "t.ex. Nordform AB", en: "e.g. Nordform AB" },
   platsOrgnr: { sv: "556677-8899", en: "556677-8899" },
   platsPerson: { sv: "Förnamn Efternamn", en: "First Last" },
-  platsNummer: { sv: "070-123 45 67", en: "070-123 45 67" },
+  platsNummer: { sv: "070-174 06 50", en: "070-174 06 50" },
   platsMail: { sv: "namn@bolag.se", en: "name@company.com" },
   platsAnteckning: { sv: "Vad sades, nästa steg, återkom när…", en: "What was said, next step, call back when…" }
 } satisfies Record<string, Localized>;

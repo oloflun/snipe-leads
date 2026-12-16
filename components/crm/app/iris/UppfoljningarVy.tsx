@@ -33,14 +33,15 @@ import { UTAN_AMNE, skalUr, type Besked, type Kopost, type Kosvar, type Sandutfa
 import { offertForUtkast } from "@/lib/leads/offert";
 import { useLocale, type Localized } from "@/lib/i18n";
 
-type Vy = "vantar" | "nasta" | "skickade";
-const VYER: Vy[] = ["vantar", "nasta", "skickade"];
+type Vy = "vantar" | "nasta" | "skickade" | "inget_svar";
+const VYER: Vy[] = ["vantar", "nasta", "skickade", "inget_svar"];
 const vyUr = (v: string | null | undefined): Vy | null => (VYER.includes(v as Vy) ? (v as Vy) : null);
 
 const VYNAMN: Record<Vy, Localized> = {
   vantar: { sv: "Väntar på ditt ja", en: "Waiting for your yes" },
   nasta: { sv: "Nästa uppföljning", en: "Next follow-up" },
-  skickade: { sv: "Skickade", en: "Sent" }
+  skickade: { sv: "Skickade", en: "Sent" },
+  inget_svar: { sv: "Inget svar", en: "No reply" }
 };
 
 /**
@@ -54,7 +55,7 @@ type Rad = {
   /** Väntar, köad och stoppad: köposten. Skrivs och nästa: leadet. Skickade: meddelandet. */
   id: string;
   prospektId: string;
-  slag: "vantar" | "koad" | "stoppad" | "skrivs" | "nasta" | "skickad";
+  slag: "vantar" | "koad" | "stoppad" | "skrivs" | "nasta" | "skickad" | "tyst";
   bolag: string;
   mottagare: string | null;
   nummer: { nummer: number; av: number };
@@ -101,6 +102,8 @@ function skrivAdress(andra: Record<string, string | null>) {
  * - **Nästa uppföljning** (LU-102, LU-103): dags nu, kommande med dag, avstängda och
  *   de som inte gick att skriva, med Skapa uppföljning för de markerade.
  * - **Skickade** (LU-104): uppföljningar de senaste 30 dagarna, med om bolaget svarat.
+ * - **Inget svar** (2026-12-13): alla uppföljningar är skickade utan svar. Iris hör inte av
+ *   sig mer; det är din tur, till exempel att ringa.
  *
  * Facken och när nästa är dags avgör backenden (`fordela`, samma policy som svepet).
  * Beteendet följer dagens `components/leads/Uppfoljningar.tsx`; formen är
@@ -344,6 +347,21 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
     for (const r of lista.kommande) lagg(r, false);
     return ut;
   }, [lista, okant]);
+  const tystaRader = useMemo<Rad[]>(
+    () =>
+      (lista?.inget_svar ?? []).map((r) => ({
+        id: r.prospect_id,
+        prospektId: r.prospect_id,
+        slag: "tyst",
+        bolag: r.company_name || r.contact_email || okant,
+        mottagare: r.contact_email,
+        nummer: r,
+        amne: null,
+        utdrag: null,
+        tid: r.senast_skickat
+      })),
+    [lista, okant]
+  );
   const skickadeRader = useMemo<Rad[]>(
     () =>
       (lista?.skickade ?? []).map((r) => ({
@@ -364,10 +382,10 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
   const [sok, setSok] = useState("");
   const sokord = useDeferredValue(sok.trim().toLowerCase());
   const urval = useMemo(() => {
-    const rader = vy === "vantar" ? vantarRader : vy === "nasta" ? nastaRader : skickadeRader;
+    const rader = vy === "vantar" ? vantarRader : vy === "nasta" ? nastaRader : vy === "inget_svar" ? tystaRader : skickadeRader;
     if (!sokord) return rader;
     return rader.filter((r) => [r.bolag, r.mottagare, r.amne].some((f) => f?.toLowerCase().includes(sokord)));
-  }, [vy, vantarRader, nastaRader, skickadeRader, sokord]);
+  }, [vy, vantarRader, nastaRader, skickadeRader, tystaRader, sokord]);
 
   // ---- Markering (Nästa uppföljning: Skapa uppföljning, LU-103) -----------------------------
   const [valda, setValda] = useState<Set<string>>(new Set());
@@ -619,6 +637,7 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
         }
       ];
     }
+    if (vy === "inget_svar") return [bolag, mottagare, nummer, tid({ sv: "Senaste mejlet", en: "Last email" })];
     return [
       bolag,
       nummer,
@@ -638,7 +657,7 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
   const vyantal = (v: Vy) => {
     if (!lista) return undefined;
     // Fliken räknar det som väntar på ditt ja: inte de Iris skriver, inte de godkända eller stoppade.
-    return tal(v === "vantar" ? vantarJa.length : v === "nasta" ? nastaRader.length : lista.skickade.length);
+    return tal(v === "vantar" ? vantarJa.length : v === "nasta" ? nastaRader.length : v === "inget_svar" ? tystaRader.length : lista.skickade.length);
   };
   const dagsNu = lista?.forfallna.length ?? 0;
   const nyckeltal = (klass: string) =>
@@ -692,6 +711,12 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
       title={text({ sv: "Inga leads väntar på en uppföljning", en: "No leads are waiting for a follow-up" })}
       description={text({ sv: "När Iris mejl gått ut utan svar står bolagen här, med datumet för nästa.", en: "When Iris emails go unanswered, the companies show here with the date of the next one." })}
       actions={<Button label={text({ sv: "Till utkasten", en: "To the drafts" })} variant="secondary" href={`${bas}/leads/utkast`} />}
+    />
+  ) : vy === "inget_svar" ? (
+    <EmptyState
+      icon={<Icon icon={MessageSquareReply} size="lg" color="secondary" />}
+      title={text({ sv: "Ingen har fått alla uppföljningar utan att svara", en: "Nobody has had every follow-up without replying" })}
+      description={text({ sv: "När den sista uppföljningen gått ut utan svar står bolaget här. Iris hör inte av sig mer, så det är din tur att ringa eller släppa det.", en: "When the last follow-up goes unanswered, the company shows here. Iris does not get in touch again, so it is your turn to call or let it go." })}
     />
   ) : (
     <EmptyState
@@ -855,7 +880,7 @@ export function UppfoljningarVy({ bas = "/dashboard" }: Readonly<{ bas?: string 
                         const beskrivning =
                           r.slag === "skrivs" ? (
                             text({ sv: "Iris skriver uppföljningen", en: "Iris is writing the follow-up" })
-                          ) : r.slag === "nasta" ? (
+                          ) : r.slag === "nasta" || r.slag === "tyst" ? (
                             nummertext(r.nummer, text)
                           ) : r.slag === "koad" || r.slag === "stoppad" ? (
                             <span className="flex min-w-0 flex-col gap-0.5">

@@ -34,9 +34,9 @@ export const snajp: Tenant = {
   supportKeyEnv: "SNAJP_KEY_SNAJP",
 
   logo: {
-    src: "/snajp-logo-v1-black.svg",
-    width: 552,
-    height: 159,
+    src: "/snajp-logo.svg",
+    width: 1032,
+    height: 540,
     alt: "Snajp",
     // Ljust fält. Logotypen är mörk ordbild och syns mot papper — motsatsen
     // till Livrustnings, som är vit och försvinner. Kontrollerat mot båda
@@ -58,13 +58,9 @@ export const snajp: Tenant = {
   },
 
   company: {
-    legalName: "Snajp",
-    // PLATSHÅLLARE — ersätt med det riktiga numret innan en extern kund ser
-    // den här sidfoten. Ett påhittat organisationsnummer i en avsändarsidfot
-    // är ett lagbrott enligt marknadsföringslagen, inte ett skönhetsfel.
-    // Formatet är avsiktligt ogiltigt så att det INTE går att förväxla med
-    // ett riktigt nummer: kontrollsiffran stämmer inte (se lib/orgnr.ts).
-    orgNumber: "000000-0000",
+    // Från Anton 2026-12-16 (lib/bolag.ts är källan för de publika sidorna).
+    legalName: "Snajp AI Handelsbolag",
+    orgNumber: "969805-3783",
     addresses: ["Umeå, Sverige"],
     phones: [],
     email: "snajpsupport@gmail.com"

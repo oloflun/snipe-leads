@@ -991,7 +991,7 @@ export function OnboardingWizard({
                   span="md:col-span-6"
                   value={kontaktTelefon}
                   onChange={setKontaktTelefon}
-                  placeholder="070-123 45 67"
+                  placeholder="070-174 06 50"
                   type="tel"
                   autoComplete="tel"
                 />

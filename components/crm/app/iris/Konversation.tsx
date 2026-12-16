@@ -25,6 +25,7 @@ import { unikaKravlankar } from "@/lib/crm/beredskap";
 import { Felruta } from "@/components/crm/app/Sida";
 import { Meddelande, TIDSZON, Tradhuvud, Tradpanel, Tradtom } from "@/components/crm/app/Tradvy";
 import { Mejlsvans, Utkastredigerare } from "@/components/crm/app/iris/Utkastredigerare";
+import { Utkastforslag } from "@/components/crm/app/iris/Utkastforslag";
 import { CrmFel } from "@/lib/crm/api";
 import { meddelaLeadsUppdaterade } from "@/lib/crm/iris/anrop";
 import {
@@ -43,6 +44,7 @@ import {
 } from "@/lib/crm/iris/konversation";
 import { SAMTALSUTFALL } from "@/lib/crm/iris/lead";
 import { delaMejl } from "@/lib/crm/iris/mejl";
+import { overlamnadUtanUtkast } from "@/lib/crm/iris/svarsutkast";
 import type { Besked } from "@/lib/crm/iris/utkast";
 import { annanAvsandare, delaCitat, mottagareVid } from "@/lib/leads/konversation";
 import { MOTES_FORM, MOTES_LAGE, TID_FORHANDLAS, moteTid, type Mote } from "@/lib/leads/mote";
@@ -531,6 +533,7 @@ export function Konversation({
             redigerbar
             skrivs={pagar}
             handlingar={utkast.handlingar}
+            verktyg={koad ? undefined : (v) => <Utkastforslag tradId={id} utkast={utkast} verktyg={v} efter={efter} />}
             spara={async (a, b) => {
               await konversationsanrop.sparaUtkast(id, a, b);
               await efter();
@@ -563,7 +566,7 @@ export function Konversation({
             fot={fot}
           />
         ) : pagar ? null : (
-          <IngetUtkast harSvar={harSvar} skriv={skriv} skrivNytt={skrivNytt} />
+          <IngetUtkast harSvar={harSvar} skal={overlamnadUtanUtkast(trad)} skriv={skriv} skrivNytt={skrivNytt} />
         )}
       </section>
 
@@ -669,7 +672,7 @@ function Kasserat({ m, id, skriv, efter }: Readonly<{ m: Trad["meddelanden"][num
 }
 
 /** Inget utkast väntar (LU-018): svara från egen mejl, eller låt Iris skriva ett utkast på det senaste svaret. */
-function IngetUtkast({ harSvar, skriv, skrivNytt }: Readonly<{ harSvar: boolean; skriv: { far: boolean; skal: string | null }; skrivNytt: (i: string | null) => Promise<Besked | null> }>) {
+function IngetUtkast({ harSvar, skal, skriv, skrivNytt }: Readonly<{ harSvar: boolean; skal: Localized | null; skriv: { far: boolean; skal: string | null }; skrivNytt: (i: string | null) => Promise<Besked | null> }>) {
   const { text } = useLocale();
   const [oppen, setOppen] = useState(false);
   const [onskemal, setOnskemal] = useState("");
@@ -680,8 +683,8 @@ function IngetUtkast({ harSvar, skriv, skrivNytt }: Readonly<{ harSvar: boolean;
       <EmptyState
         isCompact
         icon={<Icon icon={Mail} size="lg" color="secondary" />}
-        title={text({ sv: "Inget utkast väntar", en: "No draft is waiting" })}
-        description={text({ sv: "Svara från din egen mejl, eller låt Iris skriva ett utkast på det senaste svaret.", en: "Reply from your own email, or let Iris draft a reply to the latest one." })}
+        title={skal ? text({ sv: "Det här svaret är ditt", en: "This reply is yours" }) : text({ sv: "Inget utkast väntar", en: "No draft is waiting" })}
+        description={skal ? text(skal) : text({ sv: "Svara från din egen mejl, eller låt Iris skriva ett utkast på det senaste svaret.", en: "Reply from your own email, or let Iris draft a reply to the latest one." })}
         actions={
           harSvar && !oppen ? (
             <Button label={text({ sv: "Skriv ett nytt utkast", en: "Write a new draft" })} variant="secondary" icon={<Icon icon={RefreshCw} size="sm" />} isDisabled={!skriv.far} tooltip={skriv.skal ?? undefined} onClick={() => setOppen(true)} />
@@ -693,7 +696,7 @@ function IngetUtkast({ harSvar, skriv, skrivNytt }: Readonly<{ harSvar: boolean;
           <TextArea
             label={text({ sv: "Önskemål till Iris", en: "Request to Iris" })}
             isOptional
-            placeholder={text({ sv: "Föreslå två tider nästa vecka", en: "Suggest two times next week" })}
+            placeholder={text({ sv: "Håll det kort och föreslå torsdag", en: "Keep it short and suggest Thursday" })}
             value={onskemal}
             onChange={setOnskemal}
             rows={2}

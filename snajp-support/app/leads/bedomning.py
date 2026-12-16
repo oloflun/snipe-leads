@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .geo import _prefix_ur_postnr, malomradets_serier
+from .malgruppsgrind import flaggtext
 from .profil import KOMMUNER, PRODUKTMATCH, produktmatch_text
 from .scoring import MISS, OKAND, TRAFF
 from .webbrevision import webbniva
@@ -219,6 +220,8 @@ def _produktmatch_rad(profil: dict[str, Any], b: dict[str, Any], korpus: str,
     vem som behöver produkten ("företag med gamla hemsidor" hos en webbyrå),
     och betyget är mätt."""
     etikett = produktmatch_text(profil)
+    if profil.get("malgruppsgrind"):
+        return _behovstyp_rad(etikett, b, korpus)
     if produkt_vald is False:
         return _rad(PRODUKTMATCH, etikett, 3, MISS, "Ingen av kundens produkter passar bolaget.", hart=True)
     utfall = UTSLAG.get(str(b.get("utslag") or "").casefold(), OKAND)
@@ -281,6 +284,96 @@ def produkt_ur_kriterierna(
     return None
 
 
+#: Behovstyperna under målgruppsgrinden (Sebbe 2026-12-15) och hur de skrivs.
+BEHOVSTYPER = {"forsaljning": "Försäljning", "kundhantering": "Kundhantering"}
+INGEN_BEHOVSSIGNAL = "ingen behovssignal"
+
+# Hur modellen faktiskt skriver behovstypen. Första hela körningen med grinden
+# (development 2026-12-15) fällde 17 av 29 bolag med ett belagt "ja" på kp för
+# att typen inte stod exakt "forsaljning": den kom som "försäljning", med andra
+# ord eller inte alls. Typen läses därför tåligt, och saknas den härleds den ur
+# modellens egen mening och citaten. Hittas ingen typ fälls bolaget som förut.
+_TYPORD = (
+    ("kundhantering", ("kundhanter", "kundtjanst", "kundservice", "kundsupport", "support", "arende", "bokning",
+                       "bestallning", "hyresgast", "medlem", "aterkommande kundkontakt")),
+    ("forsaljning", ("forsalj", "salj", "kundtillvaxt", "nya kunder", "nya uppdrag", "skaffa kunder",
+                     "skaffa nya", "nykund", "offert", "uppdrag")),
+)
+
+
+def _utan_accent(text: str) -> str:
+    return (text or "").casefold().translate(str.maketrans("åäöéü", "aaoeu"))
+
+
+def behovstyp_ur(b: dict[str, Any]) -> str | None:
+    """Behovstypen i modellens utslag för kp, eller None. Först fältet (under
+    de namn modellen använt), sedan modellens mening och citaten."""
+    falt = _utan_accent(str(b.get("behov_typ") or b.get("behovstyp") or b.get("behov") or "").strip())
+    falt = falt.replace("-", "").replace("_", "").replace(" ", "")
+    if falt in BEHOVSTYPER:
+        return falt
+    for typ, ord_ in _TYPORD:
+        if falt and any(o.replace(" ", "") in falt for o in ord_):
+            return typ
+    citat = " ".join(str((x or {}).get("citat") or "") for x in (b.get("belagg") or []) if isinstance(x, dict))
+    text = _utan_accent(f"{b.get('resonemang') or ''} {citat}")
+    for typ, ord_ in _TYPORD:
+        if any(o in text for o in ord_):
+            return typ
+    return None
+
+
+def _behovstyp_rad(etikett: str, b: dict[str, Any], korpus: str) -> dict[str, Any]:
+    """kp under målgruppsgrinden: ett belagt ja OCH en behovstyp, annars "ingen
+    behovssignal". Produktvalet fäller inte här (behovet avgör, som behovskravet)."""
+    typ = behovstyp_ur(b) or ""
+    utfall = UTSLAG.get(str(b.get("utslag") or "").casefold(), OKAND)
+    belagg = verifierade_belagg(b.get("belagg"), korpus)
+    resonemang = str(b.get("resonemang") or "").strip()
+    if utfall == TRAFF and belagg and typ in BEHOVSTYPER:
+        rad = _rad(PRODUKTMATCH, etikett, 3, TRAFF, resonemang or f"{BEHOVSTYPER[typ]}.", hart=True, belagg=belagg)
+        rad["behov_typ"] = typ
+        return rad
+    if utfall == TRAFF and not belagg:
+        skal = f"{INGEN_BEHOVSSIGNAL}: signalen kunde inte beläggas med ett citat ur källmaterialet"
+    elif utfall == TRAFF:
+        skal = f"{INGEN_BEHOVSSIGNAL}: behovet angavs inte som försäljning eller kundhantering"
+    elif utfall == MISS and belagg and resonemang:
+        skal = f"{INGEN_BEHOVSSIGNAL}: {resonemang}"
+    else:
+        skal = f"{INGEN_BEHOVSSIGNAL} i källmaterialet"
+    return _rad(PRODUKTMATCH, etikett, 3, MISS, skal, hart=True, belagg=belagg)
+
+
+def _forsta_mening(text: str) -> str:
+    m = re.match(r"(.+?[.!?])(\s|$)", (text or "").strip())
+    return (m.group(1) if m else (text or "").strip())[:240]
+
+
+def _kort_kalla(url: str) -> str:
+    m = re.match(r"https?://(?:www\.)?([^/?#]+)(/[^?#]*)?", url or "")
+    if not m:
+        return url or "källmaterialet"
+    vag = (m.group(2) or "").rstrip("/")
+    return m.group(1) + (vag if vag and len(vag) <= 40 else "")
+
+
+def behovsmotivering(kp: dict[str, Any]) -> str | None:
+    """Motiveringen under målgruppsgrinden, skriven i KOD ur kp-raden: behovet,
+    signalen (ordagrant citat) och källan. None när den inte går att skriva, och
+    då kvalificeras bolaget inte (D i Sebbes beställning 2026-12-15)."""
+    typ = kp.get("behov_typ")
+    belagg = (kp.get("belagg") or [None])[0]
+    if kp.get("utfall") != TRAFF or typ not in BEHOVSTYPER or not belagg:
+        return None
+    citat = str(belagg.get("citat") or "").strip().strip("\"”“")
+    skal = _forsta_mening(str(kp.get("motivering") or ""))
+    rad = f"{BEHOVSTYPER[typ]}: {skal}" if skal and skal.casefold() != BEHOVSTYPER[typ].casefold() + "." else BEHOVSTYPER[typ] + "."
+    if not rad.endswith((".", "!", "?")):
+        rad += "."
+    return f"{rad} Signal: ”{citat[:200]}” ({_kort_kalla(str(belagg.get('url') or ''))})."
+
+
 def bedom(
     profil: dict[str, Any],
     fynd: dict[str, Any],
@@ -292,6 +385,7 @@ def bedom(
     produkt_vald: bool | None = None,
     produkt: str | None = None,
     produkter: Sequence[str] = (),
+    malgrupp: Any = None,
 ) -> dict[str, Any]:
     """Modellens utslag + hårda fakta → nivå, poäng, rader och motivering.
 
@@ -312,6 +406,19 @@ def bedom(
     Provkörningen 2026-10-05 gav poäng 100 och nivå A till tre påhittade bolag
     med motiveringen "det finns inget källmaterial"."""
     kand = kandidat or {}
+    # Målgruppsgrinden (leads/malgruppsgrind.py) är profilens hårda uteslutning,
+    # avgjord i kod på registerdata: ett fällt bolag bedöms inte vidare.
+    if malgrupp is not None and malgrupp.fallt:
+        skal = malgrupp.text() or "Målgrupp: utesluten."
+        return {
+            "niva": "C",
+            "score_total": 0,
+            "score_breakdown": [_rad("malgrupp", "Målgrupp", 1, MISS, skal, hart=True)],
+            "motivering": skal,
+            "qualified": False,
+            "icp_fit": 0.0,
+            "disqualifiers": [skal],
+        }
     if not har_underlag:
         skal = "Inget källmaterial: bolagets sidor gick inte att hämta, så bolaget kunde inte bedömas."
         return {
@@ -376,7 +483,21 @@ def bedom(
     kp = _produktmatch_rad(profil, utslag_per_id.get(PRODUKTMATCH, {}), korpus, rader, produkt_vald)
     rader.append(kp)
     if kp["utfall"] != TRAFF:
-        fallt.append(f"Ingen belagd koppling till det kunden säljer: {kp['motivering']}")
+        if profil.get("malgruppsgrind"):
+            fallt.append(kp["motivering"])
+        else:
+            fallt.append(f"Ingen belagd koppling till det kunden säljer: {kp['motivering']}")
+
+    # Okänd storlek eller okänt ägande (malgruppsgrind): fäller inte, men syns som
+    # en egen rad med flaggan, och bolaget blir aldrig nivå A.
+    flaggor = list(getattr(malgrupp, "flaggor", None) or [])
+    if flaggor:
+        text = flaggtext(flaggor)
+        rad = _rad("malgrupp", "Storlek och ägande", 1, OKAND,
+                   f"Okänt: {text}. Registret anger det inte, så det har inte kunnat prövas.", hart=False)
+        rad["flagga"] = "okand_storlek_agande"
+        rad["flaggor"] = flaggor
+        rader.append(rad)
 
     for i, u in enumerate(profil.get("uteslut") or [], start=1):
         b = utslag_per_id.get(f"u{i}", {})
@@ -412,13 +533,24 @@ def bedom(
     if fallt:
         niva = "C"
         total = min(total, TAK_FALLD)
-    elif styrkt and all(r["utfall"] == TRAFF for r in maste) and total >= A_GRANS:
+    elif styrkt and all(r["utfall"] == TRAFF for r in maste) and total >= A_GRANS and not flaggor:
         niva = "A"
     else:
         niva = "B"
 
     motivering = str(fynd.get("motivering") or fynd.get("qualification_reasoning") or "").strip()
-    if niva != "C" and _SAGER_NEJ.search(motivering):
+    if profil.get("malgruppsgrind") and niva != "C":
+        # Under grinden skrivs motiveringen i kod (1–2 meningar: behov, signal,
+        # källa). Går den inte att skriva kvalificeras bolaget inte.
+        behovsrad = behovsmotivering(kp)
+        if behovsrad is None:
+            niva = "C"
+            total = min(total, TAK_FALLD)
+            fallt.append(f"{INGEN_BEHOVSSIGNAL}: motiveringen kunde inte skrivas ur belägget")
+            motivering = ""
+        else:
+            motivering = behovsrad + (f" Flagga: {flaggtext(flaggor)}." if flaggor else "")
+    elif niva != "C" and _SAGER_NEJ.search(motivering):
         # Modellens text säger att bolaget inte uppfyller kraven fast koden
         # godkände det: kunden ska aldrig läsa ett lead som motsäger sig självt.
         motivering = ""

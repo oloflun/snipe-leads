@@ -1,7 +1,7 @@
 /**
  * Förhandsvisningens svar för Iris uppföljningar (steg 4.7), i leads-API:ts form:
  *
- * - `GET  /leads/uppfoljningar` → `{ vantar, skrivs, forfallna, kommande, fel, skickade, antal, automatiskt }`
+ * - `GET  /leads/uppfoljningar` → `{ vantar, skrivs, forfallna, kommande, inget_svar, fel, skickade, antal, automatiskt }`
  *   (leads_uppfoljningar.py: `fordela`, `skickade_uppfoljningar`)
  * - `POST /leads/uppfoljningar/skapa` `{ prospect_ids }` → 202 `{ count, jobs, hoppade }`
  * - `GET  /leads/queue` lämnas till svar/utkast.ts; här läggs bara uppföljningens text på
@@ -18,9 +18,9 @@ import { RADER, framat, nyttId, type Rad } from "./iris";
 import { exempelutkast } from "./iris-utkast";
 
 const DAG = 864e5;
-/** Uppföljningar per tråd, det första mejlet oräknat (MAX_OUTBOUND - 1 i backenden). */
-const AV = 4;
-/** Väntan före nästa uppföljning efter n skickade (FOLLOW_UP_DELAYS); efter det första: kundens antal dagar. */
+/** Kundens högsta antal uppföljningar (automation.max_uppfoljningar, standard 2). */
+const AV = 2;
+/** Väntan före nästa uppföljning efter n skickade (FOLLOW_UP_DELAYS, i backenden vardagar); efter det första: kundens antal dagar. */
 const VANTAN: Record<number, number> = { 2: 6, 3: 8, 4: 10 };
 const KUNDENS_DAGAR = 4;
 const AVSLUTADE = new Set(["replied", "meeting", "won", "lost", "suppressed"]);
@@ -39,20 +39,14 @@ const kort = (r: Rad) => r.company_name.replace(/ AB$/, "");
 function uppfoljningstext(r: Rad, nummer: number) {
   const forman = r.contact_name?.split(" ")[0];
   const hej = `Hej${forman ? ` ${forman}` : ""},`;
-  if (nummer >= AV) {
-    return {
-      amne: `Sv: ${r.amne ?? exempelutkast(r.company_name).amne}`,
-      brodtext: `${hej}\n\nDet här blir mitt sista mejl. Om telefonin blir aktuell längre fram hör du bara av dig, så skickar jag ett förslag som passar ${kort(r)}.\n\nVänliga hälsningar`
-    };
-  }
+  // Något nytt varje gång, kortare för varje steg, och en lätt fråga sist (agent-core/overlays/leads-followup.md).
   const vinkel = [
-    `Jag skrev för en tid sedan om telefonin hos ${kort(r)}. Ett bolag i er storlek i ${r.ort} samlade växel och mobiler hos oss och sparade en dag i månaden på administration.`,
-    `Många vi pratar med undrar om bytet blir krångligt. Vi flyttar numren åt er, och ni behåller dem hela vägen.`,
-    `Det tar ungefär två veckor från ja till att allt är igång hos ${kort(r)}, och vi sköter flytten.`
-  ][Math.min(nummer, 3) - 1];
+    `Jag såg att ${kort(r)} har folk på flera ställen. Det brukar bli missade samtal när växeln och mobilerna sitter i olika system. Vill du att jag ritar upp hur det skulle se ut hos er?`,
+    `Ni behåller numren hela vägen, det är det de flesta undrar över. Är det värt tio minuter?`
+  ][Math.min(nummer, 2) - 1];
   return {
     amne: `Sv: ${r.amne ?? exempelutkast(r.company_name).amne}`,
-    brodtext: `${hej}\n\n${vinkel}\n\nVill du att jag skickar ett förslag?\n\nVänliga hälsningar`
+    brodtext: `${hej}\n\n${vinkel}\n\nHälsningar,`
   };
 }
 
@@ -86,6 +80,7 @@ function forbered() {
   // Nästa uppföljning: dags nu, kommande, avstängd för leadets typ, och en som inte gick att skriva.
   trad(16, 2, 7, { fel: "Affärskontexten saknas, uppföljningen kunde inte grundas." });
   trad(24, 1, 5);
+  // Alla uppföljningar skickade utan svar: facket Inget svar.
   trad(26, 3, 3);
   trad(28, 1, 2);
   trad(23, 1, 6, { avstangd: true });
@@ -128,7 +123,7 @@ function bas(r: Rad, t: Trad) {
 /** Facken som `fordela` lägger dem. */
 function lista() {
   const nu = Date.now();
-  const fack = { vantar: [] as unknown[], skrivs: [] as unknown[], forfallna: [] as { nasta: string }[], kommande: [] as { nasta: string; avstangd: boolean }[], fel: [] as unknown[] };
+  const fack = { vantar: [] as unknown[], skrivs: [] as unknown[], forfallna: [] as { nasta: string }[], kommande: [] as { nasta: string; avstangd: boolean }[], inget_svar: [] as unknown[], fel: [] as unknown[] };
   for (const [id, t] of TRADAR) {
     const r = RADER.find((x) => x.id === id);
     if (!r || r.arkiverad_at) continue;
@@ -144,7 +139,11 @@ function lista() {
       fack.vantar.push({ ...rad, nummer: Math.min(t.skickade, AV), queue_item_id: r.queue_item_id, ko_status: koStatus, subject: r.amne, body: r.brodtext ?? "", message_id: null });
       continue;
     }
-    if (avslutad || t.skickade > AV) continue;
+    if (avslutad) continue;
+    if (t.skickade > AV) {
+      fack.inget_svar.push({ ...rad, nummer: t.skickade - 1 });
+      continue;
+    }
     if (t.fel) fack.fel.push({ ...rad, nummer: t.skickade, fel: t.fel });
     const dagar = t.avstangd ? 0 : KUNDENS_DAGAR;
     const vanta = (t.skickade === 1 ? dagar : VANTAN[t.skickade]) * DAG;

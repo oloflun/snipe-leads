@@ -7,13 +7,11 @@ import { cn } from "@/lib/utils";
  *
  * ## En fil, inte tre mått
  *
- * `compact` ger symbolen ensam (`snajp-symbol-*.svg`). Allt annat ger den
- * färdiga lockupen (`snajp-logo-v1-*.svg`), där symbol, mellanrum och ordmärke
- * redan står i rätt förhållande:
- *
- *     ordmärkets höjd  = 0,775 × symbolens
- *     mellanrummet     = 0,165 × symbolens
- *     lockupens höjd   = 0,991 × symbolens
+ * `compact` ger S:et ensamt (`snajp-s-logo.svg` / `-white`). Allt annat ger
+ * hela logotypen (`snajp-logo.svg` / `-white`). Antons filer sedan 2026-12-16,
+ * inlagda som de är (docs/BESLUT.md). Filerna har luft runt märket: hela
+ * logotypen fyller ungefär 72 % av höjden och nästan hela bredden, S:et
+ * ungefär 60 % av sin kvadrat. Höjderna nedan är räknade på det.
  *
  * Komponenten satte tidigare de tre måtten var för sig, med en handskriven
  * faktor ärvd från när ordet var livrenderad text. Den gissningen behövs inte
@@ -49,10 +47,16 @@ import { cn } from "@/lib/utils";
  *
  * Måttkedjan för `hjalte`, för den som undrar var talen kommer ifrån:
  * originalet 28/5,2vw/88 → halverat → +30 % → +20 % = 21,8/4,06vw/68,6.
+ *
+ * 2026-12-16, Antons filer: 49 och 94 ger samma synliga bredd som förut
+ * (≈ 94 och 180 px), eftersom filen har luft ovanför och under märket.
+ * Hjälten är större på mobil (Anton: "gör logotyperna större … startsidan i
+ * mobilvyn"): golvet 63 px ger ett märke runt 120 px brett mot 71 tidigare.
+ * Från ~900 px tar vw-faktorn över, med samma bredd som förut på 1440 px.
  */
 function hojd(hjalte: boolean, stor: boolean): string {
-  if (hjalte) return "h-[clamp(21.84px,4.06vw,68.64px)]";
-  return stor ? "h-[55px]" : "h-[29px]";
+  if (hjalte) return "h-[clamp(63px,6.9vw,116px)]";
+  return stor ? "h-[94px]" : "h-[49px]";
 }
 
 export function Logo({
@@ -68,23 +72,23 @@ export function Logo({
   hjalte?: boolean;
   undertext?: string | null;
 }>) {
-  const kulor = tone === "paper" ? "white" : "black";
+  const fil = tone === "paper" ? "-white" : "";
 
   const bild = compact ? (
     <Image
-      src={`/snajp-symbol-${kulor}.svg`}
+      src={`/snajp-s-logo${fil}.svg`}
       alt="Snajp"
-      width={200}
-      height={158}
+      width={384}
+      height={384}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
     />
   ) : (
     <Image
-      src={`/snajp-logo-v1-${kulor}.svg`}
+      src={`/snajp-logo${fil}.svg`}
       alt="Snajp"
-      width={552}
-      height={159}
+      width={1032}
+      height={540}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
     />

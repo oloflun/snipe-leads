@@ -7,15 +7,15 @@ repo: C:\Users\Anton L\snipe-leads
 stage: launch
 money_weight: 4
 goal: "AI outbound SaaS: Snipra (leads-dashboard) + Snajp (support-agent) i ett repo, multi-tenant Next.js/Supabase"
-next_milestone: "main uppdaterad till samma kod som development, och Livrustning-tenantens garantiperiod bekraftad av kund"
+next_milestone: "Livrustning-tenantens garantiperiod bekraftad av kund; delmal for hjalpagenten inte bestamt an (main bar samma kod som development sedan 2026-12-12)"
 milestone_blockers:
-  - "PR #31 (release development -> main) vantar pa Antons ja till migrationerna 096-099 mot main (torrkorda 2026-10-06) och pa hans merge"
+  - "Hjalpagenten ser inte kundens lage i produktion: HJALP_LAGESBILD_NYCKEL saknas pa api i main (Antons steg, DEPLOY.md)"
   - "ScrapeGraph-krediten slut: 21 leads i development foll utan bedomning vid ombedomningen 2026-10-06 (kor ombedom_leads.py --utan-underlag efter pafyllning)"
   - "IMAP_PASSWORD_LIVRUSTNING saknas pa Railway api (bade main och development)"
   - "Vantar pa kundens bekraftelse av garantiperioden"
-  - "Migration 099 kord i development 2026-10-06; 101 (prompt_lager) och 102 (kundonskemal) ej korda nagonstans; 096-102 mot main vantar pa Antons ja"
+  - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-04
+updated: 2026-12-15
 ---
 
 # Snipra / Snajp
@@ -53,6 +53,7 @@ stays theirs).
 | Layer | What | Where |
 | --- | --- | --- |
 | Frontend | Next.js App Router, Vercel, multi-tenant via workspace/proxy routing | `app/` |
+| Scroll | Same smooth scroll everywhere: Lenis owns the window on public pages, one wheel listener owns every inner container in the product, the browser owns `/embed` and `/chat` | `components/MjukScroll.tsx`, `lib/mjukscroll.ts`, `smooth-scroll.js`, `lib/hjulscroll.ts` |
 | Support backend | FastAPI, tenant-scoped Postgres RLS, agent runtime | `snajp-support/` |
 | Agent core | Skill registry + read-guarantee mechanism (Del C) | `snajp-support/app/agentcore/` |
 | Agent execution | One LLM call per skill step, not a concatenated prompt. Support AND leads Fas B/C since 2026-08-09; Fas A (onboarding) still `Runner.run` | `snajp-support/app/agent/step_runner.py` |
@@ -427,6 +428,25 @@ inte uppdaterats till Railway-topologin.** Det gör de fem maskinella stegen
 mot den döda kedjan; en riktig onboarding just nu kräver manuella steg mot
 Railway tills skriptet är omskrivet. Se `TENANTS.md` för den nuvarande
 processen och flagga skriptet innan du litar på det.
+
+## Current status (2026-12-14)
+
+Iris svar och uppföljningar går genom ett gemensamt tonfilter, `snajp-support/app/leads/svarston.py`: ton, löften och namn som inte står i underlaget. Instruktionerna ligger i `agent-core/overlays/leads-reply.md` och `leads-followup.md`; ändra dem och filtret i samma diff. Provat med riktig text i development, i release-PR 147. Samma release bär migration 211, som gör Snajps provperiod till två månader också i databasen. Logg: `session-logs/2026-12-14-session-log-3.md`.
+
+Startsidans Iris-exempel (`components/marketing/ProduktBilder.tsx`) visar nu kundens produkt, bolaget Iris hittade och mejlet dit (`502a8696`). Det ligger i release-PR 147, som väntar på Anton. Logg: `session-logs/2026-12-14-session-log-2.md`.
+
+Vårt team har citat från båda grundarna (`lib/team.ts`, `components/marketing/TeamCitat.tsx`), också i PR 147. Hela sidan finns på engelska (`components/marketing/VartTeam.tsx`). Logg: `session-logs/2026-12-14-session-log-4.md`.
+
+## Current status (2026-12-13)
+
+Railway-kostnaden fördubblades av spegelsynken: Postgres höll körningshistoriken i minnet. Synken jämför nu på stämpeln (`d372da27`, i `development` och väntar på release till `main`). Antons regel om driftkostnad står i `CLAUDE.md`/`AGENTS.md`, och `scripts/railway_kostnad.py` mäter kostnaden. Nästa agent tar upp supportagenten: `HANDOFF-2026-12-12-SUPPORTAGENTEN.md` och det lokala `docs/supportagent-lokalt/UNDERLAG-KUNDPROBLEM-2026-12-12.md`. Handoff: `HANDOFF-2026-12-13-KOSTNAD.md`.
+
+## Current status (2026-12-12)
+
+- `main` (`16a2988e`, release-PR 146) och `development` bär samma kod. Verify är grön på main, och inga PR:er är öppna. Migrationerna till och med 210 är körda i båda miljöerna.
+- Veckan 6–12 december gick åt till fel som kunder och Anton mötte efter mötet med Buddy: inkorgskopplingen (Gmail och Outlook med inloggning, aldrig app-lösenord), avsändaren, autopilotens lås i main, signaturen, foten under mejlen, larmen och speglingen till development. Skälen står i `docs/BESLUT.md`.
+- Nästa arbete är hjälpagenten i Hjälprutan. Underlaget ligger lokalt, inte i git: `docs/supportagent-lokalt/` i `C:\Users\Anton L\snipe-leads`. Handoffen: `HANDOFF-2026-12-12-SUPPORTAGENTEN.md`.
+- Öppet: lägesbildens nyckel saknas i main, mejl som kod i fyra kunders inkorg, åtkomstloggens form, provet med den skyddade kundlistan, Googles granskning av appen, och frågan om repot ska vara publikt.
 
 ## Current status (2026-12-04)
 

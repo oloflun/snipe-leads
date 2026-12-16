@@ -243,16 +243,18 @@ PRODUKTHJALP_CRM: list[dict] = [
             "svarar på ett mejl från Iris hamnar svaret här. Sidans andra flikar är Uppföljningar och "
             "Samtal. Inkorgens vyer är Att göra, Alla och Inkommande. Välj en konversation i listan, så visas "
             "hela tråden, med Iris utkast till svar sist under Svarsutkast.\n"
-            "Du kan ändra texten själv eller trycka Skriv om. Tryck sedan Godkänn och skicka, eller "
+            "Ofta finns två eller tre förslag att byta mellan. Lägg till en tid sätter in en dag och ett "
+            "klockslag i mejlet. Du kan ändra texten själv eller trycka Skriv om. Tryck sedan Godkänn och skicka, eller "
             "Kassera om utkastet inte ska användas. Lägg in ett mejl skickat utanför Snajp lägger "
             "till ett mejl ni skickat från en annan brevlåda, så att tråden blir hel. Händelselogg "
             "visar vad som hänt i konversationen.\n"
             "Säger bolaget ja utan en bestämd tid står konversationen kvar i Svarat med etiketten Tid "
-            "förhandlas, och Iris svarsutkast bekräftar deras tid eller föreslår tider. Möte bokat "
+            "förhandlas, och Iris svarsutkast bekräftar deras tid eller föreslår en dag. Möte bokat "
             "blir den först när tiden är bekräftad och bekräftelsen med kalenderinbjudan har gått ut; "
             "sätter du steget själv kan du ange en Mötestid.\n"
-            "Ett svar om pris och budget, eller om avtal, juridik och personuppgifter, kan lämnas "
-            "över till dig utan utkast. Det styrs under Iris inställningar, fliken Överlämning."
+            "Ett svar om pris får ett utkast som du bör läsa noga. Vill bolaget förhandla, eller gäller "
+            "svaret avtal, juridik, personuppgifter eller ett klagomål, skriver Iris inget utkast utan "
+            "lämnar svaret till dig. Vad du får mejl om styrs under Iris inställningar, fliken Överlämning."
         ),
     },
     {
@@ -262,17 +264,18 @@ PRODUKTHJALP_CRM: list[dict] = [
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UppfoljningarVy.tsx", f"{_INST}/iris"),
-        "etiketter": ("Väntar på ditt ja", "Nästa uppföljning", "Skickade", "Automation"),
+        "etiketter": ("Väntar på ditt ja", "Nästa uppföljning", "Skickade", "Inget svar", "Automation"),
         "content": (
             "Under Leads › Konversationer, fliken Uppföljningar, står bolag som fått mejl utan att "
             "svara. Vyn Väntar på ditt ja visar uppföljningar som är skrivna och väntar på att du godkänner dem. Nästa "
-            "uppföljning visar när nästa är dags för varje bolag, och Skickade visar de som gått "
-            "ut.\n"
+            "uppföljning visar när nästa är dags för varje bolag, Skickade visar de som gått "
+            "ut, och Inget svar visar bolagen som fått alla uppföljningar utan att svara.\n"
             "Iris skriver förfallna uppföljningar en gång i timmen. Varje uppföljning väntar på "
             "ditt ja innan den skickas, och ett svar från bolaget stoppar resten. Under Nästa "
             "uppföljning kan du markera bolag och skapa uppföljningen direkt, utan att vänta.\n"
-            "Efter hur många dagar utan svar en uppföljning ska gå ställs in under Iris "
-            "inställningar, fliken Automation. 0 betyder ingen uppföljning."
+            "Efter hur många vardagar utan svar en uppföljning ska gå, och hur många uppföljningar ett "
+            "bolag får som mest, ställs in under Iris inställningar, fliken Automation. 0 betyder ingen "
+            "uppföljning."
         ),
     },
     {
@@ -467,9 +470,10 @@ PRODUKTHJALP_CRM: list[dict] = [
             "produkts upplägg. Har ni valt A eller B här tidigare gäller det valet tills ni trycker "
             "Låt produkten avgöra, och de leaden räknas inte i produktens test.\n"
             "• Överlämning: när Iris lämnar över till dig, till exempel vid ett svar om pris och "
-            "budget. Här står också Mötena: Vem håller mötena (den valda, annars arbetsytans ägare), "
+            "budget. Under Så låter Iris i svar och uppföljningar väljer du ton, tilltal och hälsning. "
+            "Här står också Mötena: Vem håller mötena (den valda, annars arbetsytans ägare), "
             "Mötets längd, Mötesdagar, de tidigaste och senaste tiderna och Förvald form. Iris "
-            "föreslår tider ur dem. Har den som håller mötena kopplat sin kalender skapas mötet där "
+            "föreslår en dag ur dem. Har den som håller mötena kopplat sin kalender skapas mötet där "
             "och Iris föreslår bara tider då personen är ledig; annars bär bekräftelsen en "
             "kalenderfil.\n"
             "• Utskick: avsändaren, schemat och spärrlistan. Signaturen skrivs under Inställningar › Mejl › "

@@ -563,7 +563,8 @@ class PostgresStorage:
                        d.orgnr,
                        d.foretagsadress as postal_address,
                        d.policy_url,
-                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla
+                       to_jsonb(d) ->> 'policy_url_kalla' as policy_url_kalla,
+                       to_jsonb(d) ->> 'juridiskt_namn' as juridiskt_namn
                 from ss_tenants t
                 left join ss_customer_details d on d.tenant_id = t.id
                 where t.id = $1
@@ -2108,6 +2109,35 @@ class PostgresStorage:
             return {"skickade": 0, "studsade": 0, "klagomal": 0}
         return {k: int(rad[k] or 0) for k in ("skickade", "studsade", "klagomal")}
 
+    async def utskick_for_studs(
+        self, tenant_id: str, *, fran_adress: str, mottagare: str, original_id: str | None, dagar: int = 30
+    ) -> str | None:
+        # Ingen omfångsgrind (_omfang_prospekt): anroparen är inkorgssynken,
+        # som arbetar för hela kunden och inte för en medlem.
+        async with self._scoped(tenant_id) as conn:
+            mid = await conn.fetchval(
+                """
+                select m.id::text
+                  from outreach_messages m
+                  join outreach_threads t on t.id = m.thread_id and t.tenant_id = m.tenant_id
+                  left join prospects p on p.id = t.prospect_id
+                 where m.tenant_id = $1
+                   and m.direction = 'outbound'
+                   and m.sent_at is not null
+                   and m.sent_at >= now() - make_interval(days => $5)
+                   and lower(m.fran_adress) = $2
+                   and lower(coalesce(nullif(t.svarsadress, ''), p.contact_email)) = $3
+                 order by ($4::text is not null and m.leverantor_id is not distinct from $4::text) desc, m.sent_at desc
+                 limit 1
+                """,
+                tenant_id,
+                fran_adress.strip().lower(),
+                mottagare.strip().lower(),
+                original_id,
+                dagar,
+            )
+        return str(mid) if mid else None
+
     async def markera_leverans(self, tenant_id: str, message_id: str, *, utfall: str, at):
         # Saknas kolumnen (migration 113 inte körd) kastar uppdateringen, och
         # webhooken svarar fel så att Resend skickar händelsen igen senare
@@ -3275,6 +3305,15 @@ class PostgresStorage:
                 thread_id,
                 adress,
                 ((namn or "").strip()[:200] or None) if adress else None,
+            )
+
+    async def satt_tradsprak(self, tenant_id: str, thread_id: str, *, language_state: str) -> None:
+        async with self._scoped(tenant_id) as conn:
+            await conn.execute(
+                "update outreach_threads set language_state = $3 where tenant_id = $1 and id = $2",
+                tenant_id,
+                thread_id,
+                language_state,
             )
 
     async def utskick_for_prospekt(self, tenant_id: str, prospect_ids: list[str]) -> dict[str, int]:
@@ -7318,7 +7357,11 @@ class PostgresStorage:
             records = await conn.fetch(
                 """
                 select q.*, m.subject, m.body, m.id as message_id,
-                       t.language_state,
+                       t.language_state, t.last_inbound_at,
+                       -- Avslutningsfrasen följer tråden (signatur.halsning_i).
+                       (select count(*) from outreach_messages x
+                         where x.thread_id = t.id and x.direction = 'outbound'
+                           and x.sent_at is not null) as outbound_sent_count,
                        p.contact_email as prospect_email, p.company_name,
                        -- Kontexten AI-knapparna (Förbättra, Personalisera …)
                        -- skriver om utifrån: vem mejlet går till och läget hos bolaget.

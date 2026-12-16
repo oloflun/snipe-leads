@@ -53,7 +53,7 @@ def _stubba(monkeypatch) -> list[str]:
     startade: list[str] = []
 
     async def _research(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None,
-                        struktur="a"):
+                        struktur="a", **_):
         startade.append(str(prospect_id))
 
     async def _webb(namn, *, geografi=None):

@@ -45,6 +45,9 @@ SVITER = {
     # påhittade prospektsvar genom POST /api/leads/svar hos en Iris-evalkund.
     # Fall som kräver ett skickat förslag i tråden körs inte live.
     "svarsklass": "svarsklass.json",
+    # Svarsutkastens ton och utfall (2026-12-13): samma väg, men utkastet läses
+    # ur konversationen som en människa ser den.
+    "svarsutkast": "svarsutkast.json",
 }
 
 
@@ -373,6 +376,46 @@ def _kor_svarsklass(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, An
     }
 
 
+def _kor_svarsutkast(miljo: Miljo, fall: dict[str, Any], nr: int) -> dict[str, Any]:
+    """Ett påhittat prospektsvar, och utkastet som det står i konversationen
+    (hälsning, kodens tider och alla förslag). Inget skickas: prospektets adress
+    är påhittad och utkastet väntar på granskning hos evalkunden."""
+    iriskunder = miljo.irisnycklar or miljo.nycklar[1:] or miljo.nycklar
+    huvud = {"X-API-Key": iriskunder[nr % len(iriskunder)]}
+    with httpx.Client(timeout=240) as klient:
+        ny = klient.post(
+            miljo.api + "/api/leads/prospects", headers=huvud,
+            json={
+                "company_name": f"Evalbolag {fall['id']} AB", "contact_name": fall.get("kontakt"),
+                "contact_email": f"info@eval-{nr}-{uuid.uuid4().hex[:8]}.example.se",
+            },
+        )
+        ny.raise_for_status()
+        prospekt_id = (ny.json().get("prospect") or ny.json()).get("id")
+        start = time.perf_counter()
+        svar = klient.post(
+            miljo.api + "/api/leads/svar", headers=huvud, json={"prospect_id": prospekt_id, "body": fall["svar"]}
+        )
+        latens = time.perf_counter() - start
+        if svar.status_code >= 400:
+            return {"fel": f"svar {svar.status_code}: {svar.text[:200]}", "latens_s": round(latens, 2), "svar": {}}
+        utfall = svar.json()
+        trad = klient.get(f"{miljo.api}/api/leads/konversationer/{utfall['thread_id']}", headers=huvud).json()
+    utkast = trad.get("utkast") or {}
+    return {
+        "fel": None,
+        "latens_s": round(latens, 2),
+        "svar": {
+            "klass": utfall.get("klass"), "mejltyp": utfall.get("mejltyp"), "handoff": utfall.get("handoff"),
+            "eskalerat": utfall.get("eskalerat"), "steg": (trad.get("trad") or {}).get("steg"),
+            "amne": utkast.get("subject"), "utkast": utkast.get("brodtext"),
+            "forslag": [x.get("text") for x in utkast.get("forslag") or []],
+            "modellsteg": len(utfall.get("step_log") or []),
+            "grind": utfall.get("grounding"),
+        },
+    }
+
+
 def _kor_kvitto(miljo: Miljo, fall: dict[str, Any], nr: int, etikett: str = "") -> dict[str, Any]:
     huvud = {"X-API-Key": miljo.kvittonyckel or miljo.nycklar[nr % len(miljo.nycklar)]}
     pdf = bedomning.enkel_pdf(fall["text"], titel=f"{etikett}-{fall['id']}-{uuid.uuid4().hex[:8]}")
@@ -419,7 +462,7 @@ def kor(miljo: Miljo, agent: str, etikett: str, urval: int | None, samtidiga: in
     rubrik = json.loads((HAR / "iris_rubrik.json").read_text(encoding="utf-8")) if agent == "iris" else {}
     korare = {
         "support": _kor_support, "iris": _kor_iris, "kvitto": _kor_kvitto, "mejl": _kor_mejl,
-        "svarsklass": _kor_svarsklass,
+        "svarsklass": _kor_svarsklass, "svarsutkast": _kor_svarsutkast,
     }[agent]
     kb = json.loads((HAR / "kb" / "livrustning.json").read_text(encoding="utf-8")) if agent == "support" else []
 
@@ -437,6 +480,8 @@ def kor(miljo: Miljo, agent: str, etikett: str, urval: int | None, samtidiga: in
             kriterier = bedomning.bedom_mejl(f, utfall["svar"])
         elif agent == "svarsklass":
             kriterier = bedomning.bedom_svarsklass(f, utfall["svar"])
+        elif agent == "svarsutkast":
+            kriterier = bedomning.bedom_svarsutkast(f, utfall["svar"])
         else:
             kriterier = bedomning.bedom_kvitto(f, utfall["svar"])
         if utfall["fel"]:
@@ -513,6 +558,8 @@ def ombedom(etikett: str) -> None:
                 kriterier = bedomning.bedom_mejl(f, rad["svar"])
             elif agent == "svarsklass":
                 kriterier = bedomning.bedom_svarsklass(f, rad["svar"])
+            elif agent == "svarsutkast":
+                kriterier = bedomning.bedom_svarsutkast(f, rad["svar"])
             else:
                 kriterier = bedomning.bedom_kvitto(f, rad["svar"])
             rad["kriterier"] = {k: False for k in kriterier} if rad.get("fel") else kriterier

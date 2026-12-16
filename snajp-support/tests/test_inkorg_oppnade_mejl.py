@@ -339,8 +339,7 @@ async def _trad(storage: MemoryStorage) -> tuple[str, str]:
 async def _svara(storage, thread_id: str, body: str, klass: str, **kwargs):
     steg, anrop = _stegsvar({
         "sa:call-summary": {"klass": klass, "fraga_karna": "När passar ett möte?"},
-        "mk:sales-enablement": {"subject": "Re: demo", "body": "Hej Tomas, passar måndag kl 10?"},
-        "snajp:humanizer-svenska": {"final_subject": "Re: demo", "final_body": "Hej Tomas, passar måndag kl 10?"},
+        "snajp:humanizer-svenska": {"forslag": [{"text": "Hej Tomas, passar måndag kl 10?"}]},
     })
     with patch("app.leads.svar.run_step", new=steg), patch(
         "app.leads.svar.skicka_prioriterat", new=AsyncMock(return_value=True)

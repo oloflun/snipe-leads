@@ -1,0 +1,491 @@
+{
+ "5567119549": {
+  "name": "SR Energy AB",
+  "orgnr": "5567119549",
+  "numberOfEmployees": "29",
+  "naceIndustries": [
+   "35120 Generering av elektricitet från förnybara energikällor"
+  ],
+  "companyType": {
+   "code": "Aktiebolag",
+   "name": "Aktiebolag",
+   "parentCode": "AB"
+  },
+  "corporateStructure": {
+   "numberOfCompanies": 17,
+   "numberOfSubsidiaries": 2,
+   "parentCompanyName": null,
+   "parentCompanyOrganisationNumber": null,
+   "parentCompanyCountryCode": null
+  },
+  "shareholders": [
+   {
+    "name": "Stena Adactum AB",
+    "companyId": "5566278155"
+   }
+  ],
+  "registrationDate": "2006-09-28",
+  "status": {
+   "status": "ACTIVE",
+   "statusDate": null,
+   "statusCode": "ACTIVE",
+   "description": null
+  },
+  "statusRemarks": [],
+  "announcements": [
+   {
+    "date": "22.06.2026",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "01.12.2025",
+    "type": "INDUSTRY",
+    "text": "Bransch"
+   },
+   {
+    "date": "27.06.2025",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "17.06.2025",
+    "type": "CONTACT_PHONE",
+    "text": "Telefonnummer"
+   },
+   {
+    "date": "16.08.2024",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   }
+  ],
+  "companyAccounts": [
+   {
+    "year": "2025",
+    "periodEnd": "2025-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "29"
+     },
+     {
+      "code": "DR",
+      "amount": "-18909"
+     },
+     {
+      "code": "EKA",
+      "amount": "91.8"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "-22613"
+     },
+     {
+      "code": "RG",
+      "amount": "98.8"
+     },
+     {
+      "code": "SDI",
+      "amount": "53185"
+     },
+     {
+      "code": "TR",
+      "amount": "-40.3"
+     }
+    ]
+   },
+   {
+    "year": "2024",
+    "periodEnd": "2024-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "29"
+     },
+     {
+      "code": "DR",
+      "amount": "-7977"
+     },
+     {
+      "code": "EKA",
+      "amount": "90.6"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "-10412"
+     },
+     {
+      "code": "RG",
+      "amount": "95.2"
+     },
+     {
+      "code": "SDI",
+      "amount": "56472"
+     },
+     {
+      "code": "TR",
+      "amount": "0.4"
+     }
+    ]
+   },
+   {
+    "year": "2023",
+    "periodEnd": "2023-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "28"
+     },
+     {
+      "code": "DR",
+      "amount": "383061"
+     },
+     {
+      "code": "EKA",
+      "amount": "88.3"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "383811"
+     },
+     {
+      "code": "RG",
+      "amount": "98.1"
+     },
+     {
+      "code": "SDI",
+      "amount": "56412"
+     },
+     {
+      "code": "TR",
+      "amount": "901.6"
+     }
+    ]
+   }
+  ]
+ },
+ "5564777083": {
+  "name": "Account i Mölndal AB",
+  "orgnr": "5564777083",
+  "numberOfEmployees": "4",
+  "naceIndustries": [
+   "69201 Redovisning och bokföring; skatterådgivning"
+  ],
+  "companyType": {
+   "code": "Aktiebolag",
+   "name": "Aktiebolag",
+   "parentCode": "AB"
+  },
+  "corporateStructure": {
+   "numberOfCompanies": 2,
+   "numberOfSubsidiaries": null,
+   "parentCompanyName": "Lysholmen Consulting AB",
+   "parentCompanyOrganisationNumber": "5594596255",
+   "parentCompanyCountryCode": "SE"
+  },
+  "shareholders": [],
+  "registrationDate": "1993-12-22",
+  "status": {
+   "status": "ACTIVE",
+   "statusDate": null,
+   "statusCode": "ACTIVE",
+   "description": null
+  },
+  "statusRemarks": [],
+  "announcements": [
+   {
+    "date": "25.11.2026",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "20.05.2026",
+    "type": "INDUSTRY",
+    "text": "Bransch"
+   },
+   {
+    "date": "25.03.2026",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "14.11.2024",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   }
+  ],
+  "companyAccounts": [
+   {
+    "year": "2026",
+    "periodEnd": "2026-08-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "4"
+     },
+     {
+      "code": "DR",
+      "amount": "25"
+     },
+     {
+      "code": "EKA",
+      "amount": "22.9"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "822"
+     },
+     {
+      "code": "RG",
+      "amount": "106.6"
+     },
+     {
+      "code": "SDI",
+      "amount": "5287"
+     },
+     {
+      "code": "TR",
+      "amount": "15.6"
+     }
+    ]
+   },
+   {
+    "year": "2025",
+    "periodEnd": "2025-08-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "4"
+     },
+     {
+      "code": "DR",
+      "amount": "719"
+     },
+     {
+      "code": "EKA",
+      "amount": "57.5"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "919"
+     },
+     {
+      "code": "RG",
+      "amount": "218.9"
+     },
+     {
+      "code": "SDI",
+      "amount": "5185"
+     },
+     {
+      "code": "TR",
+      "amount": "17.7"
+     }
+    ]
+   },
+   {
+    "year": "2024",
+    "periodEnd": "2024-08-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "5"
+     },
+     {
+      "code": "DR",
+      "amount": "851"
+     },
+     {
+      "code": "EKA",
+      "amount": "56.9"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "804"
+     },
+     {
+      "code": "RG",
+      "amount": "217.1"
+     },
+     {
+      "code": "SDI",
+      "amount": "5532"
+     },
+     {
+      "code": "TR",
+      "amount": "14.6"
+     }
+    ]
+   }
+  ]
+ },
+ "5566278155": {
+  "name": "Stena Adactum AB",
+  "orgnr": "5566278155",
+  "numberOfEmployees": "9",
+  "naceIndustries": [
+   "66190 Annan stödverksamhet avseende finansiella tjänster utom försäkrings- och pensionsfondsverksamhet"
+  ],
+  "companyType": {
+   "code": "Aktiebolag",
+   "name": "Aktiebolag",
+   "parentCode": "AB"
+  },
+  "corporateStructure": {
+   "numberOfCompanies": 219,
+   "numberOfSubsidiaries": 3,
+   "parentCompanyName": "Stena Aktiebolag",
+   "parentCompanyOrganisationNumber": "5560010802",
+   "parentCompanyCountryCode": "SE"
+  },
+  "shareholders": [],
+  "registrationDate": "2002-05-28",
+  "status": {
+   "status": "ACTIVE",
+   "statusDate": null,
+   "statusCode": "ACTIVE",
+   "description": null
+  },
+  "statusRemarks": [],
+  "announcements": [
+   {
+    "date": "25.09.2026",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "10.12.2025",
+    "type": "INDUSTRY",
+    "text": "Bransch"
+   },
+   {
+    "date": "30.06.2025",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   },
+   {
+    "date": "17.06.2025",
+    "type": "CONTACT_PHONE",
+    "text": "Telefonnummer"
+   },
+   {
+    "date": "21.08.2024",
+    "type": "REGISTERED_ANNUAL_REPORT",
+    "text": "Årsredovisning"
+   }
+  ],
+  "companyAccounts": [
+   {
+    "year": "2025",
+    "periodEnd": "2025-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "9"
+     },
+     {
+      "code": "DR",
+      "amount": "122778"
+     },
+     {
+      "code": "EKA",
+      "amount": "69.1"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "108669"
+     },
+     {
+      "code": "RG",
+      "amount": "170.1"
+     },
+     {
+      "code": "SDI",
+      "amount": "5343"
+     },
+     {
+      "code": "TR",
+      "amount": "4121.4"
+     }
+    ]
+   },
+   {
+    "year": "2024",
+    "periodEnd": "2024-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "9"
+     },
+     {
+      "code": "DR",
+      "amount": "26730"
+     },
+     {
+      "code": "EKA",
+      "amount": "68.0"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "15322"
+     },
+     {
+      "code": "RG",
+      "amount": "435.8"
+     },
+     {
+      "code": "SDI",
+      "amount": "5946"
+     },
+     {
+      "code": "TR",
+      "amount": "2697.0"
+     }
+    ]
+   },
+   {
+    "year": "2023",
+    "periodEnd": "2023-12-31",
+    "length": "12",
+    "accounts": [
+     {
+      "code": "ANT",
+      "amount": "9"
+     },
+     {
+      "code": "DR",
+      "amount": "483433"
+     },
+     {
+      "code": "EKA",
+      "amount": "69.8"
+     },
+     {
+      "code": "resultat_e_finansnetto",
+      "amount": "473301"
+     },
+     {
+      "code": "RG",
+      "amount": "464.4"
+     },
+     {
+      "code": "SDI",
+      "amount": "6605"
+     },
+     {
+      "code": "TR",
+      "amount": "8747.0"
+     }
+    ]
+   }
+  ]
+ }
+}

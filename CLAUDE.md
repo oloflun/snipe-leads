@@ -60,6 +60,31 @@ webbläsaren, ingen databas) och lägg till en om den saknas. Går det inte att
 se ytan alls: committa inte, och säg varför. Under ~4 GB ledigt virtuellt minne
 startas en enda lokal server, och den stängs direkt efter bilderna.
 
+**Varje ändring vägs mot vad den kostar i drift (Antons regel 2026-12-13).**
+Antons ord: "ALLTID ha kostnadspåverkan i åtanke vid varje ändring så att den
+inte spårar iväg oväntat på det här sättet." Fallet: spegelsynken läste
+körningshistorikens stora fält var tionde minut, Postgres minne växte från 0,3
+till 1,5 GB i båda miljöerna och Railway-räkningen gick från 21 till ~49 USD i
+månaden utan att något larmade (`docs/BESLUT.md` 2026-12-13). Fråga före varje
+commit:
+
+1. **Körs det oftare, eller på mer data, än förut?** Cron, svep, omförsök och
+   loopar: hur mycket läser, skriver och skickar varje varv, och hur växer det
+   med tabellerna och med antalet kunder? Det som går på schema läser aldrig
+   stora kolumner (jsonb, långa texter) för att jämföra; jämför på stämpel eller id.
+2. **Anropar det en betaltjänst?** Språkmodellen, sökningen, bildbedömningen,
+   ScrapeGraph: räkna kostnaden per enhet och per månad med priserna i
+   [`docs/KOSTNADER-SPRAKMODELL.md`](docs/KOSTNADER-SPRAKMODELL.md), och se till
+   att anropet ligger under en befintlig spärr (budget eller tak).
+3. **Ändrar det minne, CPU, repliker eller tjänster hos Railway?** Mät med
+   `python scripts/railway_kostnad.py forbrukning` (kostnad per miljö och
+   tjänst) och `minne` (minnet över tid) före och efter, över lika många dygn.
+
+Är kostnadspåverkan inte noll: skriv den i commitmeddelandet eller
+BESLUT-posten, i kronor per månad i dag och vid 10 kunder. Kan kostnaden växa
+utan tak, eller öka med mer än ~100 kr i månaden: säg det till Anton före
+push, inte efteråt.
+
 **Varje nytt beslut skrivs i [`docs/BESLUT.md`](docs/BESLUT.md) med
 beslutsfattarens resonemang** (Antons regel 2026-10-10), så att skälet går att
 följa efteråt. Nyaste överst; ett ersatt beslut stryks inte.
@@ -296,7 +321,8 @@ Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
     registrets bolags-e-post räcker för Iris utan sajt, och att researchen
     läser registrets bolagsfakta (`allabolag.registerfakta`). Det går före
     regel 8 och 10 för de kunderna. `behov` avgör produktmatchningen (kp).
-    Snajps värden och storleken 1–200 står i `scripts/snajp_malgrupp.py`.
+    Snajps värden står i `scripts/snajp_malgrupp.py` (storleken är 1–50 sedan
+    2026-12-15, regel 25).
     Skäl: `docs/BESLUT.md` 2026-10-30.
 
 **Ändring 2026-11-24 (Anton) — beställt antal och obeställda leads. Går före
@@ -332,6 +358,22 @@ krockar:**
     till Listor är Antons beslut, inte fattat). `listvy.synliga` visar aldrig
     ett prospekt utan bedömning och utan mejl ur ring- eller provspåret, och
     veckoanalysen räknar inte ringbolag som nya leads.
+
+**Ändring 2026-12-15 (Sebbe) — per kund, i dag bara Snajp. Går före regel 22:s
+storlek 1–200:**
+
+25. **Målgruppsgrinden och behovssignalen** (`settings.malgruppsgrind`). Före Jev
+    och Gemini, i kod på allabolags bolagssida: högst 50 anställda, ingen koncern
+    med fler än 5 bolag, inget utländskt moderbolag, ingen fond-, försäkrings-,
+    pensions- eller investmentägare, ingen huvudbransch i SNI-listan
+    (`malgruppsgrind.SNI_UTESLUT`). "Ingår i en koncern" fäller inte ensamt (ägarens
+    holdingbolag). Varje lead kräver en citerad signal på försäljning eller
+    kundhantering, och motiveringen skrivs i kod ur citatet. Okänd storlek eller
+    ägande flaggas och blir högst B. Signaler ur bokslutet och registerhändelser
+    (`settings.nyckeltalssignaler`, `app/leads/nyckeltal.py`) läggs i researchen;
+    minskad omsättning är för Snajp ett skäl, inte ett hinder. Lägg aldrig till en
+    SNI-kod utan att ha sett den i allabolags data. Skäl: `docs/BESLUT.md`
+    2026-12-15, invariant INV-LEADS-ICP-001.
 
 Koden: `snajp-support/app/leads/sources/merinfo.py` (filtret, `lage="iris"`
 och `lage="lista"`), `app/leads/discovery.py:hamta_person_kontakt`

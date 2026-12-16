@@ -167,7 +167,7 @@ async def _fotunderlag(storage, tenant_id: str) -> tuple[str, dict]:
     # läsa byggs den vanliga foten, som bär alla upplysningar.
     from ..leads import egen_fot as egen_fot_modul
 
-    foretagsnamn = str(tenant.get("company_name") or tenant.get("name") or "").strip()
+    foretagsnamn = str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or "").strip()
     policy_url = str(tenant.get("policy_url") or "").strip()
     try:
         installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
@@ -263,6 +263,14 @@ async def _queue_outreach_draft_impl(
     #: Mötesdata bredvid texten (outreach_messages.mote_data, migration 179):
     #: våra förslag eller vår bekräftelse, som sparas och prövas vid utskicket.
     mote_data: dict | None = None,
+    #: Den som svarade, när det är någon annan än kontakten: hälsningen gäller
+    #: hen (Sebbe 2026-12-13). None = leadets kontakt.
+    mottagare: str | None = None,
+    #: Hälsningsfrasen före signaturen (kundens tonval). None = standard.
+    avslutning: str | None = None,
+    #: Sätts till den slutliga brödtexten (hälsning, korrektur och kodens
+    #: stycke, före signaturen), för anroparen som sparar förslagen.
+    brodtext_ut: list[str] | None = None,
 ) -> str:
     # Textkvalitetslagret (app/textkvalitet.py): sista efterkontrollen innan
     # texten kan nå en kund. Platshållare ("[förnamn]") kontrolleras på
@@ -295,15 +303,16 @@ async def _queue_outreach_draft_impl(
     ) or {}
     finalized_body = normalisera_utkast(
         finalized_body,
-        kontakt=prospekt.get("contact_name"),
+        kontakt=mottagare or prospekt.get("contact_name"),
         bolag=prospekt.get("company_name"),
         sprak=sprak,
-        epost=prospekt.get("contact_email"),
+        epost=outreach.prospect_email if mottagare else prospekt.get("contact_email"),
+        svar=bool(trad.get("last_inbound_at")),
     )
     # Hälsningspasset kan göra "Hej Per," till "Hej," och mejlet till ni-form;
     # ämnesraden följer med (omskrivningen 2026-10-29: "Support 24/7 för dina
     # kunder" över ett "Hej,").
-    if sprak != "en" and not kampanj_id:
+    if sprak != "en" and not kampanj_id and not trad.get("last_inbound_at"):
         from ..leads.erbjudanden import till_ni
         from ..leads.stilkontroll import namngiven
 
@@ -322,6 +331,8 @@ async def _queue_outreach_draft_impl(
         granskningsskal = "; ".join(delar)
     if kodstycke:
         finalized_body = f"{finalized_body.rstrip()}\n\n{kodstycke.strip()}"
+    if brodtext_ut is not None:
+        brodtext_ut.append(finalized_body.strip())
 
     # Stilkontrollen (app/leads/stilkontroll.py) för kalla första mejl: AI-
     # och robotmarkörer, och samma ingång eller uppmaning som ett annat utkast
@@ -336,9 +347,13 @@ async def _queue_outreach_draft_impl(
             for r in await outreach.storage.list_review_queue(outreach.tenant_id)
             if r.get("thread_id") != outreach.thread_id
         ]
+        # En uppföljning har egna regler: den får sluta med en fråga och börja i
+        # det vi sett (stilkontroll.UPPFOLJNINGSREGLER, 2026-12-13).
+        ar_uppfoljning = int(outreach.sequence_index or 0) > 0 and not upplagg_val
         stilfynd = stil.kontrollera(
             finalized_body, struktur=struktur, tak=ordtak, bolag=prospekt.get("company_name"),
-            regler=upplagg_val.upplagg.grindregler(ordtak) if upplagg_val else None,
+            regler=upplagg_val.upplagg.grindregler(ordtak) if upplagg_val
+            else stil.UPPFOLJNINGSREGLER if ar_uppfoljning else None,
         ).anmarkningar + stil.mot_andra(
             finalized_body, andra, struktur=struktur
         )
@@ -346,11 +361,24 @@ async def _queue_outreach_draft_impl(
             from ..leads.upplagg import fynd_mot_upplagg
 
             stilfynd += fynd_mot_upplagg(finalized_body, upplagg_val.upplagg)
+        if ar_uppfoljning:
+            stilfynd = stil.i_uppfoljning(stilfynd)
         if stilfynd:
             force_review = True
             granskningsskal = "; ".join(
                 [*([granskningsskal] if granskningsskal else []), *(a.beskrivning for a in stilfynd)]
             )
+
+    # Målgruppsgrindens flagga (Sebbe 2026-12-15, INV-LEADS-ICP-001): okänd
+    # storlek eller okänt ägande går aldrig ut utan att en människa sett
+    # leadet, oavsett autonominivå. Åt det försiktiga hållet, som ovan.
+    from ..leads.rangpoang import flaggat
+
+    if flaggat(prospekt):
+        force_review = True
+        granskningsskal = "; ".join(
+            [*([granskningsskal] if granskningsskal else []), "Okänd storlek/okänt ägande: kontrollera bolaget."]
+        )
 
     # Signaturen (kodens text, inte modellens) läggs på efter kvalitets-
     # kontrollen och före foten — vid köningen, så att granskningstexten är
@@ -368,7 +396,7 @@ async def _queue_outreach_draft_impl(
         tenant_id=outreach.tenant_id,
     )
     if signatur:
-        finalized_body = med_signatur(finalized_body, signatur, halsning=HALSNING[sprak])
+        finalized_body = med_signatur(finalized_body, signatur, halsning=avslutning or HALSNING[sprak])
 
     # Demolänken (Anton 2026-11-15, app/leads/demolank.py): kodens rad efter
     # brödtexten och före hälsningsfrasen, efter kvalitets- och stilkontrollen

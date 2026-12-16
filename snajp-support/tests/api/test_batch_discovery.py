@@ -92,7 +92,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
             }
         ][:antal]
 
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         return None
 
     monkeypatch.setattr(leads_api, "hitta_bolag", _langsam)
@@ -130,7 +130,7 @@ async def test_batch_returnerar_innan_sokningen_ar_klar(live_llm, monkeypatch):
 async def test_batch_hittar_bolag_och_ignorerar_gamla_rader(live_llm, monkeypatch):
     startade: list[str] = []
 
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         startade.append(prospect_id)
 
     async def _fynd(icp, antal, *, uteslut_namn=None, profil=None, ring=0):
@@ -181,7 +181,7 @@ async def test_batch_hittar_bolag_och_ignorerar_gamla_rader(live_llm, monkeypatc
 
 @pytest.mark.anyio
 async def test_egna_namn_blir_den_har_korningens_prospekt(live_llm, monkeypatch):
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         return None
 
     async def _webb(namn, *, geografi=None):
@@ -215,7 +215,7 @@ async def test_scope_sok_stannar_efter_sokningen_och_koar_ingen_research(live_ll
     `utan_kontakt` — raden finns kvar i registret för komplettering."""
     startade: list[str] = []
 
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         startade.append(prospect_id)
 
     async def _fynd(icp, antal, *, uteslut_namn=None, profil=None, ring=0):
@@ -291,7 +291,7 @@ async def test_strukturvalet_vid_kor_iris_nar_varje_barnjobb(live_llm, monkeypat
 
     sedda: list[str] = []
 
-    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a"):
+    async def _spion(state, job_id, tenant, *, prospect_id, scope, overrides, is_test=False, batch_id=None, struktur="a", **_):
         sedda.append(struktur)
 
     monkeypatch.setattr(leads_api, "hitta_bolag", _hittat)

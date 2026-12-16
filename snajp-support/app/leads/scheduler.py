@@ -47,7 +47,7 @@ from .send_guard import (
     kundens_volymgrind,
 )
 from .send_provider import SandningAvvisad, SendProvider, get_send_provider
-from .signatur import HALSNING, med_aktuell_signatur
+from .signatur import halsning_i, med_aktuell_signatur
 from .signatur import bygg_html as bygg_signatur_html
 from .signatur import for_trad, for_trad_id
 from .signatur import normalisera as normalisera_signatur
@@ -297,7 +297,7 @@ async def _sex_reglerna(storage, tenant_id: str, thread: dict, message: dict, *,
 
     return check_send_guard(
         avsandare=Avsandare(
-            foretagsnamn=str(tenant.get("company_name") or tenant.get("name") or ""),
+            foretagsnamn=str(tenant.get("juridiskt_namn") or tenant.get("company_name") or tenant.get("name") or ""),
             orgnr=str(tenant.get("orgnr") or ""),
             postadress=str(tenant.get("postal_address") or ""),
             minimal_fot=await _minimal_fot(storage, tenant_id),
@@ -415,6 +415,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
         bolag=prospekt.get("company_name"),
         sprak=sprak_h,
         epost=prospekt.get("contact_email"),
+        svar=bool(thread.get("last_inbound_at")),
     )
     # Signaturen även på utkast köade innan tenanten satte den (Sebbe
     # 2026-10-09: alla utkast och mejl ska bära den), och en FÖRÅLDRAD
@@ -424,8 +425,7 @@ async def _fot_vid_godkannande(storage: Storage, tenant_id: str, item: dict) -> 
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     sig = for_trad(installningar, prospekt=prospekt, trad=thread, tenant_id=tenant_id)
     if sig:
-        sprak = "en" if thread.get("language_state") == "en_confirmed" else "sv"
-        ny = med_aktuell_signatur(ny, sig, halsning=HALSNING[sprak])
+        ny = med_aktuell_signatur(ny, sig, halsning=halsning_i(installningar, thread))
     # Demolänken (Anton 2026-11-15) även på utkast skrivna innan den fanns,
     # eller där en omskrivning i granskningen strök raden. Idempotent; aldrig
     # i ett svar till någon som redan svarat (svar.py).
@@ -673,6 +673,15 @@ MOTE_SKAL_EN = (
     "The meeting time in the draft can no longer be confirmed, so no calendar invitation is sent. "
     "Read the conversation and rewrite the reply."
 )
+
+
+#: Dagen utkastet föreslår har passerat eller pekar på fel vecka (Sebbe
+#: 2026-12-13): "på tisdag nästa vecka" skrevs i en annan vecka än den här.
+DAG_REGEL = "inaktuell_dag"
+DAG_SKAL = (
+    "Utkastet föreslår en dag som inte längre stämmer. Ändra dagen eller välj Skriv om, och skicka sedan."
+)
+DAG_SKAL_EN = "The draft suggests a day that is no longer right. Change the day or choose Rewrite, then send."
 
 
 def skrivet_fore_svaret(thread: dict | None, message: dict | None, godkant: dict | None) -> bool:
@@ -1169,6 +1178,18 @@ async def _behandla_post(
         # (tiden har passerat, mötet är avbokat) går mejlet till granskning i
         # stället för att lova en inbjudan som inte finns.
         from . import moten
+
+        if moten.inaktuell_dag(message, nu=now):
+            await satt_status(
+                status="awaiting_review",
+                gate_checks={
+                    "decision": decision.reason,
+                    "send_guard_regel": DAG_REGEL,
+                    "send_guard_skal": DAG_SKAL,
+                    "send_guard_skal_en": DAG_SKAL_EN,
+                },
+            )
+            return "awaiting_review"
 
         # Med värdens kalender kopplad (planen 2026-12-04, del F steg 7) går
         # inbjudan från värdens kalender i stället för som fil: utkastet säger

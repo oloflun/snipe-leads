@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -567,30 +567,89 @@ _MANAD = {
 
 
 def formatera_tid(start: datetime, slut: datetime, *, sprak: str, tidszon: str) -> str:
-    """Tiden utskriven med zonen: "onsdag 9 december kl. 14.00–14.30 (svensk
-    tid)" eller "Wednesday 9 December, 14:00–14:30 (Swedish time)"."""
-    zonen = ZoneInfo(tidszon)
-    a, b = start.astimezone(zonen), slut.astimezone(zonen)
+    """Tiden som en människa skriver den: "onsdag 9 december kl. 14.00" eller
+    "Wednesday 9 December at 14:00 (Swedish time)". Längden står i inbjudan.
+
+    Zonen skrivs aldrig i ett svenskt mejl när arbetsytan ligger i Sverige
+    (Sebbe 2026-12-13): båda vet vilken tid som gäller. En mottagare som
+    skriver engelska kan sitta någon annanstans, och en annan zon än den
+    svenska är aldrig självklar; då står den kvar."""
+    a = start.astimezone(ZoneInfo(tidszon))
+    svensk_zon = tidszon == "Europe/Stockholm"
+    if sprak == "en":
+        return (f"{_VECKODAG['en'][a.weekday()]} {a.day} {_MANAD['en'][a.month - 1]} at {a:%H:%M} "
+                f"({'Swedish time' if svensk_zon else tidszon})")
+    return (f"{_VECKODAG['sv'][a.weekday()]} {a.day} {_MANAD['sv'][a.month - 1]} kl. {a:%H.%M}"
+            + ("" if svensk_zon else f" ({tidszon})"))
+
+
+def foresla_dagar(installningar: dict[str, Any], *, fran: datetime, antal: int = 2) -> list[date]:
+    """Dagarna Iris får föreslå när ingen kalender är kopplad: mötesdagar
+    nästa vecka, tisdag först, aldrig en röd dag eller en afton. Finns ingen
+    sådan dag (julveckan) gäller veckan efter. Bara dagen: ingen vet när
+    värden är ledig, så klockslaget lämnas öppet (Sebbe 2026-12-13)."""
+    from .timing_gate import swedish_no_send_dates
+
+    idag = fran.astimezone(zon_ur(installningar)).date()
+    mandag = idag + timedelta(days=7 - idag.weekday())
+    for _ in range(6):
+        vecka = [mandag + timedelta(days=d) for d in (1, 2, 3, 0, 4, 5, 6) if d in installningar["dagar"]]
+        lediga = [d for d in vecka if d not in swedish_no_send_dates(d.year)]
+        if lediga:
+            return sorted(lediga[:antal])
+        mandag += timedelta(days=7)
+    return []
+
+
+def dagfras(dag: date, *, idag: date, sprak: str) -> str:
+    """Dagen som den ska skrivas: "tisdag nästa vecka", annars med datum. Från
+    fredag räcker "tisdag": ett utkast skrivet i helgen skickas på måndagen,
+    och då hade "nästa vecka" pekat på fel vecka."""
+    nasta_mandag = idag + timedelta(days=7 - idag.weekday())
     engelska = sprak == "en"
-    if tidszon == "Europe/Stockholm":
-        zonnamn = "Swedish time" if engelska else "svensk tid"
-    else:
-        zonnamn = tidszon
+    namn = _VECKODAG["en" if engelska else "sv"][dag.weekday()]
+    if nasta_mandag <= dag < nasta_mandag + timedelta(days=7):
+        if idag.weekday() >= 4:
+            return namn
+        return f"{namn} next week" if engelska else f"{namn} nästa vecka"
     if engelska:
-        return (f"{_VECKODAG['en'][a.weekday()]} {a.day} {_MANAD['en'][a.month - 1]}, "
-                f"{a:%H:%M}\u2013{b:%H:%M} ({zonnamn})")
-    return (f"{_VECKODAG['sv'][a.weekday()]} {a.day} {_MANAD['sv'][a.month - 1]} "
-            f"kl. {a:%H.%M}\u2013{b:%H.%M} ({zonnamn})")
+        return f"{namn} {dag.day} {_MANAD['en'][dag.month - 1]}"
+    return f"{namn} den {dag.day} {_MANAD['sv'][dag.month - 1]}"
+
+
+def manadsnamn(manad: int, sprak: str) -> str:
+    return _MANAD["en" if sprak == "en" else "sv"][manad - 1]
+
+
+def inaktuell_dag(message: dict[str, Any] | None, *, nu: datetime, tidszon: str = "Europe/Stockholm") -> bool:
+    """Har dagen utkastet föreslår blivit fel medan det väntade? "På tisdag
+    nästa vecka" skrivet i förra veckan pekar på fel tisdag när det skickas.
+    Ett utkast utan föreslagen dag, eller där människan tagit bort den, är
+    aldrig inaktuellt."""
+    from .svarston import brodtext, veckodagar_i
+
+    data = (message or {}).get("mote_data") or {}
+    dagar = [date.fromisoformat(d) for d in data.get("dagar") or []]
+    if not dagar or not data.get("skrivet"):
+        return False
+    kropp = brodtext(str((message or {}).get("body") or ""))
+    namnda = [d for d in dagar if d.weekday() in veckodagar_i(kropp)]
+    if not namnda:
+        return False
+    idag = nu.astimezone(ZoneInfo(tidszon)).date()
+    relativt = re.search(r"\bnästa\s+vecka\b|\bnext\s+week\b", kropp, re.IGNORECASE)
+    if relativt and date.fromisoformat(data["skrivet"]).isocalendar()[:2] != idag.isocalendar()[:2]:
+        return True
+    return min(namnda) <= idag
 
 
 def kodstycke_forslag(tider: list[tuple[datetime, datetime]], *, sprak: str, tidszon: str) -> str:
-    """Kodens stycke med våra förslag. Datum och tider skrivs aldrig av modellen."""
-    rader = "\n".join(f"- {formatera_tid(a, b, sprak=sprak, tidszon=tidszon)}" for a, b in tider)
+    """Våra förslag som en fråga i löpande text. Bara med en kopplad kalender:
+    tiderna är då lediga på riktigt. Datum och tider skrivs aldrig av modellen."""
+    texter = [formatera_tid(a, b, sprak=sprak, tidszon=tidszon) for a, b in tider]
     if sprak == "en":
-        return (f"A few times that work for us:\n{rader}\n\n"
-                "Reply with the time that suits you and I will send a calendar invitation.")
-    return (f"Här är några tider som passar oss:\n{rader}\n\n"
-            "Svara med den tid som passar er, så skickar jag en kalenderinbjudan.")
+        return f"Would {', or '.join(texter)} work for you?"
+    return f"Passar {' eller '.join(texter)}?"
 
 
 def kodstycke_bekraftelse(
@@ -611,8 +670,8 @@ def kodstycke_bekraftelse(
             return f"Then let's meet {tid}. The calendar invitation comes in a separate email from my calendar."
         return f"Då ses vi {tid}. Kalenderinbjudan kommer i ett eget mejl från min kalender."
     if sprak == "en":
-        return f"Then let's meet {tid}. The calendar invitation is attached to this email."
-    return f"Då ses vi {tid}. Kalenderinbjudan finns bifogad i det här mejlet."
+        return f"Then let's meet {tid}. The calendar invitation is attached."
+    return f"Då ses vi {tid}. Kalenderinbjudan är bifogad."
 
 
 def kodstycke_avbokning(start: datetime | None, slut: datetime | None, *, sprak: str, tidszon: str) -> str:
@@ -621,10 +680,10 @@ def kodstycke_avbokning(start: datetime | None, slut: datetime | None, *, sprak:
     tid = formatera_tid(start, slut, sprak=sprak, tidszon=tidszon) if start and slut else None
     if sprak == "en":
         return (f"The meeting {tid} is cancelled." if tid else "The meeting is cancelled.") + (
-            " Just reply to this email if you would like to find a new time."
+            " Let me know if you would like to find a new time."
         )
     return (f"Mötet {tid} är inställt." if tid else "Mötet är inställt.") + (
-        " Svara gärna på det här mejlet om ni vill hitta en ny tid."
+        " Hör av dig om du vill hitta en ny tid."
     )
 
 
@@ -904,7 +963,10 @@ async def stall_in_saljutskick(storage, tenant_id: str, thread_id: str) -> int:
 
 def ar_motesutskick(message: dict[str, Any] | None) -> bool:
     """Är utkastet ett mejl om mötets logistik (det bär mötesdata)?"""
-    return bool((message or {}).get("mote_data"))
+    data = (message or {}).get("mote_data")
+    # Ett svar på en prisfråga kan bära en föreslagen dag utan att vara ett
+    # mejl om ett möte (svar.py, 2026-12-13): mötet är det som avgör.
+    return bool(data) and (not isinstance(data, dict) or bool(data.get("mote_id")))
 
 
 def _tomt_utfall(utlasning: MotesUtlasning) -> dict[str, Any]:

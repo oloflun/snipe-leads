@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, useCurrentFrame } from "remotion";
 import { LEADS } from "../data";
 import { farg, inn, mellan, pop, sans, serif } from "../tema";
-import { Yta, useYta } from "../delar/Yta";
+import { Yta, iBild, useYta } from "../delar/Yta";
 import { Bildtext } from "../delar/Bildtext";
 import { Panel } from "../delar/Panel";
 import { LeadRad, RADHOJD } from "../delar/LeadRad";
@@ -36,7 +36,7 @@ for (let i = 0; i < 50; i += 1) {
 
 export const Pang: React.FC = () => {
   const frame = useCurrentFrame();
-  const { topp } = useYta();
+  const yta = useYta();
   const blixt = mellan(frame, [0, 9], [1, 0], inn);
   const stralar = mellan(frame, [0, 22], [0, 1]);
   const n = antalVid(frame);
@@ -67,7 +67,7 @@ export const Pang: React.FC = () => {
               style={{
                 position: "absolute",
                 left: 540,
-                top: topp + 440,
+                top: iBild(440, yta),
                 width: 6,
                 height: 160 + (i % 3) * 90,
                 background: `linear-gradient(${farg.ochre}, transparent)`,
