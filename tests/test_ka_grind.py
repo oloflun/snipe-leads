@@ -843,7 +843,13 @@ import difflib  # noqa: E402
 KUNSKAP_CRM = "snajp-support/app/tenants/snajp_hjalp_crm.py"
 KUNSKAP_KLASSISK = "snajp-support/app/tenants/snajp_hjalp.py"
 KUNSKAP_FACIT = "scripts/hjalp_sokprov.py"
-KUNSKAPENS_BAS = {s: (ROOT / s).read_bytes().decode("utf-8") for s in kg.KUNSKAPENS_FILER}
+#: Basfilerna som proven bygger sina kunskapsfiler mot: en fast kopia av artiklarna och facit
+#: (tests/fixtures/ka_kunskapens_bas), så att proven inte faller när artiklarna skrivs om.
+#: Grinden får alltid basfilerna som indata, aldrig ur trädet.
+KUNSKAPENS_BAS = {
+    s: (ROOT / "tests" / "fixtures" / "ka_kunskapens_bas" / (s.replace("/", "_") + ".txt")).read_bytes().decode("utf-8")
+    for s in kg.KUNSKAPENS_FILER
+}
 #: Underlaget som det står efter maskningen: fyra ord i följd ur det får inte stå i en artikel.
 UNDERLAG = "1. Öppna Leads › Kampanjer. 2. Tryck Spara i kampanjen. Knappen blir grå och inget sparas."
 KUNSKAPENS_ARENDE = f"{ARENDE}\n{UNDERLAG}"
