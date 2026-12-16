@@ -29,14 +29,17 @@ Renderade filer ligger i `out/` och är gitignorerade, liksom ljudfilerna
 
 ## Formaten och den säkra ytan
 
-Film två och tre ritar allt läsbart i en yta på 1080×1240 mitt i bilden
-(`YTA2` i `src/delar/Typ.tsx`): i 9:16 börjar den 330 px ner, i 4:5 45 px ner.
-4:5-filen är därmed exakt mittbeskärningen av 9:16-filen. En reel som
-Instagram beskär till 4:5 i flödet visar samma bild som inlägget, och inget
-hamnar under Reels knappfält (nedersta 350 px) eller rubrikfält (översta 330).
+Instagram beskär en film på flera sätt: inläggsverktyget föreslår en kvadrat
+(1:1) om man inte trycker på förstoringspilarna, flödet visar högst 4:5,
+profilrutnätet 3:4, och en reel visas i 9:16 med knappar över nedre och övre
+kanten. Första versionen rymdes bara i 4:5-beskärningen, och rubrikerna föll
+utanför bild när filmerna laddades upp som inlägg (2026-11-14).
 
-Den första filmen (Iris) ritades före den regeln, i en yta på 1080×1330 som
-börjar 250 px ner i 9:16 (`YTA_HOJD` i `src/tema.ts`).
+Därför ritas allt läsbart i en scenyta som skalas ner och centreras så att
+den ryms i bildens mittersta kvadrat med 48 px marginal (`ytaFor` i
+`src/delar/Yta.tsx`). Det gäller alla tre filmerna och båda formaten: vilken
+beskärning Instagram än väljer syns all text. Bakgrunden fyller resten av
+bilden.
 
 ## Hur de är byggda
 

@@ -97,17 +97,24 @@ def egen_text(body: str) -> str:
     return (text[: citat.start()].strip() if citat else text) or text
 
 
+_AVSLUTSFRAS = r"(?:(?:med\s+)?vänlig(?:a)?\s+hälsning(?:ar)?|hälsningar|mvh|(?:kind\s+|best\s+)?regards|best)"
+# Avslutsfraserna får stå flera i rad ("Med vänliga hälsningar/Best regards"),
+# och namnet läses skiftlägeskänsligt: förut blev "Best regards" ett namn och
+# utkastet sa "Hej Best" (provet i development 2026-12-15).
 _UNDERTECKNAT = re.compile(
-    r"(?:^|\n)\s*(?:(?:med\s+)?vänlig(?:a)?\s+hälsning(?:ar)?|hälsningar|mvh|(?:kind\s+|best\s+)?regards|best|/)"
-    r"\s*,?\s*/?\s*([A-ZÅÄÖ][a-zåäöé]+(?:[ ][A-ZÅÄÖ][a-zåäöé]+)?)\s*(?:\n|$)",
+    rf"(?:^|\n)\s*(?:{_AVSLUTSFRAS}(?:\s*[,/]?\s*{_AVSLUTSFRAS})*|/)"
+    r"\s*,?\s*/?\s*(?-i:([A-ZÅÄÖ][a-zåäöé]+(?:[ ][A-ZÅÄÖ][a-zåäöé]+)?))\s*(?:\n|$)",
     re.IGNORECASE | re.MULTILINE,
 )
+_INTE_NAMN = frozenset({"best", "regards", "kind", "med", "mvh", "hälsningar", "vänliga", "vänlig", "tack", "thanks"})
 
 
 def undertecknat(body: str) -> str | None:
     """Namnet prospektet skrivit under med ("Mvh Anna", "/Olle"), eller None."""
     m = _UNDERTECKNAT.search(egen_text(body))
-    return m.group(1) if m and m.group(1)[0].isupper() else None
+    if not m or not m.group(1)[0].isupper() or m.group(1).split()[0].lower() in _INTE_NAMN:
+        return None
+    return m.group(1)
 
 
 def avgor(klassificering: dict[str, Any], klass: str, body: str, regler: Any = None) -> Bedomning:
@@ -208,8 +215,14 @@ def tilltal_for(val: dict[str, str], body: str) -> str:
     return "ni" if _FORMELLT.search(body or "") else "du"
 
 
-def tonblock(val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int) -> str:
+def tonblock(
+    val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int, saljforsok: bool = False
+) -> str:
     langd = "en till tre korta meningar" if ord_i_svaret <= 15 else "två till fem korta meningar"
+    if saljforsok:
+        # Säljförsöket efter ett nej behöver plats för skälet, nyttan och
+        # förslaget (Sebbe 2026-12-15), också när deras svar var en rad.
+        langd = "tre till åtta korta meningar, högst 120 ord"
     rader = [f"## Tonen i det här svaret\n- {_TONTEXT[val['ton']]}"]
     if sprak == "en":
         rader.append("- Skriv på engelska: prospektet skrev på engelska.")
@@ -218,7 +231,10 @@ def tonblock(val: dict[str, str], *, tilltal: str, sprak: str, ord_i_svaret: int
             "- Tilltala personen med du. Om företaget får du skriva er." if tilltal == "du"
             else "- Tilltala med ni och er: prospektet skriver så, eller så har kunden valt det."
         )
-    rader.append(f"- Längd: {langd}. Deras svar var på {ord_i_svaret} ord; skriv i samma storlek, hellre kortare.")
+    rader.append(
+        f"- Längd: {langd}."
+        + ("" if saljforsok else f" Deras svar var på {ord_i_svaret} ord; skriv i samma storlek, hellre kortare.")
+    )
     return "\n".join(rader)
 
 
@@ -235,14 +251,41 @@ class Inriktning:
     fraga: bool | None = True
 
 
+#: Typerna där Iris gör ett säljförsök till i stället för att tacka och sluta
+#: (Sebbe 2026-12-15). De får längre svar och kundens underlag (svar.py).
+SALJFORSOKSTYPER = frozenset({"nej", "inte_nu"})
+
+SALJFORSOK = (
+    "Prospektet har tackat nej eller sagt att det inte passar nu, för första gången. Ge inte upp: gör ett, och "
+    "bara ett, säljförsök till, byggt på det de faktiskt skrev. Tacka kort för svaret, utan att skriva namnet "
+    "igen: det står redan i hälsningen. Läs svaret efter köp- och säljsignaler: skälet de ger (ont om tid, fullt "
+    "upp, för få händer, för många kundfrågor, svårt att hinna sälja eller följa upp, att de redan har något) är "
+    "oftast just problemet erbjudandet löser. Vänd det skäl de faktiskt gav till nyttan: en mening om vad som "
+    "brukar ta tiden hos bolag som deras, och en mening om hur det ni erbjuder tar bort det arbetet, med bara "
+    "det som står i underlaget. Skriver de att de har fullt upp eller ont om tid: just då brukar lösningen vara "
+    "att effektivisera arbetet framåt. Har de inte skrivit något om tid, säg aldrig att de har fullt upp. Säger "
+    "de bara att de inte har behov eller inte är intresserade: ta reda på vad problemet är, med en kort fråga om "
+    "hur de i dag hanterar det arbete erbjudandet tar bort. Har de redan en lösning: säg att det är bra och vad "
+    "ni tar bort utöver den, utan att döma deras. Föreslå sedan att du går igenom hur det fungerar i praktiken "
+    "på 15–20 minuter, på telefon eller video, och visa att du inte vill ta mer av deras tid än nödvändigt. "
+    "Argumentera aldrig emot dem, skuldbelägg inte och påstå inget som inte står i underlaget."
+)
+_FORSOKSVINKLAR = (
+    ("nytta", "Vänd skälet de gav till nyttan för dem och föreslå 15–20 minuter på telefon eller video."),
+    ("fraga", "Ta reda på vad problemet är: en mening om nyttan och en kort fråga om vad som tar mest tid för "
+     "dem i dag, innan du föreslår något."),
+)
+
+
 INRIKTNING: dict[str, Inriktning] = {
     "intresserad": Inriktning(
         "Prospektet är intresserat. Bekräfta kort att det är kul och föreslå ett möte. Ingen pitch: de har redan "
         "sagt ja.",
         (
-            ("dag", "Föreslå en konkret dag, och låt klockslaget vara öppet."),
-            ("oppen", "Fråga öppet vad som passar dem, utan att nämna en veckodag."),
-            ("demo", "Erbjud en kort visning och fråga om de hellre ser det live än läser om det."),
+            ("dag", "Säg att du gärna bokar in ett möte och föreslå en konkret dag. Låt klockslaget vara öppet."),
+            ("oppen", "Fråga öppet när det passar med ett möte, utan att nämna en veckodag."),
+            ("demo", "Säg att du gärna visar hur det fungerar på en kort visning, och fråga om det passar. En tanke per "
+             "mening."),
         ),
     ),
     "fraga": Inriktning(
@@ -262,23 +305,30 @@ INRIKTNING: dict[str, Inriktning] = {
         ),
     ),
     "invandning": Inriktning(
-        "Prospektet tvekar. Visa att du förstått vad de säger, svara på just det, och sänk tröskeln. Argumentera "
-        "inte och avfärda inte.",
+        "Prospektet tvekar. Ge inte upp, men argumentera aldrig emot dem. Läs vad tvekan egentligen handlar om: "
+        "tiden, att de har fullt upp, att de redan har något, priset eller att de inte ser behovet. Det är ofta "
+        "just det problemet erbjudandet löser. Säg kort att det är okej, utan att upprepa eller värdera det de "
+        "skrev, och koppla sedan just det de tog upp till en sak ur underlaget som tar bort det arbetet för dem. "
+        "Talar underlaget för dem (de är till exempel mindre än dem ni säljer till): håll med.",
         (
-            ("svar", "Bemöt invändningen med en sak ur underlaget och ställ en lätt fråga."),
-            ("lagt", "Håll med om det rimliga i invändningen och erbjud något litet och kravlöst."),
+            ("svar", "Svara på just invändningen med nyttan för dem, och fråga om ni kan ta 15–20 minuter på "
+             "telefon eller video så att du visar hur det fungerar i praktiken."),
+            ("fraga", "Ta reda på vad problemet är: en mening om nyttan som svarar på det de tog upp, och en kort "
+             "fråga om hur de löser det i dag."),
         ),
     ),
+    # Ett första nej eller "inte nu" får ETT säljförsök till (Sebbe 2026-12-15,
+    # ersätter tacket från 2026-12-13). Ett andra nej spärrar adressen, och en
+    # avregistrering eller ett klagomål får aldrig ett utkast (UTAN_UTKAST).
     "inte_nu": Inriktning(
-        "Tajmingen är fel. Tacka för beskedet, bekräfta när du hör av dig och sluta där. Försök inte övertala.",
-        (("kort", "En till två meningar."), ("kortast", "Så kort det går, fortfarande vänligt.")),
-        fraga=False,
+        SALJFORSOK + " Avsluta med att du annars hör av dig vid den tidpunkt uppgiften nämner.",
+        _FORSOKSVINKLAR,
+        fraga=None,
     ),
     "nej": Inriktning(
-        "Prospektet har tackat nej. Tacka för svaret, önska lycka till och sluta där. Inget argument, ingen fråga, "
-        "inget \"om ni ändrar er\".",
-        (("kort", "En till två meningar."), ("kortast", "Så kort det går, fortfarande vänligt.")),
-        fraga=False,
+        SALJFORSOK + " Avsluta med att du annars kan höra av dig lite längre fram.",
+        _FORSOKSVINKLAR,
+        fraga=None,
     ),
     "vilka_ar_ni": Inriktning(
         "Prospektet undrar vilka ni är eller hur ni fick adressen. Svara ärligt med källan under \"Källan till "
@@ -324,6 +374,10 @@ _FORBJUDET: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"tveka\s+(?:inte|gärna\s+inte)\s+(?:att|på\s+att)", "tveka inte att"),
         (r"(?:du|ni)\s+(?:nämnde|skrev|sa)\s+att\s+(?:du|ni)\s+(?:är|var)\s+intressera", "Du nämnde att du är intresserad av"),
         (r"det\s+låter\s+(?:fint|bra|kul|roligt)\s+att\s+det\s+(?:kan\s+vara|är)\s+intressant", "Det låter fint att det är intressant"),
+        # Svaret på ett ja: att deras intresse "låter kul" är att betygsätta det egna erbjudandet (2026-12-14).
+        (r"\bdet\s+låter\s+(?:väl\s+)?(?:kul|roligt)\b(?!\s+att)", "Det låter kul"),
+        (r"\bdet\s+(?:låter|är)\s+(?:(?:helt|fullt|mycket|väldigt|bara|ju)\s+)?(?:klokt|rimligt|smidigt|hektiskt|förståeligt)\b",
+         "Det låter klokt"),
         (r"tider\s+som\s+passar\s+(?:oss|mig)\s*:", "Här är några tider som passar oss"),
         (r"svara\s+med\s+den\s+tid", "Svara med den tid som passar"),
         (r"i\s+hope\s+this\s+(?:email|message)\s+finds\s+you", "I hope this email finds you well"),
@@ -413,6 +467,17 @@ class Krav:
     manader: frozenset[int] = field(default_factory=frozenset)
     #: Prospektets egna ord: en dag eller månad de själva nämnt får upprepas.
     deras_text: str = ""
+    #: Texten ska säga att det gäller ett möte, en visning eller ett samtal:
+    #: "Hur ser det ut på tisdag?" lämnar prospektet att gissa (Sebbe 2026-12-14).
+    mote: bool = False
+    #: Texten ska säga "nästa vecka": "slutet av veckan" kan vara den här.
+    nasta_vecka: bool = False
+    #: Kundens möteslängd. Texten får inte lova en annan. None = prövas inte.
+    minuter: int | None = None
+    #: Säljförsöket (Sebbe 2026-12-15): prospektets egna ord, utan underlaget.
+    #: Texten får säga att de har fullt upp bara om de själva skrivit något om
+    #: tid. None = prövas inte.
+    kundens_ord: str | None = None
 
 
 @dataclass(frozen=True)
@@ -433,6 +498,93 @@ class Fynd:
     text: str
     #: Ett hårt fynd köas aldrig: det är ett sakfel, inte en smakfråga.
     hart: bool = False
+
+
+#: Det som lovas åt en människa att skicka, och villkor som låter som fakta
+#: (provet 2026-12-14: "vår digitala katalog", "vi har ingen minimigräns").
+#: Ordet får stå när det finns i underlaget.
+_LOFTEN = re.compile(
+    r"\b\w*(?:katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund)\w*\b"
+    r"|\b(?:ingen|inga)\s+(?:minimi\w*|undre\s+gräns|nedre\s+gräns|bindningstid|startavgift\w*|uppsägningstid)\b"
+    r"|\b(?:alla\s+storlekar|oavsett\s+storlek|gratis|utan\s+kostnad|kostnadsfri\w*)\b"
+    r"|\bi\s+efterhand\b|\bpå\s+egen\s+hand\b|\binstallera\w*|\bbyta\s+(?:\w+\s+){0,2}system\w*",
+    re.IGNORECASE,
+)
+#: Hur lång tid det tar att komma igång, i ord (siffror tar grounding_gate).
+_STARTTID = re.compile(r"\b(?:kvart|halvtimme|halvtimma|timme|timma|dag|vecka|minuter)\b", re.IGNORECASE)
+_START = re.compile(r"\b(?:igång|installera\w*|sätta\s+upp|uppstart\w*)\b", re.IGNORECASE)
+#: Ett egennamn inne i en mening: versal efter gemen eller komma.
+_EGENNAMN = re.compile(r"(?<=[a-zåäö0-9,] )[A-ZÅÄÖ][a-zåäöé]{2,}\b")
+_ALLTID_KANDA = frozenset({"sverige", "sveriges", "norden"})
+_LOFTESSTAM = re.compile(
+    r"katalog|broschyr|sammanställning|prislista|produktblad|checklista|offert|lathund|kostnadsfri", re.IGNORECASE
+)
+
+
+def loften_utan_stod(text: str, underlag: str) -> list[Fynd]:
+    """Löften och villkor som inte står i underlaget. Hårda fynd: en människa
+    hade fått hålla dem."""
+    kallan = " ".join(underlag.lower().split())
+    ut: list[Fynd] = []
+    for m in _LOFTEN.finditer(brodtext(text)):
+        ord_ = " ".join(m.group(0).lower().split())
+        stam = _LOFTESSTAM.search(ord_)
+        if (stam.group(0).lower() if stam else ord_) not in kallan:
+            ut.append(Fynd(f"\"{ord_}\" står inte i underlaget: lova inget som inte finns där", True))
+    for mening in meningar(text):
+        tid = _STARTTID.search(mening)
+        if tid and _START.search(mening) and not any(
+            tid.group(0).lower() in k.lower() and _START.search(k) for k in re.split(r"(?<=[.!?])\s+|\n", underlag)
+        ):
+            ut.append(Fynd(f"\"{mening}\": hur lång tid det tar att komma igång står inte i underlaget", True))
+    return ut
+
+
+def namn_utan_stod(text: str, underlag: str) -> list[Fynd]:
+    """Orter, kunder och verktyg som inte står i underlaget (provet
+    2026-12-14: "tre färdiga exempel på företag i Göteborg" till ett bolag
+    vars ort ingen visste)."""
+    kallan = underlag.lower()
+    ut: list[Fynd] = []
+    for m in _EGENNAMN.finditer(" ".join(brodtext(text).split())):
+        namn = m.group(0).lower()
+        if namn not in _ALLTID_KANDA and namn not in kallan and namn.removesuffix("s") not in kallan:
+            ut.append(Fynd(f"\"{m.group(0)}\" står inte i underlaget: nämn ingen ort, kund eller verktyg som inte finns där", True))
+    return ut
+
+
+_NASTA_VECKA = re.compile(r"\bnästa\s+vecka\b|\bnext\s+week\b", re.IGNORECASE)
+_MINUTER = re.compile(r"\b(\d+)[\s-]*min(?:uter|utes?|uters)?\b", re.IGNORECASE)
+_MOTE = re.compile(
+    r"\b(?:\w*möte\w*|mötas|ses|träffas|\w*samtal\w*|\w*visning\w*|visa[rs]?|demo\w*|"
+    r"meet(?:ing)?|call|chat|show|walk\s+you\s+through)\b",
+    re.IGNORECASE,
+)
+
+
+def angav_egen_tid(text: str) -> bool:
+    """Har prospektet själv nämnt en dag, månad eller vecka? Då ska svaret
+    inte tvingas till "nästa vecka"."""
+    return bool(veckodagar_i(text) or manader_i(text) or re.search(r"\b(?:veckan?|veckor|weeks?)\b", text, re.IGNORECASE))
+
+
+#: Det utkastet säger om deras tid ("just när det är fullt upp").
+_FULLT_UPP = re.compile(
+    r"\b(?:fullt\s+upp|mycket\s+att\s+göra|ont\s+om\s+tid|hinner\s+inte|inte\s+hinner|tidsbrist|upptagna|"
+    r"mycket\s+på\s+bordet|busy)\b",
+    re.IGNORECASE,
+)
+#: Det prospektet själv kan ha skrivit om sin tid.
+_TID_I_SVARET = re.compile(
+    r"\b(?:tid|tiden|hinn\w*|att\s+göra|fullt\s+upp|upptag\w*|stress\w*|belast\w*|kapacitet|resurser|"
+    r"mycket\s+på\s+bordet|busy|time)\b",
+    re.IGNORECASE,
+)
+
+
+def tid_i_svaret(text: str) -> bool:
+    """Har prospektet skrivit något om sin tid eller sin arbetsbörda?"""
+    return bool(_TID_I_SVARET.search(egen_text(text or "")))
 
 
 def granska(text: str, krav: Krav) -> list[Fynd]:
@@ -470,6 +622,16 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
     elif krav.fraga is False and fragor:
         ut.append(Fynd("en fråga där svaret bara ska avsluta vänligt"))
 
+    if krav.mote and not _MOTE.search(kropp):
+        ut.append(Fynd("det framgår inte vad tiden gäller: säg att det är ett möte, en visning eller ett samtal"))
+    if krav.nasta_vecka and not _NASTA_VECKA.search(kropp):
+        ut.append(Fynd("det framgår inte vilken vecka: skriv \"nästa vecka\""))
+
+    if krav.minuter is not None:
+        langder = {int(m) for m in _MINUTER.findall(kropp)} - {int(m) for m in _MINUTER.findall(krav.deras_text)}
+        if langder - {krav.minuter}:
+            ut.append(Fynd(f"fel möteslängd: mötet är {krav.minuter} minuter", True))
+
     if krav.dagar is not None:
         deras_siffror = set(re.findall(r"\d+", krav.deras_text))
         if any(not set(re.findall(r"\d+", m.group(0))) <= deras_siffror for m in _KLOCKSLAG.finditer(kropp)):
@@ -484,6 +646,8 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
             ut.append(Fynd("en veckodag utan att det framgår vilken vecka: skriv \"nästa vecka\" eller datumet", True))
         if manader_i(kropp) - krav.manader - {d.month for d in krav.dagar} - manader_i(krav.deras_text):
             ut.append(Fynd("en månad eller ett datum som ingen angett", True))
+    if krav.kundens_ord is not None and _FULLT_UPP.search(kropp) and not tid_i_svaret(krav.kundens_ord):
+        ut.append(Fynd("säger att de har fullt upp, men det har de inte skrivit: bygg på skälet de faktiskt gav", True))
     if krav.sprak != "en" and krav.tilltal == "ni" and _DU.search(kropp):
         ut.append(Fynd("du-tilltal: prospektet skriver ni"))
     for pastaende in konversation.handlingspastaenden(kropp):
@@ -494,10 +658,14 @@ def granska(text: str, krav: Krav) -> list[Fynd]:
 def _sager_vilken_vecka(text: str, dagar: Sequence[date], idag: date) -> bool:
     """Framgår det vilken vecka dagen gäller? "Nästa vecka" räcker när dagarna
     ligger där, annars datumet. På fredag till söndag är "på tisdag" entydigt."""
-    nasta = all(d.isocalendar()[:2] == _nasta_vecka(idag) for d in dagar)
-    if nasta and (re.search(r"\bnästa\s+vecka\b|\bnext\s+week\b", text, re.IGNORECASE) or idag.weekday() >= 4):
+    nasta = ligger_nasta_vecka(dagar, idag)
+    if nasta and (_NASTA_VECKA.search(text) or idag.weekday() >= 4):
         return True
     return any(re.search(rf"\b{d.day}\b", text) and d.month in manader_i(text) for d in dagar)
+
+
+def ligger_nasta_vecka(dagar: Sequence[date], idag: date) -> bool:
+    return all(d.isocalendar()[:2] == _nasta_vecka(idag) for d in dagar)
 
 
 def _nasta_vecka(idag: date) -> tuple[int, int]:

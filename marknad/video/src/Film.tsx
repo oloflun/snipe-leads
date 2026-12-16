@@ -1,7 +1,8 @@
 import React from "react";
 import { AbsoluteFill, Audio, Series, staticFile } from "remotion";
 import { Bakgrund } from "./delar/Bakgrund";
-import { YtaKontext } from "./delar/Yta";
+import { YTA_HOJD } from "./tema";
+import { YtaKontext, ytaFor } from "./delar/Yta";
 import { Krok, KROK_LANGD } from "./scener/Krok";
 import { Korning, KORNING_LANGD } from "./scener/Korning";
 import { Pang, PANG_LANGD } from "./scener/Pang";
@@ -27,9 +28,8 @@ export const SCENSTART = SCENER.reduce<Record<string, number>>((acc, s, i) => {
 }, {});
 
 export const Film: React.FC<{ hojd: number; ljud?: boolean }> = ({ hojd, ljud = true }) => {
-  const topp = hojd >= 1900 ? 250 : 10;
   return (
-    <YtaKontext.Provider value={{ topp, hojd }}>
+    <YtaKontext.Provider value={ytaFor(hojd, YTA_HOJD)}>
       <AbsoluteFill>
         <Bakgrund />
         <Series>

@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Img, staticFile, useCurrentFrame } from "remotion";
 import { farg, mellan, pop, sans, serif } from "../tema";
-import { Yta, useYta } from "../delar/Yta";
+import { Yta, iBild, useYta } from "../delar/Yta";
 
 export const SLUT_LANGD = 105;
 
@@ -12,7 +12,7 @@ export const SLUT_LANGD = 105;
  */
 export const Slut: React.FC = () => {
   const frame = useCurrentFrame();
-  const { topp } = useYta();
+  const yta = useYta();
   const svep = mellan(frame, [0, 16], [0, 1]);
   const symbol = pop(frame, 6);
   const rad1 = mellan(frame, [18, 32], [0, 1]);
@@ -22,7 +22,7 @@ export const Slut: React.FC = () => {
 
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ background: farg.paper, clipPath: `circle(${svep * 1500}px at 540px ${topp + 665}px)` }} />
+      <AbsoluteFill style={{ background: farg.paper, clipPath: `circle(${svep * 1500}px at 540px ${iBild(665, yta)}px)` }} />
       <Yta>
         <div style={{ position: "absolute", left: 0, right: 0, top: 150, display: "flex", justifyContent: "center" }}>
           <Img

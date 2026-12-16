@@ -57,7 +57,7 @@ export function BokaDemoFormular({ kalla = "/boka-demo" }: Readonly<{ kalla?: st
   const { text } = useLocale();
   const [skickar, setSkickar] = useState(false);
   const [klart, setKlart] = useState(false);
-  const [fel, setFel] = useState<string | null>(null);
+  const [fel, setFel] = useState<Localized | null>(null);
 
   if (klart) {
     return (
@@ -93,7 +93,7 @@ export function BokaDemoFormular({ kalla = "/boka-demo" }: Readonly<{ kalla?: st
         const svar = await bokaDemo(new FormData(e.currentTarget));
         setSkickar(false);
         if (svar.ok) setKlart(true);
-        else setFel(svar.fel ?? text(T.fel));
+        else setFel(svar.fel ?? T.fel);
       }}
       className="rounded-card border border-ink/12 bg-paper2/40 p-6 md:p-8"
     >
@@ -129,7 +129,7 @@ export function BokaDemoFormular({ kalla = "/boka-demo" }: Readonly<{ kalla?: st
 
       {fel ? (
         <p role="alert" className="mt-5 text-[0.9375rem] text-danger">
-          {fel}
+          {text(fel)}
         </p>
       ) : null}
 

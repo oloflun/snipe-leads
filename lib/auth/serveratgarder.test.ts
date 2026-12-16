@@ -92,8 +92,18 @@ const REGISTER: Record<string, string> = {
   "app/api/snajp-support/triage/route.ts:POST":
     "Klassar en text och svarar. Skriver inget (se kommentaren i filen).",
   "app/prova/[token]/route.ts:POST":
-    "Provalänken i ett utskick: mottagaren har ingen roll, token avgör vad som registreras."
+    "Provalänken i ett utskick: mottagaren har ingen roll, token avgör vad som registreras.",
+  "app/epost/signatur/[id]/route.ts:POST":
+    "Bara i utvecklingsläget: förhandsvisningens uppladdning till processens minne. I drift svarar den 404 (prövas nedan)."
 };
+
+test("undantaget för signaturens uppladdning gäller bara så länge den är stängd i drift", () => {
+  const kalla = readFileSync(join(ROT, "app/epost/signatur/[id]/route.ts"), "utf8");
+  assert.match(kalla, /const UTVECKLING = process\.env\.NODE_ENV === "development";/);
+  const kropp = kalla.slice(kalla.indexOf("function POST("));
+  const las = kropp.search(/if \(!UTVECKLING \|\| [^\n]*return [^\n]*status: 404/);
+  assert.ok(las > 0 && las < kropp.indexOf("request.json("), "låset står före allt som läser eller sparar filen");
+});
 
 type Funktion = { namn: string; kropp: string; exporterad: boolean };
 

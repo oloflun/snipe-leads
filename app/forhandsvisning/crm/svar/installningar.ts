@@ -379,14 +379,14 @@ const SIGNATURER: {
   standard: {
     aktiv: true,
     html:
-      '<p><b>Kim Exempel</b><br>Försäljningschef</p><p><span style="color: #1f6f5c"><b>Exempelbolaget AB</b></span><br>Storgatan 1, 903 26 Umeå<br><a href="tel:+46701234567">070-123 45 67</a> · <a href="https://exempelbolaget.se">exempelbolaget.se</a></p>',
+      '<p><b>Kim Exempel</b><br>Försäljningschef</p><p><span style="color: #1f6f5c"><b>Exempelbolaget AB</b></span><br>Storgatan 1, 903 26 Umeå<br><a href="tel:+46701740653">070-174 06 53</a> · <a href="https://exempelbolaget.se">exempelbolaget.se</a></p>',
     galler: "alla",
     fran_falt: false
   },
   egna: {
     "m-2": {
       aktiv: true,
-      html: "<p>Vänliga hälsningar<br><b>Robin Exempel</b><br>Kundansvarig, Exempelbolaget AB<br>070-765 43 21</p>",
+      html: "<p>Vänliga hälsningar<br><b>Robin Exempel</b><br>Kundansvarig, Exempelbolaget AB<br>070-174 06 54</p>",
       galler: "uppfoljningar",
       fran_falt: false
     }

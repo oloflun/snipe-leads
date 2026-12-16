@@ -2,10 +2,10 @@ import React from "react";
 import { AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { LEADS, SVAR, UTKAST } from "../data";
 import { farg, inn, mellan, pop, sans, serif, ut } from "../tema";
-import { Yta, YtaKontext, useYta } from "../delar/Yta";
+import { Yta, YtaKontext, iBild, useYta, ytaFor } from "../delar/Yta";
 import { LeadRad, RADHOJD } from "../delar/LeadRad";
 import { Markor } from "../delar/Markor";
-import { Bock, Chip, Fotnot, Rader, Slutbild, scenIO } from "../delar/Typ";
+import { Bock, Chip, Fotnot, Rader, Slutbild, YTA2, scenIO } from "../delar/Typ";
 
 /**
  * Den rena leadsfilmen: ljus, typografisk, fyra steg och ett löfte.
@@ -436,8 +436,7 @@ const Forlopp: React.FC = () => {
 
 const Papper: React.FC = () => {
   const frame = useCurrentFrame();
-  const { topp } = useYta();
-  const mitt = topp + 620;
+  const mitt = iBild(620, useYta());
   return (
     <AbsoluteFill style={{ background: farg.paper }}>
       <AbsoluteFill
@@ -451,7 +450,7 @@ const Papper: React.FC = () => {
 };
 
 export const LeadsRen: React.FC<{ hojd: number; ljud?: boolean }> = ({ hojd, ljud = true }) => (
-  <YtaKontext.Provider value={{ topp: hojd >= 1900 ? 330 : 45, hojd }}>
+  <YtaKontext.Provider value={ytaFor(hojd, YTA2)}>
     <AbsoluteFill>
       <Papper />
       <Forlopp />

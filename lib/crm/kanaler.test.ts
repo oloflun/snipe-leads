@@ -148,9 +148,9 @@ test("läget: avstängd före saknade nycklar, annars aktiv", () => {
 });
 
 test("provets besked på båda språken: kanalernas kända meningar och värden (POST /{id}/prova)", () => {
-  assert.deepEqual(provbesked({ ok: true, besked: "Ansluten till Exempelbolaget AB (+46 70 174 06 00)." }), {
+  assert.deepEqual(provbesked({ ok: true, besked: "Ansluten till Exempelbolaget AB (+46 70 174 06 50)." }), {
     ok: true,
-    text: { sv: "Ansluten till Exempelbolaget AB (+46 70 174 06 00).", en: "Connected to Exempelbolaget AB (+46 70 174 06 00)." }
+    text: { sv: "Ansluten till Exempelbolaget AB (+46 70 174 06 50).", en: "Connected to Exempelbolaget AB (+46 70 174 06 50)." }
   });
   assert.equal(provbesked({ ok: true, besked: "Ansluten till Exempel som snajp." }).text.en, "Connected to Exempel as snajp.");
   assert.equal(provbesked({ ok: true, besked: "Ansluten till sidan Exempel." }).text.en, "Connected to the page Exempel.");

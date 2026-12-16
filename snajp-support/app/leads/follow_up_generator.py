@@ -128,9 +128,9 @@ MAX_STOPP = 3
 #: trycka på, koden bestämmer VILKEN.
 _VINKLAR: dict[int, str] = {
     1: (
-        "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Om bolaget\" eller \"Ur deras egna "
-        "sidor\", och vad den har med produkten att göra. Finns ingen ny sak: ett konkret exempel på vad produkten "
-        "gör i just deras sorts vardag. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Nytt om bolaget\", och "
+        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: ett konkret exempel på vad "
+        "produkten gör, ur underlaget, och inget om bolaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -452,6 +452,43 @@ async def skriv_om_uppfoljning(
     return rad
 
 
+#: Det som är värt att höra av sig om: något som händer hos dem, eller när
+#: deras kunder hör av sig. Ort, antal anställda, sortiment och grundningsår är
+#: ingen nyhet för den som läser.
+_NYHET = re.compile(
+    r"\b(?:öppna(?:r|t|de)|flyttar|flyttat|flyttade|rekryter\w+|anställer|expander\w+|växer|vuxit|lanser\w+|nyligen|"
+    r"förvärva\w*|söker\s+(?:\w+\s+){0,2}\w*(?:säljare|medarbetare|personal|montör|snickare|tekniker|konsult)\w*|"
+    r"(?:ny|nya|nytt)\s+(?:\w*butik|\w*lokal|\w*kontor|\w*sajt|\w*webbplats|\w*anläggning)\w*|"
+    r"\w*jour|\w*bokning\w*|dygnet\s+runt|kvällar|helger)\b",
+    re.IGNORECASE,
+)
+
+
+def _om_bolaget(lage: str, citat: list[str]) -> str:
+    """Promptens avsnitt om bolaget: bara meningarna med något nytt i.
+
+    Omskrivningen av 14 riktiga första uppföljningar 2026-12-14 pressade in
+    registerfakta när det inte fanns något nytt ("Postadressen i Göteborg är
+    417 07, och därifrån kan Iris …"). Utan nyhet handlar mejlet om produkten.
+    Citaten är bara deras egna sidor: webbplatsbedömningens mätvärden ligger i
+    ett eget fält och hör inte hemma här."""
+    rader = [m.strip() for t in (lage, *citat) for m in re.split(r"(?<=[.!?])\s+|\n", t) if _NYHET.search(m)]
+    if rader:
+        return "## Nytt om bolaget\n" + "\n".join(f"- {r}" for r in dict.fromkeys(rader)) + "\n\n"
+    return (
+        "## Om bolaget\nVi vet inget nytt om dem. Skriv ingenting om bolaget, branschen eller orten: "
+        "börja med produkten och vad den gör.\n\n"
+    )
+
+
+#: Gissad arbetsbelastning ("med nio anställda är det fullt upp").
+_FULLT_UPP = re.compile(
+    r"\b(?:fullt upp|mycket att (?:göra|stå i|hålla reda på)|går det åt (?:mycket )?tid|har (?:ni|du) knappt tid)\b", re.IGNORECASE
+)
+
+#: Gemen först efter hälsningsraden.
+_GEMEN_FORST = re.compile(r"\A(Hej\b[^\n]*\n+)([a-zåäö])")
+
 #: "Hon" först i en mening (stilkontroll: iris_hon).
 _HON_FORST = re.compile(r"((?:^|[.!?]\s+))Hon\b", re.MULTILINE)
 
@@ -466,6 +503,7 @@ def _stilfynd(
     andra: list[str],
     sekvens: int = 1,
     max_uppfoljningar: int = 2,
+    underlag: str | None = None,
 ) -> list[str]:
     """Ton- och stilgrindens fynd på en uppföljning, som text till omskrivningen.
     Samma markörer som första mejlet (app/leads/stilkontroll.py), erbjudandet
@@ -487,8 +525,27 @@ def _stilfynd(
     if not amne_i_kod:
         fynd += stil.amne_fynd(str(utkast.get("subject") or ""), bolag=bolag, produkt=produkt)
     return [a.beskrivning for a in stil.i_uppfoljning(fynd)] + [
-        f.text for f in svarston.granska(body, _krav(sekvens, max_uppfoljningar))
+        f.text for f in _tonfynd(body, sekvens, max_uppfoljningar, underlag)
     ]
+
+
+def _tonfynd(text: str, sekvens: int, max_uppfoljningar: int, underlag: str | None) -> list[svarston.Fynd]:
+    """Tonfiltret, och påståenden som inte står i underlaget. Provet med
+    Geminis text 2026-12-14: tre av sex uppföljningar lovade något ingen
+    angett (uppstart på en kvart, exempel från en påhittad ort, godkännande
+    "i efterhand")."""
+    fynd = svarston.granska(text, _krav(sekvens, max_uppfoljningar))
+    if gissat := _FULLT_UPP.search(text):
+        fynd.append(svarston.Fynd(
+            f"\"{gissat.group(0)}\" är en gissning om hur mycket de har att göra: stryk den", True
+        ))
+    if svarston.brodtext(text).startswith("Med "):
+        fynd.append(svarston.Fynd(
+            "ingången börjar med \"Med …\" (\"Med nio anställda kan Iris …\"): säg rakt ut vem som gör vad", False
+        ))
+    if underlag is not None:
+        fynd += svarston.loften_utan_stod(text, underlag) + svarston.namn_utan_stod(text, underlag)
+    return fynd
 
 
 async def _en_uppfoljning(
@@ -579,10 +636,7 @@ async def _en_uppfoljning(
             if produkttext else ""
         )
         + (f"{erbjudanden.uppfoljningsblock(villkor, kort=sekvens > 1)}\n\n" if erbjudande else "")
-        + (f"## Om bolaget\n{prospekt['lagesbeskrivning']}\n\n" if prospekt.get("lagesbeskrivning") else "")
-        # Bara citaten ur deras egna sidor: webbplatsbedömningens mätvärden
-        # ligger i ett eget fält och hör inte hemma här.
-        + ("## Ur deras egna sidor\n" + "\n".join(f"- {c}" for c in citat) + "\n\n" if citat else "")
+        + _om_bolaget(str(prospekt.get("lagesbeskrivning") or ""), citat)
         + f"## Tonen\n{svarston.tontext(ton)}\n\n"
         + f"{context_pack}\n\n"
         f"## Tidigare mejl i tråden (skriv INTE om dem, upprepa inte innehållet)\n{historik}\n\n"
@@ -596,7 +650,9 @@ async def _en_uppfoljning(
         f"Skriv uppföljningsmejlet enligt uppdraget ovan, högst {_krav(sekvens, max_uppf).max_ord} ord och kortare än "
         "det förra mejlet. Skriv som en människa som kom att tänka på en sak, inte som en påminnelse: nämn inte att de "
         "inte svarat. Påstå ingenting som inte står i underlaget, och gissa aldrig hur deras vardag ser ut (ingen "
-        "arbetsbelastning, inget \"fullt upp\"). Ämnesraden är två till fem ord, utan bolagets namn och utan "
+        "arbetsbelastning, inget \"fullt upp\"). Börja inte med hur många anställda de har: det vet de. Korta "
+        "meningar, högst tjugo ord var, med ord man säger högt: \"hittar nya kunder åt er\", inte \"effektiviserar "
+        "prospekteringen\". Ämnesraden är två till fem ord, utan bolagets namn och utan "
         "produkten. Skriv ingen hälsningsfras sist: signaturen läggs på automatiskt. "
         "Returnera JSON: subject (svenska, ren text), body (svenska, ren text)."
     )
@@ -653,9 +709,17 @@ async def _en_uppfoljning(
         if r.get("thread_id") != thread_id
     ]
 
+    # Allt uppföljningen får hämta fakta ur: samma sak som prompten visar.
+    underlag = "\n".join([
+        context_pack, skickat, str(prospekt.get("lagesbeskrivning") or ""), *citat, produkttext, str(villkor or ""),
+        *(erbjudande.amnen if erbjudande else ()), tenant_name, company_name, str(mottagare or ""), namn,
+        str(installningar.get("profil") or ""),
+    ])
+
     def fynd_i(utkast: dict[str, Any]) -> list[str]:
         return _stilfynd(utkast, villkor=villkor, produkt=produktnamn, bolag=company_name,
-                         amne_i_kod=amne_i_kod, andra=andra, sekvens=sekvens, max_uppfoljningar=max_uppf)
+                         amne_i_kod=amne_i_kod, andra=andra, sekvens=sekvens, max_uppfoljningar=max_uppf,
+                         underlag=underlag)
 
     # Högst EN omskrivning (Sebbe 2026-12-13; förut upp till tre): versionen med
     # minst fynd köas, vid lika den senaste, och kvarvarande fynd tvingar
@@ -672,6 +736,8 @@ async def _en_uppfoljning(
     subject = strip_markdown(basta.get("subject") or "").strip()
     body = sign_off(strip_markdown(basta.get("body") or "").strip(), tenant_name)
     body = ratta_tilltal(body, mottagare, prospect_email)
+    # "Hej Johan,\n\nni har jour": ny rad efter hälsningen börjar med versal.
+    body = _GEMEN_FORST.sub(lambda m: m.group(1) + m.group(2).upper(), body)
     subject, body = ett_bolagsnamn(amne_utan_namn(subject, company_name), body, company_name)
     if stil.produktslag(produktnamn):
         # Snajps agenter är aldrig "hon" (Snajps instruktion): humanizern förde
@@ -706,13 +772,19 @@ async def _en_uppfoljning(
         company_name=company_name,
     )
     verdict = check_grounding(f"{subject}\n\n{body}", facts)
-    gissningar = check_gissningar(f"{subject}\n\n{body}")
+    # En ämnesrad ur kundens egen lista är kundens ord och ingen gissning:
+    # "Hur vet ni vilka bolag ni borde ringa i dag?" stoppade annars samma
+    # leads varje gång, eftersom raden väljs ur leadets id.
+    egen_rad = bool(erbjudande) and subject.casefold() in {
+        x.casefold() for r in erbjudande.amnen for x in (r, erbjudanden.till_ni(r))
+    }
+    gissningar = check_gissningar(body if egen_rad else f"{subject}\n\n{body}")
     eskalerade = [s.skill for s in trace.steps if s.escalated]
     # En platshållare, en punktlista eller en tidszon når aldrig kön.
     # Prövas på modellens råa text: strip_markdown tar bort "[namn]" och lämnar
     # en trasig mening efter sig.
     ratext = str(basta.get("body") or "")
-    tonstopp = [f.text for f in svarston.granska(ratext, _krav(sekvens, max_uppf)) if f.hart] if body else []
+    tonstopp = [f.text for f in _tonfynd(ratext, sekvens, max_uppf, underlag) if f.hart] if body else []
 
     utfall: dict[str, Any] = {
         "thread_id": thread_id,

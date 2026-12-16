@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/JsonLd";
-import { FaqDragspel } from "@/components/marketing/FaqDragspel";
-import { InnehallsSida, SidAvslut, SidRubrik } from "@/components/marketing/InnehallsSida";
-import { KONTAKT_MEJL } from "@/components/marketing/copy";
+import { FaqInnehall } from "@/components/marketing/FaqInnehall";
+import { InnehallsSida } from "@/components/marketing/InnehallsSida";
 import { FAQ } from "@/lib/faq";
 import { faqSida, graf, sidmeta } from "@/lib/seo";
 import { notFoundOnTenant } from "@/lib/tenants/server";
@@ -31,19 +30,7 @@ export default async function Page() {
   return (
     <InnehallsSida>
       <JsonLd data={SCHEMA} />
-      <SidRubrik
-        rubrik="Frågor och svar"
-        ingress="Det vi oftast får frågor om, besvarat kort. Hittar du inte svaret tar vi det på en demo i stället."
-      />
-
-      <FaqDragspel />
-
-      <SidAvslut
-        rubrik="Kvar med en fråga?"
-        text="Femton minuter räcker för att se plattformen köra mot era egna ärenden. Vi säger rakt ut om vi tror att det passar er."
-        primar={{ etikett: "Boka demo", href: "/boka-demo" }}
-        sekundar={{ etikett: "Skriv till oss", href: `mailto:${KONTAKT_MEJL}` }}
-      />
+      <FaqInnehall />
     </InnehallsSida>
   );
 }

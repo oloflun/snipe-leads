@@ -52,7 +52,8 @@ koden AGERAR. Ett svar ger:
 Mejltypen (leads/svarston.py, 2026-12-13) avgör texten och vem som svarar:
 klagomål, prisförhandling och avtal/juridik/personuppgifter får INGET utkast
 (kön ställs in, kunden aviseras); pris och oklara svar får ett utkast som en
-människa ska läsa först; ett nej och ett "inte nu" får ett kort tack-utkast.
+människa ska läsa först; ett första nej och ett "inte nu" får ett säljförsök
+till (Sebbe 2026-12-15), och ett andra nej spärrar adressen.
 Kundens eskaleringsregler (leads/eskalering.py, standard: påslagna) styr pris,
 juridik och aviseringen om ett negativt svar.
 
@@ -594,9 +595,10 @@ async def hantera_prospektsvar(
                     storage, tenant_id, prospect_id=prospect_id, thread_id=thread_id, typ="utkast_ersatt",
                     detalj={"message_id": str(fore.get("id"))},
                 )
-        if stoppat and typ not in ("nej", "inte_nu"):
+        if stoppat and typ not in svarston.SALJFORSOKSTYPER:
             # Den enda utgången för ett ostött påstående är en människa. Ett
-            # uteblivet tack på ett nej är däremot ingen uppgift för någon.
+            # säljförsök efter ett nej som inte håller blir inget utkast: nejet
+            # aviseras redan efter kundens regel, och tråden står kvar att ta.
             utfall["handoff"] = True
             utfall["eskalerat"].append("utkast_stoppat")
             await _notifiera(
@@ -671,7 +673,10 @@ async def hantera_prospektsvar(
             await _notifiera(
                 tenant_id,
                 rubrik=f"Iris lämnar över: {company_name} svarade nej",
-                vad=f"{company_name} svarade avvisande. All uppföljning mot bolaget är stoppad.",
+                vad=(
+                    f"{company_name} svarade avvisande. Köade uppföljningar är stoppade. Iris skriver ett sista "
+                    "säljförsök som väntar på ditt godkännande, om det går att skriva ett som håller."
+                ),
                 varfor="Din eskaleringsregel för negativa svar.",
                 nyckel=f"leads-svar:{tenant_id}:{thread_id}",
             )
@@ -1132,7 +1137,9 @@ def _motesplaner(
     minuter = motesinst["langd_minuter"]
 
     def krav(dagar: list[date], **falt: Any) -> Krav:
-        return Krav(sprak=sprak, tilltal=tilltal, dagar=tuple(dagar), idag=idag, deras_text=deras_text, **falt)
+        return Krav(
+            sprak=sprak, tilltal=tilltal, dagar=tuple(dagar), idag=idag, deras_text=deras_text, minuter=minuter, **falt
+        )
 
     def data(dagar: list[date]) -> dict[str, Any]:
         return {**grund, "dagar": [d.isoformat() for d in dagar], "skrivet": idag.isoformat()}
@@ -1145,29 +1152,36 @@ def _motesplaner(
                          krav([dag]), mote_data=data([dag])),
         ]
     vinkel = dict(svarston.INRIKTNING["intresserad"].vinklar)
-    oppen = Forslagsplan("oppen", vinkel["oppen"], krav([]), mote_data=dict(grund))
+    dagar = moten.foresla_dagar(motesinst, fran=fran)
+    # "I slutet av veckan" säger inte vilken. Veckan skrivs ut när mötesdagarna
+    # ligger där och prospektet inte själv har nämnt en tid (Sebbe 2026-12-14).
+    veckan = bool(dagar) and svarston.ligger_nasta_vecka(dagar, idag) and not svarston.angav_egen_tid(deras_text)
+    oppen = Forslagsplan(
+        "oppen", vinkel["oppen"] + (" Säg att det gäller nästa vecka." if veckan else ""),
+        krav([], mote=True, nasta_vecka=veckan), mote_data=dict(grund),
+    )
     demo_text = f"{vinkel['demo']} Säg gärna att {minuter} minuter räcker."
-    demo = Forslagsplan("demo", demo_text, krav([]), mote_data=dict(grund))
+    demo = Forslagsplan("demo", demo_text, krav([], mote=True), mote_data=dict(grund))
     if tider:
         return [
             Forslagsplan(
                 "tider",
-                "En eller två korta meningar. Koden lägger till en fråga om två lediga tider efter din text, så "
-                "ställ ingen egen fråga och nämn ingen dag eller tid.",
-                krav([], fraga=False, max_meningar=2),
+                "En eller två korta meningar som nämner mötet. Koden lägger till en fråga om två lediga tider efter "
+                "din text, så ställ ingen egen fråga och nämn ingen dag eller tid.",
+                krav([], fraga=False, max_meningar=2, mote=True),
                 kodstycke=moten.kodstycke_forslag(tider, sprak=sprak, tidszon=motesinst["tidszon"]),
                 mote_data={**grund, "forslag": [{"start": a.isoformat(), "slut": b.isoformat()} for a, b in tider]},
             ),
             oppen,
             demo,
         ]
-    dagar = moten.foresla_dagar(motesinst, fran=fran)
     if not dagar:
         return [oppen, demo]
     return [
-        Forslagsplan("dag", vinkel["dag"], krav(dagar[:1]), mote_data=data(dagar[:1])),
+        Forslagsplan("dag", vinkel["dag"], krav(dagar[:1], mote=True), mote_data=data(dagar[:1])),
         oppen,
-        Forslagsplan("demo", f"{demo_text} Du får fråga om någon av dagarna passar.", krav(dagar), mote_data=data(dagar)),
+        Forslagsplan("demo", f"{demo_text} Du får fråga om någon av dagarna passar.", krav(dagar, mote=True),
+                     mote_data=data(dagar)),
     ]
 
 
@@ -1311,7 +1325,8 @@ async def _skriv_motesutkast(
         if automatik is not None:
             # Bara ett förslag går själv: det med de lediga tiderna.
             planer = [replace(
-                planer[0], uppdrag=f"Skriv EN kort mening. {utan_tid}", krav=replace(planer[0].krav, max_meningar=1)
+                planer[0], uppdrag=f"Skriv EN kort mening. {utan_tid}",
+                krav=replace(planer[0].krav, max_meningar=1, mote=False),
             )]
     if data.get("svar_pa_inbjudan"):
         pass
@@ -1374,10 +1389,10 @@ async def _skriv_for_typ(
     inriktning = svarston.inriktning_for(typ)
     motesinst = moten.installningar_ur(installningar)
     idag = fran.astimezone(moten.zon(motesinst)).date()
-    kort = typ in ("nej", "inte_nu")
-    # En dag eller ett klockslag ur kundens underlag (öppettider) får nämnas i
-    # ett sakligt svar; i ett nej eller ett "inte nu" finns inget att hämta där.
-    deras = svarston.egen_text(body) + ("" if kort else f"\n{context_pack}")
+    # Ett första nej eller "inte nu" får ett säljförsök till (Sebbe 2026-12-15):
+    # samma underlag och längd som ett sakligt svar, inte ett kort tack.
+    saljforsok = typ in svarston.SALJFORSOKSTYPER
+    deras = svarston.egen_text(body) + f"\n{context_pack}"
     dagar = moten.foresla_dagar(motesinst, fran=fran, antal=1) if typ == "pris" else []
 
     def plan(vinkel: str, text: str) -> Forslagsplan:
@@ -1386,16 +1401,23 @@ async def _skriv_for_typ(
             vinkel, text,
             Krav(
                 sprak=sprak, tilltal=tilltal, fraga=inriktning.fraga, dagar=tuple(egna), idag=idag, deras_text=deras,
-                manader=frozenset({manad} if manad else ()), max_ord=40 if kort else 90, max_meningar=3 if kort else 5,
+                manader=frozenset({manad} if manad else ()), max_ord=120 if saljforsok else 90,
+                max_meningar=8 if saljforsok else 5,
+                kundens_ord=svarston.egen_text(body) if saljforsok else None,
             ),
             mote_data={"dagar": [d.isoformat() for d in egna], "skrivet": idag.isoformat()} if egna else None,
         )
 
+    vinklar = list(inriktning.vinklar)
+    if saljforsok and not svarston.tid_i_svaret(body):
+        # Inget om tid i svaret: först ta reda på vad problemet är (Sebbe
+        # 2026-12-15), inte en nytta byggd på ett skäl de inte gett.
+        vinklar.sort(key=lambda v: v[0] != "fraga")
     uppdrag = inriktning.text
     if typ == "inte_nu":
         uppdrag += (
-            f" Säg att du hör av dig i {moten.manadsnamn(manad, sprak)}." if manad
-            else " De har inte sagt när: säg att du hör av dig längre fram, utan att nämna en månad."
+            f" Tidpunkten: {moten.manadsnamn(manad, sprak)}, som de själva nämnde." if manad
+            else " De har inte sagt när: säg att du kan höra av dig längre fram, utan att nämna en månad."
         )
     if typ == "vilka_ar_ni":
         uppdrag += f"\nKällan till adressen: {_kallan(prospekt)}."
@@ -1404,7 +1426,7 @@ async def _skriv_for_typ(
     return await _skriv_svarsutkast(
         storage, tenant_id, thread=thread, body=body, ledger=ledger, trace=trace, lager=lager,
         context_pack=context_pack, tenant_name=tenant_name, typ=typ, uppdrag=uppdrag,
-        planer=[plan(v, t) for v, t in inriktning.vinklar], meddelanden=meddelanden,
+        planer=[plan(v, t) for v, t in vinklar], meddelanden=meddelanden,
         installningar=installningar, prospekt=prospekt, instruktion=instruktion,
     )
 
@@ -1498,7 +1520,7 @@ async def _skriv_svarsutkast(
         for m in [m for m in meddelanden if m["direction"] == "inbound" or m.get("sent_at")][-6:]
         if (m.get("body") or "").strip()
     )
-    lage = "" if typ in ("nej", "inte_nu") else str(prospekt.get("lagesbeskrivning") or "").strip()
+    lage = str(prospekt.get("lagesbeskrivning") or "").strip()
     base = (
         f"## Läget\nDu svarar {company_name} åt {tenant_name}, i en tråd som redan pågår.\n\n"
         f"## Språkläge\n{sprak}\n\n"
@@ -1510,7 +1532,8 @@ async def _skriv_svarsutkast(
     )
     steg = _STEG["snajp:humanizer" if sprak == "en" else "snajp:humanizer-svenska"]
     tonen = svarston.tonblock(
-        val, tilltal=tilltal, sprak=sprak, ord_i_svaret=len(svarston.egen_text(body).split())
+        val, tilltal=tilltal, sprak=sprak, ord_i_svaret=len(svarston.egen_text(body).split()),
+        saljforsok=typ in svarston.SALJFORSOKSTYPER,
     )
     # Svaret citerar prospektets egna ord och våra egna skickade mejl, så de
     # ingår i underlaget (INV-GROUND-001). Granskarens önskemål är en
@@ -1524,11 +1547,14 @@ async def _skriv_svarsutkast(
         company_name=company_name,
     )
 
+    underlag = "\n".join([context_pack, body, lage, instruktion or "", *(str(m.get("body") or "") for m in skickade)])
+
     def prova(plan: Forslagsplan, text: str) -> list[svarston.Fynd]:
         ren = strip_markdown(text).strip()
         ostott = check_grounding(ren, facts)
         return [
             *svarston.granska(text, plan.krav),
+            *svarston.loften_utan_stod(text, underlag),
             *(svarston.Fynd(f"påstående utan stöd i underlaget: {p}", True)
               for p in ([] if ostott.ok else ostott.as_report())),
             *(svarston.Fynd(f"en gissning om mottagaren: {m}", True) for m in check_gissningar(ren)),

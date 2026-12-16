@@ -1608,6 +1608,28 @@ class MemoryStorage:
                 ut["klagomal"] += 1
         return ut
 
+    async def utskick_for_studs(
+        self, tenant_id: str, *, fran_adress: str, mottagare: str, original_id: str | None, dagar: int = 30
+    ) -> str | None:
+        grans = datetime.now(timezone.utc) - timedelta(days=dagar)
+        fran, till = fran_adress.strip().lower(), mottagare.strip().lower()
+        kandidater: list[tuple[bool, datetime, str]] = []
+        for m in self.outreach_messages.get(tenant_id, []):
+            t = m.get("sent_at")
+            if m.get("direction") != "outbound" or not t:
+                continue
+            if isinstance(t, str):
+                t = datetime.fromisoformat(t)
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            if t < grans or str(m.get("fran_adress") or "").lower() != fran:
+                continue
+            trad = await self.get_outreach_thread(tenant_id, m.get("thread_id")) or {}
+            if str(trad.get("mottagare") or "").strip().lower() != till:
+                continue
+            kandidater.append((bool(original_id) and m.get("leverantor_id") == original_id, t, m["id"]))
+        return max(kandidater)[2] if kandidater else None
+
     async def markera_leverans(self, tenant_id: str, message_id: str, *, utfall: str, at) -> dict[str, Any] | None:
         for m in self.outreach_messages.get(tenant_id, []):
             if m["id"] == message_id and m.get("direction") == "outbound":

@@ -1,6 +1,10 @@
 """Interna modeller för email-pipelinen."""
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .studs import Studs
 
 
 @dataclass
@@ -52,3 +56,7 @@ class InboundEmail:
     # Message-ID-märke i In-Reply-To eller References (ett autosvar på en kopia
     # bär det). Slingskyddet läser det i stället för From-raden.
     snajp_markt: bool = False
+    # Mejlet är en leveransrapport om permanent studs (RFC 3464). Synken
+    # knyter den till kundens utskick och leveransstoppet räknar den
+    # (email_pipeline/studs.py). Sparas inte på mejlraden.
+    studs: "Studs | None" = None

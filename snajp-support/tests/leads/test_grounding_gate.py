@@ -167,6 +167,7 @@ def test_superlative_present_in_the_sources_is_allowed():
         "Mer tid till det du gör bäst.",
         "Vi ringer när det passar er bäst.",
         "När passar det dig bäst?",
+        "När passar ett kort möte dig bäst, i början eller slutet av nästa vecka?",
         "Är förmiddagen eller eftermiddagen bäst för dig?",
         "Vem är bäst att prata med?",
         "När är det bäst att höras?",

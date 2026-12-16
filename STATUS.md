@@ -1,5 +1,69 @@
 # Snipra Status
 
+## 2026-12-15 — Claude — Iris kvalificerar hårdare och ger inte upp vid första nejet
+
+- **Målgruppsgrinden** (`37024247`): bolag utan ett behov Snajp löser fälls i kod före Jev och Gemini. Det gäller till exempel bolag med fler än 50 anställda, storkoncerner, ägarbolag, icke säljdrivna SNI-koder och offentliga aktörer. SR Energy fälls. Okänd storlek eller okänt ägande flaggas, och sådana leads går alltid till granskning (`5242c7a3`). Nyckeltalssignalerna (omsättning upp eller ner, ny lokal) är påslagna för Buddy i development.
+- **Säljförsöket** (`da76adde`, `c0e9cbf4`): ett första nej eller "inte nu" får ett, och bara ett, säljförsök till i stället för ett tack. Provat på sex riktiga nej i development, där varje utkast kasserades direkt. Rättat efter provet: "Hej Best," ur en engelsk avslutsfras, namnet två gånger, och "fullt upp" till den som inte skrivit om tid.
+- **Startsidans hjälte:** utkastet till E-Tech i stället för Byggnads AB Norr (`b6b63d0a`). Skuggan ligger inte längre över grannrutan, och den står still på mobil, vilket gav 20–30 % fler bildrutor med strypt CPU.
+- **Allt ligger i `development` och i release-PR 147**, som väntar på Anton. Efter mergen: kör `snajp_malgrupp.py --env main`, först torrt och sedan med `--apply`, och sätt Buddys nyckeltalssignaler i main.
+- Logg: `session-logs/2026-12-15-session-log-3.md`.
+
+## 2026-12-15 — Claude — hjältens rutor hackar inte längre, och skuggan svävar
+
+- **Rutorna står still i vila, och skuggan under dem svävar** (`88726b67`, Sebbes beställning). Förut flyttades rutorna i hela bildpunkter från huvudtråden, och det gav trappsteg ungefär var tionde sekund. I bråkdelar blev texten i stället grumlig. Skälen står i `docs/BESLUT.md` 2026-12-15.
+- **Skuggan är tydligare** (`a659f3bb`): den mörknar himlen runt rutan, och en kontaktskugga försvinner när rutan stiger.
+- **Ligger i `development` och i release-PR 147**, vars beskrivning nu tar upp ändringen och studsrättningen `8286e546`. `main` hackar tills Anton mergar.
+- **Lägg aldrig tillbaka rörelse på rutan i vila.** Ska något mer leva, animera något utan text.
+- **Arbetsträdet `flytande-kort` är borttaget**, liksom grenen `fix/flytande-kort`, eftersom allt låg i `development` och PR 147.
+- Logg: `session-logs/2026-12-15-session-log-2.md`.
+
+## 2026-12-15 — Claude — studsar genom kundens egen inkorg räknas i leveransstoppet
+
+- **Rättat och i `development`** (`8286e546`), och därmed i release-PR 147. Verify är grön, med databasprovet mot en riktig Postgres.
+- **Felet:** utskick som gått genom kundens kopplade Gmail eller Outlook studsade tillbaka till inkorgen och sorterades bort som nyhetsbrev. Leveransstoppet såg dem aldrig, och studsade adresser kontaktades igen.
+- **Nu:** synken läser studsrapporten, knyter den till utskicket (Message-ID, annars mottagaren bland utskick från samma inkorgsadress), markerar utskicket studsat och spärrar adressen. En studs på kundens eget mejl rör ingenting. Skälen står i `docs/BESLUT.md` 2026-12-15.
+- **PR 148** (påhittade telefonnummer, avbrutna körningar, driftsiffror) fick sin konflikt löst och säkerhets- och AI-frågan besvarad, och mergas till `development` så att den också är med i PR 147.
+- **Inte gjort:** ingen riktig studsrapport från Gmail eller Outlook är prövad, bara egenbyggda i testerna. 
+- **Filmernas text ryms nu i Instagrams mittkvadrat** (`e056a96a`, Sebbes ja): videoändringarna som stod staged i huvudmappen ligger i `development` och PR 147. Typkontrollen är grön; ingen film är renderad om.
+- **Supportagenten** bygger Anton på `ka/autonom-supportagent`. Den rördes inte.
+- Logg: `session-logs/2026-12-15-session-log.md`.
+
+## 2026-12-14 — Claude — grundarnas egna ord på Vårt team
+
+- **Citat under Sebastian och Anton** på /vart-team, på svenska och engelska (`94c61f00`, `edbf55e7`). Texterna bor i `lib/team.ts`, skälen i `docs/BESLUT.md`.
+- **Ligger i `development` och i release-PR 147.** Anton behöver läsa citatet som står i Antons namn före merge.
+- **Hela /vart-team finns på engelska** (`8ba0bb0c`), och språktestet INV-COPY-001 läser nu sidan. Sebbe har godkänt texterna.
+- **/faq och /boka-demo finns också helt på engelska** (26b62a4b), med demoformulärets felmeddelanden. Språktestet läser dem.
+- Logg: `session-logs/2026-12-14-session-log-4.md`.
+
+## 2026-12-14 — Claude — Iris svar och uppföljningar är provade med riktig text och rättade
+
+- **Ligger i `development` (`a9a75aa8`) och i release-PR 147**, som väntar på Antons granskning och merge.
+- **Svaren** nämner mötet, veckan och kundens egen möteslängd. Invändningar sägs inte emot.
+- **Uppföljningarna** lovade i första provet saker ingen angett, till exempel att det tar en kvart att komma igång. Sådant stoppas nu före kön (`svarston.loften_utan_stod`, `namn_utan_stod`). Sista omgången: inget fel i tolv utkast.
+- **Provperioden är två månader också i databasen.** Migration 211 bytte talet i Snajps erbjudande och i 3 013 osända utkast i `development`. I `main` körs den när Anton mergar PR 147.
+- **De cirka 1 440 väntande uppföljningarna är inte omskrivna.** 24 är provade i `development`, men synken skriver över dem inom 48 timmar. Resten görs i `main` efter mergen. Skicka då `behall_autopilot: true` till `processa-om` (`adab46a9`), annars slutar autopiloten följa upp trådarna. Undantaget gäller när Anton godkänt PR 147.
+- **Kvar efter mergen:** Sebbe trycker "Skriv om" på det väntande svaret i skarp miljö. Väntande uppföljningar behåller den äldre texten tills de skrivs om.
+- **Inte gjort:** pris är inte provat, på Sebbes ord. GitHubs Verify är grön på sista koden (9 069 backendtester).
+- Logg: `session-logs/2026-12-14-session-log-3.md`.
+
+## 2026-12-14 — Claude — startsidans Iris-exempel visar vad kunden säljer, bolaget och mejlet
+
+- **Nytt exempel på startsidan och sökordssidorna** (`502a8696`, Sebbes beställning): "Ni säljer kontorsstädning. Iris hittade Fjällvind Energi, som öppnar nytt kontor i Östersund." Mejlet är kortare, och alla fyra bolagen i leadslistan är tänkbara kunder till samma städbolag. Skälen står i `docs/BESLUT.md` 2026-12-14.
+- **Ligger i `development` och i release-PR 147**, som väntar på Antons granskning och merge.
+- **Inte sett:** sökordssidorna med det nya exemplet (`irisUtkast` och `irisLista` i `lib/landningssidor.ts`).
+- Logg: `session-logs/2026-12-14-session-log-2.md`.
+
+## 2026-12-14 — Claude — scrollen rättad på hela Snajp, och "Om oss" på startsidan
+
+- **I `development` och i release-PR 147, väntar på Antons granskning.** Inte i `main` än, så snajp.se hackar tills den är mergad.
+- **Publika sidor:** säkringen från 2026-11-23 stängde av mjukscrollen för hela besöket efter en upptagen laddning. Den är borttagen, och hjältebilden står still.
+- **Arbetsytan:** mushjulet var dött för den som gick in via startsidan. Nu sköter `lib/hjulscroll.ts` allt som rullar inuti en sida, i samma takt som startsidan (`fadba0c6`). Prova alltid scroll genom att gå in via `/`: felet syntes aldrig när vyn laddades direkt.
+- **"Om oss →"** nere till vänster på startsidan leder till Vårt team.
+- **Anton:** `npm test` körs inte i Verify. INV-SEC-022 hade därför fallit osynligt sedan 2026-12-10 (rättat i `0a60cc64`). Lägg `- run: npm test` efter `npm run type-check` i `.github/workflows/verify.yml`.
+- **Inte gjort:** scrollen är inte provad inloggad på ett riktigt konto.
+- Logg: `session-logs/2026-12-14-session-log.md`.
+
 ## 2026-12-13 — Claude — synken byggd om för Railway-kostnaden, och kostnadsregeln är skriven
 
 - **Railway stängde Snajp 2026-12-12 21:38–22:21** när Hobby-planens tak på 50 USD nåddes. Anton höjde taket och gick över till Pro.

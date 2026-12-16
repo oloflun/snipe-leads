@@ -28,7 +28,7 @@ const SIG = {
   namn: "Kim Exempel",
   titel: "Säljansvarig",
   verksamhet: "Exempelbolaget AB | Telefoni för företag",
-  telefon: "070-174 06 01",
+  telefon: "070-174 06 51",
   epost: "kim@exempelbolaget.test",
   ort: "Umeå",
   webb: "exempelbolaget.test",

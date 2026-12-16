@@ -28,6 +28,7 @@ import {
   klampaBredd,
   krympBild,
   laddaUpp,
+  medNyLogga,
   nyaIkryssad,
   rensaHtml,
   skickaTestmejl,
@@ -441,7 +442,8 @@ function Forhandsvisning({ signatur, arAnnans, fot, minimal }: Readonly<{ signat
   // Foten på det språk vyn visas på, som mejlet på det språket bär den.
   const fottext = fot ? text(fot) : "";
   const [slag, setSlag] = useState<"ny" | "uppfoljning">("ny");
-  const ren = useMemo(() => (signatur.aktiv ? rensaHtml(signatur.html) : ""), [signatur.aktiv, signatur.html]);
+  // Snajps nya logotyp visas här först, innan utkasten byter (lib/crm/signatur.ts: medNyLogga).
+  const ren = useMemo(() => (signatur.aktiv ? medNyLogga(rensaHtml(signatur.html)) : ""), [signatur.aktiv, signatur.html]);
   const med = signatur.aktiv && (slag === "ny" ? nyaIkryssad(signatur.galler) : uppfoljningarIkryssad(signatur.galler));
   const prov = PROVTEXT[slag];
   return (

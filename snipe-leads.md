@@ -15,7 +15,7 @@ milestone_blockers:
   - "Vantar pa kundens bekraftelse av garantiperioden"
   - "Mejl sparade som kod i kundtjanstens inkorg hos fyra kunder ar inte lagade (scripts/laga_htmlsvar.py vantar pa Antons ja)"
   - "Nio ostyrkta Iris-leads i development ska raderas av Anton (scripts/radera_prospekt.py, agenten nekades); development-instruktionerna ska aterstallas (agenten nekades)"
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # Snipra / Snajp
@@ -53,6 +53,7 @@ stays theirs).
 | Layer | What | Where |
 | --- | --- | --- |
 | Frontend | Next.js App Router, Vercel, multi-tenant via workspace/proxy routing | `app/` |
+| Scroll | Same smooth scroll everywhere: Lenis owns the window on public pages, one wheel listener owns every inner container in the product, the browser owns `/embed` and `/chat` | `components/MjukScroll.tsx`, `lib/mjukscroll.ts`, `smooth-scroll.js`, `lib/hjulscroll.ts` |
 | Support backend | FastAPI, tenant-scoped Postgres RLS, agent runtime | `snajp-support/` |
 | Agent core | Skill registry + read-guarantee mechanism (Del C) | `snajp-support/app/agentcore/` |
 | Agent execution | One LLM call per skill step, not a concatenated prompt. Support AND leads Fas B/C since 2026-08-09; Fas A (onboarding) still `Runner.run` | `snajp-support/app/agent/step_runner.py` |
@@ -427,6 +428,14 @@ inte uppdaterats till Railway-topologin.** Det gör de fem maskinella stegen
 mot den döda kedjan; en riktig onboarding just nu kräver manuella steg mot
 Railway tills skriptet är omskrivet. Se `TENANTS.md` för den nuvarande
 processen och flagga skriptet innan du litar på det.
+
+## Current status (2026-12-14)
+
+Iris svar och uppföljningar går genom ett gemensamt tonfilter, `snajp-support/app/leads/svarston.py`: ton, löften och namn som inte står i underlaget. Instruktionerna ligger i `agent-core/overlays/leads-reply.md` och `leads-followup.md`; ändra dem och filtret i samma diff. Provat med riktig text i development, i release-PR 147. Samma release bär migration 211, som gör Snajps provperiod till två månader också i databasen. Logg: `session-logs/2026-12-14-session-log-3.md`.
+
+Startsidans Iris-exempel (`components/marketing/ProduktBilder.tsx`) visar nu kundens produkt, bolaget Iris hittade och mejlet dit (`502a8696`). Det ligger i release-PR 147, som väntar på Anton. Logg: `session-logs/2026-12-14-session-log-2.md`.
+
+Vårt team har citat från båda grundarna (`lib/team.ts`, `components/marketing/TeamCitat.tsx`), också i PR 147. Hela sidan finns på engelska (`components/marketing/VartTeam.tsx`). Logg: `session-logs/2026-12-14-session-log-4.md`.
 
 ## Current status (2026-12-13)
 

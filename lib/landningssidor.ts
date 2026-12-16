@@ -226,8 +226,8 @@ const SVENSK_AI_SDR: Landning = {
     {
       fraga: { sv: "Kan vi prova innan vi bestämmer oss?", en: "Can we try before we decide?" },
       svar: {
-        sv: "Ja. Iris går att prova direkt i webbläsaren med exempeldata, utan konto. Vill ni se henne arbeta med era egna kunder bokar ni en demo på 15 till 20 minuter.",
-        en: "Yes. You can try Iris straight in the browser with sample data, no account needed. To see her work with your own customers, book a 15 to 20 minute demo."
+        sv: "Ja. Iris går att prova direkt i webbläsaren med exempeldata, utan konto. Vill ni se henne arbeta med era egna kunder bokar ni en demo på 15–20 minuter.",
+        en: "Yes. You can try Iris straight in the browser with sample data, no account needed. To see her work with your own customers, book a 15–20 minute demo."
       }
     }
   ],

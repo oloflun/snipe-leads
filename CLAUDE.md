@@ -321,7 +321,8 @@ Kod för 12–17: `sources/merinfo.py:fordela` (fördelningen),
     registrets bolags-e-post räcker för Iris utan sajt, och att researchen
     läser registrets bolagsfakta (`allabolag.registerfakta`). Det går före
     regel 8 och 10 för de kunderna. `behov` avgör produktmatchningen (kp).
-    Snajps värden och storleken 1–200 står i `scripts/snajp_malgrupp.py`.
+    Snajps värden står i `scripts/snajp_malgrupp.py` (storleken är 1–50 sedan
+    2026-12-15, regel 25).
     Skäl: `docs/BESLUT.md` 2026-10-30.
 
 **Ändring 2026-11-24 (Anton) — beställt antal och obeställda leads. Går före
@@ -357,6 +358,22 @@ krockar:**
     till Listor är Antons beslut, inte fattat). `listvy.synliga` visar aldrig
     ett prospekt utan bedömning och utan mejl ur ring- eller provspåret, och
     veckoanalysen räknar inte ringbolag som nya leads.
+
+**Ändring 2026-12-15 (Sebbe) — per kund, i dag bara Snajp. Går före regel 22:s
+storlek 1–200:**
+
+25. **Målgruppsgrinden och behovssignalen** (`settings.malgruppsgrind`). Före Jev
+    och Gemini, i kod på allabolags bolagssida: högst 50 anställda, ingen koncern
+    med fler än 5 bolag, inget utländskt moderbolag, ingen fond-, försäkrings-,
+    pensions- eller investmentägare, ingen huvudbransch i SNI-listan
+    (`malgruppsgrind.SNI_UTESLUT`). "Ingår i en koncern" fäller inte ensamt (ägarens
+    holdingbolag). Varje lead kräver en citerad signal på försäljning eller
+    kundhantering, och motiveringen skrivs i kod ur citatet. Okänd storlek eller
+    ägande flaggas och blir högst B. Signaler ur bokslutet och registerhändelser
+    (`settings.nyckeltalssignaler`, `app/leads/nyckeltal.py`) läggs i researchen;
+    minskad omsättning är för Snajp ett skäl, inte ett hinder. Lägg aldrig till en
+    SNI-kod utan att ha sett den i allabolags data. Skäl: `docs/BESLUT.md`
+    2026-12-15, invariant INV-LEADS-ICP-001.
 
 Koden: `snajp-support/app/leads/sources/merinfo.py` (filtret, `lage="iris"`
 och `lage="lista"`), `app/leads/discovery.py:hamta_person_kontakt`

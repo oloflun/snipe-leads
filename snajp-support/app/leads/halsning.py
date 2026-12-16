@@ -253,6 +253,33 @@ def _ar_bolagstilltal(namnet: str, bolag: str | None) -> bool:
     return bool(namnformer & (bolagsformer | forsta))
 
 
+_HEJ_NAMN = re.compile(r"^\s*(?:hej|hejsan|hi|hello|dear)[ \t]+([A-ZÅÄÖ][a-zåäöé]+(?:-[A-ZÅÄÖ][a-zåäöé]+)?)\b[^\n]*\n", re.IGNORECASE)
+
+
+def utan_upprepat_namn(text: str) -> str:
+    """Namnet en gång, i hälsningsraden: "Hej Jonas, … Tack för ditt svar,
+    Jonas." blir "… Tack för ditt svar." (provet i development 2026-12-15,
+    sex utkast av sex). Bara första meningen efter hälsningen rörs, och bara
+    namnet som hälsningen redan bär. Idempotent."""
+    m = _HEJ_NAMN.match(text or "")
+    if not m or m.group(1)[0].islower():
+        return text
+    namn = re.escape(m.group(1))
+    resten = text[m.end():]
+    slut = re.search(r"[.!?](?=\s|$)", resten)
+    if not slut:
+        return text
+    forsta, efter = resten[: slut.end()], resten[slut.end():]
+    ny = re.sub(rf",?[ \t]+{namn}(?=[.!?]$)", "", forsta)
+    if ny == forsta:
+        # "Tack för ditt snabba svar Jonas, Just när …": namnet avslutar tacket.
+        ny = re.sub(rf",?[ \t]+{namn},[ \t]+(?=[A-ZÅÄÖ])", ". ", forsta)
+    if ny == forsta:
+        # "Tack, Jonas, för ditt svar."
+        ny = re.sub(rf",[ \t]*{namn},", "", forsta)
+    return text[: m.end()] + ny + efter
+
+
 def normalisera_utkast(
     body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None,
     svar: bool = False,
@@ -269,7 +296,7 @@ def normalisera_utkast(
     2026-12-13): "Hej, kul att höra! Hur ser det ut för dig på tisdag?"."""
     from .outreach_playbook import _intervallstreck, tilltala_med_ni
 
-    text = sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost)
+    text = utan_upprepat_namn(sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost))
     if sprak != "en" and not svar:
         # "Hej," utan namn tilltalar bolaget: mejlet säger ni rakt igenom.
         text = tilltala_med_ni(text)

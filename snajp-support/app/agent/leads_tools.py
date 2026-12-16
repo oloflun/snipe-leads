@@ -369,6 +369,17 @@ async def _queue_outreach_draft_impl(
                 [*([granskningsskal] if granskningsskal else []), *(a.beskrivning for a in stilfynd)]
             )
 
+    # Målgruppsgrindens flagga (Sebbe 2026-12-15, INV-LEADS-ICP-001): okänd
+    # storlek eller okänt ägande går aldrig ut utan att en människa sett
+    # leadet, oavsett autonominivå. Åt det försiktiga hållet, som ovan.
+    from ..leads.rangpoang import flaggat
+
+    if flaggat(prospekt):
+        force_review = True
+        granskningsskal = "; ".join(
+            [*([granskningsskal] if granskningsskal else []), "Okänd storlek/okänt ägande: kontrollera bolaget."]
+        )
+
     # Signaturen (kodens text, inte modellens) läggs på efter kvalitets-
     # kontrollen och före foten — vid köningen, så att granskningstexten är
     # utskickstexten. Se app/leads/signatur.py. Inställningarna läses här och

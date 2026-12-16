@@ -133,20 +133,16 @@ export function useLandingMotion({ root, lenis: lenisRef }: DomRefs, product: st
     let teardown: (() => void) | undefined;
 
     (async () => {
-      const [{ gsap, ScrollTrigger, SplitText, spring }, { default: lenis, arMjuk, vidNativ }] = await Promise.all([
+      const [{ gsap, ScrollTrigger, SplitText, spring }, { default: lenis }] = await Promise.all([
         import("@/gsap.js"),
         import("@/smooth-scroll.js")
       ]);
       const rootEl = root.current;
       if (cancelled || !rootEl) return;
-      // Mjukscrollen kan lämna över till webbläsarens egen scroll (smooth-scroll.js). Då ska
-      // ankarlänkarna i LandingPhoto inte längre gå via Lenis.
-      lenisRef.current = arMjuk() ? lenis : null;
-      const slutaLyssna = vidNativ(() => { lenisRef.current = null; });
+      lenisRef.current = lenis;
       const firstRun = first.current;
       first.current = false;
-      const riv = setup({ gsap, ScrollTrigger, SplitText, spring } as Gsap, rootEl, firstRun && !doorPlayed, () => (arMjuk() && lenis ? lenis.velocity : 0));
-      teardown = () => { slutaLyssna(); riv(); };
+      teardown = setup({ gsap, ScrollTrigger, SplitText, spring } as Gsap, rootEl, firstRun && !doorPlayed);
       if (firstRun) doorPlayed = true;
     })().catch((e: unknown) => {
       // Importen föll (nätet, en gammal webbläsare): sidan står synlig utan
@@ -189,7 +185,7 @@ const SVAV_GAP = 0.8;
 const SVAV_TEXT = 0.6;
 const SVAV_FAILSAFE_MS = 6000;
 
-function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () => number): () => void {
+function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean): () => void {
   const { gsap, ScrollTrigger, SplitText, spring } = G;
   const ARRIVAL = spring(0.66, 0.95);
   const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = rootEl) => r.querySelector<T>(s);
@@ -203,7 +199,6 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
 
   const ctx = gsap.context(() => {
     // ---------------------------------------------------------------- dörren
-    const hero = $("[data-mo=\"hero\"]");
     const heroImg = $("[data-mo=\"hero-img\"]");
     const heroScrim = $("[data-mo=\"hero-scrim\"]");
     const h1 = $("[data-mo=\"hero-h1\"]");
@@ -263,11 +258,8 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
         tl.call(() => visaIngress(), [], 0.45)
           .to(door, { on: 1, duration: 1.6, ease: "power2.inOut" }, 1.0);
       }));
-      // hjältens foto glider långsammare än sidan när man lämnar den
-      if (hero && heroImg) {
-        gsap.fromTo(heroImg, { yPercent: 0 }, { yPercent: 12, ease: "none",
-          scrollTrigger: { trigger: hero, start: "top top", end: "bottom top", scrub: true } });
-      }
+      // Hjältens foto står still i sin sektion när man skrollar (Sebbe 2026-12-14). Det gled
+      // förut långsammare än sidan, flyttat av huvudtråden, och ryckte så fort den blev sen.
     }
 
     // ------------------------------------------------------------ ljusmotorn
@@ -536,7 +528,7 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
     }
     // --------------------------------------- hjältens ytor (data-mo="svav", Startsida.tsx)
     // Glider in på fjädern en i taget när rubriken skrivits en bit, skriver sitt utkast när de
-    // landat, svävar sedan några pixlar i vila (F-045) och lyfts när pekaren står på dem.
+    // landat och står sedan still. Vilan (skuggan andas) och hovringen är CSS, se nedan.
     function svav(figurer: HTMLElement[]) {
       if (!figurer.length) return;
       const text = figurer.map((f) => $("[data-svav-text]", f)).filter(Boolean) as HTMLElement[];
@@ -544,7 +536,6 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
       gsap.set(figurer, { x: dx, opacity: 0 });
       gsap.set(text, { opacity: 0, y: 12 });
       figurer.forEach((f) => f.dispatchEvent(new Event("case:armed")));
-      const landad = figurer.map(() => false);
       let startad = false;
       const kom = (fordrojning: number) => {
         if (startad) return;
@@ -554,7 +545,7 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
           // clearProps: ytan står utan transform när den landat, som rutorna i caseEntry.
           tl.to(f, { x: 0, ease: ARRIVAL.ease, duration: ARRIVAL.duration, force3D: true, clearProps: "transform" }, 0)
             .to(f, { opacity: 1, duration: 0.35, ease: "power1.out" }, 0)
-            .call(() => { landad[i] = true; f.dispatchEvent(new Event("case:landed")); }, [], SVAV_TEXT);
+            .call(() => { f.dispatchEvent(new Event("case:landed")); }, [], SVAV_TEXT);
           const t = $("[data-svav-text]", f);
           if (t) tl.to(t, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, SVAV_TEXT + 0.25);
         });
@@ -565,74 +556,40 @@ function setup(G: Gsap, rootEl: HTMLElement, fullDoor: boolean, skrollfart: () =
       cleanups.push(() => h1?.removeEventListener("hero:type", onType));
       timers.push(window.setTimeout(() => kom(0), SVAV_FAILSAFE_MS));
 
-      // Vilan: några pixlar i höjdled över 4,6–5,3 s, i olika takt. Tonar ut medan man
-      // skrollar och står still när hjälten är utanför skärmen.
-      // SKARP TEXT (Sebbe 2026-11-17): bara höjdled, och bara på hela bildpunkter. Den halva
-      // gradens lutning och y på bråkdels pixlar gjorde att webbläsaren ritade om ytans text
-      // som en snedställd, omsamplad bild, och den såg grumlig ut. Värdet skrivs bara när det
-      // ändrats, så att ytan målas om en gång per bildpunkt och inte varje bildruta.
-      const hel = (v: number) => { const d = devicePixelRatio || 1; return Math.round(v * d) / d; };
-      const hero = $("[data-mo=\"hero\"]");
-      const lager = figurer.map((f, i) => {
-        const flyt = $(".svav-flyt", f);
-        return flyt && { y: gsap.quickSetter(flyt, "y", "px"), sist: 0, fas: i * 1.9, periodY: 4.6 + i * 0.7, styrka: 0 };
-      });
-      // Om hjälten syns avgörs av en utlösare, inte av en mätning per bildruta: en läsning
-      // av layouten efter att rörelsen skrivit stilar tvingar fram en omräkning varje gång.
-      let heroSyns = true;
-      // onRefresh också: en sida som laddas nedanför hjälten (#iris) växlar aldrig läge,
-      // och utan den avläsningen hade vilan fortsatt räkna på ytor som inte syns.
-      if (hero) {
-        const satt = (self: { isActive: boolean }) => { heroSyns = self.isActive; };
-        ScrollTrigger.create({ trigger: hero, start: "top bottom", end: "bottom top", onToggle: satt, onRefresh: satt });
+      // Vilan och hovringen bor i CSS (globals.css, .svav-skugga och .hem-yta), inte här
+      // (Sebbe 2026-12-15). Vilan flyttade förut ytan några pixlar i höjdled från en
+      // ticker på huvudtråden, i hela bildpunkter för att texten skulle stå skarp: det gav
+      // ett trappsteg ungefär var tionde sekund och nästan en sekund stillastående i varje
+      // vändläge, alltså hack, och varje steg målade om ytan. På bråkdels bildpunkter blev
+      // texten i stället grumlig. Nu står ytan still och skuggan under den andas, helt i
+      // kompositorn. Lägg inte tillbaka en rörelse av ytan i vila.
+    }
+    // Fotonas glidning ägs av webbläsarens scrolltidslinje, inte av en scrub (2026-12-14):
+    // den räknas av kompositorn i samma bildruta som scrollen, så fotot kan inte släpa efter
+    // och rycka, inte heller på en telefon där webbläsaren skrollar själv. Sträckan är
+    // densamma som ScrollTriggers "top bottom" till "bottom top" (tidslinjens `cover`).
+    const Tidslinje = (window as unknown as { ViewTimeline?: new (o: { subject: Element }) => AnimationTimeline }).ViewTimeline;
+    function glid(el: HTMLElement, img: HTMLElement, procent: number, skala = 1) {
+      if (!Tidslinje) {
+        // Firefox: samma glidning skriven av GSAP.
+        gsap.fromTo(img, { yPercent: -procent, scale: skala }, { yPercent: procent, scale: skala, ease: "none",
+          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
+        return;
       }
-      const vila = (tid: number) => {
-        if (!heroSyns) return;
-        const lugn = Math.max(0, 1 - Math.abs(skrollfart()) / 6);
-        lager.forEach((l, i) => {
-          if (!l) return;
-          l.styrka += ((landad[i] ? lugn : 0) - l.styrka) * 0.04;
-          const y = hel(Math.sin((tid / l.periodY) * Math.PI * 2 + l.fas) * 6 * l.styrka);
-          if (y !== l.sist) { l.y(y); l.sist = y; }
-        });
-      };
-      gsap.ticker.add(vila);
-      cleanups.push(() => gsap.ticker.remove(vila));
-
-      // Hovringen, bara med mus: ytan lyfts och skuggan djupnar (--lyft). Ingen lutning mot
-      // pekaren och ingen förstoring (Sebbe 2026-11-17): båda ritade om texten som en
-      // uppskalad bild, och det är just när pekaren står på ytan som någon läser den.
-      // Lyftet landar på hela bildpunkter (snap), så att texten står skarp även lyft.
-      if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-      for (const f of figurer) {
-        const lut = $(".svav-lut", f);
-        const yta = $(".hem-yta", f);
-        if (!lut || !yta) continue;
-        const snap = () => ({ y: 1 / (devicePixelRatio || 1) });
-        const in_ = () => { gsap.to(lut, { y: -8, snap: snap(), duration: 0.6, ease: "power3.out", overwrite: "auto" }); gsap.to(yta, { "--lyft": 1, duration: 0.6, ease: "power3.out", overwrite: "auto" }); };
-        const ut = () => { gsap.to(lut, { y: 0, snap: snap(), duration: 0.8, ease: "power3.out", overwrite: "auto", clearProps: "transform" }); gsap.to(yta, { "--lyft": 0, duration: 0.8, ease: "power3.out", overwrite: "auto" }); };
-        yta.addEventListener("pointerenter", in_);
-        yta.addEventListener("pointerleave", ut);
-        cleanups.push(() => { yta.removeEventListener("pointerenter", in_); yta.removeEventListener("pointerleave", ut); });
-      }
+      const lage = (p: number) => `translate3d(0, ${p}%, 0) scale(${skala})`;
+      const rorelse = img.animate({ transform: [lage(-procent), lage(procent)] }, { timeline: new Tidslinje({ subject: el }), fill: "both" });
+      cleanups.push(() => rorelse.cancel());
     }
     function plate(el: HTMLElement) {
       // Fotot står helt från början, ingen avtäckning: en klippning som drogs
       // undan såg ut som en bild som laddade långsamt (Anton 2026-10-19).
       const img = el.querySelector<HTMLElement>("[data-parallax]");
-      if (img) {
-        gsap.set(img, { scale: 1.12 });
-        gsap.fromTo(img, { yPercent: -5 }, { yPercent: 5, ease: "none",
-          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
-      }
+      if (img) glid(el, img, 5, 1.12);
     }
     function band(el: HTMLElement) {
       // bandet står helt, bara fotot glider (klippningen togs bort 2026-10-19, se plate)
       const img = el.querySelector<HTMLElement>("[data-parallax]");
-      if (img) {
-        gsap.fromTo(img, { yPercent: -8 }, { yPercent: 8, ease: "none",
-          scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true } });
-      }
+      if (img) glid(el, img, 8);
     }
     function rule(el: HTMLElement) {
       gsap.fromTo(el, { scaleX: 0 }, { scaleX: 1, ease: "none",

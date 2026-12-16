@@ -41,7 +41,8 @@ const COPY = {
     sv: "AI-agenter för leads och kundtjänst, på *svenska*.",
     en: "AI agents for leads and customer service, in *Swedish*."
   },
-  lasMer: { sv: "Läs mer", en: "Read more" }
+  lasMer: { sv: "Läs mer", en: "Read more" },
+  omOss: { sv: "Om oss", en: "About us" }
 } satisfies Record<string, Localized>;
 
 const AGENTER: Record<
@@ -71,7 +72,8 @@ const AGENTER: Record<
     demo: "/demo/leads",
     ankare: "iris",
     panel: "Email Studio",
-    yta: PRODUKTYTOR.irisUtkast
+    // Utkastet till E-Tech, samma mejl som Email Studio-panelen (Sebbe 2026-12-15).
+    yta: PRODUKTYTOR.exempelutkast
   },
   support: {
     namn: { sv: "Supportagenten", en: "The support agent" },
@@ -121,10 +123,14 @@ function Markerad({ text: varde, klass = "italic-disp text-warning" }: Readonly<
 /* ------------------------------------------------------------------ Hjälten */
 
 /**
- * En agents yta i hjälten. Tre lager, ett per rörelse (F-030): figuren glider in,
- * `.svav-flyt` svävar i vila och `.svav-lut` lyfts under pekaren, båda bara i höjdled
- * och på hela bildpunkter så att ytans text står skarp. Texten under står still, så att
- * ytan läses som den som svävar.
+ * En agents yta i hjälten. Figuren glider in (useLandingMotion, svav) och står sedan
+ * STILL: svävningen i vila är skuggan under ytan som andas (`.svav-skugga`, en CSS-
+ * animation som kompositorn kör), inte ytan som flyttas. Text som rör sig långsamt i
+ * höjdled blir antingen ryckig (hela bildpunkter) eller grumlig (bråkdelar), aldrig
+ * både mjuk och skarp; därför rör sig aldrig texten i vila (Sebbe 2026-12-15, se
+ * docs/BESLUT.md). Under pekaren lyfts ytan (`.hem-yta`) åtta bildpunkter och landar på en
+ * hel bildpunkt. `.svav-ram` står still och är det pekaren träffar, så att ytan inte
+ * fladdrar när den lyfts undan pekaren vid nederkanten.
  */
 function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
   const { text, locale } = useLocale();
@@ -133,10 +139,11 @@ function Svavare({ agent, andra }: Readonly<{ agent: Agent; andra: boolean }>) {
   return (
     // data-case: LiveText i ytan skriver fram utkastet när ytan har landat.
     <figure data-mo="svav" data-case className={cn("min-w-0", andra ? "ml-5 md:ml-0 md:mt-14" : "mr-5 md:mr-0")}>
-      <div className="svav-flyt">
+      <div className="svav-ram">
         <div className="svav-lut">
+          <div aria-hidden className={cn("svav-skugga", andra && "svav-skugga--andra")} />
           {/* YTA: produktens egen yta på fast papper, NOT ett glaskort över fotot (F-006). */}
-          <div data-hole className="hem-yta overflow-hidden rounded-panel border border-ink/12 bg-paper">
+          <div data-hole className="hem-yta relative overflow-hidden rounded-panel border border-ink/12 bg-paper">
             {/* Fälten svarar på pekaren, och ett klick på ytan öppnar demon. Länken
                 tar inte fokus: "Prova …" under ytan är samma väg med tangentbord. */}
             <Link href={a.demo} aria-hidden tabIndex={-1} className="block">
@@ -209,8 +216,18 @@ export function HemHjalte() {
           >
             {text(landningsPost("/ai-agenter").kort)}
           </p>
+          {/* Vägen till teamsidan (Sebbe 2026-12-14): bara text, ingen knappruta. Desktop: nere
+              till vänster i första skärmen (100svh, inte hjältens nederkant, som kan ligga
+              längre ned). Smalare skärmar: under ingressen, eftersom ytorna står längst ned där. */}
+          <Link
+            href="/vart-team"
+            className="focus-ring group mt-3 inline-flex min-h-11 items-center gap-2 rounded-input text-[0.9375rem] font-medium text-paper [text-shadow:0_1px_2px_oklch(var(--ink)/0.45)] transition-colors hover:text-paper/75 xl:absolute xl:left-10 xl:top-[calc(100svh-4.25rem)] xl:mt-0"
+          >
+            {text(COPY.omOss)}
+            <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
+          </Link>
         </div>
-        <div className="col-span-12 grid gap-10 md:grid-cols-2 md:gap-6 xl:col-span-6">
+        <div className="col-span-12 isolate grid gap-10 md:grid-cols-2 md:gap-6 xl:col-span-6">
           {ORDNING.map((agent, i) => (
             <Svavare key={agent} agent={agent} andra={i === 1} />
           ))}

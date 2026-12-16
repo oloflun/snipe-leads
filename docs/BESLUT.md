@@ -268,6 +268,431 @@ skarpa och räknas i månadstaket.
 - Får den utökade lägesbilden stämma av avsändarraderna när en admin besöker kunden, som mejlsidan
   gör, eller ska den läsa utan avstämning?
 
+## 2026-12-15 — Iris ger inte upp vid första nejet (Sebbe)
+
+**Beslutet:** Ett första nej eller "inte nu" på ett leadsutskick får ett, och bara ett, säljförsök
+till i stället för ett kort tack. Iris läser svaret efter köp- och säljsignaler: skälet de ger
+(ont om tid, fullt upp, för få händer, för många kundfrågor, svårt att hinna sälja) är oftast
+just problemet erbjudandet löser. Utkastet tackar, vänder skälet till nyttan, föreslår 15–20
+minuter på telefon eller video och slutar med en reträtt. Ger de inget skäl frågar Iris vad som
+gör att det inte passar. Samma sak för en tvekan: Iris letar problemet i stället för att släppa
+ämnet. Ett andra nej spärrar adressen som förut, och en avregistrering, ett klagomål eller ett
+hot får aldrig ett utkast. Utkastet godkänns alltid av en människa innan det går.
+
+**Resonemanget:** Sebbes ord: "iris kan inte ge sig direkt det blir ett negativt svar. Den ska
+ändå göra ett till sälj försök i uppföljningen baserat på vad kunden svarar på första
+utskicket." Och: "den ska hitta smarta sälj och köp signaler i kundernas svar och trycka på de
+… ta reda på vad problemet är och tryck på att vi effektiviserar arbetet för dom." Hans förebild
+för "inte tid, alldeles för mycket att göra" står i `agent-core/overlays/leads-reply.md`.
+Ersätter raden "Nej tack och inte nu får ett kort tack att godkänna" i beslutet 2026-12-13, och
+exemplet där som förbjöd att svara ett "fullt upp" med tidsvinsten.
+
+**I koden:** `snajp-support/app/leads/svarston.py` (`SALJFORSOK`, `SALJFORSOKSTYPER`, inriktningen
+för nej, inte nu och invändning, och längden i `tonblock`), `app/leads/svar.py` (underlaget och
+längden, högst 8 meningar och 120 ord), overlayen `leads-reply.md`. Tester i
+`tests/leads/test_svarston.py`.
+
+**Provat på riktiga nej samma dag (Sebbe: "prova säljförsöket på ett riktigt nej i development"):**
+sex riktiga nej i Snajps development fick ett utkast var, som lästes och kasserades. De två som
+skrivit att de har för mycket att göra fick utkast i nivå med förebilden. Tre fel rättades: "Hej
+Best," (namnet togs ur "Med vänliga hälsningar/Best regards"; `svarston.undertecknat`), namnet två
+gånger ("Hej Jonas, … Tack för ditt svar, Jonas."; `halsning.utan_upprepat_namn` i hälsningspasset),
+och "just när det är fullt upp" till dem som bara skrivit att behovet saknas. Det sista är nu ett
+hårt fynd i filtret (`Krav.kundens_ord`), och utan något om tid i svaret kommer frågevinkeln först:
+ta reda på vad problemet är, som Sebbe bad om.
+
+## 2026-12-15 — Utkastet till E-Tech i startsidans hjälte (Sebbe)
+
+**Beslutet:** Hjältens yta för Iris är fortfarande en utkastruta, i samma form som
+supportrutan bredvid, men utkastet är mejlet till David på E-Tech: samma exempelmejl som
+Email Studio-panelen längre ner. Utkastet till ett leadsbolag (Byggnads AB Norr i produktionen,
+Fjällvind Energi i development) är borta. Samma dag rättades skuggorna under hjältens två
+ytor, som låg som ett grått band över grannytan.
+
+**Resonemanget:** Sebbe bad först om Email Studio-rutan och ändrade sig när han såg den:
+"Ta tillbaka utkastrutan istället emailstudio rutan men behåll de andra ändringarna, behåll
+alltså innehållet, utkastet om David och e-techbolaget."
+
+**I koden:** `components/marketing/ProduktBilder.tsx` (`ExempelutkastYta`,
+`PRODUKTYTOR.exempelutkast`), `components/marketing/Startsida.tsx` (ytan och `isolate` på
+behållaren), `app/globals.css` (skuggorna och lyftet vid hovring på `.hem-yta`), och
+exempelmejlet flyttat till `lib/data/exempelmejl.ts` så att klientkoden inte drar med sig
+databasvägarna i `lib/data/emails.ts`. Sökordssidorna behåller den gamla utkastytan.
+
+## 2026-12-15 — Iris kvalificerar bara bolag med ett behov Snajp löser (Sebbe)
+
+**Beslutet:** För Snajp prövar Iris fem hårda uteslutningar på registerdata, i kod och före
+Jev och Gemini: högst 50 anställda (ersätter 1–200 från 2026-10-30), inte en koncern med
+fler än 5 bolag eller ett utländskt moderbolag, inte ägt av ett fond-, försäkrings-,
+pensions- eller investmentbolag, och ingen huvudbransch som inte är säljdriven (SNI 35, 64,
+65, 66.1, 66.3, 68.204, 70.1, 93.12, 94). Offentliga aktörer och föreningar fälls som förut.
+Därtill måste leadet ha en tydlig signal på ett av två behov: försäljning (lever på att sälja
+och skaffa nya kunder) eller kundhantering (återkommande kundkontakt eller ärendeflöde), med
+ett ordagrant citat. Motiveringen skrivs i kod ur citatet: behov, signal och källa. Okänd
+storlek eller okänt ägande fäller inte, men flaggas, blir högst nivå B, sorteras lägre och
+går alltid till granskning, också när kunden låter utskicken gå automatiskt.
+Researchen läser också de senaste nyckeltalen och registerhändelserna: ökad eller minskad
+omsättning, tillväxt utan nyanställning, ändrat antal anställda, förlust, sjunkande
+vinstmarginal, ansträngd likviditet, ny adress och nystartat bolag.
+
+**Resonemanget:** Iris levererade SR Energy AB: ett vindkraftsbolag med 29 anställda i en
+koncern på 17 bolag, ägt av Stena Adactum med AMF, Alecta och KLP som delägare. Det är ett
+kapitalintensivt projektbolag utan säljdrivet flöde eller kundtjänst, och besluten fattas
+centralt. Behovskravet "ett riktigt företag som behöver kunder" uppfyller varje verksamt bolag.
+Filtren ska köras före de dyra anropen och vara deterministiska där det går. Om nyckeltalen:
+"för vår del specifikt så kan det till och med vara positivt att ett företags omsättning går
+ner, och att de inte har råd att anställa en till säljare. Då är Snajp perfekt." Nya lokaler
+kan betyda nya abonnemang (Telecom Buddy).
+
+**Underlaget:** allabolags bolagssida bär SNI-kod (SNI 2025, inte 2007), koncernstruktur,
+ägare som är bolag och bokslut; sökträffen bär inget av det. Mätt 2026-12-15. "Ingår i en
+koncern" fäller inte ensamt, för de flesta småbolag ägs via ägarens holdingbolag (Account i
+Mölndal AB, 4 anställda, koncern på 2 bolag). Ägarlistan är ofullständig och kan bara fälla.
+Bara huvudbranschen räknas: en elfirma kan ha 64.994 som andra kod. 66.2
+(försäkringsförmedlare) är säljdriven och står inte i listan, och fastighetsbolag (68) inte
+heller: Snajps egen instruktion ger dem Supportagenten. SNI 84 står inte i listan eftersom
+ingen sådan kod hittades i registret; myndigheter fälls på organisationsnumret.
+
+**I koden:** `snajp-support/app/leads/malgruppsgrind.py` (gränser och listor),
+`app/leads/nyckeltal.py` (signalerna och trösklarna), `sources/allabolag.py:bolagssida`,
+grinden i `sources/merinfo.py:sok` och `korning.sokrunda`, och i
+`agent/leads_research_v2.py` som även lägger signalerna i materialet och först i
+`signaler`. `bedomning.py:_behovstyp_rad`/`behovsmotivering` och flaggan, taket i
+`rangpoang.py`. Kundvalen `settings.malgruppsgrind` och `settings.nyckeltalssignaler`, av som
+standard; påslagna för Snajp i `scripts/snajp_malgrupp.py`. Invariant INV-LEADS-ICP-001.
+Ingen migration.
+
+
+**Första hela körningen med grinden (Sebbe: "kör en hel Iris-körning med grinden i development"):**
+en testkörning för Snajp i development, med 10 bolag, research och utkast. Testkörningar går alltid
+till granskning, så inget skickades. Grinden fällde 68 bolag som för stora och 12 för koncern redan
+i registret, och de 10 levererade hade 1–19 anställda, var säljdrivna och fick motivering och
+nyckeltalssignaler. Men 17 av 29 undersökta bolag fälldes sent, efter research, för att modellen
+inte skrev behovstypen exakt `forsaljning`, fast den svarat ja med ett citat (Sverige Fog: "lever
+på att skaffa nya uppdrag"). Typen läses nu tåligt och härleds ur modellens mening när fältet
+saknas (`bedomning.behovstyp_ur`); utan något behov i texten fälls bolaget som förut. Samtidigt
+stryks modellens omskrivningar av de mätta signalerna (`nyckeltal.utan_dubbletter`), och prompten
+kräver en hel mening som behovscitat, inte en rubrik.
+
+En andra testkörning efter rättelsen levererade 10 av 10 undersökta bolag utan sena bortfall
+(1–29 anställda, säljdrivna, inga flaggade). Två nyckeltalsrader var missvisande och skrivs nu om i
+kod: en ökning över 300 % skrivs "från 80 tkr till 15,5 Mkr" i stället för "ökade 19326 %", och ett
+resultat som blivit negativt skrivs "gick från 900 tkr till en förlust på 9 tkr" i stället för
+"minskade 101 % till -9 tkr".
+
+## 2026-12-15 — Påhittade telefonnummer, avbrutna körningar och driftsiffror (Sebbe)
+
+**Beslutet:** Tre saker som syntes när den publika demon filmades för LinkedIn. (1) Varje
+påhittat telefonnummer i demon, i exempeldatan och i fältens platshållare ligger i PTS serie
+för påhittade personer, 070-174 06 05 till 070-174 06 99. (2) En körning som kunden avbröt
+heter "Avbruten" i grått, inte "Klar" i grönt. (3) Körningens sammanfattning visar inte
+"N betalda sidhämtningar, N ur cachen" för kunden. Plattformsadmin ser meningen som förut.
+
+**Resonemanget:** Sebbe bad om rättningen efter filmningen. Numren 070-174 06 00 till 06 02
+och nummer som 070-123 45 67 ligger utanför serien och kan tillhöra riktiga personer, och de
+visades på en publik sida. En avbruten körning med 2 av 20 leads är inte klar, och grönt
+säger kunden att målet nåddes. Sidhämtningar och cache är vår kostnad, inte kundens utfall.
+
+**I koden:** `lib/crm/iris/korning.ts` (läget `avbruten`), `snajp-support/app/leads/korning.py`
+(`utan_driftsiffror`) och `app/api/leads.py:_utan_kandidater`, som skär meningen också ur
+körningar som redan är sparade. Ingen migration.
+
+## 2026-12-15 — Studsar genom kundens egen inkorg räknas i leveransstoppet (Sebbe, ur Antons handoff)
+
+**Beslutet:** En leveransrapport om permanent studs som kommer till kundens kopplade inkorg
+(RFC 3464, `multipart/report; report-type=delivery-status`, `Action: failed`, `Status: 5.x.x`)
+markerar utskicket som studsat och spärrar adressen hos kunden, precis som Resends webhook gör för
+mejl från Snajp-adressen. Leveransstoppet (send_guard regel 5e) räknar den därmed.
+
+**Resonemanget:** Antons handoff 2026-12-12 listade luckan under "Öppet för agenten": studsar från
+mejl som går genom kundens egen Gmail räknas inte i leveransstoppet. Sedan 2026-12-08 kan ett
+utskick gå från kundens inkorg (Gmail API, Microsoft Graph eller SMTP), och då når studsen aldrig
+Resend. Den kom tillbaka som ett mejl från mailer-daemon, lästes som nyhetsbrev och lämnades. En
+kund som skickade till en dålig lista genom sin Gmail såg därför aldrig stoppet, och studsade
+adresser kontaktades igen. Det är just den skada stoppet finns för: en avsändardomän med hög studs
+spärras av mottagarna, och för kundens egen Gmail är det kundens vardagliga adress som tar skadan.
+Sebbe bad 2026-12-15 att arbetet fortsätter från Antons senaste handoff. Huvuduppgiften där,
+supportagenten, bygger Anton själv på grenen `ka/autonom-supportagent`, så den här punkten togs i
+stället.
+
+**Avgränsningen:** Bara rapportens egna fält avgör, aldrig ämnet eller texten, och en tillfällig
+studs (4.x.x) räknas inte, samma som Resend-vägen. Rapporten knyts till ett utskick: först genom
+det studsade mejlets Message-ID mot utskickets `leverantor_id` (Graph och SMTP), annars genom
+mottagaren bland utskick från just den inkorgens adress de senaste 30 dagarna. Det andra steget
+behövs eftersom Gmail API byter ut Message-ID och `leverantor_id` där är Gmails eget id. En
+rapport som inte träffar något utskick (kundens eget mejl studsade) gör ingenting. En
+vidarebefordrad rapport räknas inte. Läskvitton och rapporter i annat format räknas inte heller.
+Ett utskick från Snajp-adressen kan aldrig träffas här, så ingen studs räknas två gånger.
+
+**Kostnad:** inga betalda anrop. En indexerad läsning per studsrapport i synken, och ingen när
+inkorgen saknar studsar. Noll kr i månaden i dag och vid 10 kunder.
+
+**I koden.** `snajp-support/app/email_pipeline/studs.py` (tolkning och knytning),
+`connectors/imap.py` (fältet `studs` på det inlästa mejlet), `poller.sync_mailbox` (anropet,
+som aldrig fäller synken), `storage.utskick_for_studs` (Postgres och minnet, i
+`omfangsregister.OSKOPADE_LASNINGAR`). Tester: `tests/email_pipeline/test_studs.py` och
+databasprovet i `tests/db/test_avsandare_db.py`.
+
+## 2026-12-15 — Hjältens ytor står still, skuggan svävar (Sebbe)
+
+**Beslutet:** De två ytorna i startsidans hjälte (Iris utkast och supportagentens
+ärende) flyttas inte längre i vila. Svävningen är skuggan under ytan som andas:
+den sjunker, sprids och tonas långsamt, i olika takt för de två ytorna. Under
+musen lyfts ytan 8 px som förut. Inkomsten (ytan glider in från sidan) är
+oförändrad.
+
+**Resonemanget:** Sebbe: rutorna "hackar upp och ner och laggar samt att texten
+är grumlig. Fixa det för gott. Har bett dig flera gånger innan." Mätt
+2026-12-15 (1280 × 680, skalning 1,25): ytan flyttades ett steg på 0,8 px
+ungefär var tionde sekund och stod still i nästan en sekund i varje vändläge,
+ett trappsteg som skrevs från huvudtråden och målade om ytan vid varje steg.
+Det var rättningen från 2026-11-17 (hela bildpunkter för skarp text) som gav
+hacket, och före den gav bråkdels bildpunkter den grumliga texten. Text som rör
+sig några pixlar i höjdled kan inte vara både mjuk och skarp på en skärm med
+skalning 1–1,5: mjuk rörelse kräver bråkdelar, och då samplas texten om. Därför
+rör sig texten inte, och det som rör sig är något som inte behöver vara skarpt.
+Antons "svävar stilla och reagerar dynamiskt på hovring" (2026-11-07) står kvar.
+
+Samma dag, Sebbe: "Gör skuggan tydligare så svävningen syns mer." Den första
+skuggan syntes knappt, eftersom ytornas nederkant står över den mörka staden och
+en mörk skugga inte syns mot nästan svart. Nu är skuggan bred nog att mörkna
+himlen runt ytan, och en tät kontaktskugga under nederkanten försvinner när ytan
+stiger (uppmätt skillnad mellan vändlägena: upp till 63 gråtoner runt ytan).
+
+**I koden:** `Svavare` i `components/marketing/Startsida.tsx` (`.svav-ram`,
+`.svav-lut`, `.svav-skugga`), CSS:en i `app/globals.css` (animationen
+`svav-andas` och hovringen, båda i kompositorn), och vilans ticker och
+GSAP-hovringen borta ur `svav` i `useLandingMotion.ts`. Lägg inte tillbaka en
+rörelse av ytan i vila.
+
+## 2026-12-14 — Ny logotyp, v2, på startsidan och i CRM (Anton)
+
+**Beslutet:** Snajps logotyp är ordet "Snajp" där S:et är första bokstaven, efter Antons gröna
+förlaga, i svart och vitt utan bakgrund. Den ersätter v1 (symbolen bredvid ett serifordmärke) på
+startsidan och i CRM-ytan i development, och i förhandsvisningen av signaturen under
+Inställningar › Mejl › Signatur. Utkasten och de sparade signaturerna behåller den gamla loggan
+tills vidare ("ej alla utkast än").
+
+**Resonemanget:** Anton ville ha den gröna loggan som ren vektor utan pixlar och ojämnheter, med
+texten exakt som i den gröna, p:ets bucklor utjämnade men topparnas trubbiga snitt kvar på p, j och
+a, S:ets kantiga botten och uppsvängda topp rättade, och S:et kontrollerat mot den nuvarande
+logotypen.
+
+**Hur den togs fram:** "najp" ritades ur de två högupplösta svarta förlagorna, bokstav för
+bokstav där de stämde med den gröna (n, j och i-pricken ur den ena, a och p ur den andra, i snitt
+under en halv pixel från den gröna), och placerades exakt som i den gröna. Konturerna anpassades
+till kubiska Bézierkurvor med låsta hörn, och de platta snitten lades på gemensam topp- och
+baslinje. Kontrollen av S:et visade att den gröna avviker från dagens symbol (smalare nedre båge,
+grundare hak), så S:et är dagens symbol (`snajp-symbol-*.svg`) i oförändrad form. Det rättar
+samtidigt botten och toppen. Dagens S är bredare nedtill och skulle ha skurit in i n:et, så
+"najp" står 10 px (i den gröna förlagans skala) längre åt höger, med samma luft mot S:et som i den
+gröna. Det är agentens tolkning av "stämmer överens" och väntar på Antons ja. Den rena gröna
+S-formen finns som alternativ.
+
+**Storleken:** "najp" står inom S:ets höjd i stället för bredvid, så samma höjd gav ett 28 %
+smalare märke. Höjderna är därför 30 % större (`Logo.tsx`, `.crm-logga img`), vilket ger ungefär
+v1:ans bredd.
+
+**I koden:** `public/snajp-logo-v2-black.svg`, `public/snajp-logo-v2-white.svg`,
+`public/epost/snajp-logga-v2.png` (e-postens PNG, 600 px bred), `components/Logo.tsx`,
+`components/snajp/ChattKnapp.tsx`, `components/crm/app/crm.css`,
+`lib/crm/signaturlogga.ts` (byter bara den gamla loggans adress i förhandsvisningen). Inloggningen
+och introduktionen använder också `Logo` och får v2. OG-bilderna (`scripts/generera_og.py`), den
+gamla e-postloggan och kundchattens Snajp-tenant (`lib/tenants/snajp.ts`) har kvar v1.
+
+## 2026-12-14 — Demon är 15–20 minuter överallt på webbplatsen (Sebbe)
+
+**Beslutet:** varje sida som anger demons längd säger 15–20 minuter, på svenska och engelska.
+
+**Resonemanget:** Vårt team och FAQ sa femton minuter och Boka demo 15 till 20, så samma demo hade två
+längder beroende på var besökaren läste.
+
+**Gäller inte:** Iris säljmejl. Där erbjuds 20 minuter i villkoren, och de texterna är låsta av
+INV-LEADS-UTKAST-002.
+
+**I koden:** `VartTeam.tsx`, `FaqInnehall.tsx`, `BokaDemoInnehall.tsx`, `Landningssida.tsx`,
+`lib/landningssidor.ts`, `lib/llms.ts` och metadatan på /boka-demo ("15 till 20" där: INV-SEO-001
+förbjuder tankstreck i beskrivningen).
+
+## 2026-12-14 — FAQ och Boka demo finns helt på engelska (Sebbe)
+
+**Beslutet:** rubrik, ingress och avslut på /faq och /boka-demo följer besökarens språkval, liksom
+demoformulärets felmeddelanden. Den svenska texten är oförändrad.
+
+**Resonemanget:** samma fel som på Vårt team: frågorna och formuläret var tvåspråkiga, men sidorna runt
+dem var på svenska, så de blandade språk i engelskt läge.
+
+**I koden:** `components/marketing/FaqInnehall.tsx`, `components/marketing/BokaDemoInnehall.tsx`,
+`lib/actions/demo.ts` (`fel` bär båda språken, eftersom servern inte vet besökarens språkval).
+INV-COPY-001 läser nu `app/faq` och `app/boka-demo`.
+
+## 2026-12-14 — Vårt team finns helt på engelska (Sebbe)
+
+**Beslutet:** /vart-team följer besökarens språkval i sin helhet. Titlarna på engelska är "Founder &
+CEO" och "Founder & CTO". Den svenska texten är oförändrad.
+
+**Resonemanget:** grundarnas citat var tvåspråkiga men resten av sidan var på svenska, så den blandade
+språk i engelskt läge. Regeln om två språk gäller varje sida, men testet läste aldrig den här.
+
+**I koden:** `components/marketing/VartTeam.tsx` (innehållet), `components/marketing/TillStartsidan.tsx`
+(länken hem i innehållssidornas sidhuvud, också på /faq och /boka-demo), `lib/team.ts` (`roll`).
+INV-COPY-001 läser nu `app/vart-team` och `lib/team.ts`. Metadatan är kvar på svenska: den läses av
+sökmotorer och renderas utan språkval. /faq och /boka-demo har fortfarande svensk text i rubrik och ingress.
+
+## 2026-12-14 — Grundarna med egna ord på Vårt team (Sebbe)
+
+**Beslutet:** Under namn och titel på Sebastians och Antons kort på /vart-team står ett citat
+i jag-form, kursivt, gråtonat och med talstreck före. Båda texterna är skrivna av Sebbe i beställningen.
+Typsnittet är brödtextens (Geist), inte rubrikernas seriff: Sebbe ändrade det samma dag.
+
+**Resonemanget (Sebbe):** texterna ska läsas som riktiga beskrivningar som personen själv säger:
+vad var och en har med sig, och hur det ligger bakom Snajp. Ersätter beslutet 2026-11-17 att korten
+bara bär namn och titel.
+
+**I koden:** `lib/team.ts` (`citat`, svenska och engelska), `components/marketing/TeamCitat.tsx`,
+`app/vart-team/page.tsx`.
+
+## 2026-12-14 — Samma mjuka scroll på hela Snajp, och mjukscrollen stänger aldrig av sig själv (Sebbe)
+
+**Beslutet:**
+1. Mjukscrollen ligger alltid på. Säkringen från 2026-11-23, som lämnade över till webbläsarens
+   scroll när bildrutor tappades, är borttagen. Det ersätter punkt 1 i det beslutet.
+2. Samma takt överallt: de publika sidorna, demon, CRM:et, dashboarden och adminytan. Hjulet ska
+   fungera i varje flik som går att scrolla.
+3. Hjältebilden på produkt- och startsidorna står still i sin sektion när man scrollar. Övriga
+   foton glider som förut, men räknas av webbläsarens egen scrolltidslinje i stället för av GSAP.
+4. Startsidan har en textlänk "Om oss" nere till vänster, till Vårt team. Ingen knappruta.
+
+**Resonemanget (Sebbe):** scrollen fungerade perfekt förut och hade blivit hackig, även på första
+bilden. Det ska vara samma mjuka scroll på hela sidan, i alla flikar, också i arbetsytan, där han
+var tvungen att dra i rullningslisten för att komma ned.
+
+**Vad mätningen på snajp.se visade.** Det var säkringen som var hacket. En upptagen stund medan
+sidan laddade räckte för att den skulle slå till, och valet mindes för hela besöket: sidan gick
+sedan i steg om 100 px per hjulsteg medan GSAP flyttade hjältebilden upp till 103 px i otakt med
+den. I arbetsytan var felet ett annat: Lenis levde kvar efter sidbytet från startsidan, stoppade
+hjulet och försökte rulla fönstret, som står still där. Hjulet gav 0 px.
+
+**Att pröva (Anton):** hjältebildens långsammare glidning är borta, och hustakten (lerp 0,075,
+hjul 0,6) gäller nu även i produkten: ett hjulsteg är 60 px mot webbläsarens 100.
+
+**Kostnad:** noll i drift. Allt körs i besökarens webbläsare.
+
+**I koden:** `components/MjukScroll.tsx` (monteras i layouten), `lib/mjukscroll.ts` (vem som äger
+scrollen per sida), `smooth-scroll.js` (Lenis, fönstret), `lib/hjulscroll.ts` (allt som rullar
+inuti en sida), `useLandingMotion.ts` (`glid`), `Startsida.tsx` (Om oss). Kundernas inbäddade
+chattar (`/embed`, `/chat`) och kundernas egna domäner rörs inte.
+
+## 2026-12-14 — Startsidans Iris-exempel visar vad kunden säljer, bolaget Iris hittade och mejlet (Sebbe)
+
+**Beslutet:** exempelmejlet på startsidan och sökordssidorna är ett städbolag som skriver till ett
+företag med nytt kontor. Raden ovanför säger "Ni säljer kontorsstädning. Iris hittade Fjällvind
+Energi, som öppnar nytt kontor i Östersund." Alla fyra bolagen i leadslistan är tänkbara kunder
+till samma städbolag. Ersätter exemplet om skyddsutrustning till Byggnads AB Norr.
+
+**Resonemanget (Sebbe):** besökaren ska förstå "att Iris hittar nya företagskunder åt er baserat på
+er produkt", med "ett bättre och enklare exempel i perspektiv". Det gamla mejlet sa aldrig vad
+avsändaren sålde, och "researchen bifogas" lät som att researchen skickades till mottagaren.
+
+**I koden:** `IrisUtkastYta` och `IrisListYta` i `components/marketing/ProduktBilder.tsx`.
+
+## 2026-12-14 — Svarsförslaget säger att det gäller ett möte, och vilken vecka (Sebbe)
+
+**Beslutet:** varje förslag på en tid nämner mötet, visningen eller samtalet i samma mejl, och ett
+öppet förslag säger "nästa vecka" i stället för "veckan". Har prospektet själv nämnt en dag, vecka
+eller månad gäller den.
+
+**Resonemanget:** det första provet med modellens riktiga text gav "Kul att höra! Hur ser det ut
+för dig på tisdag nästa vecka?" och "Vad passar dig bäst i början eller slutet av veckan?". Tonen
+stämde, men det första säger inte vad tisdagen gäller och det andra inte vilken vecka. Sebbe sa ja
+till att skärpa det. Hans eget exempel från 2026-12-13 har med båda.
+
+**Kostnad (uppskattad):** noll i normalfallet. Ett förslag som missar regeln skrivs om en gång,
+inom omtaget som redan fanns.
+
+**Samma prov:** ett förslag lovade "20 minuter" fast kundens möten är 30; siffran kom ur ett exempel
+i skrivreglerna. Filtret fäller nu en annan möteslängd än den kunden ställt in.
+
+**I koden:** `Krav.mote`, `Krav.nasta_vecka` och `Krav.minuter` i `app/leads/svarston.py`, `_motesplaner` i
+`svar.py`, `agent-core/overlays/leads-reply.md`.
+
+## 2026-12-14 — Invändningar: håll med, lova inget, och fråga hellre än argumentera (Sebbe)
+
+**Beslutet:** svaret på en invändning säger kort att det är okej och ställer en fråga om hur de gör
+i dag, eller släpper ämnet och frågar om Iris får höra av sig längre fram. Det säger inte emot
+dem. Ett löfte eller ett villkor som inte står i underlaget stoppas i varje svarsutkast.
+
+**Resonemanget:** Sebbe bad om ett prov av invändningar och nej med modellens riktiga text. Nej och
+"inte nu" höll. Invändningarna gjorde det inte: "vi har faktiskt ingen minimigräns" till ett bolag
+med tolv anställda, fast underlaget säger tio till tvåhundra, en "digital katalog" som inte finns,
+och meningar som upprepade och värderade det de skrev. En människa hade fått stå för löftena.
+Pris provades inte, på Sebbes ord: priset får man höra av sig om.
+
+**Kostnad (uppskattad):** som för de andra filterreglerna, högst ett omtag för ett förslag som
+fälls. Under en krona i månaden i dag och under tio vid 10 kunder.
+
+**I koden:** `loften_utan_stod` och `INRIKTNING["invandning"]` i `app/leads/svarston.py`,
+`agent-core/overlays/leads-reply.md`.
+
+## 2026-12-14 — Uppföljningarna får bara lova det som står i underlaget (Sebbe)
+
+**Beslutet:** uppföljningarna går genom samma löftesspärr som svarsutkasten, och därtill en spärr
+för orter, kunder och verktyg som ingen har angett. Ett sådant påstående skrivs om en gång, och
+står det kvar når uppföljningen aldrig kön.
+
+**Resonemanget:** Sebbe bad om ett prov av uppföljningarna med riktig text. Sex påhittade bolag i
+development gav tre uppföljningar med något ingen hade sagt: "det tar ungefär en kvart att komma
+igång", "tre färdiga exempel på företag i Göteborg" och att mejlen godkänns "i efterhand". Det
+första var kopierat ur instruktionens eget exempel, så exemplen handlar nu om en fönsterputsare:
+då syns det direkt om modellen lånar ur dem. Nästa omgång gav "med nio anställda är det fullt
+upp", så gissningar om hur mycket någon har att göra fälls också. I sista omgången hade inget av
+tolv utkast ett påstående utan stöd. Samma dag skrevs 24 riktiga väntande uppföljningar om i
+development, på Sebbes ord. Utan nyhet om bolaget pressade Iris in registerfakta ("Postadressen i
+Göteborg är 417 07, och därifrån kan Iris …"), så prompten bär nu bara meningar med något nytt i
+(`_om_bolaget`). Saknas det börjar mejlet med produkten. En ämnesrad ur kundens lista prövas inte
+längre som en gissning. Inget av felen fanns i någon av de 1 444
+uppföljningar och svar som väntade i development.
+
+**Kostnad:** noll extra anrop när texten håller. Annars det enda omtag som redan fanns.
+
+**I koden:** `svarston.loften_utan_stod` och `namn_utan_stod`, `follow_up_generator._tonfynd`,
+`agent-core/overlays/leads-followup.md`.
+
+## 2026-12-14 — En omskrivning av kön kan lämna autopiloten på (Sebbe; gäller när Anton godkänt PR 147)
+
+**Beslutet:** `POST /api/leads/prospects/processa-om` tar `behall_autopilot`. Med den skrivs en väntande
+uppföljning om utan att tråden räknas som att kunden följer upp själv. Standard är av, så Skapa om
+utkast och Skapa uppföljning fungerar som Anton bestämde 2026-11-30. Ingen knapp skickar den.
+
+**Resonemanget:** Sebbe vill skriva om Snajps cirka 1 440 väntande uppföljningar med den nya tonen. Med
+regeln från 2026-11-30 hade det stängt av autopiloten i alla de trådarna, och ingen andra uppföljning
+hade skrivits. Regeln är till för kunden som tar över en tråd, inte för ett byte av texten i hela kön.
+
+**Kostnad:** undantaget kostar inget i sig. Omskrivningen det är till för läser cirka 44 000 tokens per
+uppföljning, alltså cirka 63 miljoner för hela kön, ungefär som Snajps tyngsta dygn i november.
+De andra uppföljningar som sedan skrivs hade skrivits ändå.
+
+**I koden:** `ProcessaOmRequest.behall_autopilot`, genom kön till `api/leads.py:_run_uppfoljningsjobb`.
+
+## 2026-12-14 — Två månaders provperiod också i databasen, med releasen (Sebbe)
+
+> Ändra till 2 månader!! Sedan pusha till PR mot main
+
+**Beslutet:** Snajps sparade erbjudande och alla utkast som inte gått ut byts från tre till två månader av
+migration 211. I `main` körs den när Anton mergar PR 147, och mergen är alltså hans ja. Det genomför
+hans beslut från 2026-11-30.
+
+**Resonemanget:** koden sa två sedan 30 november, men texten Iris skriver ur ligger i databasen och
+ändrades aldrig. Varje nytt utkast fick därför fel längd, och sändspärren höll det. En migration följer
+med releasen, så att ingen behöver minnas två kommandon efteråt.
+
+**Prövat** mot development i en transaktion som rullades tillbaka: av 4 054 osända utkast ändrade den 3 013,
+samma och exakt lika som `scripts/provperiod_i_utkast.py`. Ett oklart utkast lämnas till en människa. Inga
+skickade mejl och ingen köstatus ändras, och det som väntar på granskning väntar kvar.
+
+**Kostnad:** ingen. Ingen modell körs.
+
+**I koden:** `db/migrations/20261214200000_211_provperioden_tva_manader.sql`.
 ## 2026-12-14 — Den autonoma supportagenten: val under bygget av fas 1 (agentens val, inte Antons ord)
 
 **Beslutet:** femton val som bygget av fas 1 och härdningen efter det krävde och som planen
@@ -462,7 +887,7 @@ kvalitet.
 - **Pris** får ett utkast. Förut fick frågan bara ett mejl till säljaren. Mejlet går fortfarande.
 - **Förhandling, avtal, personuppgifter och klagomål** får aldrig ett utkast automatiskt. Ett hot
   om anmälan når nu en människa; förut spärrades adressen utan att någon fick veta det.
-- **Nej tack och inte nu** får ett kort tack att godkänna.
+- **Nej tack och inte nu** får ett kort tack att godkänna. *(Ersatt 2026-12-15: ett första nej får ett säljförsök till.)*
 - **Uppföljningar:** två per bolag som standard i stället för fyra, räknat i vardagar i stället
   för kalenderdagar, och de slutar med en lätt fråga. Kunden väljer 0 till 4. Det gäller också
   trådar som redan är i gång: har de fått två får de inga fler. Efter den sista ligger bolaget i
@@ -5182,6 +5607,8 @@ redan kopplats som kund behåller sin kund-slug och är inte märkt som testyta.
 
 ## 2026-11-23 — Startsidan: mjukscrollen lämnar över när den inte håller takten (Claude på Sebastians uppdrag, inte bekräftat av Anton)
 
+*Punkt 1 ersatt 2026-12-14: mjukscrollen lämnar aldrig över (se överst).*
+
 **Beslut.** På grenen `buddy-demo-prep`:
 1. Mjukscrollen (Lenis, Antons hustakt 2026-09-25) står kvar som den är, men lämnar
    över till webbläsarens egen scroll när bildrutor tappas: under sidans första fyra
@@ -7327,6 +7754,12 @@ kunskapsbas, återbetalningar till en människa, och en människa som godkänner
 Iris utskick. "Svar på 4 sekunder" och morgonrapportens tal är illustration
 och bär raden "Illustration med påhittade exempel"; ingen text påstår en
 svarsfrekvens eller en garanterad svarstid.
+
+**Tillägg 2026-11-14 (Sebbe).** Rubrikerna hamnade utanför bild när
+filmerna laddades upp som inlägg: Instagrams inläggsverktyg beskär till en
+kvadrat om man inte förstorar. All text ritas nu i en yta som ryms i bildens
+mittkvadrat (`ytaFor` i `src/delar/Yta.tsx`), i alla tre filmerna och båda
+formaten.
 
 **I koden.** `marknad/video/src/filmer/Support.tsx` och `LeadsRen.tsx`,
 `src/delar/Typ.tsx` (ytan `YTA2`), `ljud/synt.py` med ett skript per film,

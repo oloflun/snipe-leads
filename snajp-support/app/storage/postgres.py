@@ -2174,6 +2174,35 @@ class PostgresStorage:
             return {"skickade": 0, "studsade": 0, "klagomal": 0}
         return {k: int(rad[k] or 0) for k in ("skickade", "studsade", "klagomal")}
 
+    async def utskick_for_studs(
+        self, tenant_id: str, *, fran_adress: str, mottagare: str, original_id: str | None, dagar: int = 30
+    ) -> str | None:
+        # Ingen omfångsgrind (_omfang_prospekt): anroparen är inkorgssynken,
+        # som arbetar för hela kunden och inte för en medlem.
+        async with self._scoped(tenant_id) as conn:
+            mid = await conn.fetchval(
+                """
+                select m.id::text
+                  from outreach_messages m
+                  join outreach_threads t on t.id = m.thread_id and t.tenant_id = m.tenant_id
+                  left join prospects p on p.id = t.prospect_id
+                 where m.tenant_id = $1
+                   and m.direction = 'outbound'
+                   and m.sent_at is not null
+                   and m.sent_at >= now() - make_interval(days => $5)
+                   and lower(m.fran_adress) = $2
+                   and lower(coalesce(nullif(t.svarsadress, ''), p.contact_email)) = $3
+                 order by ($4::text is not null and m.leverantor_id is not distinct from $4::text) desc, m.sent_at desc
+                 limit 1
+                """,
+                tenant_id,
+                fran_adress.strip().lower(),
+                mottagare.strip().lower(),
+                original_id,
+                dagar,
+            )
+        return str(mid) if mid else None
+
     async def markera_leverans(self, tenant_id: str, message_id: str, *, utfall: str, at):
         # Saknas kolumnen (migration 113 inte körd) kastar uppdateringen, och
         # webhooken svarar fel så att Resend skickar händelsen igen senare
