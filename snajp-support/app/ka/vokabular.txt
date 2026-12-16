@@ -238,6 +238,7 @@ användarmeddelande
 användarmeddelandet
 användarposition
 användarstöd
+användarupplevelsen
 användarvillkor
 användarvillkoren
 användas
@@ -1075,6 +1076,7 @@ csv
 cta
 cto
 ctrl
+curiosity
 currency
 current
 custom
@@ -1153,6 +1155,7 @@ deletes
 deleting
 deletion
 deliberately
+deliver
 deliverable
 delivered
 deliveries
@@ -1250,7 +1253,6 @@ distinct
 distribution
 dit
 ditt
-djup
 dns
 do
 docs
@@ -1258,6 +1260,7 @@ document
 documented
 documents
 does
+doesn
 doing
 dokument
 dokumentet
@@ -1297,6 +1300,7 @@ driften
 driftsatt
 driftsatts
 driva
+drive
 driver
 drivmedel
 drivs
@@ -1406,7 +1410,6 @@ engelskspråkig
 engine
 english
 engångsinläsning
-enkelt
 enkla
 enligt
 enough
@@ -1420,6 +1423,7 @@ enter
 entered
 entering
 entertainment
+entire
 entra
 entry
 entydigt
@@ -1438,7 +1442,6 @@ erbjudandet
 erbjudandets
 erbjuder
 erbjuds
-erfarenhet
 erforetag
 error
 errors
@@ -1655,6 +1658,7 @@ fill
 filled
 fills
 filnamnet
+filosofin
 filter
 filters
 filtren
@@ -1938,8 +1942,6 @@ förslagslista
 först
 första
 förstå
-förståelse
-förståelsen
 förstått
 försvinner
 försvunna
@@ -1990,6 +1992,7 @@ genomfört
 genomgång
 genomläst
 genomlästa
+genomsyrat
 ger
 ges
 get
@@ -2090,6 +2093,7 @@ grupperade
 grupperat
 gräns
 gränsen
+gränserna
 gränssnitt
 gränssnittet
 gräver
@@ -2123,6 +2127,7 @@ görs
 ha
 had
 hade
+haft
 hakade
 hakparentes
 half
@@ -2304,7 +2309,6 @@ händelsen
 händelsens
 händelser
 händer
-hänger
 hänsyn
 hänt
 hänvisa
@@ -3130,12 +3134,12 @@ leverantörs
 leverantörsfakturor
 leverbara
 leverbart
+leverera
 levererad
 levererade
 levererar
 levereras
 levererat
-lies
 lift
 lifted
 lifts
@@ -3148,6 +3152,7 @@ likadant
 like
 likely
 lila
+lilla
 limit
 limited
 limits
@@ -3322,7 +3327,6 @@ lösenordshanterare
 lösenordsinloggning
 lösenordslänk
 löser
-lösningar
 löst
 lösts
 machine
@@ -3757,6 +3761,7 @@ nyckeltal
 nyckeltalen
 nycklar
 nycklarna
+nyfikenhet
 nyhet
 nyheter
 nyhetsbrev
@@ -4092,6 +4097,7 @@ personuppgiftsbiträdesavtal
 personuppgiftsbiträdesavtalet
 persuasive
 phase
+philosophy
 phone
 photo
 photos
@@ -4352,6 +4358,7 @@ purge
 purged
 purple
 purpose
+pushing
 put
 puts
 på
@@ -5017,7 +5024,6 @@ signering
 signeringshemligheten
 signing
 signs
-simple
 simulated
 simulerades
 simuleras
@@ -5166,8 +5172,6 @@ slår
 slås
 small
 smaller
-smidigt
-smooth
 smtp
 små
 småföretag
@@ -5187,7 +5191,6 @@ soft
 software
 sold
 sole
-solutions
 solved
 solves
 som
@@ -5582,6 +5585,7 @@ sätter
 sättet
 sätts
 så
+sådan
 sådana
 sådant
 såg
@@ -6001,7 +6005,6 @@ underlaget
 underleverantörerna
 underline
 understand
-understanding
 understood
 understruken
 undersöka
@@ -6177,6 +6180,7 @@ utslag
 uttaget
 uttryck
 uttryckligen
+utvecklandet
 utvecklare
 utöver
 vad
@@ -6290,6 +6294,7 @@ viktigaste
 viktordning
 vilande
 vilar
+vilja
 vilka
 vilken
 vilket
