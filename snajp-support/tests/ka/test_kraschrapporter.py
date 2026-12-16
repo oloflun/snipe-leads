@@ -352,3 +352,42 @@ async def test_en_paborjad_backendkrasch_drivs_vidare_nar_backendsparet_slas_av(
     # Underlaget skrivs med backendspåret av: kategorin backend går då till en människa.
     v = (await p.varv(a["id"]))[0]
     assert v["lage"] == "eskalerad" and v["eskalering"] == "kraver_backenden"
+
+
+# -- Granskningens tillägg -------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_demoforfragan_och_stoppat_utskick_provas_aven_om_identiteten_andras(monkeypatch):
+    """Spärrarna står kvar för sig: släpper felrapporteringens identitet in fel ärende, tas det ändå inte."""
+    s = (await _lagret()).s
+    monkeypatch.setattr(kr, "ar_kraschrapport", lambda arende: True)
+    for rapportor in (DEMORAPPORTOR, STOPPRAPPORTOR):
+        a = await s.skapa_plattformsarende(systemfalt(rapportor), aktor="system", synlig_for_kund=False)
+        assert not kr.far_tas(a, backend_pa=True)
+
+
+@pytest.mark.anyio
+async def test_dirigenten_tar_kraschrapporterna_i_regelns_ordning():
+    """Med taket nått avgör ordningen vilka som tas: flest gånger först, sedan den äldsta."""
+    p = Prov()
+    a, b, c, dd = [await krasch(p.s, vag=f"/crm/{n}") for n in ("a", "b", "c", "d")]
+    for i, x in enumerate((a, b, c, dd)):
+        p.s._plattformsarenden()[x["id"]]["created_at"] = (NU - timedelta(days=4 - i)).isoformat()
+    for _ in range(2):
+        await p.s.andra_plattformsarende(c["id"], status="mottagen", handelse={
+            "typ": "fel", "synlig_for_kund": False, "aktor": "system", "meddelande": "Samma fel igen"})
+    await p.kor(settings=PA)
+    assert [bool(await p.varv(x["id"])) for x in (a, b, c, dd)] == [True, True, True, False]
+
+
+@pytest.mark.anyio
+async def test_systemets_ovriga_arenden_tranger_inte_ut_kraschrapporten():
+    """Många öppna systemärenden (stoppade utskick) får inte skjuta kraschrapporten ur fönstret."""
+    p = Prov()
+    a = await krasch(p.s)
+    p.s._plattformsarenden()[a["id"]]["created_at"] = (NU - timedelta(days=1)).isoformat()
+    for _ in range(201):
+        await p.s.skapa_plattformsarende(systemfalt(STOPPRAPPORTOR), aktor="system", synlig_for_kund=False)
+    await p.kor(settings=PA)
+    assert (await p.varv(a["id"]))[0]["lage"] == "underlag"

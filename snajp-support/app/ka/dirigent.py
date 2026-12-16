@@ -1581,7 +1581,10 @@ async def kor(
     # Appens egna kraschrapporter (uppgift 8.4, `kraschrapporter.py`). Läses också med brytaren
     # av, så att en påbörjad drivs vidare till slutet; en ny tas bara med brytaren på och när
     # regeln släpper den (`far_tas`), se nedan.
-    krascher = [a for a in await storage.list_plattformsarenden(limit=200, kalla="system", oppna=True)
+    # Bara felrapporteringens egna ur frågan: systemets övriga öppna ärenden (stoppade utskick)
+    # får inte tränga ut en kraschrapport ur fönstret, samma skäl som för kundens ovan.
+    krascher = [a for a in await storage.list_plattformsarenden(
+                    limit=200, kalla="system", oppna=True, rapportor_user_id=kraschrapporter.felrapport.FELRAPPORTOR)
                 if kraschrapporter.ar_kraschrapport(a) and a.get("status") != "stangd"]
     arenden = [*kundens, *krascher]
     # Kunskapsfiler som väntar i ärenden utanför listan (stängda): de läses ändå (uppgift 5.5).
