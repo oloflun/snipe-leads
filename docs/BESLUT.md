@@ -7,6 +7,14 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-16 — S:ets övre del orange i stället, även i e-postloggan (Anton)
+
+**Beslutet:** provet flyttas: S:ets övre del är ochre (#EF911D) och den nedre svart eller vit, i alla fyra logotypfilerna.
+E-postloggan (`public/epost/snajp-logga.png`) är omgjord med samma färger, så signaturerna visar det. Ersätter posten nedan
+i fråga om vilken del som är orange.
+
+**Resonemanget:** Antons ord: "testa att lägga den orangea delen upptill istället, och visa det även i signaturerna".
+
 ## 2026-12-16 — S:ets nedre del orange, punkten i rubriken orange, ny logga i signaturens förhandsvisningar (Anton)
 
 **Beslutet:** prov: i alla fyra logotypfilerna är S:ets nedre del ochre (#EF911D, `--ochre` 0.74 0.16 64), övre delen och

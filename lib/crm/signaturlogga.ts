@@ -11,7 +11,7 @@ import type { Signaturer, Signaturvy } from "./signatur.ts";
  * utskicken får den nya loggan när produktionen har den. Andra bilder rörs inte.
  */
 export const SPARAD_LOGGA = "https://www.snajp.se/epost/snajp-logga.png";
-const VERSION = "?v=20261216";
+const VERSION = "?v=20261217";
 
 const VILKEN_SOM_HELST = /(["'])(?:https?:\/\/[^"'\s]*)?\/epost\/snajp-logga\.png(?:\?v=\d+)?\1/g;
 
