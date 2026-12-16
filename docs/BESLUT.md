@@ -267,6 +267,7 @@ skarpa och räknas i månadstaket.
   Ska den skrivas om till kunden?
 - Får den utökade lägesbilden stämma av avsändarraderna när en admin besöker kunden, som mejlsidan
   gör, eller ska den läsa utan avstämning?
+
 ## 2026-12-16 — Snajp AI Handelsbolag, den korta foten och den orange loggan som standard i signaturerna (Anton)
 
 **Beslutet:** bolaget heter Snajp AI Handelsbolag, org.nr 969805-3783 (`lib/bolag.ts`, Snajp-tenanten, sökmotorns
