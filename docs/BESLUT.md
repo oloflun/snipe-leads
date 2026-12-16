@@ -7,7 +7,14 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
-## 2026-12-16 — Mellanrummen i logotypen ökade 50 % (Anton)
+## 2026-12-16 — Logotypen tillbaka till Antons original, mellanrummen som i filerna (Anton)
+
+**Beslutet:** ökningen av mellanrummen med 50 % (posten nedan) är återställd. Repots fyra
+logotypfiler är byte för byte Antons original igen, och måtten i koden är 1032 × 540.
+
+**Resonemanget:** Antons ord efter att ha sett resultatet: "Återställ till den tidigare versionen".
+
+## 2026-12-16 — Mellanrummen i logotypen ökade 50 % (Anton) — ERSATT samma dag, se ovan
 
 **Beslutet:** i båda logotypfilerna (hela loggan och S:et, svart och vitt) är det kortaste avståndet
 mellan S:ets två delar och mellan varje par bokstäver 1,5 gånger det i Antons original.

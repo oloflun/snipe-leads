@@ -35,7 +35,7 @@ export const snajp: Tenant = {
 
   logo: {
     src: "/snajp-logo.svg",
-    width: 1070,
+    width: 1032,
     height: 540,
     alt: "Snajp",
     // Ljust fält. Logotypen är mörk ordbild och syns mot papper — motsatsen
