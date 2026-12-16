@@ -69,7 +69,7 @@ export async function generateMetadata(): Promise<Metadata> {
       // installerat app-ikon, men en flikfavicon ska vara transparent.
       // `apple` nedan är det enda stället app-ikonens beiga bakgrund hör
       // hemma, tillsammans med manifest.webmanifest.
-      icon: [{ url: "/snajp-symbol-black.svg", type: "image/svg+xml" }],
+      icon: [{ url: "/snajp-s-logo.svg", type: "image/svg+xml" }],
       apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }]
     },
     appleWebApp: {

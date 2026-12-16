@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description:
     "Supportagenten sorterar kundmejlen, föreslår svar ur er kunskapsbas och lämnar sändknappen till dig.",
   icons: {
-    icon: [{ url: "/snajp-symbol-black.svg", type: "image/svg+xml" }]
+    icon: [{ url: "/snajp-s-logo.svg", type: "image/svg+xml" }]
   },
   // Fristående utvecklingsyta — ska inte indexeras förrän den har en riktig
   // domän och ett beslut om lansering.

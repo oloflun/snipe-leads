@@ -36,9 +36,9 @@
 import type { Localized } from "@/lib/i18n";
 
 export const BOLAG = {
-  /** Registrerat firmanamn (enskild firma). Samma som varumärket. */
-  namn: "Snajp",
-  orgnr: "[XXXXXX-XXXX]",
+  /** Registrerat firmanamn (handelsbolag), från Anton 2026-12-16. Varumärket är Snajp. */
+  namn: "Snajp AI Handelsbolag",
+  orgnr: "969805-3783",
   postadress: "[Gatuadress, postnummer, ort]",
   /**
    * När varje juridisk sida senast ändrades i sak (ÅÅÅÅ-MM-DD), visat som
@@ -47,7 +47,7 @@ export const BOLAG = {
    * Uppdatera datumet i samma ändring som sidans text.
    */
   uppdaterad: {
-    integritetspolicy: "2026-12-04",
+    integritetspolicy: "2026-12-16",
     cookies: "2026-11-17",
     villkor: "[DATUM]",
     angerratt: "[DATUM]"

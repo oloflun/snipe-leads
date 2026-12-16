@@ -28,7 +28,6 @@ import {
   klampaBredd,
   krympBild,
   laddaUpp,
-  medNyLogga,
   nyaIkryssad,
   rensaHtml,
   skickaTestmejl,
@@ -40,6 +39,7 @@ import {
   type Signaturer,
   type Signaturvy
 } from "@/lib/crm/signatur";
+import { signaturerMedVisadLogga, sparadLogga, visadLogga } from "@/lib/crm/signaturlogga";
 import { useLocale, type Localized } from "@/lib/i18n";
 
 /**
@@ -127,7 +127,7 @@ export function SignaturSektion() {
     setFel(null);
     try {
       const [s, m] = await Promise.all([hamtaSignaturer(), hamtaMedlemmar().catch(() => [])]);
-      setData(s);
+      setData(signaturerMedVisadLogga(s, window.location.origin));
       setMedlemmar(m);
     } catch (orsak) {
       setFel(orsak);
@@ -233,7 +233,8 @@ function Signaturvyn({ data, medlemmar, uppdatera }: Readonly<{ data: Signaturer
     }
     await kor(
       async () => {
-        const ny = await sparaSignatur(vem, { aktiv: v.aktiv, html: rensaHtml(v.html), galler: v.galler });
+        const sparad = await sparaSignatur(vem, { aktiv: v.aktiv, html: rensaHtml(sparadLogga(v.html)), galler: v.galler });
+        const ny = { ...sparad, html: visadLogga(sparad.html ?? "", window.location.origin) };
         const nyData: Signaturer = arStandard ? { ...data, standard: ny } : { ...data, egna: { ...data.egna, [vem]: ny } };
         uppdatera(nyData);
         setV(utkastUr(ny));
@@ -442,8 +443,7 @@ function Forhandsvisning({ signatur, arAnnans, fot, minimal }: Readonly<{ signat
   // Foten på det språk vyn visas på, som mejlet på det språket bär den.
   const fottext = fot ? text(fot) : "";
   const [slag, setSlag] = useState<"ny" | "uppfoljning">("ny");
-  // Snajps nya logotyp visas här först, innan utkasten byter (lib/crm/signatur.ts: medNyLogga).
-  const ren = useMemo(() => (signatur.aktiv ? medNyLogga(rensaHtml(signatur.html)) : ""), [signatur.aktiv, signatur.html]);
+  const ren = useMemo(() => (signatur.aktiv ? rensaHtml(signatur.html) : ""), [signatur.aktiv, signatur.html]);
   const med = signatur.aktiv && (slag === "ny" ? nyaIkryssad(signatur.galler) : uppfoljningarIkryssad(signatur.galler));
   const prov = PROVTEXT[slag];
   return (

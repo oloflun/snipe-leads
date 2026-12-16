@@ -7,15 +7,11 @@ import { cn } from "@/lib/utils";
  *
  * ## En fil, inte tre mått
  *
- * `compact` ger symbolen ensam (`snajp-symbol-*.svg`). Allt annat ger den
- * färdiga logotypen (`snajp-logo-v2-*.svg`, sedan 2026-12-14), där S:et är
- * ordets första bokstav och "najp" står i rätt förhållande till det. S:et är
- * samma vektor som symbolen, så `compact` och den fulla logotypen är samma
- * märke. Hur v2 togs fram och varför: `docs/BESLUT.md` 2026-12-14.
- *
- * (v1, `snajp-logo-v1-*.svg`, var symbolen bredvid ett serifordmärke:
- * ordmärkets höjd 0,775 × symbolens, mellanrummet 0,165 × symbolens. Filerna
- * ligger kvar för OG-bilderna och den gamla e-postloggan.)
+ * `compact` ger S:et ensamt (`snajp-s-logo.svg` / `-white`). Allt annat ger
+ * hela logotypen (`snajp-logo.svg` / `-white`). Antons filer sedan 2026-12-16,
+ * inlagda som de är (docs/BESLUT.md). Filerna har luft runt märket: hela
+ * logotypen fyller ungefär 72 % av höjden och nästan hela bredden, S:et
+ * ungefär 60 % av sin kvadrat. Höjderna nedan är räknade på det.
  *
  * Komponenten satte tidigare de tre måtten var för sig, med en handskriven
  * faktor ärvd från när ordet var livrenderad text. Den gissningen behövs inte
@@ -52,14 +48,15 @@ import { cn } from "@/lib/utils";
  * Måttkedjan för `hjalte`, för den som undrar var talen kommer ifrån:
  * originalet 28/5,2vw/88 → halverat → +30 % → +20 % = 21,8/4,06vw/68,6.
  *
- * v2 (2026-12-14): alla tre +30 % (29 → 38, 55 → 72, hjälten 28,4/5,28vw/89,2).
- * "najp" står inom S:ets höjd i stället för bredvid, så samma höjd gav ett
- * 28 % smalare märke som läste som ett mindre i CRM-menyn och sidfoten. +30 %
- * ger ungefär v1:ans bredd utan att märket blir högre än raden det står i.
+ * 2026-12-16, Antons filer: 49 och 94 ger samma synliga bredd som förut
+ * (≈ 94 och 180 px), eftersom filen har luft ovanför och under märket.
+ * Hjälten är större på mobil (Anton: "gör logotyperna större … startsidan i
+ * mobilvyn"): golvet 63 px ger ett märke runt 120 px brett mot 71 tidigare.
+ * Från ~900 px tar vw-faktorn över, med samma bredd som förut på 1440 px.
  */
 function hojd(hjalte: boolean, stor: boolean): string {
-  if (hjalte) return "h-[clamp(28.4px,5.28vw,89.2px)]";
-  return stor ? "h-[72px]" : "h-[38px]";
+  if (hjalte) return "h-[clamp(63px,6.9vw,116px)]";
+  return stor ? "h-[94px]" : "h-[49px]";
 }
 
 export function Logo({
@@ -75,23 +72,23 @@ export function Logo({
   hjalte?: boolean;
   undertext?: string | null;
 }>) {
-  const kulor = tone === "paper" ? "white" : "black";
+  const fil = tone === "paper" ? "-white" : "";
 
   const bild = compact ? (
     <Image
-      src={`/snajp-symbol-${kulor}.svg`}
+      src={`/snajp-s-logo${fil}.svg`}
       alt="Snajp"
-      width={200}
-      height={158}
+      width={384}
+      height={384}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
     />
   ) : (
     <Image
-      src={`/snajp-logo-v2-${kulor}.svg`}
+      src={`/snajp-logo${fil}.svg`}
       alt="Snajp"
-      width={1527}
-      height={614}
+      width={1032}
+      height={540}
       className={cn("w-auto object-contain", hojd(hjalte, stor))}
       priority
     />

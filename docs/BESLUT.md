@@ -267,6 +267,85 @@ skarpa och räknas i månadstaket.
   Ska den skrivas om till kunden?
 - Får den utökade lägesbilden stämma av avsändarraderna när en admin besöker kunden, som mejlsidan
   gör, eller ska den läsa utan avstämning?
+## 2026-12-16 — Snajp AI Handelsbolag, den korta foten och den orange loggan som standard i signaturerna (Anton)
+
+**Beslutet:** bolaget heter Snajp AI Handelsbolag, org.nr 969805-3783 (`lib/bolag.ts`, Snajp-tenanten, sökmotorns
+organisationsdata). Namnet och numret står i sidfoten, i integritetspolicyns ansvarigrad och i villkorens och
+ångerrättens ingress. Snajps utskick får den korta foten: bolagsnamnet med org.nr, länken till policyn och
+avregistreringslänken. Integritetspolicyn bär resten av upplysningarna i art. 14 för våra egna utskick (ändamål,
+uppgifter, källor inklusive Kaspr, rättslig grund, mottagare, lagringstid, rätten att invända). Signaturerna pekar
+på `/epost/snajp-logga-v3.png` (orange överdel). Migration 212 gör datadelen för Snajps två avsändarkonton och
+byter foten i osända utkast; sändvägen bygger om signatur och fot även för redan schemalagda utkast.
+Arbetsytans namn och avsändarnamnet är fortfarande Snajp: det juridiska namnet bor i ett eget fält
+(`ss_customer_details.juridiskt_namn`) som bara foten och spärrens regel 1 läser. Antons citat under Vårt team är bytt
+mot hans egen text.
+
+**Resonemanget:** Antons ord: "lägg till den logotypen som standard för våra signaturer och se till att det följer med
+i mergen och byts ut i alla utkast, även de som ligger för att skickas imorgon … Lägg även till Snajp AI Handelsbolag
+som namn och org nmr 969805-3783 och lägg till informationen i sidfoten samt de länkar och flikar som bör innehålla
+det. Ändra även foten i signaturen till det. Se även till att all nödvändig information ligger under vår
+integritetspolicy, så att vi kan använda den korta foten i signaturen". Nytt filnamn för loggan eftersom
+mejlklienternas bildproxy cachar per adress. Policytexten är inte juristgranskad.
+
+## 2026-12-16 — S:ets övre del orange i stället, även i e-postloggan (Anton)
+
+**Beslutet:** provet flyttas: S:ets övre del är ochre (#EF911D) och den nedre svart eller vit, i alla fyra logotypfilerna.
+E-postloggan (`public/epost/snajp-logga.png`) är omgjord med samma färger, så signaturerna visar det. Ersätter posten nedan
+i fråga om vilken del som är orange.
+
+**Resonemanget:** Antons ord: "testa att lägga den orangea delen upptill istället, och visa det även i signaturerna".
+
+## 2026-12-16 — S:ets nedre del orange, punkten i rubriken orange, ny logga i signaturens förhandsvisningar (Anton)
+
+**Beslutet:** prov: i alla fyra logotypfilerna är S:ets nedre del ochre (#EF911D, `--ochre` 0.74 0.16 64), övre delen och
+bokstäverna som förut. Punkten efter "på svenska" i startsidans rubrik är orange (ingår i betoningen). Signaturens redigerare
+och förhandsvisning visar e-postloggan från webben man står på (`lib/crm/signaturlogga.ts`); vid sparning skrivs adressen
+tillbaka till `https://www.snajp.se/epost/snajp-logga.png`, så sparade signaturer ändras inte. E-postloggan (PNG) är svart som förut.
+
+**Resonemanget:** Antons ord: "Fortfarande den gamla signaturen som syns, lägg in den nya logotypen så det syns i båda
+förhandsvisningarna. Testa även att göra den nedre delen av S:et till samma orange-färg som i rubriken och på resten av sidan.
+En sak till: gör också punkten efter 'på svenska' orange."
+
+## 2026-12-16 — Logotypen tillbaka till Antons original, mellanrummen som i filerna (Anton)
+
+**Beslutet:** ökningen av mellanrummen med 50 % (posten nedan) är återställd. Repots fyra
+logotypfiler är byte för byte Antons original igen, och måtten i koden är 1032 × 540.
+
+**Resonemanget:** Antons ord efter att ha sett resultatet: "Återställ till den tidigare versionen".
+
+## 2026-12-16 — Mellanrummen i logotypen ökade 50 % (Anton) — ERSATT samma dag, se ovan
+
+**Beslutet:** i båda logotypfilerna (hela loggan och S:et, svart och vitt) är det kortaste avståndet
+mellan S:ets två delar och mellan varje par bokstäver 1,5 gånger det i Antons original.
+
+**Resonemanget:** Antons ord: "i färdiga versionen verkar mellanrummet mellan delarna i S:et och de
+övriga bokstäverna mindre, kan du öka mellanrummet mellan alla bokstäverna med 50 %?"
+
+**Hur:** bokstäverna flyttas vågrätt, så att S→n 22,9 → 34,4, n→a 14,5 → 21,7, a→j 8,5 → 12,7 och
+j→p 23,0 → 34,4 (filens enheter). S:ets övre del flyttas 39,8 åt vänster, den kortaste förflyttning
+som ger 34,7 → 52,0 mellan delarna. Ingen form ändras. Hela loggan är därför 1069,5 bred i stället för
+1032. VectorCraft-datan (`<metadata>`) är borttagen ur repots kopior, eftersom den beskrev det gamla
+avståndet. Originalen i Antons OneDrive är orörda.
+
+## 2026-12-16 — Antons logotypfiler överallt, och större på dashboarden och i mobilen (Anton)
+
+**Beslutet:** Antons fyra filer (`snajp-logo.svg`, `snajp-logo-white.svg`, `snajp-s-logo.svg`,
+`snajp-s-logo-white.svg`) ersätter alla tidigare logotyper, inlagda som de är, utan ändringar. Det
+gäller webben, supportsajten, faviconen, delningsbilden och e-postloggan
+(`public/epost/snajp-logga.png`, som nu också riktiga utkast bär). Loggan är större i dashboarden och,
+i mobilvyn, i dashboarden och på startsidan.
+
+**Resonemanget:** Antons ord: "Byt ut logotyperna överallt till dessa, som de är" och "Gör
+logotyperna större på dashboarden samt dashboarden OCH startsidan i mobilvyn". "Överallt" går före
+det tidigare "ej alla utkast än", så förhandsvisningens specialbyte (`lib/crm/signaturlogga.ts`) togs
+bort.
+
+**Måtten:** filerna har luft runt märket (hela loggan fyller ungefär 72 % av höjden, S:et ungefär
+60 % av sin kvadrat), så höjderna är räknade på märkets synliga bredd. Ytor utan önskemål behåller
+sin synliga storlek. Dashboarden: ca 110 px brett märke (förut 72), mobilens toppfält ca 96 px,
+startsidans mobilhjälte ca 120 px (förut 71). Desktop-hjälten är oförändrad, ca 190 px.
+
+**Ersätter:** v2 från 2026-12-14 nedan. v1-, v2-, symbol- och ordmärkesfilerna är borttagna.
 
 ## 2026-12-15 — Iris ger inte upp vid första nejet (Sebbe)
 

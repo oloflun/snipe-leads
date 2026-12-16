@@ -11,16 +11,16 @@ export function Logo({
   tone = "ink",
   className
 }: Readonly<{ compact?: boolean; tone?: "ink" | "paper"; className?: string }>) {
-  const kulor = tone === "paper" ? "white" : "black";
+  const fil = tone === "paper" ? "-white" : "";
 
   if (compact) {
     return (
       <Image
-        src={`/snajp-symbol-${kulor}.svg`}
+        src={`/snajp-s-logo${fil}.svg`}
         alt="Snajp"
-        width={200}
-        height={158}
-        className={cn("h-[26px] w-auto object-contain", className)}
+        width={384}
+        height={384}
+        className={cn("h-[43px] w-auto object-contain", className)}
         priority
       />
     );
@@ -28,11 +28,11 @@ export function Logo({
 
   return (
     <Image
-      src={`/snajp-logo-v1-${kulor}.svg`}
+      src={`/snajp-logo${fil}.svg`}
       alt="Snajp"
-      width={552}
-      height={159}
-      className={cn("h-[27px] w-auto object-contain", className)}
+      width={1032}
+      height={540}
+      className={cn("h-[49px] w-auto object-contain", className)}
       priority
     />
   );

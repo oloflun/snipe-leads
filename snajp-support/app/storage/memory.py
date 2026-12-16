@@ -445,6 +445,7 @@ class MemoryStorage:
             ("postal_address", "foretagsadress"),
             ("policy_url", "policy_url"),
             ("policy_url_kalla", "policy_url_kalla"),
+            ("juridiskt_namn", "juridiskt_namn"),
         ):
             if overlagd.get(nyckel) is None:
                 overlagd[nyckel] = detaljer.get(falt)
