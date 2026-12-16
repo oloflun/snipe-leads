@@ -12,9 +12,10 @@ möjligt), vad det betyder i koden.
 **Beslutet:** de val som byggarna och dirigenten gjorde under bygget av fas 2 till 8 och resterna
 efter granskningarna, och som planen 2026-12-13 inte avgjorde. Inget av dem är Antons ord. Nästan
 allt ligger bakom brytare som är av i varje miljö (`GRANSKARE_PA`, `PROAKTIVA_PA`, `KA_MASKNING_PA`,
-`MEJLINGANG_PA`, `KA_BACKEND_PA`, `KA_KUNSKAP_PA`, `KA_SKUGGA`, `KA_MANNISKANS_VAG_PA`,
-`HJALP_LAGESBILD_UTOKAD`, `KA_MAIN_PA`, `KA_BARA_KRASCHRAPPORTER`, utöver `KA_PA`). Det som inte
-gör det säger det i sin punkt: 7, 19, 24, 29, 35, 41, 46, 47, 49 och 50. Hjälpartiklarna och
+`MEJLINGANG_PA`, `CHATT_HJALP_PA`, `KA_BACKEND_PA`, `KA_KUNSKAP_PA`, `KA_SKUGGA`,
+`KA_MANNISKANS_VAG_PA`, `HJALP_LAGESBILD_UTOKAD`, `KA_MAIN_PA`, `KA_KRASCHRAPPORTER_PA`,
+`KA_BARA_KRASCHRAPPORTER`, utöver `KA_PA`). Det som inte gör det säger det i sin punkt: 7, 19, 24,
+29, 30, 35, 41, 46, 47, 49 och 50. Hjälpartiklarna och
 samtalsreglerna (47, 49, 50) märks av kunderna när grenen släpps.
 
 **Agentens val, inte Antons ord, som han kan rätta:**
@@ -125,16 +126,18 @@ Fas 4, ingångarna:
     ingångar.** API:t tar bara hjälprutan och chatten. `KUNDINGANGAR` i `snajp-support/app/ka/dirigent.py`,
     migration 221.
 28. **Hela marknadsytan räknas som startsidan för den inloggades chatt, och ett fel ger den publika
-    chatten.** `components/snajp/HjalpRuta.tsx` och rotlayouten.
+    chatten.** Hörnets läge ligger bakom `CHATT_HJALP_PA`. `components/snajp/HjalpRuta.tsx` och
+    rotlayouten.
 29. **Två kontroller i chattens backend ligger inte bakom någon brytare**, eftersom de bara nekar
-    det webben redan nekar. En fråga med märket för anonym räknas mot det anonyma taket.
-    `snajp-support/app/api/chat.py`.
+    det webben redan nekar. En fråga med märket för anonym räknas mot kundens anonyma chattak, också
+    utan klientadress, och det kan en kund märka. `snajp-support/app/api/chat.py`.
 
 Fas 5, backendspåret och kunskapsfilen:
 
 30. **Grinden ligger i `snajp-support/app/ka/grind.py`, och `scripts/ka_grind.py` är ett omslag.**
     Api-tjänstens avbild bär inte `scripts/`; avbilden får också `package.json`, så att grinden kan
-    läsa beroendena i drift.
+    läsa beroendena i drift. Tillägget i avbilden (`Dockerfile`) har ingen brytare men ändrar inget
+    en kund ser.
 31. **Backendprofilen är strängare än planen:** fler spärrade filer än planens fem, bara `.py`, och
     ett befintligt prov får bara nya toppnoder. Profilen räknas om vid varje kodning och i grinden, så
     att en backendändring fälls om brytaren slås av mitt i ett varv. `snajp-support/app/ka/grind.py`.
@@ -185,7 +188,10 @@ Fas 6, lärslingan:
     ordalydelse**, som granskarens modell skriver. `scripts/ka_facit.py`, `snajp-support/app/granskare/spar.py`.
 45. **Veckorapporten har ingen yta i adminen, och "lösta av agenten" räknar också en backendändring
     som en människa slagit ihop, med räknaren bredvid.** En tabell per spår hade blivit en panel
-    ovanpå. Veckan räknas från måndag svensk tid. `snajp-support/app/ka/veckorapport.py`,
+    ovanpå. Ärendets spår tas ur den första bedömningen: först ett spår till en människa, sedan
+    backend (också när grindens profil var backend), sedan rättning, och rättning när bedömning
+    saknas. Skuggläget har ett eget block och räknas inte i andelen lösta. Veckan räknas från måndag
+    svensk tid. `arendets_spar` i `snajp-support/app/ka/veckorapport.py`,
     `scripts/ka_veckorapport.py`.
 
 Fas 7, svarsspåret:
@@ -221,7 +227,8 @@ Fas 8, sista milen:
     människa.** En återställning går aldrig till slutkontrollen. Kontrollen öppnar en fast adress,
     `KA_SLUTKONTROLL_URSPRUNG`. Migration 227, `snajp-support/app/granskare/slutkontroll.py`.
 54. **En kraschrapport räknas som löst när felet inte kommit igen på sju dagar, och som inte löst
-    när det kommer igen.** Ingen kund svarar på en krasch. `KA_BARA_KRASCHRAPPORTER` låter agenten ta
+    när det kommer igen.** Ingen kund svarar på en krasch. Agenten tar kraschrapporter bara med
+    `KA_KRASCHRAPPORTER_PA`, och `KA_BARA_KRASCHRAPPORTER` låter den ta
     bara kraschrapporter, så att planens ordning går att följa; de går inte genom granskaren eller
     slutkontrollen, och plattformen räknas som en kund för taket. `snajp-support/app/ka/kraschrapporter.py`,
     `matning.py`.
@@ -256,6 +263,10 @@ skarpa och räknas i månadstaket.
 - Ska en anonym fråga utan klientadress räknas mot det anonyma chattaket?
 - Vilken plan hos GitHub ska körar-repot ha, eftersom miljöer i ett privat repo kräver en betald?
 - Stämmer löftestabellens tre rader med driften i main?
+- Löftesartikeln slutar med en mening till agenten om hur den ska svara, och kunden kan läsa den.
+  Ska den skrivas om till kunden?
+- Får den utökade lägesbilden stämma av avsändarraderna när en admin besöker kunden, som mejlsidan
+  gör, eller ska den läsa utan avstämning?
 
 ## 2026-12-14 — Den autonoma supportagenten: val under bygget av fas 1 (agentens val, inte Antons ord)
 
