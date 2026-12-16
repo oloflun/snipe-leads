@@ -7,6 +7,26 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-16 — Antons logotypfiler överallt, och större på dashboarden och i mobilen (Anton)
+
+**Beslutet:** Antons fyra filer (`snajp-logo.svg`, `snajp-logo-white.svg`, `snajp-s-logo.svg`,
+`snajp-s-logo-white.svg`) ersätter alla tidigare logotyper, inlagda som de är, utan ändringar. Det
+gäller webben, supportsajten, faviconen, delningsbilden och e-postloggan
+(`public/epost/snajp-logga.png`, som nu också riktiga utkast bär). Loggan är större i dashboarden och,
+i mobilvyn, i dashboarden och på startsidan.
+
+**Resonemanget:** Antons ord: "Byt ut logotyperna överallt till dessa, som de är" och "Gör
+logotyperna större på dashboarden samt dashboarden OCH startsidan i mobilvyn". "Överallt" går före
+det tidigare "ej alla utkast än", så förhandsvisningens specialbyte (`lib/crm/signaturlogga.ts`) togs
+bort.
+
+**Måtten:** filerna har luft runt märket (hela loggan fyller ungefär 72 % av höjden, S:et ungefär
+60 % av sin kvadrat), så höjderna är räknade på märkets synliga bredd. Ytor utan önskemål behåller
+sin synliga storlek. Dashboarden: ca 110 px brett märke (förut 72), mobilens toppfält ca 96 px,
+startsidans mobilhjälte ca 120 px (förut 71). Desktop-hjälten är oförändrad, ca 190 px.
+
+**Ersätter:** v2 från 2026-12-14 nedan. v1-, v2-, symbol- och ordmärkesfilerna är borttagna.
+
 ## 2026-12-15 — Iris ger inte upp vid första nejet (Sebbe)
 
 **Beslutet:** Ett första nej eller "inte nu" på ett leadsutskick får ett, och bara ett, säljförsök

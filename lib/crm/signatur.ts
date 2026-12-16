@@ -238,8 +238,6 @@ export function rensaHtml(html: string): string {
   return rot.innerHTML;
 }
 
-export { LOGGA_V2_SRC, medNyLogga } from "@/lib/crm/signaturlogga";
-
 /** Har signaturen någon text? En signatur med bara en bild sparas inte (backenden kräver en rad). */
 export function harText(html: string): boolean {
   if (typeof window === "undefined") return html.replace(/<[^>]*>/g, "").trim().length > 0;

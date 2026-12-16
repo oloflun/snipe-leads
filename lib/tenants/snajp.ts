@@ -34,9 +34,9 @@ export const snajp: Tenant = {
   supportKeyEnv: "SNAJP_KEY_SNAJP",
 
   logo: {
-    src: "/snajp-logo-v1-black.svg",
-    width: 552,
-    height: 159,
+    src: "/snajp-logo.svg",
+    width: 1032,
+    height: 540,
     alt: "Snajp",
     // Ljust fält. Logotypen är mörk ordbild och syns mot papper — motsatsen
     // till Livrustnings, som är vit och försvinner. Kontrollerat mot båda

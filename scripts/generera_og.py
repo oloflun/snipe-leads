@@ -31,7 +31,7 @@ def data_uri(fil: Path, typ: str) -> str:
 
 
 FOTO = data_uri(ROT / "public" / "photos" / "goteborg-golden.webp", "image/webp")
-LOGGA = data_uri(ROT / "public" / "snajp-logo-v1-white.svg", "image/svg+xml")
+LOGGA = data_uri(ROT / "public" / "snajp-logo-white.svg", "image/svg+xml")
 UT = ROT / "public" / "og" / "snajp.jpg"
 
 HTML = f"""<!doctype html>
@@ -52,7 +52,7 @@ HTML = f"""<!doctype html>
   .plat img.foto {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 40%; }}
   .slöja {{ position: absolute; inset: 0; background: linear-gradient(to bottom, oklch(0.20 0.018 252 / 0.55) 0%, oklch(0.20 0.018 252 / 0.25) 35%, oklch(0.20 0.018 252 / 0.86) 100%); }}
   .innehåll {{ position: absolute; inset: 0; padding: 64px 72px; display: flex; flex-direction: column; justify-content: space-between; }}
-  .logga {{ height: 44px; width: auto; align-self: flex-start; }}
+  .logga {{ height: 80px; width: auto; align-self: flex-start; }}
   h1 {{ font-family: var(--display); font-weight: 600; font-size: 88px; line-height: 0.98; letter-spacing: -0.03em; color: var(--paper); max-width: 15ch; }}
   h1 em {{ font-style: italic; color: var(--ochre); }}
   p {{ margin-top: 26px; font-family: var(--body); font-weight: 500; font-size: 26px; color: var(--paper-muted); }}

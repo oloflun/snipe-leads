@@ -65,5 +65,5 @@ export const config = {
   // Allt utom Nexts egna statiska filer. Loggan och symbolerna i /public
   // släpps igenom: inloggningssidan bär dem, och en vägg som blockerar sin
   // egen sidas logga visar en trasig sida.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|snajp-logo-|snajp-symbol-).*)"]
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|snajp-logo|snajp-s-logo).*)"]
 };
