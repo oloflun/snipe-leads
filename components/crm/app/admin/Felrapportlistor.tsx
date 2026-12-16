@@ -115,14 +115,16 @@ function Postrad({
         type="button"
         onClick={oppna}
         aria-current={vald ? "true" : undefined}
-        className={`crm-tradrad flex min-h-11 w-full items-center gap-3 rounded-[10px] px-2 py-2 text-left ${vald ? "crm-tradrad-vald" : ""}`}
+        className={`crm-tradrad flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] px-2 py-2 text-left sm:flex-nowrap ${vald ? "crm-tradrad-vald" : ""}`}
       >
         <Prick ton={ton} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.875rem] font-semibold text-ink">{rubrik}</span>
           <span className="line-clamp-2 text-[0.8125rem] text-ink-muted">{under}</span>
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-1">{slut}</span>
+        {/* På smal skärm står etiketterna under rubriken: agentens etikett är lång och fick
+            annars rubriken att krympa till ingenting (sett i bild 2026-12-16). */}
+        <span className="flex w-full flex-wrap gap-1 pl-5 sm:w-auto sm:shrink-0 sm:flex-col sm:flex-nowrap sm:items-end sm:pl-0">{slut}</span>
       </button>
     </li>
   );
