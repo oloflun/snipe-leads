@@ -59,6 +59,7 @@ import { arGranskning, bildvyer, granskningslage, type Granskning, type Granskni
 import { agentstatus, backendensRad, manadensKostnad, pausatgard, varvetsKostnad, type Agentlage } from "@/lib/crm/kodandeagent";
 import { OV_LAGEN, OV_MAIN_VILLKOR, arOverlamning, klickvag, kontrollenIMain, type Overlamning } from "@/lib/crm/overlamning";
 import { CrmFel } from "@/lib/crm/api";
+import { handelsetext } from "@/lib/crm/dirigentenshandelse";
 import { useLocale, type Locale, type Localized } from "@/lib/i18n";
 
 const ETIKETT_BRED = { position: "start" as const, width: 150 };
@@ -952,7 +953,7 @@ function Handelser({ arende }: Readonly<{ arende: AdminArende }>) {
           <li key={`${h.tid}-${i}`} className="flex min-w-0 items-start justify-between gap-3 py-2.5">
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[0.875rem] text-ink">{h.status ? lagesnamn(h.status, locale) : dataetikett("frTyp_", h.typ, locale)}</span>
-              {h.meddelande ? <span className="whitespace-pre-wrap break-words text-[0.8125rem] text-ink2">{h.meddelande}</span> : null}
+              {h.meddelande ? <span className="whitespace-pre-wrap break-words text-[0.8125rem] text-ink2">{handelsetext(h.meddelande, locale)}</span> : null}
               <span className="text-[0.75rem] text-ink-muted">
                 <Timestamp value={h.tid} format="relative" />
                 {h.aktor ? ` · ${dataetikett("frAktor_", aktorNyckel(h.aktor), locale)}` : ""}
