@@ -989,6 +989,11 @@ människa i stället för till kunden: det är det väntade utfallet tills 8.1 �
 ### Påslagningen, miljö för miljö (planen 2026-12-13, uppgift 8.3 och 8.4) ▸ Anton
 
 Varje steg är Antons ja (S8) och görs på tjänsten `api` om inget annat står. Värdena står inte här.
+Vad som återstår i en miljö visar `python scripts/ka_lage.py --env <miljön>`: variablerna på `api`,
+`web` och fångsttjänsten (bara namn och ja eller nej, brytarna på eller av), fångsttjänstens
+Dockerfile, att `KA_KORAR_NYCKEL` läser körar-repots arbetsflöden och det publika repot, att
+`KA_RAILWAY_NYCKEL` läser projektet, GitHubs miljöer från S3 och migrationerna som inte är körda.
+Skriptet läser bara. Kör det före varje steg.
 Först `development`, sedan `main`. I varje miljö först appens egna kraschrapporter, sedan kundernas
 ärenden, och var och en först i skuggläget. Mellan två steg körs
 `python scripts/ka_veckorapport.py --env <miljön> --sedan <tiden då förra steget togs>` (till exempel
@@ -1025,7 +1030,8 @@ skriptet förra hela veckan, alltså tiden innan steget togs.
 2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; var och en med
    `python scripts/railway_hemlighet.py --namn <namn> --env <miljön> --apply`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
    `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL` och `KA_APPENS_URSPRUNG`. Saknas en av dem startas
-   dirigenten inte, också i skuggläget, och loggen namnger de som saknas (bara namnen). Sedan `KA_PA`,
+   dirigenten inte, också i skuggläget, och loggen namnger de som saknas (bara namnen).
+   `python scripts/ka_lage.py --env <miljön>` ska visa alla sex och motparternas rader med ja. Sedan `KA_PA`,
    `KA_POLL_SEKUNDER` (över noll), `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA` och
    `KA_BARA_KRASCHRAPPORTER`. Efter omstarten ska `api`:s logg visa raden "Den kodande agentens
    dirigent aktiv" innan nästa steg tas. Står där i stället "dirigenten startas inte" eller
