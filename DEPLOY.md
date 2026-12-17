@@ -283,6 +283,14 @@ varje kund i main, med körningar och ärenden (`SYNK`) och kundens uppsättning
 - En ändring i development står kvar i 48 timmar från ändringen, sedan skriver
   main över den. En rad eller kund som bara finns i development raderas efter
   samma tid. Ändrar main raden först vinner main direkt.
+- Kunskapsbaserna för Snajps egna kunder (`snajp` och hjälpens `snajp-hjalp`)
+  speglas inte (2026-12-17). De ägs av filerna och synkas av varje miljös `api`
+  vid uppstart (`app/tenants/egen_kb.py`), så development bär grenens artiklar.
+  Synktjänsten kör från `main`: undantaget verkar först när det är släppt dit.
+  Till dess lägger synken tillbaka mains äldre rader bredvid developments inom
+  tio minuter, och raderar developments rader 48 timmar efter senaste deployen.
+  Prova hjälpens svar i development direkt efter en deploy och räkna med mains
+  gamla artiklar bredvid.
 - Längre test: `python scripts/spegel_behall.py --kund <slug> --dagar 5 --skal "..."`
   (eller `--alla`), högst 14 dagar åt gången. `--lista` visar förlängningarna,
   `--avsluta` gör kunden lik main vid nästa synk.

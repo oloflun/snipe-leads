@@ -209,6 +209,16 @@ KONFIG: dict[str, str] = {t: "false" for t in (
     # medlemsinsyn (migration 196) står i EJ_SPEGLAS: den saknar tenant_id.
     "ss_avsandare", "leads_produkter", "leads_upplagg", "leads_tester",
 )}
+#: Kunskapsbaserna för Snajps egna kunder (`snajp`, chatten på snajp.se, och hjälpens
+#: kund `snajp-hjalp`) ägs av filerna och synkas av varje miljös api vid uppstart
+#: (snajp-support/app/tenants/egen_kb.py). Development bär då grenens artiklar, och en
+#: spegling hade lagt tillbaka mains äldre rader och raderat developments efter
+#: fönstret. Villkoret läses på båda sidor (rader, stamplar), så raderna varken
+#: kopieras eller raderas. Sluggarna är egen_kb:s; hjälpens är förvalet i
+#: Settings.hjalp_tenant_slug.
+KONFIG["ss_knowledge_base"] = (
+    "x.tenant_id in (select t.id from public.ss_tenants t where t.slug in ('snajp', 'snajp-hjalp'))"
+)
 
 #: Kundens nyckelkolumn, där den inte heter tenant_id.
 TENANTKOLUMN: dict[str, str] = {"ss_tenants": "id", "workspaces": "ss_tenant_id", "workspace_tenant_keys": "ss_tenant_id"}
