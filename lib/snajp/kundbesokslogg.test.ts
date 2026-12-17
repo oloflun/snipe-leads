@@ -51,6 +51,17 @@ test("en adress eller ett organisationsnummer i vägen blir {id}", async () => {
   assert.deepEqual(anrop[0].parametrar, ["acme", "POST", "/api/crm/v1/companies/{id}/people/{id}"]);
 });
 
+test("granskarens session ger aldrig en rad per anrop", async () => {
+  // Granskarens besök står som en rad per ärende, skriven av backenden när biljetten löses in
+  // (planen 2026-12-13, uppgift 2.6). Också om ett framtida uppslag skulle märka sessionen som
+  // ett kundbesök skriver proxyn ingen rad för den.
+  const granskare = { ...BESOK, granskare: { arendeId: "a", giltigTill: "2026-12-14T10:00:00Z" } };
+  assert.equal(kundbesokSkaLoggas(granskare), false);
+  const { anrop, kor } = inspelare();
+  await loggaKundbesok(kor, granskare, "GET", "/api/inbox");
+  assert.equal(anrop.length, 0);
+});
+
 test("kundens egna anrop och demokontot ger ingen rad", async () => {
   const { anrop, kor } = inspelare();
   await loggaKundbesok(kor, { ...BESOK, impersonerar: false }, "GET", "/api/inbox");

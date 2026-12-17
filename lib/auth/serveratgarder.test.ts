@@ -73,6 +73,8 @@ const REGISTER: Record<string, string> = {
   "app/api/avregistrera/[kod]/route.ts:POST":
     "Avregistreringen med ett klick (RFC 8058): mottagaren har inget konto och ingen roll, koden i adressen avgör vilken adress som spärras.",
   "app/api/felrapport/route.ts:POST": "Felrapporten till Snajp: rör ingen kunddata och ingen inställning.",
+  "app/api/granskare/session/route.ts:POST":
+    "Granskarens biljett löses in mot en kaka: ingen inloggad användare och ingen roll, biljetten avgör, och sessionen den ger får bara läsa (INV-GRANSK-001).",
   "app/api/snajp-support/chat/route.ts:POST":
     "Den publika supportchatten på kundens sajt: besökaren har ingen roll, kunden avgörs av kantproxyn.",
   "app/api/snajp-support/chat/samtal/route.ts:POST":

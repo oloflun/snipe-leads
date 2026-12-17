@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { rapporteraFel, skaRapporteras } from "@/lib/felrapport";
+import { rapporteraFel, skaRapporteras, sparUrFel } from "@/lib/felrapport";
 
 /**
  * Fångar oväntade svar på anrop från webbläsaren och skickar dem till Snajp
@@ -49,11 +49,12 @@ export function Felfangare() {
 
 /**
  * Felgränsernas rapport: felet som fick vyn att falla skickas till Snajp en
- * gång. Sökvägen, Nexts opaka `digest` och felklassen (`error.name`) följer med,
- * aldrig felmeddelandet.
+ * gång. Sökvägen, Nexts opaka `digest`, felklassen (`error.name`) och spåret
+ * (filnamn, funktioner och rader, `sparUrFel`) följer med, aldrig felmeddelandet.
  */
 export function useRapporteratFel(error: Error & { digest?: string }, pa = true) {
   useEffect(() => {
-    if (pa) rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name });
+    if (pa)
+      rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name, spar: sparUrFel(error) });
   }, [error, pa]);
 }

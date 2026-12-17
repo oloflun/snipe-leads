@@ -28,6 +28,7 @@ from ..config import (
     PUBLIC_DEMO_TENANT_SLUG,
 )
 from ..kb_articles import DEMO_KB_ARTICLES, KB_ARTICLES
+from .lasskydd import skyddat_minne
 from .base import (
     _ar_uuid,
     _avsandaradress,
@@ -220,6 +221,8 @@ def _omfangsfilter(slag: str):
     return dekor
 
 
+# Granskarens lås (K1, app/storage/lasskydd.py): med granskarens märke ändrar ingen metod lagret.
+@skyddat_minne
 class MemoryStorage:
     name = "memory"
 
@@ -838,6 +841,30 @@ class MemoryStorage:
             if tid == tenant_id and typ == "email"
         )
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # Samma rader som list_notismottagare (tester sätter `workspace_id` i
+        # raden). En träff per (kund, användare); fler än en ger None.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        traffar: dict[tuple[str, str], dict[str, Any]] = {}
+        for tenant_id, rader in self.notismottagare.items():
+            for r in rader:
+                if str(r.get("email") or "").strip().lower() == text:
+                    traffar[(tenant_id, str(r.get("user_id")))] = {
+                        "user_id": str(r.get("user_id")),
+                        "workspace_id": r.get("workspace_id"),
+                        "tenant_id": tenant_id,
+                        "email": r.get("email"),
+                        "roll": r.get("roll"),
+                        "locale": r.get("locale"),
+                    }
+        if len(traffar) != 1:
+            return None
+        return copy.deepcopy(next(iter(traffar.values())))
+
     # -- Samtalsläge (migration 066) ----------------------------------------
 
     async def get_chat_state(self, tenant_id: str, customer_id: str) -> dict[str, Any]:
@@ -1353,11 +1380,55 @@ class MemoryStorage:
         poster.sort(key=lambda i: (str(i.get("scheduled_at") or ""), str(i.get("created_at") or "")))
         return [{"id": i["id"], "scheduled_at": i.get("scheduled_at")} for i in poster]
 
+    async def utskickskons_lage(self, tenant_id: str, *, nu: Any) -> dict[str, Any]:
+        def tid(varde: Any) -> datetime | None:
+            if isinstance(varde, str):
+                try:
+                    varde = datetime.fromisoformat(varde)
+                except ValueError:
+                    return None
+            if not isinstance(varde, datetime):
+                return None
+            return varde if varde.tzinfo else varde.replace(tzinfo=timezone.utc)
+
+        per_status: dict[str, int] = {}
+        sparrar: dict[tuple[Any, Any], int] = {}
+        koade: dict[tuple[Any, Any], int] = {}
+        forsenade = 0
+        senast: datetime | None = None
+        for item in self.send_queue.get(tenant_id, []):
+            status = str(item.get("status") or "")
+            per_status[status] = per_status.get(status, 0) + 1
+            gc = item.get("gate_checks") or {}
+            if isinstance(gc, str):
+                gc = json.loads(gc)
+            if status in ("queued", "blocked"):
+                nyckel = (gc.get("send_guard_regel"), gc.get("send_guard_orsak"))
+                sparrar[nyckel] = sparrar.get(nyckel, 0) + 1
+                koade[nyckel] = koade.get(nyckel, 0) + (status == "queued")
+            planerad = tid(item.get("scheduled_at"))
+            if status == "queued" and planerad is not None and planerad < nu - timedelta(hours=1):
+                forsenade += 1
+            if status == "sent":
+                skickad = tid(item.get("behandlad_at")) or planerad
+                if skickad is not None and (senast is None or skickad > senast):
+                    senast = skickad
+        return {
+            "per_status": per_status,
+            "sparrar": [{"regel": r, "orsak": o, "antal": n, "koade": koade[(r, o)]} for (r, o), n in sparrar.items()],
+            "forsenade": forsenade,
+            "senast_skickad": senast,
+        }
+
     async def update_send_queue_status(
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
     ) -> None:
         for item in self.send_queue.get(tenant_id, []):
             if item["id"] == item_id:
+                if item.get("status") != status:
+                    # Som triggern gallring_behandlad (migration 141): en ny status stämplar
+                    # behandlad_at, som köns läge läser som tiden posten skickades.
+                    item["behandlad_at"] = _now()
                 item["status"] = status
                 item["gate_checks"] = gate_checks
                 return
@@ -4849,6 +4920,8 @@ class MemoryStorage:
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         dedupe_key = (tenant_id, provider_message_id)
         if dedupe_key in self.email_dedupe:
@@ -4871,6 +4944,8 @@ class MemoryStorage:
             "mailbox_id": mailbox_id,
             "last_i_brevladan": bool(last_i_brevladan),
             "besvarat_i_brevladan": bool(besvarat_i_brevladan),
+            "autentisering": autentisering,
+            "fran_styrkt": fran_styrkt,
             "hanterad_at": None,
             "created_at": _now(),
             "updated_at": _now(),
@@ -5742,22 +5817,31 @@ class MemoryStorage:
         return dict(rad)
 
     async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
-        # Samma regler som databasfunktionerna (201): åtgärden ur kanal och
+        # Samma regler som databasfunktionerna (201, 216): åtgärden ur kanal och
         # metod, aktören utan id. Minneslagret känner inga plattformsadmins,
-        # så en rad med admin-id räknas som en person hos Snajp.
+        # så en rad med admin-id räknas som en person hos Snajp. Granskarens
+        # besök (216) står som en rad per ärende, den senaste.
         ut = []
+        sedda: set[str] = set()
         for rad in reversed(self.adminlogg):
             if rad.get("tenant_id") != tenant_id:
                 continue
+            if rad["kanal"] == "granskare":
+                nyckel = str(rad.get("entity_id") or rad["resurs"])
+                if nyckel in sedda:
+                    continue
+                sedda.add(nyckel)
             metod = (rad.get("metod") or "").upper()
             atgard = (
                 "fraga" if rad["kanal"] == "kund"
+                else "granska" if rad["kanal"] == "granskare"
                 else "oppna" if rad["kanal"] == "kundbesok" and not metod
                 else "las" if metod in ("GET", "HEAD", "OPTIONS") else "andra"
             )
             ut.append({
                 "nar": rad["created_at"], "kanal": rad["kanal"], "atgard": atgard, "resurs": rad["resurs"],
-                "aktor": "kund" if rad["kanal"] == "kund" else "support" if rad.get("admin_user_id") else "system",
+                "aktor": "kund" if rad["kanal"] == "kund" else "agent" if rad["kanal"] == "granskare"
+                else "support" if rad.get("admin_user_id") else "system",
             })
             if len(ut) >= max(1, min(limit, 500)):
                 break
@@ -5779,7 +5863,7 @@ class MemoryStorage:
         entity_id: str | None = None,
         request_id: str | None = None,
     ) -> None:
-        if kanal not in ("master", "kundbesok", "kund"):
+        if kanal not in ("master", "kundbesok", "kund", "granskare"):
             raise ValueError(f"okänd kanal {kanal!r}")
         self.adminlogg.append(
             {
@@ -6215,10 +6299,13 @@ class MemoryStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas först (migration 221): en som inte stämmer sparar ingenting.
+        ingang = plattformsarendets_ingang(aktor, ingang)
         lager = self._plattformsarenden()
         tagna = {rad["nummer"] for rad in lager.values()}
         nummer = nytt_arendenummer()
@@ -6251,6 +6338,8 @@ class MemoryStorage:
             "lage": dict(falt["lage"]) if falt.get("lage") else None,
             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
             "kalla": "kund" if aktor == "kund" else "system",
+            # Ingången (migration 221, uppgift 4.6): hjälpruta, mejl, chatt eller system.
+            "ingang": ingang,
             "created_at": nu,
             "updated_at": nu,
             "_ordning": len(lager),
@@ -6357,11 +6446,12 @@ class MemoryStorage:
         return self.__dict__.setdefault("ka_varv_lager", {})
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
-        kontrollera_ka_varv_falt({"lage": lage})
+        kontrollera_ka_varv_falt({"lage": lage, "bedomning": bedomning})
         if slag not in ("rattning", "aterstallning"):
             raise ValueError(f"Okänt slag för ett varv: {slag!r}")
         if str(arende_id) not in self._plattformsarenden():
@@ -6373,28 +6463,328 @@ class MemoryStorage:
             "id": str(uuid.uuid4()), "arende_id": str(arende_id), "varv": int(varv), "slag": slag, "lage": lage,
             "granskarvarv": 0, "gren": None, "andringsbegaran": None, "version": None, "underlag": None,
             "grind_utslag": None, "granskare_utslag": None, "bilder": [], "forhandsvisning_url": None,
-            "kostnad_ore": 0, "eskalering": None, "created_at": nu, "updated_at": nu,
+            "kostnad_ore": 0, "eskalering": None, "bas": None, "kodkorning": None, "granskorning": None,
+            "andring_sha256": None, "forsok": 0, "main_andringsbegaran": None,
+            # Som jsonb i Postgres (uppgift 6.2): en kopia, så att anroparens objekt aldrig rör varvet.
+            "bedomning": json.loads(json.dumps(bedomning, default=str)) if bedomning is not None else None,
+            "ihopslagen_version": None, "ihopslagen_at": None, "kunskap": None,
+            "skugga": skugga is True, "skuggans_utfall": None, "main_kontroll": None, "slutkontroll": None,
+            "created_at": nu, "updated_at": nu,
         }
         self._ka_varv()[rad["id"]] = rad
+        self._lardom_efter_skrivning(rad)
         return copy.deepcopy(rad)
 
     async def andra_ka_varv(
         self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
     ) -> dict[str, Any] | None:
-        from .base import kontrollera_ka_varv_falt
+        from .base import BedomningenArLast, kontrollera_ka_varv_falt
 
         kontrollera_ka_varv_falt(falt)
         rad = self._ka_varv().get(str(varv_id))
         if rad is None or (kraver_lage is not None and rad["lage"] not in kraver_lage):
             return None
+        if "bedomning" in falt and rad.get("bedomning") is not None:
+            # Den låsta bedömningen (uppgift 6.2), som utlösaren i migration 224: hela skrivningen nekas.
+            raise BedomningenArLast("Varvet bär redan agentens första bedömning, och den skrivs aldrig om.")
         rad.update(copy.deepcopy(falt))
         rad["updated_at"] = _now()
+        self._lardom_efter_skrivning(rad)
         return copy.deepcopy(rad)
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
         ider = {str(a) for a in arende_ids}
         rader = [copy.deepcopy(v) for v in self._ka_varv().values() if v["arende_id"] in ider]
         return sorted(rader, key=lambda v: (v["arende_id"], v["varv"]))
+
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        grans = _tid(sedan)
+        rader = [copy.deepcopy(v) for v in self._ka_varv().values()
+                 if grans is None or (_tid(v["updated_at"]) or grans) >= grans]
+        forst = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
+
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_kunskap
+
+        kontrollera_ka_kunskap(kunskap)
+        rad = self._ka_varv().get(str(varv_id))
+        if rad is None:
+            return None
+        if kraver is not None and (rad.get("kunskap") or {}).get("lage") not in kraver:
+            return None
+        # Som jsonb i Postgres: tider blir text.
+        rad["kunskap"] = json.loads(json.dumps(kunskap, default=str)) if kunskap is not None else None
+        return copy.deepcopy(rad)
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        rader = [copy.deepcopy(v) for v in self._ka_varv().values() if (v.get("kunskap") or {}).get("lage") in lagen]
+        forst = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(rader, key=lambda v: _tid(v["updated_at"]) or forst)
+
+    # -- Protokollet (migration 225, uppgift 6.3) -------------------------------
+
+    def _ka_lardomar(self) -> dict[str, dict[str, Any]]:
+        return self.__dict__.setdefault("ka_lardomar_lager", {})
+
+    def _lardom_efter_skrivning(self, varv: dict[str, Any]) -> None:
+        """Som utlösaren `ka_lardom_av_varvet` i migration 225: ett varv i ett av lärdomslägena får
+        sitt protokoll, och agentens del följer varvet. Människans del och updated_at rörs inte."""
+        from ..ka.lardomar import LARDOMSLAGEN, agentens_del
+
+        if varv.get("lage") not in LARDOMSLAGEN:
+            return
+        arende = self._plattformsarenden().get(varv["arende_id"])
+        if arende is None:
+            return
+        # Som jsonb i Postgres: en kopia utan Pythons egna typer.
+        agentens = json.loads(json.dumps(agentens_del(varv, arende["nummer"]), default=str))
+        befintlig = next((p for p in self._ka_lardomar().values() if p["varv_id"] == varv["id"]), None)
+        if befintlig is not None:
+            befintlig.update(agentens)
+            return
+        nu = _now()
+        rad = {"id": str(uuid.uuid4()), "arende_id": varv["arende_id"], "varv_id": varv["id"], **agentens,
+               "manniskans_vag": None, "skillnad": None, "atgard": None, "created_at": nu, "updated_at": nu}
+        self._ka_lardomar()[rad["id"]] = rad
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        from ..ka.tillstand import _tid
+
+        ider = {str(a) for a in arende_ids} if arende_ids is not None else None
+        grans = _tid(sedan)
+        rader = [copy.deepcopy(p) for p in self._ka_lardomar().values()
+                 if (ider is None or p["arende_id"] in ider)
+                 and (grans is None or (_tid(p["created_at"]) or grans) >= grans)]
+        return sorted(rader, key=lambda p: (p["arende_id"], p["varv"]))
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        from ..ka.lardomar import kontrollera_falt
+
+        kontrollera_falt(falt)
+        rad = self._ka_lardomar().get(str(lardom_id))
+        if rad is None:
+            return None
+        rad.update(json.loads(json.dumps(falt)))
+        rad["updated_at"] = _now()
+        return copy.deepcopy(rad)
+
+    # -- Dirigentens inställningar (migration 212) -----------------------------
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD
+
+        return copy.deepcopy(self.__dict__.get("ka_installningar_rad") or KA_INSTALLNINGAR_STANDARD)
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD, kontrollera_ka_installningar
+
+        kontrollera_ka_installningar(falt)
+        rad = self.__dict__.setdefault("ka_installningar_rad", copy.deepcopy(KA_INSTALLNINGAR_STANDARD))
+        rad.update(copy.deepcopy(falt))
+        rad["updated_at"] = _now()
+        return copy.deepcopy(rad)
+
+    # -- Granskarens biljetter (migration 213) -----------------------------------
+
+    def _granskarbiljetter(self) -> dict[str, dict[str, Any]]:
+        return self.__dict__.setdefault("granskarbiljetter_lager", {})
+
+    @staticmethod
+    def _granskarbiljett_ut(rad: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in rad.items() if k not in ("biljett_hash", "session_hash")}
+
+    def _granskarbiljett_galler(self, rad: dict[str, Any], nu: datetime) -> bool:
+        """Tiden, och (K1) att ärendet är öppet och kunden aktiv: en session dör direkt när
+        ärendet stängs eller kunden stängs av, som i Postgres."""
+        if datetime.fromisoformat(str(rad["giltig_till"])) <= nu:
+            return False
+        arende = self._plattformsarenden().get(str(rad["arende_id"]))
+        kund = self.tenants.get(str(rad["tenant_id"]))
+        return bool(arende and arende.get("status") != "stangd" and kund and kund.get("active", True))
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        if len(biljett_hash) != 64 or any(r["biljett_hash"] == biljett_hash for r in self._granskarbiljetter().values()):
+            raise ValueError("Biljettens summa är felformad eller finns redan.")
+        if str(arende_id) not in self._plattformsarenden():
+            raise ValueError("Ärendet finns inte.")
+        rad = {
+            "id": str(uuid.uuid4()), "arende_id": str(arende_id), "tenant_id": str(tenant_id),
+            "kund_workspace_id": str(kund_workspace_id), "kund_tenant_slug": str(kund_tenant_slug),
+            "biljett_hash": biljett_hash, "session_hash": None, "giltig_till": giltig_till.isoformat(),
+            "inlost_at": None, "created_at": _now(),
+        }
+        self._granskarbiljetter()[rad["id"]] = rad
+        return self._granskarbiljett_ut(copy.deepcopy(rad))
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        # Ingen await mellan villkoren och skrivningen: två samtidiga inlösningar i samma
+        # händelseslinga kan inte båda se biljetten som oinlöst.
+        for rad in self._granskarbiljetter().values():
+            if rad["biljett_hash"] != biljett_hash:
+                continue
+            if rad["inlost_at"] is not None or not self._granskarbiljett_galler(rad, nu):
+                return None
+            rad["session_hash"] = session_hash
+            rad["inlost_at"] = _now()
+            return self._granskarbiljett_ut(copy.deepcopy(rad))
+        return None
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        for rad in self._granskarbiljetter().values():
+            if rad["session_hash"] == session_hash and rad["inlost_at"] is not None:
+                return self._granskarbiljett_ut(copy.deepcopy(rad)) if self._granskarbiljett_galler(rad, nu) else None
+        return None
+
+    def _arbetsytor(self) -> dict[str, dict[str, Any]]:
+        """Webbens arbetsytor (`workspaces`), som minnet annars inte har. Prov lägger in
+        rader med `id`, `ss_tenant_id`, `name`, `products` och `addons`."""
+        return self.__dict__.setdefault("arbetsytor_lager", {})
+
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        try:
+            nyckel = str(uuid.UUID(str(kund_workspace_id)))
+        except ValueError:
+            return None
+        rad = self._arbetsytor().get(nyckel)
+        if not rad or str(rad.get("ss_tenant_id") or "") != str(tenant_id):
+            return None
+        return {
+            "name": rad.get("name"),
+            "products": list(rad.get("products") or []),
+            "addons": list(rad.get("addons") or []),
+        }
+
+    def _profiler(self) -> dict[str, dict[str, Any]]:
+        """Webbens `profiles`, som minnet annars bara har som medlemmar per kund. Prov lägger
+        in rader nycklade på användarens id med `workspace_id` och `role`."""
+        return self.__dict__.setdefault("profiler_lager", {})
+
+    def _medlemsinsyn(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """Webbens `medlemsinsyn` (migration 196), nycklad på (arbetsyta, användare), med
+        `produkter`, `bara_tilldelade` och `far_kora_iris`."""
+        return self.__dict__.setdefault("medlemsinsyn_lager", {})
+
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        try:
+            arende_nyckel, kund = str(uuid.UUID(str(arende_id))), str(uuid.UUID(str(tenant_id)))
+        except ValueError:
+            return None
+        arende = self._plattformsarenden().get(arende_nyckel)
+        if arende is None:
+            return None
+        anvandare, yta = str(arende["rapportor_user_id"]), str(arende["kund_workspace_id"])
+        ut: dict[str, Any] = {
+            "anvandare": anvandare, "besok_av_admin": bool(arende.get("besok_av_admin")), "roll": None, "insyn": None,
+        }
+        arbetsyta = self._arbetsytor().get(yta)
+        profil = self._profiler().get(anvandare)
+        if not arbetsyta or str(arbetsyta.get("ss_tenant_id") or "") != kund:
+            return ut
+        if not profil or str(profil.get("workspace_id") or "") != yta:
+            return ut
+        ut["roll"] = profil.get("role")
+        insyn = self._medlemsinsyn().get((yta, anvandare))
+        if insyn is not None:
+            produkter = insyn.get("produkter")
+            ut["insyn"] = {
+                "produkter": None if produkter is None else [str(p) for p in produkter],
+                "bara_tilldelade": bool(insyn.get("bara_tilldelade")),
+                "far_kora_iris": bool(insyn.get("far_kora_iris")),
+            }
+        return ut
+
+    # -- Granskarens rapporter och bilder (migration 214) -------------------------
+
+    def _granskningar(self) -> list[dict[str, Any]]:
+        return self.__dict__.setdefault("granskningar_lager", [])
+
+    @staticmethod
+    def _granskning_ut(rad: dict[str, Any]) -> dict[str, Any]:
+        """Raden utan bilderna och svarspaketet, med `har_bilder` som i Postgres."""
+        ut = {k: copy.deepcopy(v) for k, v in rad.items() if k not in ("bild_bred", "bild_telefon", "svarspaket")}
+        ut["har_bilder"] = bool(rad["bild_bred"] or rad["bild_telefon"])
+        return ut
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from .base import kontrollera_granskning
+
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport, svarspaket=svarspaket)
+        if str(arende_id) not in self._plattformsarenden():
+            raise ValueError("Ärendet finns inte.")
+        rad = {
+            "id": str(uuid.uuid4()), "arende_id": str(arende_id), "varv": varv, "utfall": utfall, "skal": skal,
+            "rapport": copy.deepcopy(rapport), "modell": modell, "bild_bred": bild_bred,
+            "bild_telefon": bild_telefon, "bilder_gallras_at": bilder_gallras_at.isoformat(),
+            "bilder_gallrade_at": None, "created_at": _now(), "svarspaket": copy.deepcopy(svarspaket),
+        }
+        self._granskningar().append(rad)
+        return self._granskning_ut(rad)
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        # Listan växer i skrivordning: den sista raden för ärendet är den senaste.
+        rad = next((r for r in reversed(self._granskningar()) if r["arende_id"] == str(arende_id)), None)
+        return copy.deepcopy(rad.get("svarspaket")) if rad is not None else None
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        # Nyaste först: listan växer i skrivordning, så den vänds.
+        return [self._granskning_ut(r) for r in reversed(self._granskningar()) if r["arende_id"] == str(arende_id)]
+
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        onskade = {str(a) for a in arende_ids}
+        ut: dict[str, dict[str, Any]] = {}
+        # Listan växer i skrivordning: den sista raden per ärende är den senaste.
+        for rad in self._granskningar():
+            if rad["arende_id"] in onskade:
+                ut[rad["arende_id"]] = self._granskning_ut(rad)
+        return ut
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        rad = next((r for r in self._granskningar() if r["id"] == str(granskning_id)), None)
+        return None if rad is None else {"bred": rad["bild_bred"], "telefon": rad["bild_telefon"]}
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        gallrade = 0
+        for rad in self._granskningar():
+            if rad["bilder_gallrade_at"] is None and datetime.fromisoformat(rad["bilder_gallras_at"]) <= nu:
+                if rad["bild_bred"] or rad["bild_telefon"]:
+                    gallrade += 1
+                rad["bild_bred"] = rad["bild_telefon"] = None
+                rad["bilder_gallrade_at"] = nu.isoformat()
+        kvar = sum(1 for r in self._granskningar() if r["bild_bred"] or r["bild_telefon"])
+        return {"gallrade": gallrade, "kvar": kvar}
 
     async def skapa_kb_forslag(
         self,

@@ -477,6 +477,20 @@ class Storage(Protocol):
         """
         ...
 
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        """Den registrerade användaren bakom en mejladress (planen, uppgift
+        4.2): `user_id`, `workspace_id`, `tenant_id`, `email` (som den står i
+        registret, inte som mejlet skrev den), `roll` och `locale`. Eller None.
+
+        Jämförelsen är exakt, utan skillnad på stora och små bokstäver och på
+        mellanslag runt adressen (`anvandaradress`). En adress som bara liknar
+        en registrerad ger None, och så gör en adress som hör till mer än en
+        användare eller kund, eller till en arbetsyta utan kund: hellre inget
+        än fel kund. Läses OSKOPAT, som list_notismottagare: frågan ställs
+        innan kunden är känd. Svaret säger bara vem adressen tillhör, inte att
+        mejlet kommer från den personen; det avgör äktheten (4.1)."""
+        ...
+
     # -- Samtalsläge (migration 066) ----------------------------------------
     #
     # En rad per (tenant, kund). Saknas raden gäller standardläget — läsaren
@@ -850,6 +864,18 @@ class Storage(Protocol):
     async def godkand_ko_ordning(self, tenant_id: str) -> list[dict[str, Any]]:
         """De köade utkast en människa godkänt (`id`, `scheduled_at`), i den
         ordning sändaren tar dem: äldst först (leads/sandplan.py)."""
+        ...
+
+    async def utskickskons_lage(self, tenant_id: str, *, nu: Any) -> dict[str, Any]:
+        """Kundens utskickskö i tal, för granskarens läge (planen 2026-12-13,
+        uppgift 2.5, app/granskare/miljolage.py). Bara antal, koder och tider,
+        aldrig en mottagare, ett ämne eller ett spärrskäl i text:
+        `per_status` (status -> antal), `sparrar` (lista med `regel`, `orsak`
+        och `antal` för köade och stoppade poster, ur `send_guard_regel` och
+        `send_guard_orsak`, och `koade`: hur många av dem som är köade och inte
+        stoppade utkast som väntar på en människa), `forsenade` (köade vars planerade tid passerat `nu`
+        med mer än en timme) och `senast_skickad` (tiden för senaste skickade,
+        eller None). Läser i kundens omfång."""
         ...
 
     async def update_send_queue_status(
@@ -2630,12 +2656,19 @@ class Storage(Protocol):
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         """Sparar ett inkommande mail. Returnerar None vid dublett (dedupe).
         `last_i_brevladan` (migration 150): mejlet var läst på servern när det
         hämtades, så en människa har öppnat det; det kvalificeras som vanligt
         men skickas aldrig av sig självt. `besvarat_i_brevladan`: det var
-        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast."""
+        dessutom besvarat från brevlådan, och då skrivs inget AI-utkast.
+        `autentisering` och `fran_styrkt` (migration 221, email_pipeline/akthet.py):
+        den översta raden Authentication-Results och om den styrker From-domänen
+        enligt brons regel (DMARC, eller DKIM signerat av just From-domänen;
+        akthet.styrkt_for_bron). Skickas bara med brytaren MEJLINGANG_PA; utan dem sparas
+        raden som förut, och frågan rör inte kolumnerna."""
         ...
 
     async def delete_emails_by_provider(self, tenant_id: str, provider: str) -> int:
@@ -3016,7 +3049,9 @@ class Storage(Protocol):
 
     async def kundens_atkomstlogg(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         """Kundens rader ur åtkomstloggen, nyast först: `{nar, kanal, atgard,
-        resurs, aktor}`. `aktor` är `support` eller `system`, aldrig ett id."""
+        resurs, aktor}`. `aktor` är `support`, `system`, `kund` eller `agent`, aldrig
+        ett id. Granskarens besök (kanalen `granskare`, migration 216) står som en rad
+        per ärende, den senaste; varje besök finns kvar i tabellen."""
 
     # -- Åtkomstloggen (migration 123, app/api/adminlogg.py) ----------------
 
@@ -3033,7 +3068,8 @@ class Storage(Protocol):
     ) -> None:
         """En rad i audit_logs genom databasfunktionen logga_adminatkomst, som
         också gallrar rader äldre än 365 dagar. Inget innehåll, bara vem, när,
-        åtgärd, kund och resurs."""
+        åtgärd, kund och resurs. Kanalen är `master`, `kundbesok`, `kund` eller
+        `granskare` (granskarens besök, migration 216: ärendet som `entity_id`)."""
         ...
 
     async def ar_plattformsadmin(self, user_id: str) -> bool:
@@ -3314,14 +3350,17 @@ class Storage(Protocol):
     # (app/api/plattformsarenden.py) filtrerar alltid på rapportören.
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
         """Sparar en ny felrapport med status 'mottagen', ett unikt nummer
         (`nytt_arendenummer`) och händelsen 'skapad'. `falt` bär kolumnerna
         ur PlattformsarendeRequest. `aktor` och `synlig_for_kund` gäller den
         första händelsen: Hjälprutans rapporter skapas av kunden, synkens
-        (app/crm/supportrapport.py) av 'system' och internt. Returnerar
-        ärendet med `handelser`."""
+        (app/crm/supportrapport.py) av 'system' och internt. `ingang`
+        (migration 221, uppgift 4.6) avgörs av `plattformsarendets_ingang`;
+        en som inte stämmer med `aktor` ger ValueError innan något sparas.
+        Returnerar ärendet med `handelser`."""
         ...
 
     async def hitta_oppet_plattformsarende(
@@ -3397,10 +3436,14 @@ class Storage(Protocol):
     # ur `aktor`: bara ett ärende som kunden skapade kan tas av dirigenten.
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Ett nytt varv för ärendet. None när ärendet saknas eller varvet redan finns
-        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma."""
+        (unikt per ärende och nummer), så att två samtidiga dirigenter inte skapar samma.
+        `skugga` (migration 223, uppgift 6.1): varvet går i skuggläget. Sätts bara här och
+        ändras aldrig: `andra_ka_varv` kan inte skriva det. `bedomning` (uppgift 6.2): agentens
+        första bedömning, sparad i samma skrivning som skapar varvet och låst därefter."""
         ...
 
     async def andra_ka_varv(
@@ -3408,12 +3451,165 @@ class Storage(Protocol):
     ) -> dict[str, Any] | None:
         """Skriver fälten (lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore,
-        eskalering) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
-        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        eskalering, och från migration 211 bas, kodkorning, granskorning, andring_sha256,
+        forsok och main_andringsbegaran) och stämplar updated_at. `kraver_lage` prövas i samma skrivning.
+        Okända fält ger ValueError. None när varvet saknas eller villkoret inte håller.
+        `bedomning` skrivs bara på ett varv som saknar en (uppgift 6.2): annars nekas hela
+        skrivningen med `BedomningenArLast`, och ingenting av den når varvet."""
         ...
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
         """Varven för ärendena, ordnade på ärende och varvnummer."""
+        ...
+
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        """Alla ärendens varv som ändrats sedan `sedan`, också stängda ärendens, för
+        dirigentens tak och säkring (planen 2026-12-13, uppgift 1.9). Ordnade på updated_at."""
+        ...
+
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        """Skriver varvets kunskapsfil (`kunskap`, migration 222, uppgift 5.5) och inget annat. Rör
+        inte varvets updated_at: varvets tidsgränser och säkringen gäller rättningen. `kraver` är
+        kunskapsfilens läge före skrivningen (None: varvet har ingen), prövat i samma skrivning.
+        Ett okänt läge eller fält ger ValueError. None när varvet saknas eller villkoret inte håller."""
+        ...
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        """Alla ärendens varv vars kunskapsfil står i ett av `lagen`, också stängda ärendens.
+        Ordnade på updated_at."""
+        ...
+
+    # -- Protokollet (migration 225, planen 2026-12-13 uppgift 6.3) ---------------------------
+    #
+    # Ett protokoll per varv som slutar hos en människa (`ka.lardomar.LARDOMSLAGEN`), skrivet av
+    # lagringen i samma skrivning som för varvet dit (`skapa_ka_varv`, `andra_ka_varv`): i
+    # Postgres av utlösaren `ka_lardom_av_varvet`. Agentens del räknas ur varvet
+    # (`ka.lardomar.agentens_del`). Samma radskydd som varven: oskopat, bara backendens roll.
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Protokollen för ärendena (alla när `arende_ids` är None), skapade från `sedan`.
+        Ordnade på ärende och varvnummer."""
+        ...
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        """Skriver människans del (`manniskans_vag`, `skillnad`, `atgard`) och stämplar updated_at.
+        Agentens del skrivs aldrig härifrån. Fält i fel form ger ValueError
+        (`ka.lardomar.kontrollera_falt`). None när protokollet saknas."""
+        ...
+
+    # -- Dirigentens inställningar (migration 212, planen 2026-12-13 uppgift 1.9) ---
+    #
+    # En enda rad som plattformsadmin ändrar utan driftsättning: pausen, och spärren som
+    # dirigenten själv skriver när säkringen gått eller månadens tak nåtts.
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        """Raden, eller `KA_INSTALLNINGAR_STANDARD` när ingen finns."""
+        ...
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        """Skriver fälten (`KA_INSTALLNINGAR_FALT`), skapar raden om den saknas och stämplar
+        updated_at. Okända fält och en okänd spärr ger ValueError. Svarar med hela raden."""
+        ...
+
+    # -- Granskarens biljetter (migration 213, uppgift 2.1, app/granskare/session.py) ---
+    #
+    # Samma radskydd som varven: oskopat, bara backendens roll. Bara summorna av biljetten
+    # och sessionsnyckeln sparas, och ingen metod lämnar ut dem.
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        """En ny biljett, inte inlöst. Svarar med raden utan summorna."""
+        ...
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        """Löser in biljetten: sätter sessionens summa och inlost_at, i samma skrivning som
+        villkoren (inte inlöst, giltig_till efter `nu`). Svarar med raden utan summorna,
+        eller None när biljetten är okänd, använd eller gammal."""
+        ...
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        """Den inlösta biljetten vars session har summan, om giltig_till är efter `nu`.
+        Raden utan summorna, eller None."""
+        ...
+
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        """Ärendets arbetsyta för granskarens vy i webben (K2): `name`, `products` och
+        `addons`, och inget annat. Bara när arbetsytan hör till kunden (`ss_tenant_id`),
+        annars None. Ett id i fel form ger None utan att fråga."""
+        ...
+
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        """Ärendets rapportör för granskarens omfång (resten av K2): `anvandare`
+        (rapportor_user_id), `besok_av_admin`, `roll` (profiles.role, lagrat värde) och
+        `insyn` (raden i medlemsinsyn: `produkter`, `bara_tilldelade`, `far_kora_iris`, eller
+        None utan rad). `roll` och `insyn` är None när rapportören inte står i ärendets
+        arbetsyta, eller när arbetsytan inte hör till kunden. None när ärendet saknas eller
+        ett id har fel form. Postgres läser genom `granskarens_rapportor` (migration 217)."""
+        ...
+
+    # -- Granskarens rapporter och bilder (migration 214, uppgift 2.3, app/granskare/rapport.py) ---
+    #
+    # Samma radskydd som varven: oskopat, bara backendens roll. Bilderna lämnar aldrig
+    # lagret med raden: en rad bär `har_bilder`, och bilderna hämtas för sig.
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """En ny granskning av ärendet. Svarar med raden utan bilderna och utan svarspaketet.
+        ValueError när ärendet saknas eller fälten bryter mot migrationens villkor
+        (`kontrollera_granskning`). `svarspaket` (migration 218) är paketet med påhittade
+        värden (app/granskare/svarspaket.py), aldrig fångstens egna svar."""
+        ...
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        """Svarspaketet på ärendets senaste granskning (migration 218), eller None när den
+        senaste granskningen saknar paket, ärendet saknar granskning eller id:t inte är ett uuid."""
+        ...
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        """Ärendets granskningar, nyaste först, utan bilderna."""
+        ...
+
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Den senaste granskningen per ärende, utan bilderna, i en enda läsning (adminens lista,
+        uppgift 2.6). Ett ärende utan granskning saknas i svaret. Ett id som inte är ett uuid
+        hoppas över."""
+        ...
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        """Granskningens bilder, `{"bred": ..., "telefon": ...}` (None för en gallrad eller
+        saknad bild), eller None när granskningen saknas."""
+        ...
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        """Tar bort bilderna på varje granskning vars `bilder_gallras_at` passerat och
+        stämplar `bilder_gallrade_at`. Rapporten står kvar. Svarar med hur många som
+        gallrades och hur många granskningar som fortfarande bär bilder."""
         ...
 
     async def skapa_kb_forslag(
@@ -3697,13 +3893,151 @@ PLATTFORMSARENDE_STATUSAR = (
 #: Lägena där ärendet väntar på kunden (kontraktet: `vantar_pa_kund`).
 PLATTFORMSARENDE_VANTAR_PA_KUND = ("behover_mer", "redo_att_testa")
 
-#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183).
+#: Ärendets ingång (migration 221, planen för den autonoma supportagenten uppgift 4.6), spegel
+#: av check-villkoret: hjälprutan i appen, mejlbron i Snajps inkorg (4.3), samma ruta i chatten
+#: på startsidan (4.5), och systemets egna ärenden. De tre första har källan 'kund'.
+PLATTFORMSARENDE_INGANGAR = ("hjalpruta", "mejl", "chatt", "system")
+
+
+def plattformsarendets_ingang(aktor: str, ingang: str | None) -> str:
+    """Ingången ett nytt ärende sparas med. Utan uppgift: hjälprutan för kundens ärenden
+    (så skapades varje kundärende före migration 221) och 'system' för systemets. En ingång
+    som inte finns, eller som inte stämmer med källan, ger ValueError: ett systemärende kan
+    aldrig se ut att komma från en kund, och tvärtom."""
+    kund = aktor == "kund"
+    if ingang is None:
+        return "hjalpruta" if kund else "system"
+    if ingang not in PLATTFORMSARENDE_INGANGAR or (ingang == "system") == kund:
+        raise ValueError(f"ingang={ingang!r} passar inte ett ärende som skapats av {aktor!r}.")
+    return ingang
+
+#: Fälten på ett varv som `andra_ka_varv` får skriva (migration 183, körningarnas fält
+#: från migration 211, sorteringens bedömning från migration 215).
 KA_VARV_FALT: tuple[str, ...] = (
     "lage", "granskarvarv", "gren", "andringsbegaran", "version", "underlag", "grind_utslag",
     "granskare_utslag", "bilder", "forhandsvisning_url", "kostnad_ore", "eskalering",
+    "bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran",
+    "bedomning", "ihopslagen_version", "ihopslagen_at",
+    # Skuggläget (migration 223, uppgift 6.1): vad som skulle ha publicerats. Markeringen `skugga`
+    # står inte här: den sätts när varvet skapas (`skapa_ka_varv`) och ändras aldrig.
+    "skuggans_utfall",
+    # Kontrollen i main (migration 226, uppgift 8.2b): villkorens utfall, bara koder, sant och tal.
+    "main_kontroll",
+    # Slutkontrollen i kundens vy (migration 227, uppgift 8.1b): utfallet, bara koder och tal.
+    "slutkontroll",
 )
-#: jsonb-kolumnerna bland dem.
-KA_VARV_JSONB: tuple[str, ...] = ("underlag", "grind_utslag", "granskare_utslag", "bilder")
+#: jsonb-kolumnerna bland dem, och kunskapsfilen, som bara `andra_ka_kunskap` skriver (migration 222).
+KA_VARV_JSONB: tuple[str, ...] = (
+    "underlag", "grind_utslag", "granskare_utslag", "bilder", "bedomning", "kunskap", "skuggans_utfall",
+    "main_kontroll", "slutkontroll",
+)
+#: Skuggans utfall (migration 223, uppgift 6.1): bara de här fälten, och bara koder och tal.
+KA_SKUGGANS_FALT: tuple[str, ...] = (
+    "utfall", "skal", "profil", "filer", "tillagda", "borttagna", "vyer", "bilder", "granskarvarv", "kostnad_ore",
+    "forsok", "kunskapsfil", "kraver_manniskans_merge", "brister", "besked_utan_nasta_steg", "delas_av",
+)
+
+
+def _ar_kod(varde: Any) -> bool:
+    """En fast kod: gemena a–z, siffror och understreck, högst 64 tecken. Aldrig fri text."""
+    return isinstance(varde, str) and 0 < len(varde) <= 64 and all(t in "abcdefghijklmnopqrstuvwxyz0123456789_" for t in varde)
+
+
+def kontrollera_skuggans_utfall(utfall: Any) -> None:
+    """Skuggans utfall (migration 223): None, eller ett objekt med en kod i `utfall` och i övrigt
+    bara kända fält vars värden är sant/falskt, heltal från noll, koder eller listor med koder.
+    Så kan inget av kundens ord eller ändringens fria texter sparas där."""
+    if utfall is None:
+        return
+    if not isinstance(utfall, dict) or not _ar_kod(utfall.get("utfall")):
+        raise ValueError("Skuggans utfall saknar en kod i utfall.")
+    okanda = set(utfall) - set(KA_SKUGGANS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i skuggans utfall: {sorted(okanda)}")
+    for namn, varde in utfall.items():
+        if isinstance(varde, bool) or varde is None or _ar_kod(varde):
+            continue
+        if isinstance(varde, int) and varde >= 0:
+            continue
+        if isinstance(varde, list) and len(varde) <= 50 and all(_ar_kod(x) for x in varde):
+            continue
+        raise ValueError(f"Skuggans utfall bär något annat än koder och tal i {namn!r}.")
+
+
+def kontrollera_main_kontroll(utfall: Any) -> None:
+    """Kontrollens utfall i main (migration 226, uppgift 8.2b): None, eller ett objekt med `utfall`
+    `ja` eller `nej`, villkoren som sant eller falskt och `delas_av` som ett heltal från noll. Inget
+    annat fält och inget annat värde, så att inget av kundens ord kan sparas där."""
+    from ..ka.kontroll_main import UTFALLETS_FALT, VILLKOR
+
+    if utfall is None:
+        return
+    if not isinstance(utfall, dict) or utfall.get("utfall") not in ("ja", "nej"):
+        raise ValueError("Kontrollen i main saknar sitt utfall.")
+    okanda = set(utfall) - set(UTFALLETS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i kontrollen i main: {sorted(okanda)}")
+    for namn in VILLKOR:
+        if namn in utfall and not isinstance(utfall[namn], bool):
+            raise ValueError(f"Villkoret {namn!r} i kontrollen i main är inte sant eller falskt.")
+    delas = utfall.get("delas_av", 0)
+    if not isinstance(delas, int) or isinstance(delas, bool) or delas < 0:
+        raise ValueError("delas_av i kontrollen i main är inte ett heltal från noll.")
+
+
+def kontrollera_slutkontroll(utfall: Any) -> None:
+    """Slutkontrollens utfall (migration 227, uppgift 8.1b): None, eller ett objekt med `utfall` ur
+    `granskare.slutkontroll.UTFALL`, `skal` som None eller en av dess koder, `sidfel` och `svarsfel`
+    som heltal från noll och `visar_vantat`/`visar_faktiskt` som None, ja, nej eller oklart. Inget
+    annat fält och inget annat värde, så att inget av kundens ord kan sparas där."""
+    from ..granskare.slutkontroll import ALLA_SKAL, UTFALL, UTFALLETS_FALT, VISAR
+
+    if utfall is None:
+        return
+    if not isinstance(utfall, dict) or utfall.get("utfall") not in UTFALL:
+        raise ValueError("Slutkontrollen saknar sitt utfall.")
+    okanda = set(utfall) - set(UTFALLETS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i slutkontrollen: {sorted(okanda)}")
+    if utfall.get("skal") is not None and utfall["skal"] not in ALLA_SKAL:
+        raise ValueError("Slutkontrollens skäl är ingen känd kod.")
+    for namn in ("sidfel", "svarsfel"):
+        tal = utfall.get(namn, 0)
+        if not isinstance(tal, int) or isinstance(tal, bool) or tal < 0:
+            raise ValueError(f"{namn} i slutkontrollen är inte ett heltal från noll.")
+    for namn in ("visar_vantat", "visar_faktiskt"):
+        if utfall.get(namn) is not None and utfall[namn] not in VISAR:
+            raise ValueError(f"{namn} i slutkontrollen är ingen känd kod.")
+
+
+#: Kunskapsfilens lägen (migration 222, uppgift 5.5): fälld eller godkänd av grinden, under
+#: publicering, öppen och väntande på en människa, ihopslagen eller stängd av henne, en publicering
+#: som föll, och avbruten (varvet slutade innan kunskapsfilen publicerades).
+KA_KUNSKAPSLAGEN: tuple[str, ...] = (
+    "falld", "godkand", "publiceras", "vantar_manniska", "ihopslagen", "stangd", "publicering_fel", "avbruten",
+)
+#: Kunskapsfilens fält: bara koder, nummer, versioner och tider, aldrig kundens text.
+KA_KUNSKAPENS_FALT: tuple[str, ...] = (
+    "lage", "sha256", "brister", "arende", "varv", "gren", "andringsbegaran", "version", "ihopslagen_version",
+    "ihopslagen_at",
+)
+
+
+def kontrollera_ka_kunskap(kunskap: dict[str, Any] | None) -> None:
+    """Kunskapsfilens form (migration 222): None, eller ett objekt med ett känt läge och bara kända fält."""
+    if kunskap is None:
+        return
+    if not isinstance(kunskap, dict) or kunskap.get("lage") not in KA_KUNSKAPSLAGEN:
+        raise ValueError("Kunskapsfilen saknar ett känt läge.")
+    okanda = set(kunskap) - set(KA_KUNSKAPENS_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i kunskapsfilen: {sorted(okanda)}")
+
+
+class BedomningenArLast(ValueError):
+    """Varvet bär redan en bedömning (uppgift 6.2): agentens första bedömning skrivs aldrig om,
+    inte heller till null eller till samma värde igen. Databasen nekar detsamma (migration 224,
+    utlösaren `ka_varv_bedomning_last`), så låset håller också för en skrivning förbi lagringen."""
 
 
 def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
@@ -3714,6 +4048,67 @@ def kontrollera_ka_varv_falt(falt: dict[str, Any]) -> None:
         raise ValueError(f"Okända fält på ett varv: {sorted(okanda)}")
     if "lage" in falt and falt["lage"] not in LAGEN:
         raise ValueError(f"Okänt läge för ett varv: {falt['lage']!r}")
+    if "skuggans_utfall" in falt:
+        kontrollera_skuggans_utfall(falt["skuggans_utfall"])
+    if "main_kontroll" in falt:
+        kontrollera_main_kontroll(falt["main_kontroll"])
+    if "slutkontroll" in falt:
+        kontrollera_slutkontroll(falt["slutkontroll"])
+    if falt.get("bedomning") is not None and not isinstance(falt["bedomning"], dict):
+        raise ValueError("Bedömningen på ett varv är ett objekt eller null.")
+
+
+#: Fälten i dirigentens inställningar som `andra_ka_installningar` får skriva (migration 212).
+KA_INSTALLNINGAR_FALT: tuple[str, ...] = (
+    "pausad", "pausad_av", "pausad_at", "aterupptagen_at", "sparr", "sparr_at",
+)
+#: Spärrarna dirigenten skriver: säkringen gick, eller månadens tak är nått.
+KA_SPARRAR: tuple[str, ...] = ("sakringen", "manadstaket")
+#: Inställningarna när ingen rad finns: inte pausad, ingen spärr.
+KA_INSTALLNINGAR_STANDARD: dict[str, Any] = {
+    "pausad": False, "pausad_av": None, "pausad_at": None, "aterupptagen_at": None,
+    "sparr": None, "sparr_at": None, "updated_at": None,
+}
+
+
+def kontrollera_ka_installningar(falt: dict[str, Any]) -> None:
+    okanda = set(falt) - set(KA_INSTALLNINGAR_FALT)
+    if okanda:
+        raise ValueError(f"Okända fält i dirigentens inställningar: {sorted(okanda)}")
+    if falt.get("sparr") is not None and falt["sparr"] not in KA_SPARRAR:
+        raise ValueError(f"Okänd spärr: {falt['sparr']!r}")
+    if "pausad" in falt and not isinstance(falt["pausad"], bool):
+        raise ValueError("pausad ska vara sant eller falskt.")
+
+
+#: Granskningens utfall (migration 214, app/granskare/rapport.py).
+GRANSKNING_UTFALL: tuple[str, ...] = ("rapport", "overlamning")
+
+
+#: Största svarspaket som sparas, i byte JSON (migration 218).
+SVARSPAKET_TAK_BYTE = 4_000_000
+
+
+def kontrollera_granskning(*, utfall: str, skal: str | None, varv: int | None, rapport: Any,
+                           svarspaket: Any = None) -> None:
+    """Samma villkor som migration 214 och 218, så att minnet och Postgres säger nej till samma rad."""
+    if svarspaket is not None:
+        import json
+
+        if not isinstance(svarspaket, dict):
+            raise ValueError("Svarspaketet ska vara ett objekt.")
+        if len(json.dumps(svarspaket, ensure_ascii=False).encode("utf-8")) > SVARSPAKET_TAK_BYTE:
+            raise ValueError("Svarspaketet är för stort.")
+    if utfall not in GRANSKNING_UTFALL:
+        raise ValueError(f"Okänt utfall för en granskning: {utfall!r}")
+    if (utfall == "overlamning") != bool(skal):
+        raise ValueError("En överlämning bär ett skäl, och bara en överlämning gör det.")
+    if skal is not None and len(skal) > 64:
+        raise ValueError("Skälet är för långt.")
+    if varv is not None and int(varv) < 1:
+        raise ValueError("Varvet räknas från 1.")
+    if not isinstance(rapport, dict):
+        raise ValueError("Rapporten ska vara ett objekt.")
 
 #: Ärendenumrets tecken: inga som förväxlas när de läses upp eller skrivs av
 #: (0/O, 1/I/L, 2/Z, 5/S, 8/B, G/6). 22^4 ≈ 234 000 nummer.
@@ -3910,6 +4305,20 @@ def _adress(varde: object, falt: str) -> str:
 def _avsandaradress(falt: dict[str, Any]) -> str:
     """Adressen som pekar ut raden i `spara_avsandare`, prövad."""
     return _adress(falt.get("adress"), "adress")
+
+
+def anvandaradress(varde: object) -> str | None:
+    """Adressen i den form `anvandare_for_adress` jämför i (utan mellanslag
+    runt, små bokstäver), eller None när det inte är en ensam mejladress.
+    Ett namn med adressen inom hakar, en lista eller en halv adress ger None:
+    den som frågar läser ut adressen först."""
+    try:
+        text = _adress(varde, "adress")
+    except ValueError:
+        return None
+    if any(tecken in text for tecken in "<>,;\"'()[]\\") or any(t.isspace() for t in text):
+        return None
+    return text
 
 
 def _ar_uuid(varde: object) -> bool:

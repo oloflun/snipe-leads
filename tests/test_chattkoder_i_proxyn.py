@@ -45,6 +45,8 @@ def test_ingen_text_bar_tva_sprak_i_samma_rad():
 def test_varje_stopp_i_proxyn_loggas():
     """Proxyns stopp (skurspärr, främmande ursprung, för stor kropp) når aldrig
     backendens larm. Varje avvisning ska därför skriva en loggrad med sitt slag."""
-    for fil, antal in ((CHATT, 5), (JOBB, 1)):
+    # Chattvägens sjätte stopp (2026-12-16): en kropp som inte är ett JSON-objekt
+    # avvisas i webben i stället för att skickas orörd till backenden.
+    for fil, antal in ((CHATT, 6), (JOBB, 1)):
         text = fil.read_text(encoding="utf-8")
         assert text.count("loggaStopp(") == antal, f"{fil.name}: {text.count('loggaStopp(')} loggade stopp, väntat {antal}"

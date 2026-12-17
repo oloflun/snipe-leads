@@ -31,6 +31,12 @@ COPY snajp-support/app ./snajp-support/app
 # nyckeln för att gå live. Verifieras av docker-smoke-jobbet i verify.yml.
 COPY agent-core ./agent-core
 
+# Den kodande agentens grind (app/ka/grind.py) läser gränssnittets beroenden ur
+# package.json i repots rot. Utan filen fäller dirigenten varje ny import av ett
+# befintligt paket som ett nytt beroende. Sist, så att en ändring i den bara
+# bygger om det här lagret. Prov: snajp-support/tests/ka/test_grindens_avbild.py.
+COPY package.json ./package.json
+
 WORKDIR /srv/snajp-support
 
 # UTF-8 oavsett vilken lokal basimagen råkar ha.

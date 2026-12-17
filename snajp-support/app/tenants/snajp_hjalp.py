@@ -9,10 +9,11 @@ anonyma vägen ska inte kunna nå kundernas samtal.
 ## Kunskapsbasen
 
 Snajps befintliga artiklar (snajp_kb.py) plus produkthjälp för den inloggade
-ytan. Ett undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" är skriven för
+ytan. Två undantag: snajp_kb.py:s "Hitta rätt på arbetsytan" är skriven för
 chatten på snajp.se, som inte vet var en inloggad kund står, och hänvisar hit.
 Den följer därför inte med. Här står "Arbetsytans meny" och "Snajp CRM:
-menyn och var du hittar saker" i dess ställe.
+menyn och var du hittar saker" i dess ställe. Inte heller "Dataskydd och var
+uppgifterna finns": hjälpen bär löftestabellen i dess ställe (hjalp_loften.py).
 
 Varje påstående nedan är belagt i koden eller gränssnittets texter, med
 källan i en kommentar. Ändras gränssnittet ska artikeln ändras i samma
@@ -60,7 +61,7 @@ from __future__ import annotations
 
 import re
 
-from . import egen_kb, hjalp_funktionsgraf
+from . import egen_kb, hjalp_funktionsgraf, hjalp_loften
 from .snajp_hjalp_crm import PRODUKTHJALP_CRM
 from .snajp_kb import FORLEGADE_RUBRIKER as SNAJP_FORLEGADE
 from .snajp_kb import KB_ARTICLES as SNAJP_KB
@@ -82,8 +83,10 @@ CRM = "crm"
 #: det står här och härleds inte ur sluggen (se app/tenants/__init__.py).
 HJALP_TENANT_NAME = "Snajp Hjälp"
 
-#: snajp_kb.py-artiklar som INTE följer med till hjälpen (se docstringen).
-UTESLUTNA_SNAJP_RUBRIKER: tuple[str, ...] = ("Hitta rätt på arbetsytan",)
+#: snajp_kb.py-artiklar som INTE följer med till hjälpen (se docstringen). "Dataskydd och var
+#: uppgifterna finns" lovar mer än löftestabellen, som hjälpen bär i dess ställe
+#: (hjalp_loften.py, planen för den autonoma supportagenten, fas 7).
+UTESLUTNA_SNAJP_RUBRIKER: tuple[str, ...] = ("Hitta rätt på arbetsytan", "Dataskydd och var uppgifterna finns")
 
 PRODUKTHJALP: list[dict] = [
     {
@@ -390,7 +393,11 @@ PRODUKTHJALP: list[dict] = [
 
 def _med_skelett(artikel: dict) -> dict:
     """En artikel utan egen text får skelettet ur funktionsgrafen: var saken står, vad den kräver
-    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven."""
+    och vem som ser den (hjalp_funktionsgraf.skelett). En artikel med text står som den är skriven.
+    En artikel med `ur_grafen` skrivs helt ur grafen: talen på en översikt eller i menyn, eller
+    lägena (hjalp_funktionsgraf.artikeltext), så att den följer grafen utan att läsas om."""
+    if artikel.get("ur_grafen") and not artikel["content"].strip():
+        return {**artikel, "content": hjalp_funktionsgraf.artikeltext(artikel["ur_grafen"])}
     if artikel.get("noder") and not artikel["content"].strip():
         return {**artikel, "content": hjalp_funktionsgraf.skelett(artikel["noder"])}
     return artikel
@@ -398,7 +405,7 @@ def _med_skelett(artikel: dict) -> dict:
 
 def _artiklar() -> list[dict]:
     snajp = [a for a in SNAJP_KB if a["title"] not in UTESLUTNA_SNAJP_RUBRIKER]
-    return snajp + PRODUKTHJALP + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
+    return snajp + PRODUKTHJALP + [hjalp_loften.artikel()] + [_med_skelett(a) for a in PRODUKTHJALP_CRM]
 
 
 #: Hjälpens kunskapsbas: Snajps artiklar och produkthjälpen för båda gränssnitten.
@@ -415,6 +422,8 @@ def _nyckel(rubrik: str | None) -> str:
 FORLEGADE_RUBRIKER: tuple[str, ...] = (
     # Erbjudandena flyttade till produkterna i planen P6 steg 8.
     "Snajp CRM: Kampanjer och erbjudanden",
+    # Snajps artikel om dataskyddet följer inte längre med hit (UTESLUTNA_SNAJP_RUBRIKER).
+    "Dataskydd och var uppgifterna finns",
 )
 
 
@@ -782,15 +791,22 @@ async def ar_hjalpens(storage, tenant_id: str) -> bool:
     return bool(rad) and rad.get("slug") == _hjalpens_slug()
 
 
-def artiklar_for(ytor: tuple[str, ...] | None = None) -> list[dict]:
+def artiklar_for(ytor: tuple[str, ...] | None = None, *, ka_pa: bool = False) -> list[dict]:
     """Filens artiklar. Med `ytor`: de omärkta plus de som hör till något av gränssnitten.
 
     Urvalet finns för en miljö vars kod ännu inte kan välja efter gränssnitt
     (`for_ytan` kom 2026-11-30): där får basen inte bära det andra
-    gränssnittets artiklar, för agenten skulle visa dem för alla."""
+    gränssnittets artiklar, för agenten skulle visa dem för alla.
+
+    `ka_pa` (Settings.ka_pa, skickas in av den som läst inställningarna): löftesartikeln
+    i den form som gäller när den kodande agenten är på (hjalp_loften.artikel)."""
+    artiklar = KB_ARTICLES
+    if ka_pa:
+        loftet = hjalp_loften.artikel(ka_pa=True)
+        artiklar = [loftet if a["title"] == hjalp_loften.RUBRIK else a for a in KB_ARTICLES]
     if ytor is None:
-        return list(KB_ARTICLES)
-    return [a for a in KB_ARTICLES if a.get("yta") is None or a["yta"] in ytor]
+        return list(artiklar)
+    return [a for a in artiklar if a.get("yta") is None or a["yta"] in ytor]
 
 
 async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] | None = None) -> dict[str, int]:
@@ -809,11 +825,14 @@ async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] 
 
     Returnerar {"tillagda": n, "bytta": n, "borttagna": n}.
     """
+    from ..config import get_settings
+
     slug = slug or _hjalpens_slug()
     # kraver_avtal=False gäller bara en NY tenant (create_tenant är en upsert
     # som aldrig rör en befintligs flagga). Hjälpen är en intern tenant.
     tenant = await storage.create_tenant(slug=slug, name=HJALP_TENANT_NAME, kraver_avtal=False)
-    return await egen_kb.synka(storage, tenant["id"], artiklar_for(ytor), forlegade=forlegade())
+    artiklar = artiklar_for(ytor, ka_pa=get_settings().ka_pa)
+    return await egen_kb.synka(storage, tenant["id"], artiklar, forlegade=forlegade())
 
 
 async def main() -> None:

@@ -201,7 +201,7 @@ PRODUKTHJALP_CRM: list[dict] = [
         "category": "teknisk_support",
         "yta": "crm",
         "kallor": (f"{_IRIS}/UtkastVy.tsx", f"{_IRIS}/Utkastredigerare.tsx", f"{_IRIS}/UtkastPanel.tsx",
-                   "lib/crm/iris/installningar.ts", "lib/crm/iris/utkast.ts", f"{_INST}/iris"),
+                   "lib/crm/iris/installningar.ts", "lib/crm/iris/utkast.ts", f"{_INST}/iris", "lib/crm/beredskap.ts"),
         "etiketter": ("Att granska", "Skickas snart", "Skickat", "Ämnesrad", "Mejltext", "Skriv om", "Skicka provmejl",
                       "Godkänn och skicka", "Avvisa", "Bara utkast", "Hur långt agenterna får gå"),
         "content": (
@@ -222,7 +222,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Hur ni skickar väljer arbetsytans ägare: är du inte ägare står det att en admin "
             "behöver välja.\n"
             "Godkända mejl står under Skickas snart. De går ut ett i taget, ungefär ett i minuten, "
-            "vardagar 08 till 16. Tiden som visas är en uppskattning: en spärr eller ett svar "
+            "vardagar 08 till 16. Ett svar i en konversation där bolaget har svarat går till 17. "
+            "Tiden som visas är en uppskattning: en spärr eller ett svar "
             "däremellan flyttar resten. Under Skickat står varje mejl med sitt läge, till exempel "
             "Svarat, Möte eller Ej intresserad."
         ),
@@ -570,11 +571,13 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kontrolltal": "f438a864630a",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_INST}/SignaturSektion.tsx", "lib/crm/signatur.ts", "lib/crm/vyregister.ts"),
+        # Fotkort.tsx står här sedan fas 7 (planen för den autonoma supportagenten): kortet om foten
+        # ritas på samma sida, och artikeln ska märka när det ändras.
+        "kallor": (f"{_INST}/SignaturSektion.tsx", f"{_INST}/Fotkort.tsx", "lib/crm/signatur.ts", "lib/crm/vyregister.ts"),
         "etiketter": ("Vems signatur", "Signaturen du ändrar", "Företagets signatur (standard)",
                       "Lägg signaturen under mejlen", "Använd en egen signatur", "Nya utskick",
                       "Uppföljningar och svar", "Bildens storlek", "Ta bort bilden", "Skicka testmejl till mig",
-                      "Spara signaturen", "Så ser mottagaren det"),
+                      "Spara signaturen", "Så ser mottagaren det", "Foten under signaturen"),
         "content": (
             "Under Inställningar › Företaget › Mejl › Signatur skriver ni signaturen som står under "
             "era leadsmejl, efter texten och före den lagstadgade foten. Fliken Signatur syns under "
@@ -594,7 +597,11 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Skicka testmejl till mig skickar signaturen till din egen adress från er "
             "avsändaradress, med osparade ändringar, så att du ser den i en riktig inkorg. Tryck "
             "Spara signaturen när den är klar. Så ser mottagaren det visar mejlet både som nytt "
-            "utskick och som uppföljning."
+            "utskick och som uppföljning.\n"
+            "• En sparad signatur byts också i alla utkast som inte har skickats, både de som väntar "
+            "på granskning och de som är godkända och står i kö. Den byts igen när mejlet skickas, så "
+            "det du ser i utkastet är det som går ut.\n"
+            "• Foten står i kortet Foten under signaturen, längre ned på samma sida."
         ),
     },
     {
@@ -683,8 +690,8 @@ PRODUKTHJALP_CRM: list[dict] = [
             "Under Inställningar › Support › När agenten får svara själv väljer ni vad som händer "
             "med svaret i varje fack: utkast som du godkänner, att agenten väljer själv, eller att "
             "ärendet alltid går till en människa. Brevlådorna agenten hämtar kundmejlen ur kopplar "
-            "ni under Inställningar › Företaget › Mejl, i kortet Inkorgar, med Koppla inkorg. Nya "
-            "mejl hämtas automatiskt och blir ärenden. Under Kanaler ansluter ni WhatsApp, Messenger, Slack och Teams, och under "
+            "ni under Inställningar › Företaget › Mejl, i kortet Inkorgar, med Koppla inkorg. Gmail och "
+            "Outlook kopplas med inloggning hos leverantören. Nya mejl hämtas automatiskt och blir ärenden. Under Kanaler ansluter ni WhatsApp, Messenger, Slack och Teams, och under "
             "Integrationer kopplar ni era egna system, som agenten får som verktyg."
         ),
     },
@@ -694,7 +701,8 @@ PRODUKTHJALP_CRM: list[dict] = [
         "kontrolltal": "209cffe3e00e",
         "category": "teknisk_support",
         "yta": "crm",
-        "kallor": (f"{_KT}/ArendenVy.tsx", f"{_KT}/Arende.tsx", "lib/crm/arenden.ts", f"{_IRIS}/Utkastredigerare.tsx"),
+        "kallor": (f"{_KT}/ArendenVy.tsx", f"{_KT}/Arende.tsx", "lib/crm/arenden.ts", f"{_IRIS}/Utkastredigerare.tsx",
+                   f"{_INST}/NotiserSektion.tsx"),
         "etiketter": ("Ärenden", "Testmail", "Dolda", "Väntar på godkännande", "Eskalerat", "Fel", "Utkast avvisat",
                       "Agentens bedömning", "Beslutslogg", "Förbättra", "Kortare", "Mer personlig",
                       "Godkänn och skicka", "Avvisa", "Ta över ärendet", "Markera som hanterat", "Försök igen",
@@ -1066,8 +1074,9 @@ PRODUKTHJALP_CRM: list[dict] = [
             "och ingenting ur kalendern skickas till en språkmodell. Tryck Fortsätt till inloggningen och "
             "godkänn hos Microsoft eller Google. Sedan kommer du tillbaka till sidan, där det står vilket "
             "konto som är kopplat.\n"
-            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under Iris "
-            "inställningar › Överlämning, annars arbetsytans ägare) skapas mötet i din kalender, och "
+            "När ett möte med ett lead bekräftas och du är den som håller mötena (valet under "
+            "Inställningar › Iris › Målgrupp och automation, fliken Överlämning, annars arbetsytans ägare) "
+            "skapas mötet i din kalender, och "
             "inbjudan går därifrån till leadet. Bekräftelsemejlet går ut först när inbjudan har gått. "
             "Den som avregistrerat sig eller är märkt Kontakta inte får ingen inbjudan. Utan kopplad "
             "kalender bär bekräftelsen en kalenderfil, som förut.\n"
@@ -1103,6 +1112,365 @@ PRODUKTHJALP_CRM: list[dict] = [
             "klient-id som står på sidan.\n"
             "Kalenderkopplingen är byggd men ännu inte granskad av Google eller verifierad hos Microsoft. "
             "Fråga Snajp innan ni räknar med den."
+        ),
+    },
+    # --- Luckorna som skrevs ikapp (planen för den autonoma supportagenten, fas 7) ------------
+    # Varje påstående är läst i koden som står i kommentaren, och varje klickväg i
+    # navigationskoden (lib/crm/vyregister.ts: Inställningar › Företaget › Mejl). Exemplen är
+    # påhittade bolag.
+    {
+        # Sändfönstret står på två ställen: tidsgrinden (leads/timing_gate.py) stänger kallmejlen
+        # 16, sändspärrens regel 5a (leads/send_guard.py) stänger 17. I körningen
+        # (leads/scheduler.py: sandfonster_oppet och process_godkanda) går kallmejl och
+        # uppföljningar 08–16 och svar i en tråd där bolaget svarat 08–17, tidigast en timme efter
+        # svaret (send_decision.py). Dagens tak och karensen: send_guard.py regel 5 och 6.
+        # Skicka nu: UtkastVy.tsx. Talen prövas mot koden i tests/test_snajp_hjalp_kb.py.
+        "title": "Snajp CRM: när godkända mejl skickas, sändfönstret och dagens tak",
+        "noder": ("vy:leads/utkast",),
+        "kontrolltal": "25d50e9bd7e2",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/UtkastVy.tsx", f"{_IRIS}/UtkastPanel.tsx", "lib/crm/iris/korning.ts"),
+        "etiketter": ("Skickas snart", "Skicka nu", "Godkänt, skickas 08 till 16"),
+        "content": (
+            "Ett godkänt mejl går inte alltid iväg direkt. Det läggs i en kö, och Snajp skickar kön i "
+            "tur och ordning, äldst först, ungefär ett mejl i minuten. Under Leads › Leads, fliken "
+            "Utkast, står mejlet i vyn Skickas snart med en uppskattad tid, och i en körnings lista står "
+            "det Godkänt, skickas 08 till 16.\n"
+            "Sändfönstret, svensk tid:\n"
+            "• Nya mejl och uppföljningar går på vardagar mellan 08 och 16.\n"
+            "• Ett svar i en konversation där bolaget har svarat går på vardagar mellan 08 och 17, "
+            "tidigast en timme efter bolagets senaste mejl.\n"
+            "• Inget går på lördagar, söndagar och helgdagar, och inte heller på midsommarafton, "
+            "julafton och nyårsafton.\n"
+            "Ett nytt mejl som godkänns efter 16, eller på en helg, går alltså nästa vardag från 08.\n"
+            "Dagens tak:\n"
+            "• De första två veckorna efter att kontot skapades går högst 20 mejl om dagen.\n"
+            "• Därefter är taket den största dagsvolymen de senaste 7 dagarna plus 5, aldrig under 20 "
+            "och aldrig över 100. Taket växer alltså med högst 5 mejl om dagen.\n"
+            "• Det som inte hinner gå i dag går kommande vardagar, äldst först.\n"
+            "Samma bolag kontaktas högst en gång på 90 dagar, och de tre första utskicken på ett nytt "
+            "konto granskas alltid av en människa. Studsar för många mejl, eller markerar för många "
+            "mottagare dem som skräppost, står alla utskick still tills andelen de senaste 14 dagarna "
+            "är under gränsen igen.\n"
+            "Varför reglerna finns: mottagarnas skräppostfilter lär sig av hur volymen växer. En "
+            "avsändare som plötsligt skickar mycket hamnar i skräpposten, och en spärrad "
+            "avsändardomän går inte att få tillbaka. Ett mejl mitt i natten läses dessutom som "
+            "maskinellt. Reglerna är desamma för alla kunder.\n"
+            "Ska ett mejl gå direkt markerar du det under Skickas snart och trycker Skicka nu. Det går "
+            "då ut även utanför sändfönstret, men dagens tak och de andra spärrarna gäller som vanligt. "
+            "Tiden under Skickas snart är en uppskattning: en spärr eller ett svar däremellan flyttar "
+            "resten."
+        ),
+    },
+    {
+        # Hindren: lib/crm/mejl.ts (HINDERTEXT, BE_AGAREN), MejlSektion.tsx (HINDERVAG, IdagKort),
+        # leads/beredskap.py (_saknad_avsandare), leads/scheduler.py (AVSANDARE_SKAL, AVSANDARE_HALLER:
+        # posten köas om och står kvar som godkänd), InkorgarSektion.tsx (kanInteSkicka).
+        "title": "Snajp CRM: Avsändare saknas och andra besked om att inget mejl går ut",
+        "noder": ("installning:mejl",),
+        "kontrolltal": "6f8ec8f55b6e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/MejlSektion.tsx", "lib/crm/mejl.ts", f"{_INST}/InkorgarSektion.tsx", f"{_APP}/mejl"),
+        "etiketter": ("Så går era mejl i dag", "Inget utskick går än", "Välj hur ni skickar", "Avsändare saknas",
+                      "Gör klart avsändaren", "Svaren har ingenstans att ta vägen", "Ange vart svaren går",
+                      "Kontrollera", "Namn och svar", "Skicka svaren till"),
+        "content": (
+            "Går inga mejl ut, eller står ett godkänt utkast stilla med ett besked om avsändaren, saknas "
+            "något i valet av hur ni skickar. Varför mejlen står stilla syns överst i kortet Så går era "
+            "mejl i dag, med en länk till det som "
+            "åtgärdar det. Kortet hittar du så här: tryck Inställningar i sidofältet och sedan Mejl "
+            "under Företaget.\n"
+            "• Inget utskick går än: ingen har valt hur ni skickar. Länken Välj hur ni skickar tar dig "
+            "till valet. Körningar och utkast fungerar som vanligt under tiden.\n"
+            "• Avsändare saknas: sättet ni valt kan inte skicka än, och Snajp-adressen kan inte användas "
+            "i stället just nu. Länken heter Gör klart avsändaren. Med Egen domän är domänen inte klar: "
+            "lägg in raderna hos den som sköter er domän och tryck Kontrollera. Med er egen brevlåda kan "
+            "den inte skicka, se nästa punkt.\n"
+            "• Brevlådan tar emot svaren men kan inte skicka: den är ansluten med ett app-lösenord. Är det "
+            "Gmail, Google Workspace, Outlook eller Microsoft 365 står knappen Logga in med Google eller "
+            "Logga in med Microsoft på brevlådans rad. Logga in med samma adress, så går mejlen från den. "
+            "Annars väljer ni Egen domän, eller en brevlåda som ni loggar in till.\n"
+            "• Svaren har ingenstans att ta vägen: Snajp-adressen har ingen egen brevlåda. Fyll i Skicka "
+            "svaren till i kortet Namn och svar (länken Ange vart svaren går), eller lägg till er egen "
+            "brevlåda.\n"
+            "Inget mejl går ut förrän beskedet är borta. Godkända mejl står kvar i kön under tiden och "
+            "går i tur och ordning när det är åtgärdat. Bara arbetsytans ägare och admin kan ändra "
+            "valet. Andra ser i beskedet att de behöver be ägaren eller en admin."
+        ),
+    },
+    {
+        # KopplaInkorg.tsx (INLOGGNING_GOOGLE, INLOGGNING_MICROSOFT, PROBLEM och guidens två steg),
+        # InkorgarSektion.tsx (Inloggad med, Kan skicka från den här adressen), lib/crm/mejl.ts
+        # (inkorgsrad: Microsofts väg finns bara när inloggningen är uppsatt).
+        "title": "Snajp CRM: koppla Gmail eller Outlook, Googles varning och vanliga problem",
+        "noder": ("installning:mejl",),
+        "kontrolltal": "6f8ec8f55b6e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/inkorgar/KopplaInkorg.tsx", f"{_INST}/InkorgarSektion.tsx", "lib/crm/mejl.ts"),
+        "etiketter": ("Koppla inkorg", "Fungerar det inte? Vanliga problem", "Kan skicka från den här adressen",
+                      "Inloggad med", "Skapa ett app-lösenord", "App-lösenord"),
+        "content": (
+            "Gmail, Google Workspace, Outlook och Microsoft 365 ansluts genom att logga in hos "
+            "leverantören, inte med ett app-lösenord. Så gör du med Gmail:\n"
+            "1. Tryck Inställningar i sidofältet, sedan Mejl under Företaget, och tryck Koppla inkorg.\n"
+            "2. Skriv adressen. Snajp letar upp leverantören. Går det att logga in hos den blir guiden "
+            "två steg, adressen och inloggningen, och steget Skapa ett app-lösenord visas inte.\n"
+            "3. Tryck Logga in med Google och välj samma konto som adressen. Är du inloggad i flera "
+            "Google-konton väljer du rätt i Googles lista.\n"
+            "4. Säger Google att appen inte är verifierad är det väntat: Google har inte granskat Snajp "
+            "än. Tryck Avancerat längst ned och sedan länken som öppnar Snajp.\n"
+            "5. När Google frågar vad Snajp får komma åt kryssar du i rutan för Gmail. Utan den kan "
+            "Snajp varken läsa eller skicka.\n"
+            "6. Du kommer tillbaka till sidan, och adressen står i listan.\n"
+            "Står det sedan Inloggad med Google och Kan skicka från den här adressen på raden är allt "
+            "klart. Har ni valt att skicka från er egen brevlåda går era leadsmejl då från den adressen.\n"
+            "Outlook och Microsoft 365 går likadant med Logga in med Microsoft, när den vägen finns "
+            "bland valen. App-lösenord fungerar inte där: Microsoft har stängt det.\n"
+            "App-lösenord är för iCloud och andra brevlådor. Då läser Snajp brevlådan, men leadsmejlen "
+            "går från er Snajp-adress. Google nekar ofta app-lösenord som används från servrar som "
+            "Snajps, så för Gmail gäller inloggningen.\n"
+            "Blev det fel konto, eller står adressen kvar med ett fel: ta bort den i listan med Koppla ur "
+            "och gör om stegen. I guiden finns också Fungerar det inte? Vanliga problem."
+        ),
+    },
+    {
+        # InkorgarSektion.tsx: kopplaUrKnapp, Bekraftelse (texten om vad som händer), useRollratt("mejl"),
+        # och `andrad`, som säger till sidan att vart svaren går kan ha ändrats.
+        "title": "Snajp CRM: ta bort en brevlåda ur Snajp",
+        "noder": ("installning:mejl",),
+        "kontrolltal": "6f8ec8f55b6e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/InkorgarSektion.tsx", f"{_INST}/MejlSektion.tsx"),
+        "etiketter": ("Koppla ur", "Koppla ur inkorgen?", "Hur ni skickar", "Så går era mejl i dag"),
+        "content": (
+            "Ska Snajp sluta läsa en brevlåda tar du bort den så här: tryck Inställningar i sidofältet "
+            "och sedan Mejl under Företaget. Brevlådorna står i kortet Hur ni skickar, under de tre "
+            "sätten att skicka. Har ni bara Support står de i ett eget kort.\n"
+            "1. Tryck Koppla ur på brevlådans rad.\n"
+            "2. Rutan Koppla ur inkorgen? säger vad som händer. Tryck Koppla ur.\n"
+            "Snajp slutar då hämta mejl därifrån, och inloggningen eller app-lösenordet raderas. Mejl "
+            "som redan hämtats ligger kvar som ärenden. Vill ni ha tillbaka den loggar ni in på nytt "
+            "eller skapar ett nytt app-lösenord.\n"
+            "Gick era leadsmejl från brevlådan, eller kom svaren dit, ändras det när den tas bort. Se "
+            "kortet Så går era mejl i dag efteråt. Bara arbetsytans ägare och admin kan ta bort en "
+            "brevlåda."
+        ),
+    },
+    {
+        # leads/autopilot.py (ska_kora, svep: helgdagar, KORTIMME, en körning per dag, vilande körning,
+        # testläget, uppföljningarna först, dagstaket), leads/dagstak.py, AutomationSektion.tsx.
+        "title": "Snajp CRM: när autopiloten inte startar",
+        "noder": ("installning:iris",),
+        "kontrolltal": "a1eb7da61ce4",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/iris/AutomationSektion.tsx", "components/crm/app/Arbetsytemeny.tsx"),
+        "etiketter": ("Autopilot", "En körning varje vardag", "Leads per vardag", "Iris inställningar"),
+        "content": (
+            "Autopiloten startar en körning med research och utkast varje vardag från 06:00. Du slår på "
+            "den i Iris inställningar, fliken Automation, i kortet Autopilot med reglaget En körning "
+            "varje vardag. Där anger du också Leads per vardag. Iris inställningar öppnar du i menyn "
+            "under ert företagsnamn överst i sidofältet.\n"
+            "Står autopiloten still fast den är på är det oftast något av det här:\n"
+            "• Det är helg eller helgdag, eller klockan är inte 06 än. Autopiloten kör bara vardagar.\n"
+            "• Dagens körning har redan startat. Det blir en körning om dagen, också när den står i kö. "
+            "En tidigare autopilotkörning som pågår, eller vilar och letar vidare för att målgruppen "
+            "inte räckt, räknas som dagens försök, och då startas ingen ny bredvid den.\n"
+            "• Kontot är i testläge. Då startar autopiloten inga körningar. Testläget upphör när "
+            "provperioden startas.\n"
+            "• Uppföljningarna tog hela antalet. Leads per vardag räknar uppföljningar och nya leads "
+            "tillsammans: uppföljningarna skrivs först, och resten blir nya leads. Är dagens "
+            "uppföljningar minst lika många som antalet startas ingen körning den dagen.\n"
+            "• Dagens tak för beställda leads är nått. Era egna körningar samma dag räknas mot samma "
+            "tak, och ryms inte autopilotens körning startas den inte. Den prövas igen under dagen.\n"
+            "Autopilotens körningar står under Leads › Körningar som vilken Iris-körning som helst. Att "
+            "körningen gått betyder inte att mejlen gått: vad som skickas utan ert ja styrs av Hur långt "
+            "agenterna får gå, och ett godkänt mejl går i sändfönstret.\n"
+            "Stämmer inget av det här kan orsaken ligga hos Snajp, där ni inte ser den. Rapportera det "
+            "då i Hjälp och fel."
+        ),
+    },
+    {
+        # Fotkort.tsx (exemplet, Varför behövs det här?, den egna foten och dess krav), lib/crm/signaturfot.ts
+        # (FOT_MAX_RADER), api/leads_signatur.py (_spara_fot bygger om foten i osända utkast),
+        # leads/egen_fot.py (en egen fot utan namnet eller länken används inte).
+        "title": "Snajp CRM: foten i mejlen och en egen fot",
+        "noder": ("installning:mejl/signatur",),
+        "kontrolltal": "f438a864630a",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/Fotkort.tsx", f"{_INST}/SignaturSektion.tsx", "lib/crm/signaturfot.ts"),
+        "etiketter": ("Foten under signaturen", "Länken till er integritetspolicy", "Öppna länken",
+                      "Så ser Snajps fot ut i era mejl", "Varför behövs det här?", "Skriv en egen fot", "Fotens rader",
+                      "Texten på länken till er integritetspolicy", "Texten på avregistreringslänken", "Spara foten"),
+        "content": (
+            "Längst ned i varje leadsmejl, under signaturen, står foten. Den säger vem som skriver och "
+            "har en länk till er integritetspolicy och en länk för att avregistrera sig. I mejl till en "
+            "namngiven person står där också ett stycke om personuppgifter. Snajp lägger till foten, och "
+            "utkastet visar den så som mottagaren ser den.\n"
+            "Du ändrar den så här: tryck Inställningar i sidofältet, sedan Mejl under Företaget och "
+            "fliken Signatur. Kortet heter Foten under signaturen.\n"
+            "• Länken till er integritetspolicy: dit policylänken i foten går. Det är samma länk som i "
+            "kortet Uppgifter i utskicken under Inställningar › Företaget. Öppna länken visar sidan.\n"
+            "• Så ser Snajps fot ut i era mejl: exemplet med era egna uppgifter. Till en namngiven person, "
+            "som fornamn.efternamn@bolaget.se, har foten ett stycke om personuppgifter. Till en adress som "
+            "info@ har den inte det. Har ni den korta foten går den till alla adresser, och Snajps hela "
+            "fot står under den som jämförelse.\n"
+            "• Varför behövs det här?: varför stycket finns, med lagrummen, och vem som bär ansvaret. Det "
+            "är Snajps sammanfattning och ingen juridisk rådgivning.\n"
+            "• Skriv en egen fot: slå på reglaget och skriv Fotens rader, högst 6 rader, med "
+            "företagsnamnet. Skriv också Texten på länken till er integritetspolicy och Texten på "
+            "avregistreringslänken, till exempel från mig i stället för från oss. Länkarna lägger Snajp in "
+            "sist i foten, så de finns alltid kvar. En egen fot kräver länken till er integritetspolicy. "
+            "Med reglaget avstängt går Snajps fot ut.\n"
+            "Tryck Spara foten. Den nya foten byts då också i utkasten som inte har skickats, och "
+            "beskedet säger hur många.\n"
+            "Valet är ert: ni är personuppgiftsansvariga för era utskick. Skriver ni en egen fot utan "
+            "upplysningarna om personuppgifter är det ert ansvar att mottagaren får dem på annat sätt, "
+            "till exempel i policyn. Saknar en sparad egen fot företagsnamnet eller policylänken används "
+            "den inte, och Snajps fot går ut tills den är rättad. Bara arbetsytans ägare och admin kan "
+            "ändra foten."
+        ),
+    },
+    {
+        # Lagrummen bakom fotens stycke till namngivna personer (planen för den autonoma
+        # supportagenten, fas 7). Samma lagrum som Varför behövs det här? i Fotkort.tsx, som lästes
+        # i källorna när kortet skrevs: dataskyddsförordningen i EU:s svenska text,
+        # marknadsföringslagen (2008:486) och riktlinjerna om öppenhet. tests/test_hjalp_loften.py
+        # fäller när kortet och artikeln går isär. Ändras ett lagrum: läs källan, inte kortet.
+        "title": "Snajp CRM: lagrummen bakom stycket om personuppgifter i foten",
+        "noder": ("installning:mejl/signatur",),
+        "kontrolltal": "f438a864630a",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/Fotkort.tsx", f"{_INST}/SignaturSektion.tsx"),
+        "etiketter": ("Foten under signaturen", "Varför behövs det här?", "Skriv en egen fot"),
+        "content": (
+            "I mejl till en namngiven person har foten ett stycke om personuppgifter. Skälen och "
+            "lagrummen står under Varför behövs det här? i kortet Foten under signaturen:\n"
+            "• En adress som pekar ut en person, som fornamn.efternamn@bolaget.se, är en personuppgift "
+            "också i arbetet: dataskyddsförordningen (GDPR) artikel 4.1. Adresser som info@ hör till "
+            "bolaget och omfattas inte (skäl 14). Därför står stycket bara i mejl till namngivna "
+            "personer.\n"
+            "• Mottagaren har inte själv gett er adressen. Då ska hen få veta vem som behandlar "
+            "uppgiften, varför, varifrån den kommer och vilka rättigheter hen har (artikel 14.1 och "
+            "14.2), senast i det första mejlet (artikel 14.3 b).\n"
+            "• Rätten att invända mot direktmarknadsföring ska sägas uttryckligen vid den första "
+            "kontakten, tydligt och skilt från annan information (artikel 21.4). Enbart en länk till "
+            "policyn gör normalt inte det.\n"
+            "• Resten får stå i policyn. EU:s dataskyddsmyndigheter godtar information i lager, men det "
+            "första lagret bör säga vem ni är, varför ni skriver och vilka rättigheter mottagaren har "
+            "(riktlinjerna om öppenhet, WP260 rev.01, punkt 35 och 36).\n"
+            "• Företagsnamnet och avregistreringslänken krävs i alla mejl, också till bolag "
+            "(marknadsföringslagen 9 § och 20 §).\n"
+            "Brister i informationen kan leda till tillsyn och sanktionsavgift (artikel 83.5 b).\n"
+            "Valet är ert: ni är personuppgiftsansvariga för era utskick, och Snajp är ert "
+            "personuppgiftsbiträde. Vill ni ha en annan fot, tryck Inställningar i sidofältet, sedan "
+            "Mejl under Företaget och fliken Signatur, och slå på Skriv en egen fot i kortet Foten under "
+            "signaturen. Skriver ni en egen fot utan upplysningarna är det ert ansvar att mottagaren får "
+            "dem på annat sätt, till exempel i policyn som foten länkar till. En egen fot ska säga "
+            "företagsnamnet, och länken till er integritetspolicy och avregistreringslänken lägger "
+            "Snajp alltid in sist. Det här är Snajps sammanfattning och ingen juridisk rådgivning."
+        ),
+    },
+    {
+        # UtskicksuppgifterKort.tsx (fältet, Hittad på er webbplats), leads/send_guard.py regel 2
+        # (stoppar mejl till en personlig adress utan länk, och kräver ett nytt godkännande),
+        # leads/policylank.py och api/beredskap.py (sökningen fyller bara ett tomt fält),
+        # lib/crm/iris/korning.ts (Stoppat av sändspärr).
+        "title": "Snajp CRM: länken till er integritetspolicy",
+        "noder": ("installning:foretaget",),
+        "kontrolltal": "05b92c2bce72",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/UtskicksuppgifterKort.tsx", f"{_INST}/Fotkort.tsx", "lib/crm/iris/korning.ts"),
+        "etiketter": ("Uppgifter i utskicken", "Integritetspolicy", "Spara uppgifterna", "Länken till er integritetspolicy",
+                      "Foten under signaturen", "Stoppat av sändspärr"),
+        "content": (
+            "Varje mejl till en namngiven person, som fornamn.efternamn@bolaget.se, ska ha en länk till "
+            "er integritetspolicy i foten. Utan länken stoppas de mejlen. Mejl till adresser som info@ "
+            "går ut ändå.\n"
+            "Var länken står: tryck Inställningar i sidofältet. Sidan öppnas på Företaget, och där står "
+            "kortet Uppgifter i utskicken med fältet Integritetspolicy. Fyll i adressen till policyn på er "
+            "webbplats och tryck Spara uppgifterna. Samma länk står också vid Länken till er "
+            "integritetspolicy i kortet Foten under signaturen, under Inställningar › Företaget › Mejl › "
+            "Signatur.\n"
+            "Snajp letar själv upp länken på er webbplats när arbetsytan skapas, eller när provperioden "
+            "startas om ni började med ett testkonto. Bara ett tomt fält fylls i: en länk ni redan har "
+            "skrivs aldrig över. Sökningen tar hellre ingen länk än fel länk, och en plattforms egen policy, "
+            "som webbutikens leverantörs, räknas inte som er. En länk som hittats så är märkt Hittad på er "
+            "webbplats tills ni kontrollerat den och tryckt Spara uppgifterna. Hittas ingen fyller ni i "
+            "den själva.\n"
+            "Saknas integritetspolicyn stoppas ett mejl till en namngiven person när utkastet godkänns "
+            "eller ska skickas, och det står som Stoppat av sändspärr. Fyll i länken och godkänn utkastet igen, så lägger foten in den.\n"
+            "Varför: mottagaren ska få veta vem som behandlar adressen, varför och vilka rättigheter hen "
+            "har, och länken i foten leder dit. Skälen står under Varför behövs det här? i kortet Foten "
+            "under signaturen. Bara arbetsytans ägare och admin kan ändra uppgifterna."
+        ),
+    },
+    {
+        # leads/avsandare.py (lokaldel_ur_namn, _RESERVERADE_LOKALDELAR, sakra_snajp_adress: en adress
+        # byts aldrig; svarsvägen i modulens docstring), lib/crm/mejl.ts (HINDERTEXT.svarsvag),
+        # MejlSektion.tsx (IdagKort, Namn och svar). Domänen står i miljön och nämns inte här.
+        "title": "Snajp CRM: Snajp-adressen, hur den bildas och vart svaren går",
+        "noder": ("installning:mejl",),
+        "kontrolltal": "6f8ec8f55b6e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_INST}/MejlSektion.tsx", "lib/crm/mejl.ts", f"{_APP}/mejl"),
+        "etiketter": ("Snajp-adress", "Hur ni skickar", "Så går era mejl i dag", "Namn och svar", "Skicka svaren till",
+                      "Visa svaren i Snajp", "Namn som mottagaren ser", "Svaren har ingenstans att ta vägen"),
+        "content": (
+            "Väljer ni Snajp-adress i kortet Hur ni skickar går era leadsmejl från en adress hos Snajp med "
+            "ert företagsnamn. Den är klar direkt. Kortet hittar du så här: tryck Inställningar i "
+            "sidofältet och sedan Mejl under Företaget.\n"
+            "Så bildas adressen: delen före @ är företagsnamnet med små bokstäver. Å och ä blir a och ö "
+            "blir o, allt som inte är bokstäver eller siffror blir bindestreck, och en bolagsform sist i "
+            "namnet, som AB eller HB, tas bort. Bygg & Fönster AB blir alltså bygg-fonster. Delen klipps "
+            "vid 40 tecken. Ger namnet inget som går att använda, eller ett ord som är reserverat, som "
+            "info, kontakt eller support, används kontots namn hos Snajp i stället. Hade en annan kund "
+            "redan adressen får den ett kort tillägg. Hela adressen står vid Från i kortet Så går era mejl "
+            "i dag.\n"
+            "En adress som skapats byts aldrig, inte heller när ni byter företagsnamn, eftersom svar kan "
+            "vara på väg till den.\n"
+            "Vart svaren går: adressen har ingen egen brevlåda. Svaren går därför, i den här ordningen:\n"
+            "• till er kopplade inkorg, om ni har en. Då står de under Konversationer.\n"
+            "• annars till Snajp, när reglaget Visa svaren i Snajp finns och är på. Snajp visar dem under "
+            "Konversationer och skickar dem vidare till adressen vid Skicka svaren till.\n"
+            "• annars direkt till adressen vid Skicka svaren till, i kortet Namn och svar.\n"
+            "Finns ingen av dem stoppas utskicken med beskedet Svaren har ingenstans att ta vägen, "
+            "eftersom svaren annars hade försvunnit. Namnet mottagaren ser före adressen ändrar ni vid "
+            "Namn som mottagaren ser i samma kort."
+        ),
+    },
+    {
+        # email_pipeline/klassning.py (ar_kontomejl, och att mejlet ska vara maskinskickat),
+        # email_pipeline/processor.py (_hantera_kontomejl: Att hantera, inget utkast),
+        # lib/crm/arenden.ts (statusen och skälet), NotiserSektion.tsx (Mejl om ert konto).
+        "title": "Snajp CRM: kontomejl, mejl om ert eget konto",
+        "noder": ("vy:support/arenden",),
+        "kontrolltal": "209cffe3e00e",
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/arenden.ts", f"{_INST}/NotiserSektion.tsx"),
+        "etiketter": ("Att hantera", "Rör ert konto hos en leverantör", "Mejl om ert konto"),
+        "content": (
+            "Ett kontomejl är ett automatiskt mejl från en leverantör om ert eget konto hos den: en "
+            "faktura, en betalningspåminnelse, en betalning som inte gick igenom, en provperiod som går "
+            "ut, en uppsägning, ett inkassokrav eller ett besked om att kontot stängs. Snajp känner igen "
+            "dem när de kommer in i en kopplad inkorg.\n"
+            "Ett kontomejl är inget kundärende, så supportagenten skriver inget svarsutkast. Mejlet läggs i "
+            "stället under Support › Ärenden med statusen Att hantera och skälet Rör ert konto hos en "
+            "leverantör, så att någon hos er tar hand om det. Filtrera på statusen Att hantera för att se "
+            "dem.\n"
+            "Är Mejl om ert konto påslaget under Inställningar › Kontot › Notiser får du en notis för varje "
+            "kontomejl.\n"
+            "Bara automatiska mejl räknas. Skriver en människa om en faktura blir det ett vanligt ärende, "
+            "och ett mejl med nyhetsbrev i ämnet blir aldrig ett kontomejl."
         ),
     },
     {
@@ -1142,6 +1510,111 @@ PRODUKTHJALP_CRM: list[dict] = [
             "• Åtkomstlogg: de senaste 100 gångerna Snajps personal läst eller ändrat något hos er, "
             "med när, vad och var. Loggen visar aldrig innehållet och aldrig vem hos Snajp, bara "
             "Snajp support eller Snajps system."
+        ),
+    },
+    # --- Ur funktionsgrafen (planen för den autonoma supportagenten, fas 7: underlagets Ä17 och Ä21) ---
+    # Texten skrivs ur grafen (hjalp_funktionsgraf.artikeltext): talen ur lib/crm/talen.ts, lägena och
+    # vägarna ur lib/crm/funktionsgraf.ts. lib/crm/funktionsgraf.test.ts håller dem i takt med korten,
+    # sidofältet och inställningarnas meny, så artiklarna läses inte om för hand.
+    {
+        "title": "Snajp CRM: talen på Översikt, vad de räknar och var raderna står",
+        "noder": ("vy:oversikt",),
+        "kontrolltal": "7c776102a498",
+        "ur_grafen": ("tal", "vy:oversikt"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/OversiktVy.tsx",),
+        "etiketter": ("Kunder", "Svar från leads", "Ärenden som väntar", "Uppgifter i dag", "Utkast att granska",
+                      "Möten bokade", "Besvarade av agenten", "Att rätta", "Personer"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen på Leads-översikten, vad de räknar och var raderna står",
+        "noder": ("vy:leads",),
+        "kontrolltal": "fbbf9f369e18",
+        "ur_grafen": ("tal", "vy:leads"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_IRIS}/IrisOversiktVy.tsx", f"{_IRIS}/LeadsVy.tsx"),
+        "etiketter": ("Att bearbeta", "Bearbetade", "Utkast att granska", "Svar, 4 veckor", "Möten bokade"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen på Support-översikten, vad de räknar och var raderna står",
+        "noder": ("vy:support",),
+        "kontrolltal": "44b40a6ebf5a",
+        "ur_grafen": ("tal", "vy:support"),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_APP}/SupportOversiktVy.tsx", "lib/crm/arenden.ts"),
+        "etiketter": ("Inkomna ärenden", "Besvarade av agenten", "Svarstid, median", "Väntar på dig",
+                      "Väntar på godkännande"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: talen i menyn, på Konversationer, Samtal och Överlämnade",
+        "noder": ("vy:leads/konversationer", "vy:leads/samtal", "vy:support/overlamnade"),
+        "kontrolltal": "cdeded8e5a42",
+        "ur_grafen": ("menytal",),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/vyregister.ts", f"{_APP}/Notiser.tsx", f"{_APP}/Flikrad.tsx"),
+        "etiketter": ("Konversationer", "Samtal", "Överlämnade", "Inkorg"),
+        "content": "",
+    },
+    {
+        "title": "Snajp CRM: var du står i menyn, på datorn och på telefonen",
+        "noder": ("vy:oversikt",),
+        "kontrolltal": "7c776102a498",
+        "ur_grafen": ("lagen", ("kund", "mobil")),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": (f"{_APP}/CrmRam.tsx", "lib/crm/vyregister.ts"),
+        "etiketter": ("Sök eller hoppa till", "Inställningar", "Att göra", "Översikt"),
+        "content": "",
+    },
+    {
+        # Bara för plattformsadmin: lägena, delen Plattform och de två posterna som heter Kunder.
+        "title": "Snajp CRM: adminens lägen, Plattform och kundbesöket i menyn",
+        "noder": ("kategori:plattform", "vy:admin"),
+        "kontrolltal": "093af9ffcc7c",
+        "bara_plattformsadmin": True,
+        "ur_grafen": ("lagen", ("admin", "kundbesok")),
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("lib/crm/navigering.ts", f"{_APP}/Arbetsytemeny.tsx", f"{_APP}/Banderoll.tsx",
+                   "lib/crm/vyregister.ts", f"{_APP}/admin/kunder/OppnaKund.tsx"),
+        "etiketter": ("Arbetsytan", "Byt kund", "Avsluta besöket", "Plattform", "Admin", "Öppna"),
+        "content": "",
+    },
+    {
+        # Kundbesöket (planen för den autonoma supportagenten, fas 7: raden om att ett kundbesök är
+        # skrivskyddat). kit.tsx (useSkrivratt under besöket), lib/crm/mejl.ts (farValjaMejlvag och
+        # mejlsparr: inget val under ett besök, backenden svarar kundbesöket nej), Banderoll.tsx,
+        # admin/kunder/OppnaKund.tsx (kundens tillstånd prövas först), Arbetsytemeny.tsx (Byt kund).
+        # Bara för plattformsadmin: kunderna gör inga besök.
+        "title": "Snajp CRM: kundbesöket, att titta som kunden",
+        "noder": ("vy:admin/kunder",),
+        "kontrolltal": "e832f3dc0b05",
+        "bara_plattformsadmin": True,
+        "category": "teknisk_support",
+        "yta": "crm",
+        "kallor": ("components/crm/app/kit.tsx", "components/crm/app/Banderoll.tsx",
+                   "components/crm/app/admin/kunder/OppnaKund.tsx", "components/crm/app/Arbetsytemeny.tsx"),
+        "etiketter": ("Byt kund", "Avsluta besöket", "Öppna arbetsytan för"),
+        "content": (
+            "Som plattformsadmin öppnar du en kunds arbetsyta från Plattform › Kunder, med ögat på "
+            "kundens rad (Öppna arbetsytan för och kundens namn), eller med Byt kund i menyn under "
+            "företagsnamnet överst i sidofältet. Krävs kundens tillstånd och saknas det öppnas inget, och "
+            "beskedet säger varför. Banderollen överst säger vems arbetsyta du tittar i, och Avsluta "
+            "besöket tar dig tillbaka.\n"
+            "Ett kundbesök är skrivskyddat. Ingenting i kundens riktiga uppgifter ändras: valet av hur "
+            "kunden skickar går inte att spara, rutan Välj hur ni skickar visas inte, inget mejl skickas "
+            "och kundens utkast ändras inte. Knapparna är avstängda med skälet bredvid. Det du kör, som "
+            "körningar och utkast, märks som test och syns inte på kundens riktiga profil, och ett "
+            "provmejl till dig själv går att skicka.\n"
+            "Ska kunden välja något, till exempel hur kunden skickar, gör kundens ägare eller admin det "
+            "inloggad som sig själv. Inga skärmdumpar under ett besök."
         ),
     },
 ]

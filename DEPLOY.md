@@ -135,9 +135,14 @@ sedan 2026-11-23 också av tjänsterna `migrera` och `migrera-main` ovan:
   flera, så schemat ligger före koden. Det är en ordning och ingen grind:
   Railway väntar inte på GitHub Actions. Kontrollera att jobbet `migrera`
   blev grönt.
-- En PR mot `main` får kontrollen `releasens migrationer`, som visar vad
-  releasen bär och fäller PR:en om development har okörda migrationer.
-- För hand under Actions › migrera › Run workflow (torrkörning eller körning).
+- Release-PR:en mot `main` visar kontrollen `releasens migrationer`, som visar
+  vad releasen bär och fäller om development har okörda migrationer. Sedan
+  2026-12-14 körs den på varje push till `development` (efter kedjan) och
+  syns på PR:en genom developments senaste commit; se "CI:s hemligheter i
+  miljöer" nedan.
+- För hand under Actions › migrera › Run workflow (torrkörning eller körning),
+  startad från grenen med miljöns namn:
+  `gh workflow run migrera.yml --ref main -f miljo=main -f apply=true`.
 
 Skälet: 2026-11-10 kördes migration 115 i development men inte i main, och
 synken mellan miljöerna (`synk.yml`) stod röd i sex dagar, eftersom den vägrar
@@ -159,6 +164,58 @@ fällt liggaren två gånger. Se `MIGRATIONS-PENDING.md`.
 
 Verifiera alltid som `snajp_web` med `app.user_id` satt — aldrig som `postgres`.
 Tabellägaren kringgår RLS utan att något syns i en diff.
+
+### CI:s hemligheter i miljöer, och skyddet på `development` (steg S3) ▸ Anton
+
+Arbetsflödena läser sedan ändringen 2026-12-14 sina hemligheter ur två miljöer
+hos GitHub i stället för ur repot: `drift-development` (bara grenen
+`development` når den) och `drift-main` (bara `main`). Inget jobb som kör en
+ändringsbegärans kod har en hemlighet eller skrivrätt: Verify har läsrätt,
+dödmanskontrollerna och säkerhetsbevakningens reserv körs i jobbet `bevakning`
+på push, och `releasens migrationer` körs på push till `development`. Synken
+för hand startas från main (`gh workflow run synk.yml --ref main`), migrera för
+hand från grenen med miljöns namn. Vilken hemlighet som går till vilken miljö
+avgör `scripts/ci_hemligheter_till_miljoer.py` ur repots hemligheter i dag.
+
+Ändringen i `.github/workflows/` ligger i ändringsbegäran #149 (grenen
+`ka/autonom-supportagent` mot `development`). Den anger miljöerna, och en miljö som
+inte finns skapas av GitHub utan grenregel när ett jobb nämner den. Kör därför
+steg 1 före ihopslagningen. Slås ändringen ihop först är det ofarligt så länge
+repohemligheten `ENV_DEPLOY` finns kvar: jobben läser den tills miljön har en egen,
+och skriptet ger en miljö som GitHub redan skapat sin grenregel i efterhand.
+
+1. **Miljöerna skapas**, med sin enda gren, före ihopslagningen av #149:
+   `python scripts/ci_hemligheter_till_miljoer.py` visar planen,
+   `python scripts/ci_hemligheter_till_miljoer.py --apply` skapar dem. Inga värden sätts.
+2. **Hemligheterna sätts.** Sätt först de smala i repot om de saknas, så att den breda
+   `ENV_DEPLOY` (som bär mains lösenord) bara behövs i `drift-main`:
+   `gh secret set RAILWAY_DEVELOPMENT_PG_PASSWORD --repo oloflun/snipe-leads` och likadant för
+   `_HOST`, `_PORT`, mains tre och `SCHEMA_LASNYCKEL` (`docs/compliance/synkflytt-runbook.md`,
+   steg 10b). Skriptet listar de som saknas. Kör sedan skriptet igen: det skriver ett kommando
+   per hemlighet och miljö, till exempel
+   `gh secret set RAILWAY_MAIN_PG_PASSWORD --repo oloflun/snipe-leads --env drift-main`, och `gh`
+   frågar efter värdet med dold inmatning. Värdena står i `.env.deploy`. Lägg dem aldrig som
+   argument. **`ENV_DEPLOY` är hela filen och klistras aldrig in**: frågan tar bara första raden,
+   och då faller nästa migrering. Kör dess kommando i Git Bash, i katalogen där `.env.deploy` ligger:
+   `gh secret set ENV_DEPLOY --repo oloflun/snipe-leads --env drift-main < .env.deploy`. Inte i
+   Windows PowerShell 5.1, som saknar `<` och kodar om en pipe.
+3. **Ändringen slås ihop** till `development`. Se att `migrera` (kontrollen
+   `releasens migrationer`) och `Verify` går gröna på pushen. Därefter tas
+   repohemligheterna bort:
+   `python scripts/ci_hemligheter_till_miljoer.py --ta-bort-repohemligheter --apply`.
+   Skriptet tar bara bort en hemlighet som finns i varje miljö den ska till, och
+   bara när miljöernas grenregler är de rätta.
+4. **Grenskyddet på `development` slås på** (Settings › Rules › Rulesets, mål
+   `development`): radering och force push spärrade, ändringsbegäran krävs, och
+   kontrollerna `Verify` och `säkerhets- och AI-frågan besvarad` måste vara gröna.
+   `releasens migrationer` krävs inte där: den körs efter pushen, inte på
+   ändringsbegäran. Om du och Sebbe ska kunna pusha direkt behöver ni stå på
+   undantagslistan. Det är ditt val.
+
+`drift-main` har ingen granskare som måste godkänna: med en sådan skulle
+migrationerna efter release-mergen vänta på ett godkännande, och i dag går de
+direkt. Vill du ha det steget läggs det till under miljöns inställningar.
+Miljöhemligheter kräver ett publikt repo eller en betald plan hos GitHub.
 
 ---
 
@@ -234,6 +291,14 @@ varje kund i main, med körningar och ärenden (`SYNK`) och kundens uppsättning
 - En ändring i development står kvar i 48 timmar från ändringen, sedan skriver
   main över den. En rad eller kund som bara finns i development raderas efter
   samma tid. Ändrar main raden först vinner main direkt.
+- Kunskapsbaserna för Snajps egna kunder (`snajp` och hjälpens `snajp-hjalp`)
+  speglas inte (2026-12-17). De ägs av filerna och synkas av varje miljös `api`
+  vid uppstart (`app/tenants/egen_kb.py`), så development bär grenens artiklar.
+  Synktjänsten kör från `main`: undantaget verkar först när det är släppt dit.
+  Till dess lägger synken tillbaka mains äldre rader bredvid developments inom
+  tio minuter, och raderar developments rader 48 timmar efter senaste deployen.
+  Prova hjälpens svar i development direkt efter en deploy och räkna med mains
+  gamla artiklar bredvid.
 - Längre test: `python scripts/spegel_behall.py --kund <slug> --dagar 5 --skal "..."`
   (eller `--alla`), högst 14 dagar åt gången. `--lista` visar förlängningarna,
   `--avsluta` gör kunden lik main vid nästa synk.
@@ -617,8 +682,11 @@ Development speglar produktionen: där kopplas aldrig en riktig kalender, och
 spegelmarkören stoppar varje inbjudan (`kalender/utskick.py`). Prova flödet
 lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
 
-Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
-utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
+Variablerna läggs in med `scripts/railway_hemlighet.py`, en i taget och miljö för miljö:
+`python scripts/railway_hemlighet.py --namn KALENDER_GOOGLE_KLIENTHEMLIGHET --env <miljön> --apply`
+frågar efter hemligheten med dold inmatning och skriver den aldrig ut. Klientens id är inte hemligt
+och ges med `--varde`; skriptet sätter det på både `api` och `web`. Agenten skapar inga appar hos
+leverantörerna och läser inga värden.
 
 ## Inkorgen med inloggning hos Google och Microsoft (Buddy 2026-12-08) ▸ Anton
 
@@ -673,7 +741,8 @@ nycklar, som development inte kan läsa, och spegelmarkören stoppar utskicken d
 Prova kopplingen i development med en egen adress (läsningen och provmejlet).
 Prova utskicket i main.
 
-Hemligheterna läggs in med skillen `api-key-setup` och skrivs aldrig ut.
+Variablerna läggs in med `scripts/railway_hemlighet.py` (till exempel
+`--namn INKORG_GOOGLE_KLIENTHEMLIGHET --env <miljön> --apply`, dold inmatning) och skrivs aldrig ut.
 
 ## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
 
@@ -686,44 +755,183 @@ tjänst, så nyckeln behövs bara där.
 
 | Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
 |---|---|---|
-| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
+| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas och sätts av `python scripts/railway_hemlighet.py --namn HJALP_LAGESBILD_NYCKEL --env <miljön> --apply`. Värdet skrivs aldrig ut och sparas bara hos Railway |
 
 Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
-som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
+som förut, utan tal. Ett värde under 32 tecken räknas som saknat (`hjalp_lagesbild.nyckel_duger`),
+och `api`:s logg säger en gång variabelns namn och längd, aldrig värdet. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
 variabeln i någon miljö.
+
+Hjälpens egen kundnyckel på `web` (`SNAJP_KEY_SNAJP_HJALP`, se "Hjälprutan och felrapporter" i
+`CLAUDE.md`) är en annan sak och sätts av `scripts/snajps_egna_kunder.py`, inte av
+`railway_hemlighet.py`: först `python scripts/snajps_egna_kunder.py bas --kund hjalp --env development
+--skapa-utanfor-main --apply`, sedan `python scripts/snajps_egna_kunder.py web --env development --apply`.
+
+**Tillägg 2026-12-15 (planen 2026-12-13, fas 7): `HJALP_LAGESBILD_UTOKAD` (av).** Med
+brytaren på tjänsten `api` bär lägesbilden också mejlvalet och avsändarens hinder, hur
+varje inkorg är kopplad, om den kan skicka och när den senast hämtades, utskickskön per
+stoppskäl och när nästa godkända mejl går, autopiloten och varför den står still, fotens
+form och vilka uppgifter som saknas för den, den frågandes egna öppna felrapporter hos
+kunden och kontots sort. Allt som koder, heltal och tider (INV-HJALP-004). Bara `1` och
+`true` räknas som på. Verkar bara när `HJALP_LAGESBILD_NYCKEL` också är satt. Av: bilden
+är densamma som före fas 7. Agenten har inte satt variabeln i någon miljö.
 
 ## Den kodande agenten: `KA_PA` (av) ▸ Anton
 
 Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje
 miljö**. `KA_PA` på tjänsten `api` styr dirigenten; utan värdet (förvalt falskt)
-gör den ingenting. Även påslagen gör den ingenting förrän riktiga motparter mot
-GitHub, Claude och Railway finns, och de är inte byggda: allt är prövat mot
-påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
-backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
-planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
+gör den ingenting. Bara `1` och `true` räknas som på. Påslagen startar uppstarten
+dirigenten först när `KA_POLL_SEKUNDER` är över noll och alla sex motparternas
+variabler är satta (`KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
+`KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL`, `KA_APPENS_URSPRUNG`, tabellerna nedan). Allt
+är prövat mot påhittade motparter och ersatta http-anrop, inget mot tjänsterna. Slå
+på den bara genom "Påslagningen, miljö för miljö" nedan, med migrationerna körda först.
+
+`KA_PA` styr också hjälpens löftesartikel (`app/tenants/hjalp_loften.py`, 2026-12-17). På:
+raden om språkmodellen gäller bara inkorgen och säger att det kunden skriver om ett fel kan läsas
+av en annan språkmodell när felet rättas. Uppstartens synk byter artikeln, och Railway startar om
+`api` när variabeln ändras. Synkas hjälpens bas för hand i en miljö med `KA_PA` på:
+`python scripts/snajps_egna_kunder.py bas --kund hjalp --env <miljön> --ka-pa`. I `development`
+lägger speglingen tillbaka mains artikel tills undantaget för Snajps egna kunskapsbaser är släppt
+till `main` (se "Main är sanningen i allt").
+
+*Ersatt 2026-12-17:* stycket sa tidigare att motparterna inte var byggda, att jobbet inte
+var inkopplat i uppstarten och att variabeln inte skulle sättas före stegen L0 till L8 i
+planen 2026-12-04. Motparterna och inkopplingen finns sedan 2026-12-14 (nedan), och
+påslagningen ersätter de stegen.
 
 **Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
-`snajp-support/app/ka/motparter.py` (`ClaudeRutiner`, `GitHubHttp`, `RailwayHttp`,
-`riktiga_motparter`) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
-De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Dirigenten är
-fortfarande inte inkopplad i uppstarten, och `riktiga_motparter` ger `None` så länge `KA_PA`
-är av eller ett värde nedan saknas. Inget är satt i någon miljö.
+`snajp-support/app/ka/motparter.py` (`GitHubHttp`, `RailwayHttp`, `riktiga_motparter`; köraren
+`ActionsKorare` i `korare.py` sedan 2026-12-14) **mot leverantörernas dokumentation, inte prövade mot tjänsterna**.
+De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). Sedan
+2026-12-14 (uppgift 1.9) startar uppstarten jobbet `snajp-support/app/jobs/ka_dirigent.py`, men
+bara när `KA_PA` är sann, `KA_POLL_SEKUNDER` är över noll och `riktiga_motparter` ger motparter,
+vilket den inte gör så länge `KA_PA` är av eller ett värde nedan saknas. Inget är satt i någon miljö.
 
-Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
+Tjänsten `api` (alla variabler läggs in med `python scripts/railway_hemlighet.py --namn <namn> --env
+<miljön> --apply`: hemligheterna med dold inmatning, aldrig som argument och aldrig för hand i ett
+skal; de öppna med `--varde`, och `KA_GITHUB_REPO` och `KA_RAILWAY_PROJEKT` får repots och projektets
+värden om `--varde` saknas):
 
 | Variabel | Vad | Var den kommer ifrån |
 |---|---|---|
-| `KA_CLAUDE_KODARE_URL` | Adressen som startar rutinen "Snajp, kodande agent" | Rutinens API-utlösare hos Claude Code i molnet |
-| `KA_CLAUDE_KODARE_NYCKEL` | Rutinens nyckel för utlösaren (hemlig) | Samma ställe, visas en gång |
-| `KA_CLAUDE_GRANSKARE_URL` | Adressen som startar rutinen "Snajp, granskare" | Som ovan |
-| `KA_CLAUDE_GRANSKARE_NYCKEL` | Granskarrutinens nyckel (hemlig) | Som ovan |
-| `KA_CLAUDE_BETA` | Rutinanropets beta-rubrik. Tom = `experimental-cc-routine-2026-04-01` | Dokumentationen för anropet; funktionen är i förhandsläge |
-| `KA_GITHUB_REPO` | Repot, `ägare/namn` | |
-| `KA_GITHUB_NYCKEL` | Dirigentens nyckel från GitHub-appen (hemlig): läsa ändringsbegäran och kontroller, slå på automatisk merge | GitHub-appen i L0 |
-| `KA_GRANSKARE_GITHUB_LOGIN` | Granskarens inloggning hos GitHub; bara dess kommentarer i fast form läses som utslag | Granskarrutinens GitHub-identitet |
+| `KA_GITHUB_REPO` | Det publika repot, `ägare/namn`. Läses bara, med dirigentens nyckel `KA_KORAR_NYCKEL` (nedan) | |
 | `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
-| `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
+| `KA_RAILWAY_NYCKEL` | En nyckel för **arbetsytan** hos Railway (hemlig), för att bygga och riva förhandsmiljöer. Inte en projektnyckel, se "Nycklarnas sort" nedan | Arbetsytans inställningar, Tokens |
 | `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
+
+**Tillägg 2026-12-13 (Antons beslut om körsättet, `docs/BESLUT.md`):** kodaren och granskaren
+körs mot Anthropics API i GitHub Actions i ett eget privat körar-repo, inte som molnrutiner.
+Inställningarna nedan byggs i fas 1 av planen och är **inte satta i någon miljö**. Förvalen gör
+att ingenting startas.
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `KA_KORAR_REPO` | tom | Körar-repot, `ägare/namn`, med arbetsflödena `koda.yml`, `granska.yml`, `publicera.yml` och `slaihop.yml` |
+| `KA_KORAR_NYCKEL` | tom | Dirigentens nyckel (hemlig): starta och läsa arbetsflöden i körar-repot, läsa det publika repot (grenens topp, ändringsbegäran, kontrollerna). Ingen skrivrätt i det publika repot |
+| `KA_POLL_SEKUNDER` | `0` | Hur ofta dirigenten går en runda. Jobbet startas bara när `KA_PA` är sann, värdet är över noll och riktiga motparter finns |
+| `KA_TAK_ORE_KORNING` | `15000` | Tak per körning i öre (150 kronor) |
+| `KA_TAK_ORE_MANAD` | `150000` | Månadens tak i öre (1 500 kronor). Över taket tar dirigenten inga nya ärenden och aviserar en gång |
+| `KA_SAKRING_FEL_I_RAD` | `3` | Säkringen: så många varv i rad som slutat i `kodningen_foll`, `granskningen_foll`, `starten_avvisad` eller `tidsgransen` gör att dirigenten inte tar nya ärenden och aviserar en gång |
+
+En körning som dog utan resultat räknas med körningens hela tak, så att månadstaket och säkringen
+aldrig räknar för lågt. Avvisar GitHub ett startanrop (fel eller utgången `KA_KORAR_NYCKEL`, en nyckel
+utan rätt att starta arbetsflöden, ett arbetsflöde som saknas på körar-repots huvudgren eller indata
+som arbetsflödet inte tar) eskaleras varvet direkt med `starten_avvisad`, utan körningens tak, och
+statuskoden står i dirigentens logg ("GitHub avvisade starten för ... med ..."). En granskning vars
+körning föll eskaleras direkt med `granskningen_foll`. Ett tillfälligt fel hos GitHub (5xx,
+hastighetsgränsen, en artefakt som inte gick att hämta) görs om nästa runda. Pausen ("Pausa agenten" i adminens Felrapporter) är ingen variabel: den
+sparas i databasen (tabellen `ka_installningar`, migration 212) och läses varje runda, så att den
+går att slå på utan driftsättning. Med pausen på tas inga nya ärenden och inga nya körningar
+startas, men det som pågår läses färdigt. Att återuppta agenten nollställer säkringen: den räknar
+bara varv som slutat efter återupptagandet. Månadstaket släpper först när månaden byts eller
+taket höjs. Spärren och månadens kostnad syns i samma yta (`GET /api/admin/ka/lage`).
+
+**Nycklarnas sort (sömgranskningen 2026-12-17).** Ingen av nycklarna är prövad mot tjänsterna än.
+`python scripts/ka_lage.py --env <miljön>` läser med dem och säger ja eller nej.
+
+- `KA_KORAR_NYCKEL` är en **finkornig personlig nyckel** hos GitHub (Settings, Developer settings,
+  Fine-grained tokens) med samma ägare som körar-repot. Repository access: bara körar-repot.
+  Rättigheter: Actions läs och skriv, Metadata läs. Läsningen av det publika repot följer med för
+  varje finkornig nyckel, eftersom repot är publikt. Välj ett utgångsdatum själv och lägg en
+  påminnelse: förvalet är 30 dagar, och när nyckeln går ut avvisas varje start (`starten_avvisad`).
+  En klassisk nyckel ska inte användas: den får skrivrätt i det publika repot. En GitHub-apps
+  nyckel fungerar inte: den går ut efter en timme.
+- `PUBLIKA_REPOT_NYCKEL` (i körar-repots miljö `publika-repot`, aldrig hos Railway) är också en
+  finkornig personlig nyckel. Repository access: bara det publika repot. Rättigheter: Contents läs
+  och skriv, Pull requests läs och skriv, Metadata läs. Ändringsbegäran står då på nyckelns ägare.
+  Kräver grenskyddet på `main` en granskning av samma person kan den personen inte godkänna sin
+  egen ändringsbegäran. Det spelar ingen roll för `development`, men avgörs före steg 5
+  (`KA_MAIN_PA`): antingen ett eget konto för publiceringen, eller ägarens förbigång som administratör.
+- `KA_RAILWAY_NYCKEL` är en nyckel för **arbetsytan** (Railway, arbetsytans inställningar, Tokens).
+  En projektnyckel räcker inte: enligt Railways dokumentation är den bunden till en miljö och når
+  bara den, och dirigenten skapar en miljö per ärende. Dirigenten avgör nyckelns sort själv och
+  skickar den i rätt rubrik (`motparter.railways_rubriker`), så en projektnyckel går att lägga in,
+  men `ka_lage.py` svarar då nej. En nyckel för arbetsytan når varje projekt och varje miljö i
+  arbetsytan, också produktionens variabler. Vill ägaren hålla den borta från produktionen läggs
+  förhandsmiljöerna i ett eget projekt i en egen arbetsyta, och `KA_RAILWAY_PROJEKT` och nyckeln
+  pekar dit. Koden kräver inget annat än projektets id och en nyckel som får skapa miljöer där.
+
+**GitHubs kvot för körar-repot.** Körar-repot är privat och drar på kontots minuter och lagring för
+Actions. På gratisplanen är det ungefär 2 000 minuter och 500 MB i månaden. Ett varv är en kodning
+(upp till 80 minuter), en granskning (upp till 50) och en publicering, så kvoten räcker till
+något tiotal varv. När den är slut startar GitHub inga jobb: varven slutar i `kodningen_foll` eller
+`tidsgransen`, säkringen slår till, och orsaken syns bara hos GitHub (Settings, Billing and plans).
+Månadstaket här räknar bara Anthropics kostnad. Ägaren väljer därför plan eller ett betalsätt med
+en budget för Actions innan flödet slås på för kunder. Förbrukningen per varv mäts i de tre
+körningarna för hand nedan och skrivs in här.
+
+API-nyckeln till Anthropic och nyckeln som publicerar i det publika repot ligger **aldrig hos
+Railway**. De ligger i körar-repots miljöer hos GitHub, bundna till dess huvudgren: API-nyckeln
+bara i agentens steg, publiceringsnyckeln bara i `publicera.yml` och `slaihop.yml`. Dirigenten
+publicerar och slår ihop genom att starta de arbetsflödena.
+
+`KA_CLAUDE_KODARE_URL`, `KA_CLAUDE_KODARE_NYCKEL`, `KA_CLAUDE_GRANSKARE_URL`,
+`KA_CLAUDE_GRANSKARE_NYCKEL`, `KA_CLAUDE_BETA` och `KA_GRANSKARE_GITHUB_LOGIN` är borttagna
+(2026-12-14, uppgift 1.5): köraren mot GitHub Actions (`snajp-support/app/ka/korare.py`) ersätter
+molnrutinerna, och granskarens utslag läses ur körningens artefakt i stället för ur en kommentar.
+De läses inte längre av koden och ska inte sättas.
+
+`KA_GITHUB_NYCKEL` är också borttagen (2026-12-14, härdningen efter varv 1). Planen har en enda
+dirigentnyckel, `KA_KORAR_NYCKEL`, som både startar och läser arbetsflödena i körar-repot och läser
+det publika repot. Variabeln läses inte längre och ska inte sättas.
+
+Kontraktet med körar-repot (arbetsflödenas namn och indata, körningarnas namn, artefakternas namn
+och filer) står i körar-repots kontraktsfil. En kopia ligger i
+`snajp-support/tests/ka/fixtures/korar_kontrakt.json`, och `tests/ka/test_korar_kontrakt.py` fäller
+dirigentens sida om den avviker. Ändras filen i körar-repot kopieras den hit.
+
+**De tre riktiga körningarna för hand (planen 2026-12-13, uppgift 1.10, efter S1).** Inget av
+det här är kört. När API-nyckeln ligger i körar-repots miljö startas tre kodningar för hand mot
+påhittade underlag. Kommandona är skrivna för Git Bash, inte Windows PowerShell 5.1. Indatan tas
+fram med `python scripts/ka_tidsmaskin.py <lista> --korar-repo <körar-repot> --indata <katalog>`,
+med listan och katalogen utanför git. Skriptet räknar körningens id ur raden och skriver
+`<katalog>/<id>.json`, exakt den indata köraren skulle skicka (`korning` och `uppdrag`, där uppdraget
+bär samma id; koda.yml fäller en körning vars uppdrag har ett annat id). Det skriver också kommandot
+som startar körningen med din egen inloggning i gh, utan någon nyckel i skalet:
+`gh workflow run koda.yml --repo <körar-repot> --ref main --json < <katalog>/<id>.json`. Hitta aldrig
+på ett eget id för kodningen. (`--kor` startar samma körningar genom köraren, men kräver
+`KA_KORAR_NYCKEL` i skalets miljö och används inte här.) Varje kodning som lämnat en ändringsfil
+granskas sedan med `gh workflow run granska.yml --repo <körar-repot> --ref main -f korning=<nytt id>
+-f bas=<basen> -f kodkorning=<kodningens id> -f andring_sha256=<kontrollsumman ur resultat.json>`,
+där det nya id:t är 32 hexadecimala tecken, till exempel ur
+`python -c "import secrets; print(secrets.token_hex(16))"` (ett id, ingen hemlighet). Tre
+granskade ändringsfiler är fasens "Klart när". Mät för varje körning:
+
+- **Tid:** jobbens start och slut i `gh run view <körningens nummer> --json jobs`, mot
+  arbetsflödenas tidsgränser (kodningen 80 minuter, granskningen 50 sammanlagt) och lägenas
+  tidsgränser i `tillstand.TIDSGRANSER` (`kodar` 90 minuter, `granskas` 60).
+- **Kostnad:** `kostnad_usd` och `steg` i `resultat.json` (artefakten `kodning-<id>`, hämtas med
+  `gh run download --repo <körar-repot> --name kodning-<id>`), jämförd med förbrukningen för
+  nyckeln hos Anthropic och med körningens tak (`KA_TAK_ORE_KORNING`, 13,63 dollar i uppdraget).
+- **Minne:** maskinen i ett privat repo har 2 kärnor och 8 GB, och arbetsflödet skriver inte
+  minnet i loggen i dag. Under de tre körningarna läggs ett tillfälligt `vmstat 5` i bakgrunden
+  i agentens steg, och det minsta lediga minnet under bygget och bilderna läses ur loggen.
+  Räcker det inte är reserven en egen tjänst hos Railway som kör samma körprogram (planen).
+
+Utfallet skrivs i `docs/BESLUT.md`. Därefter körs tidsmaskinsprovet med veckans riktiga
+rättningar (`scripts/ka_tidsmaskin.py`, listan utanför git), och antalet lösta av antalet
+försökta skrivs där också: det är måttet som avgör när flödet slås på (S8).
 
 Tjänsten `web` (förhandsvisningen för kunden, L8, `components/snajp/KaForhandsram.tsx`). Byggs in
 vid bygget, så en ändring kräver en ny deploy:
@@ -733,12 +941,190 @@ vid bygget, så en ändring kräver en ny deploy:
 | `NEXT_PUBLIC_KA_PA` | `1` slår på ramen i hjälprutans ärende. Av som standard |
 | `NEXT_PUBLIC_KA_FORHANDS_MONSTER` | Reguljärt uttryck över förhandsmiljöernas hela ursprung, t.ex. `https://ka-[0-9a-f]{12}-web-[a-z0-9-]+\.up\.railway\.app`; kontrollera mot Railways faktiska adressform först |
 
-Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`), och
-mellanservern framför den står som färdig inställning i
-`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Rutinernas fasta
-uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
-`scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
-(ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`). Dirigenten
+sätter dem själv när den bygger miljön, bland dem `NEXT_PUBLIC_KA_PA` och
+`NEXT_PUBLIC_KA_APPENS_URSPRUNG` (förhandsvisningens inramning, `app/forhandsvisning/crm/Forhandsvisning.tsx`)
+med värdet ur `api`:s `KA_APPENS_URSPRUNG`. De sätts aldrig för hand, och inte på `web`. Mellanservern
+framför den står som färdig inställning i
+`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Granskarens bilder
+sparas på raden i `granskningar` (migration 214). Öppet: hur förhandsmiljöns Dockerfile-steg startar
+Caddy framför Next.
+
+*Ersatt 2026-12-14 av körar-repot:* molnrutinernas fasta uppdrag i `snajp-support/app/ka/uppdrag/` och
+molnmiljöns uppstartsskript `scripts/ka_molnmiljo_uppstart.sh` används inte längre. Rollernas uppdrag
+ligger i körar-repots `uppdrag/` och körs i dess arbetsflöden (se körar-repots README). Filerna står kvar
+i repot men läses inte av något körsätt.
+
+### Granskaren: `GRANSKARE_PA`, `GRANSKARE_URL` och `GRANSKARE_NYCKEL` (av) ▸ Anton
+
+Granskarens ögon (planen 2026-12-13, fas 2, och K3). Med `GRANSKARE_PA` på startar dirigenten själv
+granskningen av ett nytt ärende: en biljett för ärendet, fångsttjänsten (`granskare/`) för ärendets
+sida och rapporten. Faller något sparas en överlämning, och ärendet går till en människa. Inget är
+satt i någon miljö, och förvalen gör att ingenting startas.
+
+**Fångsttjänsten sätts upp med ett skript** (Antons steg S5), en miljö i taget:
+
+```bash
+python scripts/railway_granskare.py --env development            # visar läget och planen
+python scripts/railway_granskare.py --env development --apply    # skapar och ställer in
+python scripts/railway_region.py --env development               # tjänsten ska stå i EU
+```
+
+Skriptet skapar tjänsten (`granskare` i `development`, `granskare-main` i `main`) ur repot med
+`railway/Dockerfile.granskare`, rotkatalogen `/`, hälsokontrollen `/halsa` och de bevakade sökvägarna
+`granskare/**` och `railway/Dockerfile.granskare*`, så att en push som inte rör fångsten inte bygger om
+avbilden. Regionen kopieras från `api` i samma miljö innan repot kopplas, så att tjänsten aldrig byggs
+utanför EU (INV-DATA-006); går regionen inte att läsa kopplas repot inte. Tjänsten får ingen publik
+domän. Skriptet sätter fångsttjänstens `PORT`, `GRANSKARE_VARD` och `GRANSKARE_NYCKEL`, och `api`:s
+`GRANSKARE_NYCKEL` och `GRANSKARE_URL`. Nyckeln skapas av skriptet, får samma värde på båda tjänsterna och
+skrivs aldrig ut. `GRANSKARE_URL` är tjänstens interna namn med porten
+(`http://<tjänst>.railway.internal:8080`), och namnet finns först när tjänsten är skapad: kör skriptet en
+gång till efter första bygget. En ändring i `api`:s variabler bygger om `api`. Brytaren `GRANSKARE_PA`
+sätter skriptet aldrig.
+
+Tjänsten `api`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren. Slås på samtidigt i `api`, `web` och fångsttjänsten |
+| `GRANSKARE_URL` | tom | Fångsttjänstens interna adress, `http://<tjänst>.railway.internal:8080`. Sätts av `scripts/railway_granskare.py`. Tom: ingen fångst anropas, och varje granskning blir en överlämning med skälet `fangsten_foll` |
+| `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Skapas och sätts av `scripts/railway_granskare.py`. Tom: som för `GRANSKARE_URL` |
+| `GRANSKARE_PER_RUNDA` | 3 | Granskningar en runda av dirigenten högst startar. Fångstens anrop går i följd och får ta upp till 120 s vardera. Resten tas nästa runda, äldst först. Under 1 räknas som 1 |
+| `KA_SLUTKONTROLL_URSPRUNG` | tom | Slutkontrollen i kundens vy (uppgift 8.1b): förhandsmiljöns ursprung, http eller https utan inloggning i adressen. Med `GRANSKARE_PA` på går en ihopslagen rättning till läget `slutkontroll`, där granskaren öppnar ärendets sida här och jämför med kundens väntat och faktiskt innan kunden får Redo att testa. Tom: ingen fångst anropas, och varje slutkontroll går till en människa i stället för till kunden. **Lämnas tom tills uppgift 8.1 är byggd** (se nedan) |
+
+Tjänsten `web`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren för granskarens session (`/api/granskare/session`, som fångsten löser in biljetten mot), granskarens läge i appen och kraschrapporternas spår (`/api/felrapport`). Av: vägen svarar 404, och fångsten får `inlosning_misslyckad` |
+
+Fångsttjänsten (`granskare`, `granskare-main`):
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren. Bara `1` och `true` räknas som på, som på `api` och `web`. Av: varje fångst svarar 503 `avstangd` |
+| `GRANSKARE_VARD` | tom | Den enda värd tjänsten når: ursprunget i `api`:s `PUBLIK_BAS_URL` i samma miljö. Sätts av skriptet. Tom: 503 `vard_saknas` |
+| `GRANSKARE_NYCKEL` | tom | Samma värde som `api`:s `GRANSKARE_NYCKEL` (hemlig). Sätts av skriptet. Tom: 503 `nyckel_saknas` |
+| `PORT` | 8080 | Porten tjänsten lyssnar på. Sätts av skriptet till 8080, så att `GRANSKARE_URL` går att skriva i förväg |
+
+Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GRANSKARE_VARD` ska därför ha
+samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen
+blir en överlämning. Leder sidan vidare till en annan sida på värden, till exempel inloggningen, svarar
+fångsten `fel_sida` och granskningen blir en överlämning i stället för en rapport om fel sida.
+
+**`KA_SLUTKONTROLL_URSPRUNG` lämnas tom tills uppgift 8.1 är byggd.** Slutkontrollen utfärdar biljetten i
+`api`:s egen databas, och fångsten löser in den mot förhandsmiljöns `POST /api/granskare/session`.
+Förhandsmiljön skapas per ärende med en egen adress (`ka-<id>`), har ingen backend och får bara
+variablerna i `FORHANDSMILJONS_VARIABLER`, utan `GRANSKARE_PA`. Den kan därför inte lösa in en biljett som
+`api` utfärdat, och ett fast ursprung kan inte peka på en miljö som skapas per ärende. En andra
+fångsttjänst räcker inte. Med `GRANSKARE_PA` på och inställningen tom går varje ihopslagen rättning till en
+människa i stället för till kunden: det är det väntade utfallet tills 8.1 är byggd.
+
+### Påslagningen, miljö för miljö (planen 2026-12-13, uppgift 8.3 och 8.4) ▸ Anton
+
+Varje steg är Antons ja (S8) och görs på tjänsten `api` om inget annat står. Värdena står inte här.
+Vad som återstår i en miljö visar `python scripts/ka_lage.py --env <miljön>`: variablerna på `api`,
+`web` och fångsttjänsten (bara namn och ja eller nej, brytarna på eller av), fångsttjänstens
+Dockerfile, att `KA_KORAR_NYCKEL` läser körar-repots arbetsflöden och det publika repot, att
+`KA_RAILWAY_NYCKEL` läser projektet, GitHubs miljöer från S3 och migrationerna som inte är körda.
+Skriptet läser bara. Kör det före varje steg.
+Överblicken före påslagningen ger `python scripts/ka_forkontroll.py --env <miljön>` (med
+`--korar-repo <ägare>/<namn>` innan `KA_KORAR_REPO` är satt): en rad KLART, SAKNAS eller GÅR INTE ATT
+LÄSA för byggets kod i grenen hos GitHub, migrationerna 211 till 227, variablerna per steg och
+brytarna, körar-repot och dess miljöer, det publika repots miljöer och skydd, och api:s hälsa, med ditt
+steg och nästa kommando, och sist listan över det som återstår i ordning. Inga värden skrivs ut, och
+slutkoden är 0 när miljön är redo för steg 1.
+Först `development`, sedan `main`. I varje miljö först appens egna kraschrapporter, sedan kundernas
+ärenden, och var och en först i skuggläget. Mellan två steg körs
+`python scripts/ka_veckorapport.py --env <miljön> --sedan <tiden då förra steget togs>` (till exempel
+`--sedan 2026-12-18T09:30`, svensk tid; `--sedan` utan värde ger de senaste 24 timmarna): mätningen
+(uppgift 8.5) ska visa noll läckor och de varv steget gav innan nästa steg tas. Utan `--sedan` läser
+skriptet förra hela veckan, alltså tiden innan steget togs.
+
+0. Migrationerna, innan något annat. `api`:s nya kod läser kolumnerna från agentens migrationer
+   oavsett brytarna: kundens ärendelista och Rapportera fel i hjälprutan, systemets kraschrapporter
+   och adminens Felrapporter svarar 500 eller sparar inget så länge schemat är det gamla. Railway
+   väntar inte på jobbet `migrera`, och `railway_migrate.py` stannar vid första migration som
+   faller, så att alla efter den står okörda. I `development` kör Anton därför, från grenens
+   utcheckning och **före ihopslagningen** till `development`:
+   - `python scripts/railway_migrate.py --env development` (torrkörning). Den ska lista agentens
+     sjutton migrationer, versionerna `20261214100000` (`_211_ka_korningar`) till `20261215130000`
+     (`_227_ka_varv_slutkontroll`), och inga andra. Står en annan där: ta reda på varför först.
+   - `python scripts/railway_migrate.py --env development --apply`. Varje rad ska sluta utan
+     `FAILED`; en ny torrkörning ska inte lista något.
+
+   Har ihopslagningen redan skett: se att jobbet `kör migrationerna` i `migrera.yml` blev grönt för
+   ihopslagningens commit, och att en torrkörning inte listar något, innan nästa steg. I `main` körs
+   migrationerna av `migrera.yml` när release-PR:en mergas; kontrollen `releasens migrationer` ska
+   vara grön, och jobbet `kör migrationerna` grönt, innan något slås på där.
+1. Granskaren. Först `python scripts/railway_granskare.py --env <miljön> --apply`, två gånger (se
+   Granskaren ovan), och `python scripts/railway_region.py --env <miljön>`. Sedan `GRANSKARE_PA` på
+   `api`, `web` och fångsttjänsten. Efter steget ska varje tjänst ha:
+   - `api`: `GRANSKARE_PA`, `GRANSKARE_URL` och `GRANSKARE_NYCKEL`;
+   - `web`: `GRANSKARE_PA`;
+   - fångsttjänsten: `GRANSKARE_PA`, `GRANSKARE_VARD`, `GRANSKARE_NYCKEL` och `PORT`.
+
+   Kraschrapporterna bär kraschens spår, och utan spår tar dirigenten ingen. Granskningen startas av
+   dirigenten och syns därför först i steg 2: blir varje granskning en överlämning med skälet
+   `fangsten_foll` saknas en av variablerna ovan, eller så svarar fångsten med en felkod.
+2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; var och en med
+   `python scripts/railway_hemlighet.py --namn <namn> --env <miljön> --apply`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
+   `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL` och `KA_APPENS_URSPRUNG`. Saknas en av dem startas
+   dirigenten inte, också i skuggläget, och loggen namnger de som saknas (bara namnen).
+   `python scripts/ka_lage.py --env <miljön>` ska visa alla sex och motparternas rader med ja. Sedan `KA_PA`,
+   `KA_POLL_SEKUNDER` (över noll), `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA` och
+   `KA_BARA_KRASCHRAPPORTER`. Efter omstarten ska `api`:s logg visa raden "Den kodande agentens
+   dirigent aktiv" innan nästa steg tas. Står där i stället "dirigenten startas inte" eller
+   "varje granskning blir en överlämning", säger raden vilken variabel som saknas.
+3. Kraschrapporterna skarpt: `KA_SKUGGA` av.
+4. Kundernas ärenden i skuggläget, fem riktiga ärenden (8.3): `KA_SKUGGA` på och
+   `KA_BARA_KRASCHRAPPORTER` av.
+5. Kundernas ärenden skarpt: `KA_SKUGGA` av.
+
+En krasch i backenden tas först när också `KA_BACKEND_PA` är på. `KA_MASKNING_PA`, `KA_KUNSKAP_PA`,
+`KA_MAIN_PA`, `KA_MANNISKANS_VAG_PA` och de proaktiva kontrollerna ingår inte i den här ordningen: när
+de slås på är ett eget beslut. Agentens och granskarens brytare räknar bara `1` och `true` som på.
+Ett tomt eller otolkbart värde i `KA_POLL_SEKUNDER`, `KA_TAK_ORE_KORNING`, `KA_TAK_ORE_MANAD`,
+`KA_SAKRING_FEL_I_RAD`, `GRANSKARE_PER_RUNDA` eller `PROAKTIVA_SEKUNDER` ger förvalet och en varning
+med variabelns namn i loggen, så `KA_POLL_SEKUNDER` måste vara ett heltal över noll för att något ska
+starta. Undantaget är `KA_TAK_ORE_MANAD`: ett värde som står där men inte är ett heltal (till exempel
+`50 000`) räknas som 0, så att inga nya ärenden tas förrän det är rättat.
+
+Tjänsten `api`, brytarna utanför ordningen som inte står ovan:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `KA_MANNISKANS_VAG_PA` | av | Människans väg utan skrivarbete (uppgift 6.4, `app/ka/manniskans_vag.py`, migration 225). På: dirigentens runda läser commits som bär ärendenumret när ärendet en människa tagit över är klart, och `POST /api/admin/ka/manniskans-vag` tar emot sessionens sammanfattning i koder och filnamn. Av: ingen läsning, och vägen svarar 404 |
+| `PROAKTIVA_PA` | av | De proaktiva kontrollerna (uppgift 2.8, `app/jobs/proaktiva.py`): det som står i systemet innan någon säger till blir systemärenden genom sorteringen. Startas bara när också `GRANSKARE_PA` är på; annars en varning i loggen |
+| `PROAKTIVA_SEKUNDER` | `3600` | Sekunder mellan två rundor av de proaktiva kontrollerna; under 300 räknas som 300. `0` startar inget jobb och ger en varning i loggen |
+
+### Ingångarna: `MEJLINGANG_PA`, `MEJLINGANG_BETRODDA`, `SNAJP_SUPPORTADRESS` och `CHATT_HJALP_PA` (av) ▸ Anton
+
+Kundens ingångar till hjälpen (planen 2026-12-13, fas 4): ett mejl till Snajps egna adresser från en
+registrerad användare blir ett hjälpsamtal under användarens egen identitet
+(`snajp-support/app/email_pipeline/kundmejl.py`), och chatten i hörnet på startsidan ger en inloggad
+kund hjälprutan (`lib/snajp/startchatt.ts`). Inget är satt i någon miljö, och förvalen gör att
+allt är som förut. Värdena står aldrig här.
+
+Tjänsten `api`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `MEJLINGANG_PA` | av | Brytaren för mejlvägen. På: avsändarens äkthet sparas med varje mottaget mejl (`email_pipeline/akthet.py`), och ett styrkt mejl i Snajps egen inkorg från en registrerad användare hos en kund går till hjälpen i stället för till klassningen. Styrkt betyder här `dmarc=pass` för just From-domänen, eller `dkim=pass` med `header.d` på just From-domänen (`akthet.styrkt_for_bron`). Gmail skriver signaturen som `header.i` utan `header.d`: då räknas den när domänen i `header.i` är just From-domänen, vilket betyder att signaturen är gjord av From-domänen eller av dess överdomän. `spf=pass` ensam räcker inte, och ett sådant mejl går den vanliga vägen. Bara `1` och `true` räknas som på. Migrationen `221` (mejlets äkthet och ärendets ingång) ska vara körd först |
+| `MEJLINGANG_BETRODDA` | tom | De servrar (authserv-id, kommaseparerade) vars översta rad Authentication-Results får styrka en avsändare, både när mejlet tas emot och när bron prövar om det. Ska vara den server som sätter huvudet i Snajps inkorg. Tom: inget mejl räknas som styrkt och inget går till hjälpen, allt går den vanliga vägen |
+| `SNAJP_SUPPORTADRESS` | tom | Snajps supportadress, `Namn <adress>` eller bara adressen: avsändare och svarsadress på hjälpens svar till kunden. Domänen måste vara verifierad hos sändleverantören. Tom eller ogiltig: inget svar skickas, och mejlet står kvar oavbockat i Att hantera för en människa |
+
+I `development` går bron att pröva fram till svaret: hjälpsamtalet, ärendet och mejlet i Att
+hantera. Själva svaret skickas aldrig där (`sender.skicka_kundsvar` stannar vid spegelmarkören,
+2026-12-17), eftersom registret i development är mains riktiga användare. Mejlet står då kvar
+oavbockat i Att hantera, och beslutsloggen säger att miljön speglar produktionen. Utskicket provas i
+`main`.
+
+Tjänsten `web` (läses när sidan körs, inte vid bygget):
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `CHATT_HJALP_PA` | av | Chatten i hörnet på marknadssidorna. På: en inloggad kund får hjälprutan, alla andra den publika chatten med en länk till inloggningen. Av: hörnet är som förut och ingen session läses. Bara `1` och `true` räknas som på |
 
 ## Säljfakta ur kundens webbplats: `KB_SALJ_DIREKT_TILLAGG` (på) och `KB_SKANNING_JS` (på) ▸ Anton
 

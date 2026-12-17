@@ -112,11 +112,10 @@ test("en riktig mejladress avvisas innan något går vidare", async () => {
   assert.equal(vidare, undefined);
 });
 
-test("ogiltig JSON går vidare orörd, och backenden får avvisa den", async () => {
-  const { vidare } = await posta("{inte json");
-  assert.ok(vidare);
-  assert.equal(vidare.init.body, "{inte json");
-  assert.equal(vidare.tenant, null);
+test("ogiltig JSON avvisas i vägen och går aldrig vidare (startchattGrans.test.ts prövar fler former)", async () => {
+  const { svar, vidare } = await posta("{inte json");
+  assert.equal(svar.status, 400);
+  assert.equal(vidare, undefined);
 });
 
 test("en främmande sida får inte ställa frågor genom besökarens webbläsare", async () => {
@@ -129,4 +128,16 @@ test("chattfönstrets id per meddelande går vidare, så att ett omförsök inte
   const { vidare } = await posta(JSON.stringify(BESOKARE), { origin: "https://www.snajp.se", host: "www.snajp.se" });
   assert.ok(vidare);
   assert.equal(JSON.parse(vidare.init.body).klient_id, BESOKARE.klient_id);
+});
+
+test("varje fråga som går vidare bär den anonyma vägens märke, också utan klientadress", async () => {
+  // Backenden (snajp-support/app/api/chat.py) prövar själv adressen och fälten för
+  // frågor med märket. Utan kantproxyns adress och för en registrerad kund fanns annars inget.
+  for (const huvuden of [{}, { "x-real-ip": "203.0.113.7" }] as Record<string, string>[]) {
+    const { vidare } = await posta(JSON.stringify(BESOKARE), huvuden);
+    assert.ok(vidare, "begäran ska gå vidare till backenden");
+    const skickade = new Headers((vidare.init as RequestInit).headers);
+    assert.equal(skickade.get("x-snajp-anonym"), "1");
+    assert.equal(skickade.get("x-snajp-user"), null);
+  }
 });

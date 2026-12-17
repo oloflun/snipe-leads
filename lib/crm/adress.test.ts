@@ -75,8 +75,16 @@ test("startsidorna", () => {
  * Filer som får nämna `/crm`: omdirigeringstabellen och dess test, den här filen, och
  * prefixlistan i lib/routes.ts (proxyn leder `/crm` vidare, och med nödbromsen dragen
  * prövas inloggningen där som förut, INV-AUTH-002). API-vägarna (`app/api`) läses inte.
+ * Granskarens prov (`lib/snajp/granskarvy.test.ts`) prövar att just de gamla vägarna nekas
+ * och att proxyns matcher är oförändrad: det måste nämna dem.
  */
-const UNDANTAG = new Set(["lib/crm/omdirigering.ts", "lib/crm/omdirigering.test.ts", "lib/crm/adress.test.ts", "lib/routes.ts"]);
+const UNDANTAG = new Set([
+  "lib/crm/omdirigering.ts",
+  "lib/crm/omdirigering.test.ts",
+  "lib/crm/adress.test.ts",
+  "lib/routes.ts",
+  "lib/snajp/granskarvy.test.ts"
+]);
 
 function filer(mapp: string): string[] {
   const ut: string[] = [];
@@ -111,7 +119,7 @@ test("ingen adress till /dashboard/admin någonstans: adminytan står under /adm
   for (const mapp of ["app", "components", "lib"]) {
     for (const fil of filer(join(ROT, mapp))) {
       const rel = relative(ROT, fil).replace(/\\/g, "/");
-      if (rel === "lib/crm/adress.test.ts" || rel === "lib/crm/omdirigering.test.ts") continue;
+      if (rel === "lib/crm/adress.test.ts" || rel === "lib/crm/omdirigering.test.ts" || rel === "lib/snajp/granskarvy.test.ts") continue;
       const rader = readFileSync(fil, "utf8").split(/\r?\n/);
       rader.forEach((rad, i) => {
         if (/\/dashboard\/admin(?=[/"'`?#]|$)/.test(rad)) fynd.push(`${rel}:${i + 1}: ${rad.trim()}`);

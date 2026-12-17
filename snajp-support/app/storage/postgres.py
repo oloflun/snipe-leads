@@ -26,6 +26,7 @@ import asyncpg
 from .. import kunskapsluckor, omfang
 from ..leads import upptagna
 from ..tenants import arbetsytekoppling as kopplingar
+from .lasskydd import skyddad_pool
 
 from .base import (
     _ar_uuid,
@@ -442,7 +443,9 @@ class PostgresStorage:
     name = "postgres"
 
     def __init__(self, pool: asyncpg.Pool) -> None:
-        self.pool = pool
+        # Granskarens lås (K1, app/storage/lasskydd.py): varje anslutning lagringen lämnar
+        # ut, också de utan kundens omfång, öppnas skrivskyddad under granskarens session.
+        self.pool = skyddad_pool(pool)
         self._nycklar: dict[str, tuple[dict[str, Any], float]] = {}
 
     @classmethod
@@ -1171,6 +1174,37 @@ class PostgresStorage:
                 tenant_id,
             )
         return [r["email"] for r in records]
+
+    async def anvandare_for_adress(self, adress: str) -> dict[str, Any] | None:
+        # OSKOPAD, som list_notismottagare: profiles och auth.users läses bara
+        # utan tenant-kontext (074), och frågan ställs innan kunden är känd.
+        # Exakt jämförelse (aldrig like), och alla träffar hämtas, även de
+        # utan kund, så att mer än en träff ger None: hellre inget än fel kund.
+        from .base import anvandaradress
+
+        text = anvandaradress(adress)
+        if text is None:
+            return None
+        async with self.pool.acquire() as conn:
+            records = await conn.fetch(
+                """
+                select p.id::text as user_id,
+                       p.workspace_id::text as workspace_id,
+                       w.ss_tenant_id::text as tenant_id,
+                       u.email,
+                       p.role as roll,
+                       w.locale
+                from auth.users u
+                join profiles p on p.id = u.id
+                join workspaces w on w.id = p.workspace_id
+                where lower(btrim(u.email)) = $1
+                limit 2
+                """,
+                text,
+            )
+        if len(records) != 1 or not records[0]["tenant_id"]:
+            return None
+        return dict(records[0])
 
     # -- Samtalsläge (migration 066) ----------------------------------------
 
@@ -1940,6 +1974,38 @@ class PostgresStorage:
                 tenant_id,
             )
         return [_row(r) for r in records]
+
+    async def utskickskons_lage(self, tenant_id: str, *, nu) -> dict[str, Any]:
+        async with self._scoped(tenant_id) as conn:
+            per_status = await conn.fetch(
+                "select status, count(*) as antal from send_queue where tenant_id = $1 group by status",
+                tenant_id,
+            )
+            sparrar = await conn.fetch(
+                "select gate_checks->>'send_guard_regel' as regel, gate_checks->>'send_guard_orsak' as orsak,"
+                " count(*) as antal, count(*) filter (where status = 'queued') as koade"
+                " from send_queue where tenant_id = $1 and status in ('queued', 'blocked')"
+                " group by 1, 2 order by 3 desc limit 50",
+                tenant_id,
+            )
+            forsenade = await conn.fetchval(
+                "select count(*) from send_queue where tenant_id = $1 and status = 'queued'"
+                " and scheduled_at < $2::timestamptz - interval '1 hour'",
+                tenant_id,
+                nu,
+            )
+            senast = await conn.fetchval(
+                "select max(coalesce(behandlad_at, scheduled_at)) from send_queue"
+                " where tenant_id = $1 and status = 'sent'",
+                tenant_id,
+            )
+        return {
+            "per_status": {str(r["status"]): int(r["antal"]) for r in per_status},
+            "sparrar": [{"regel": r["regel"], "orsak": r["orsak"], "antal": int(r["antal"]), "koade": int(r["koade"])}
+                        for r in sparrar],
+            "forsenade": int(forsenade or 0),
+            "senast_skickad": senast,
+        }
 
     async def update_send_queue_status(
         self, tenant_id: str, item_id: str, *, status: str, gate_checks: dict[str, Any]
@@ -6519,21 +6585,28 @@ class PostgresStorage:
         mailbox_id: str | None = None,
         last_i_brevladan: bool = False,
         besvarat_i_brevladan: bool = False,
+        autentisering: str | None = None,
+        fran_styrkt: bool | None = None,
     ) -> dict[str, Any] | None:
         # Postgres vägrar NUL i text, och ett mejl med NUL stoppade annars
         # hämtningen (granskningen av P2 2026-12-05, läst men inte provad).
-        provider_message_id, from_email, from_name, subject, body_text = (
-            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text)
+        provider_message_id, from_email, from_name, subject, body_text, autentisering = (
+            _utan_nul(v) for v in (provider_message_id, from_email, from_name, subject, body_text, autentisering)
         )
+        # Äktheten (migration 221) skrivs bara när den skickas (brytaren
+        # MEJLINGANG_PA). Utan den är frågan densamma som före migrationen.
+        med_akthet = autentisering is not None or fran_styrkt is not None
+        kolumner = ", autentisering, fran_styrkt" if med_akthet else ""
+        varden = ", $14, $15" if med_akthet else ""
         async with self._scoped(tenant_id) as conn:
             record = await conn.fetchrow(
-                """
+                f"""
                 insert into ss_emails
                   (tenant_id, provider, provider_message_id, from_email, from_name,
                    subject, body_text, received_at, is_test, automatutskick, mailbox_id,
-                   last_i_brevladan, besvarat_i_brevladan)
+                   last_i_brevladan, besvarat_i_brevladan{kolumner})
                 values ($1, $2, $3, $4, $5, $6, $7, coalesce($8::timestamptz, now()), $9, $10,
-                        $11::uuid, $12, $13)
+                        $11::uuid, $12, $13{varden})
                 on conflict (tenant_id, provider_message_id) do nothing
                 returning *
                 """,
@@ -6550,6 +6623,7 @@ class PostgresStorage:
                 mailbox_id,
                 bool(last_i_brevladan),
                 bool(besvarat_i_brevladan),
+                *((autentisering, fran_styrkt) if med_akthet else ()),
             )
         return _row(record)
 
@@ -8566,8 +8640,11 @@ class PostgresStorage:
         a.id, a.nummer, a.status, a.rapportor_user_id, a.rapportor_namn,
         a.kund_workspace_id, a.kund_tenant_slug, a.vy, a.roll, a.besok_av_admin,
         a.sida, a.gjorde, a.hande, a.vantade, (a.bild is not null) as har_bild,
-        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla
+        a.testversion_url, a.created_at, a.updated_at, a.lage, a.kalla,
+        coalesce(a.ingang, case when a.kalla = 'kund' then 'hjalpruta' else 'system' end) as ingang
     """
+    # Ingången (migration 221): en rad som skrevs av kod före migrationen saknar den och får
+    # den ur källan, samma regel som migrationens ifyllnad och `plattformsarendets_ingang`.
 
     async def _plattformsarenden_med_handelser(
         self, conn, arenden: list[asyncpg.Record]
@@ -8596,10 +8673,13 @@ class PostgresStorage:
         return ut
 
     async def skapa_plattformsarende(
-        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True
+        self, falt: dict[str, Any], *, aktor: str = "kund", synlig_for_kund: bool = True,
+        ingang: str | None = None,
     ) -> dict[str, Any]:
-        from .base import nytt_arendenummer
+        from .base import nytt_arendenummer, plattformsarendets_ingang
 
+        # Ingången prövas innan något skrivs (migration 221, villkoret håller samma regel).
+        ingang = plattformsarendets_ingang(aktor, ingang)
         async with self.pool.acquire() as conn:
             for forsok in range(8):
                 try:
@@ -8609,9 +8689,9 @@ class PostgresStorage:
                             insert into plattformsarenden
                               (nummer, rapportor_user_id, rapportor_namn, kund_workspace_id,
                                kund_tenant_slug, vy, roll, besok_av_admin, sida, gjorde, hande,
-                               vantade, bild, lage, kalla)
+                               vantade, bild, lage, kalla, ingang)
                             values ($1, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                                    $14::jsonb, $15)
+                                    $14::jsonb, $15, $16)
                             returning id
                             """,
                             nytt_arendenummer(),
@@ -8630,6 +8710,8 @@ class PostgresStorage:
                             json.dumps(falt["lage"]) if falt.get("lage") else None,
                             # Källan (migration 183): bara kundens egna ärenden tas av dirigenten.
                             "kund" if aktor == "kund" else "system",
+                            # Ingången (migration 221, uppgift 4.6).
+                            ingang,
                         )
                         await conn.execute(
                             """
@@ -8826,6 +8908,8 @@ class PostgresStorage:
     _KA_VARV_KOLUMNER = """
         id, arende_id, varv, slag, lage, granskarvarv, gren, andringsbegaran, version, underlag,
         grind_utslag, granskare_utslag, bilder, forhandsvisning_url, kostnad_ore, eskalering,
+        bas, kodkorning, granskorning, andring_sha256, forsok, main_andringsbegaran, bedomning,
+        ihopslagen_version, ihopslagen_at, kunskap, skugga, skuggans_utfall, main_kontroll, slutkontroll,
         created_at, updated_at
     """
 
@@ -8835,11 +8919,12 @@ class PostgresStorage:
         return _avkoda_jsonb(_row(rad), *KA_VARV_JSONB) if rad is not None else None
 
     async def skapa_ka_varv(
-        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag"
+        self, arende_id: str, *, varv: int, slag: str = "rattning", lage: str = "underlag", skugga: bool = False,
+        bedomning: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         from .base import kontrollera_ka_varv_falt
 
-        kontrollera_ka_varv_falt({"lage": lage})
+        kontrollera_ka_varv_falt({"lage": lage, "bedomning": bedomning})
         if slag not in ("rattning", "aterstallning"):
             raise ValueError(f"Okänt slag för ett varv: {slag!r}")
         try:
@@ -8849,8 +8934,9 @@ class PostgresStorage:
         async with self.pool.acquire() as conn:
             rad = await conn.fetchrow(
                 f"""
-                insert into ka_varv (arende_id, varv, slag, lage)
-                select a.id, $2::int, $3::text, $4::text from plattformsarenden a where a.id = $1::uuid
+                insert into ka_varv (arende_id, varv, slag, lage, skugga, bedomning)
+                select a.id, $2::int, $3::text, $4::text, $5::boolean, $6::jsonb
+                  from plattformsarenden a where a.id = $1::uuid
                 on conflict (arende_id, varv) do nothing
                 returning {self._KA_VARV_KOLUMNER}
                 """,
@@ -8858,13 +8944,15 @@ class PostgresStorage:
                 int(varv),
                 slag,
                 lage,
+                skugga is True,
+                json.dumps(bedomning) if bedomning is not None else None,
             )
         return self._ka_varv_ut(rad)
 
     async def andra_ka_varv(
         self, varv_id: str, *, falt: dict[str, Any], kraver_lage: tuple[str, ...] | None = None
     ) -> dict[str, Any] | None:
-        from .base import KA_VARV_FALT, KA_VARV_JSONB, kontrollera_ka_varv_falt
+        from .base import KA_VARV_FALT, KA_VARV_JSONB, BedomningenArLast, kontrollera_ka_varv_falt
 
         kontrollera_ka_varv_falt(falt)
         try:
@@ -8880,15 +8968,21 @@ class PostgresStorage:
             typ = "::jsonb" if namn in KA_VARV_JSONB else ""
             satt.append(f"{namn} = ${len(varden)}{typ}")
         satt.append("updated_at = now()")
-        async with self.pool.acquire() as conn:
-            rad = await conn.fetchrow(
-                f"""
-                update ka_varv set {", ".join(satt)}
-                 where id = $1::uuid and ($2::text[] is null or lage = any($2::text[]))
-                returning {self._KA_VARV_KOLUMNER}
-                """,
-                *varden,
-            )
+        try:
+            async with self.pool.acquire() as conn:
+                rad = await conn.fetchrow(
+                    f"""
+                    update ka_varv set {", ".join(satt)}
+                     where id = $1::uuid and ($2::text[] is null or lage = any($2::text[]))
+                    returning {self._KA_VARV_KOLUMNER}
+                    """,
+                    *varden,
+                )
+        except asyncpg.exceptions.RestrictViolationError as fel:
+            # Den låsta bedömningen (uppgift 6.2): utlösaren i migration 224 nekade skrivningen.
+            if getattr(fel, "constraint_name", None) == "ka_varv_bedomning_last":
+                raise BedomningenArLast("Varvet bär redan agentens första bedömning, och den skrivs aldrig om.") from fel
+            raise
         return self._ka_varv_ut(rad)
 
     async def list_ka_varv(self, *, arende_ids: list[str]) -> list[dict[str, Any]]:
@@ -8907,6 +9001,426 @@ class PostgresStorage:
                 ider,
             )
         return [self._ka_varv_ut(r) for r in rader]
+
+    async def list_ka_varv_sedan(self, *, sedan: datetime) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_VARV_KOLUMNER} from ka_varv where updated_at >= $1::timestamptz "
+                "order by updated_at, id",
+                sedan,
+            )
+        return [self._ka_varv_ut(r) for r in rader]
+
+    async def andra_ka_kunskap(
+        self, varv_id: str, *, kunskap: dict[str, Any] | None, kraver: tuple[str | None, ...] | None = None
+    ) -> dict[str, Any] | None:
+        from .base import kontrollera_ka_kunskap
+
+        kontrollera_ka_kunskap(kunskap)
+        try:
+            uuid.UUID(str(varv_id))
+        except ValueError:
+            return None
+        # Inget läge skrivs som tom text i villkoret: ingen kunskapsfil.
+        kravs = [k or "" for k in kraver] if kraver is not None else None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                update ka_varv set kunskap = $2::jsonb
+                 where id = $1::uuid and ($3::text[] is null or coalesce(kunskap->>'lage', '') = any($3::text[]))
+                returning {self._KA_VARV_KOLUMNER}
+                """,
+                str(varv_id),
+                json.dumps(kunskap, default=str) if kunskap is not None else None,
+                kravs,
+            )
+        return self._ka_varv_ut(rad)
+
+    async def list_ka_varv_med_kunskap(self, *, lagen: tuple[str, ...]) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_VARV_KOLUMNER} from ka_varv "
+                "where kunskap is not null and kunskap->>'lage' = any($1::text[]) order by updated_at, id",
+                list(lagen),
+            )
+        return [self._ka_varv_ut(r) for r in rader]
+
+    # -- Protokollet (migration 225, uppgift 6.3) -------------------------------
+    #
+    # Raden skrivs av utlösaren `ka_lardom_av_varvet` när ett varv lämnas i ett lärdomsläge, i
+    # samma transaktion som skrivningen av varvet. Här läses den, och människans del skrivs.
+
+    _KA_LARDOM_KOLUMNER = """
+        id, arende_id, varv_id, nummer, varv, slutlage, skal, skugga, bedomning, losning, bortrensat,
+        manniskans_vag, skillnad, atgard, created_at, updated_at
+    """
+    _KA_LARDOM_JSONB = ("bedomning", "losning", "manniskans_vag", "skillnad")
+
+    def _ka_lardom_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
+        return _avkoda_jsonb(_row(rad), *self._KA_LARDOM_JSONB) if rad is not None else None
+
+    async def list_ka_lardomar(
+        self, *, arende_ids: list[str] | None = None, sedan: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        ider: list[str] | None = None
+        if arende_ids is not None:
+            ider = []
+            for a in arende_ids:
+                try:
+                    ider.append(str(uuid.UUID(str(a))))
+                except ValueError:
+                    continue
+            if not ider:
+                return []
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"select {self._KA_LARDOM_KOLUMNER} from ka_lardomar "
+                "where ($1::uuid[] is null or arende_id = any($1::uuid[])) "
+                "and ($2::timestamptz is null or created_at >= $2::timestamptz) "
+                "order by arende_id, varv",
+                ider,
+                sedan,
+            )
+        return [self._ka_lardom_ut(r) for r in rader]
+
+    async def andra_ka_lardom(self, lardom_id: str, *, falt: dict[str, Any]) -> dict[str, Any] | None:
+        from ..ka.lardomar import LARDOMENS_FALT, kontrollera_falt
+
+        kontrollera_falt(falt)
+        try:
+            uuid.UUID(str(lardom_id))
+        except ValueError:
+            return None
+        satt: list[str] = []
+        varden: list[Any] = [str(lardom_id)]
+        for namn in LARDOMENS_FALT:  # fast ordning och fasta namn, aldrig ur anroparen
+            if namn not in falt:
+                continue
+            jsonb = namn in self._KA_LARDOM_JSONB
+            varden.append(json.dumps(falt[namn]) if jsonb and falt[namn] is not None else falt[namn])
+            satt.append(f"{namn} = ${len(varden)}{'::jsonb' if jsonb else '::text'}")
+        satt.append("updated_at = now()")
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"update ka_lardomar set {', '.join(satt)} where id = $1::uuid "
+                f"returning {self._KA_LARDOM_KOLUMNER}",
+                *varden,
+            )
+        return self._ka_lardom_ut(rad)
+
+    # -- Dirigentens inställningar (migration 212) -----------------------------
+    #
+    # En enda rad (id = true). Samma radskydd som varven: bara backendens roll utan
+    # tenant-kontext.
+
+    _KA_INSTALLNINGAR_KOLUMNER = "pausad, pausad_av, pausad_at, aterupptagen_at, sparr, sparr_at, updated_at"
+
+    async def hamta_ka_installningar(self) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_STANDARD
+
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(f"select {self._KA_INSTALLNINGAR_KOLUMNER} from ka_installningar where id")
+        return _row(rad) if rad is not None else dict(KA_INSTALLNINGAR_STANDARD)
+
+    async def andra_ka_installningar(self, *, falt: dict[str, Any]) -> dict[str, Any]:
+        from .base import KA_INSTALLNINGAR_FALT, kontrollera_ka_installningar
+
+        kontrollera_ka_installningar(falt)
+        namn = [n for n in KA_INSTALLNINGAR_FALT if n in falt]  # fasta namn, aldrig ur anroparen
+        varden = [falt[n] for n in namn]
+        kolumner = "".join(f", {n}" for n in namn)
+        platser = "".join(f", ${i}" for i in range(1, len(namn) + 1))
+        satt = "".join(f"{n} = excluded.{n}, " for n in namn)
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into ka_installningar (id{kolumner}) values (true{platser})
+                on conflict (id) do update set {satt}updated_at = now()
+                returning {self._KA_INSTALLNINGAR_KOLUMNER}
+                """,
+                *varden,
+            )
+        return _row(rad)
+
+    # -- Granskarens biljetter (migration 213) -----------------------------------
+    #
+    # Samma radskydd som varven: bara backendens roll utan tenant-kontext. Summorna
+    # lämnar aldrig lagret: de står inte bland kolumnerna som returneras.
+
+    _GRANSKARBILJETT_KOLUMNER = (
+        "id, arende_id, tenant_id, kund_workspace_id, kund_tenant_slug, giltig_till, inlost_at, created_at"
+    )
+
+    #: K1: biljetten och sessionen gäller bara medan ärendet är öppet och kunden aktiv, så att
+    #: en session dör direkt när ärendet stängs eller kunden stängs av eller pausas.
+    _GRANSKARBILJETT_GALLER = (
+        "exists (select 1 from plattformsarenden a"
+        " where a.id = granskare_biljetter.arende_id and a.status <> 'stangd')"
+        " and exists (select 1 from ss_tenants t where t.id = granskare_biljetter.tenant_id and t.active)"
+    )
+
+    async def skapa_granskarbiljett(
+        self,
+        *,
+        arende_id: str,
+        tenant_id: str,
+        kund_workspace_id: str,
+        kund_tenant_slug: str,
+        biljett_hash: str,
+        giltig_till: datetime,
+    ) -> dict[str, Any]:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into granskare_biljetter
+                  (arende_id, tenant_id, kund_workspace_id, kund_tenant_slug, biljett_hash, giltig_till)
+                values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
+                returning {self._GRANSKARBILJETT_KOLUMNER}
+                """,
+                str(arende_id),
+                str(tenant_id),
+                str(kund_workspace_id),
+                kund_tenant_slug,
+                biljett_hash,
+                giltig_till,
+            )
+        return _row(rad)
+
+    async def losa_in_granskarbiljett(
+        self, *, biljett_hash: str, session_hash: str, nu: datetime
+    ) -> dict[str, Any] | None:
+        # Villkoren och skrivningen i samma sats: två samtidiga inlösningar ger en session.
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                update granskare_biljetter
+                   set session_hash = $2, inlost_at = now()
+                 where biljett_hash = $1 and inlost_at is null and giltig_till > $3
+                   and {self._GRANSKARBILJETT_GALLER}
+                returning {self._GRANSKARBILJETT_KOLUMNER}
+                """,
+                biljett_hash,
+                session_hash,
+                nu,
+            )
+        return _row(rad)
+
+    async def hamta_granskarsession(self, *, session_hash: str, nu: datetime) -> dict[str, Any] | None:
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                select {self._GRANSKARBILJETT_KOLUMNER} from granskare_biljetter
+                 where session_hash = $1 and inlost_at is not null and giltig_till > $2
+                   and {self._GRANSKARBILJETT_GALLER}
+                """,
+                session_hash,
+                nu,
+            )
+        return _row(rad)
+
+    async def hamta_granskarens_arbetsyta(self, *, tenant_id: str, kund_workspace_id: str) -> dict[str, Any] | None:
+        # Oskopad med flit, samma väg och policy som get_tenant_products (064): `workspaces`
+        # bär workspace-RLS, och en kundskopad anslutning ser noll rader. Arbetsytan prövas
+        # mot kunden i samma fråga, och bara de tre fälten lämnar lagret.
+        try:
+            arbetsyta, kund = uuid.UUID(str(kund_workspace_id)), uuid.UUID(str(tenant_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select name, products, addons from workspaces where id = $1 and ss_tenant_id = $2",
+                arbetsyta,
+                kund,
+            )
+        if rad is None:
+            return None
+        return {"name": rad["name"], "products": list(rad["products"] or []), "addons": list(rad["addons"] or [])}
+
+    async def hamta_granskarens_rapportor(self, *, arende_id: str, tenant_id: str) -> dict[str, Any] | None:
+        # Oskopad, genom funktionen i migration 217: snajp_app läser profiles (074) men inte
+        # medlemsinsyn, och funktionen lämnar bara ärendets rapportör i ärendets arbetsyta hos
+        # kunden, aldrig en annan medlems rad.
+        try:
+            arende, kund = uuid.UUID(str(arende_id)), uuid.UUID(str(tenant_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow("select * from public.granskarens_rapportor($1, $2)", arende, kund)
+        if rad is None:
+            return None
+        return {
+            "anvandare": str(rad["anvandare"]),
+            "besok_av_admin": bool(rad["besok_av_admin"]),
+            "roll": rad["roll"],
+            "insyn": {
+                "produkter": None if rad["produkter"] is None else [str(p) for p in rad["produkter"]],
+                "bara_tilldelade": bool(rad["bara_tilldelade"]),
+                "far_kora_iris": bool(rad["far_kora_iris"]),
+            } if rad["har_insyn"] else None,
+        }
+
+    # -- Granskarens rapporter och bilder (migration 214) -------------------------
+    #
+    # Samma radskydd som varven. Bilderna står inte bland kolumnerna som returneras med
+    # raden: de hämtas för sig (`hamta_granskningsbilder`).
+
+    _GRANSKNING_KOLUMNER = (
+        "id, arende_id, varv, utfall, skal, rapport, modell, bilder_gallras_at, bilder_gallrade_at, created_at, "
+        "(bild_bred is not null or bild_telefon is not null) as har_bilder"
+    )
+
+    def _granskning_ut(self, rad: asyncpg.Record | None) -> dict[str, Any] | None:
+        return _avkoda_jsonb(_row(rad), "rapport") if rad is not None else None
+
+    async def spara_granskning(
+        self,
+        *,
+        arende_id: str,
+        varv: int | None,
+        utfall: str,
+        skal: str | None,
+        rapport: dict[str, Any],
+        modell: str | None,
+        bild_bred: str | None,
+        bild_telefon: str | None,
+        bilder_gallras_at: datetime,
+        svarspaket: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        from .base import kontrollera_granskning
+
+        kontrollera_granskning(utfall=utfall, skal=skal, varv=varv, rapport=rapport, svarspaket=svarspaket)
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            raise ValueError("Ärendet finns inte.") from None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                f"""
+                insert into plattformsarende_granskningar
+                  (arende_id, varv, utfall, skal, rapport, modell, bild_bred, bild_telefon, bilder_gallras_at,
+                   svarspaket)
+                select a.id, $2::int, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb
+                  from plattformsarenden a where a.id = $1::uuid
+                returning {self._GRANSKNING_KOLUMNER}
+                """,
+                str(arende_id),
+                varv,
+                utfall,
+                skal,
+                json.dumps(rapport),
+                modell,
+                bild_bred,
+                bild_telefon,
+                bilder_gallras_at,
+                None if svarspaket is None else json.dumps(svarspaket, ensure_ascii=False),
+            )
+        if rad is None:
+            raise ValueError("Ärendet finns inte.")
+        return self._granskning_ut(rad)  # type: ignore[return-value]
+
+    async def hamta_svarspaket(self, arende_id: str) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            varde = await conn.fetchval(
+                """
+                select svarspaket from plattformsarende_granskningar
+                 where arende_id = $1::uuid
+                 order by created_at desc, id
+                 limit 1
+                """,
+                str(arende_id),
+            )
+        if isinstance(varde, str):
+            varde = json.loads(varde)
+        return varde if isinstance(varde, dict) else None
+
+    async def list_granskningar(self, arende_id: str) -> list[dict[str, Any]]:
+        try:
+            uuid.UUID(str(arende_id))
+        except ValueError:
+            return []
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"""
+                select {self._GRANSKNING_KOLUMNER} from plattformsarende_granskningar
+                 where arende_id = $1::uuid
+                 order by created_at desc, id
+                """,
+                str(arende_id),
+            )
+        return [self._granskning_ut(r) for r in rader]  # type: ignore[misc]
+
+    async def senaste_granskningar(self, arende_ids: list[str]) -> dict[str, dict[str, Any]]:
+        ids: list[str] = []
+        for arende_id in arende_ids:
+            try:
+                ids.append(str(uuid.UUID(str(arende_id))))
+            except ValueError:
+                continue
+        if not ids:
+            return {}
+        # En fråga för hela listan, inte en per ärende. Bilderna läses aldrig här:
+        # kolumnlistan bär bara `har_bilder`.
+        async with self.pool.acquire() as conn:
+            rader = await conn.fetch(
+                f"""
+                select distinct on (arende_id) {self._GRANSKNING_KOLUMNER}
+                  from plattformsarende_granskningar
+                 where arende_id = any($1::uuid[])
+                 order by arende_id, created_at desc, id
+                """,
+                ids,
+            )
+        ut: dict[str, dict[str, Any]] = {}
+        for r in rader:
+            rad = self._granskning_ut(r)
+            if rad is not None:
+                ut[str(rad["arende_id"])] = rad
+        return ut
+
+    async def hamta_granskningsbilder(self, granskning_id: str) -> dict[str, Any] | None:
+        try:
+            uuid.UUID(str(granskning_id))
+        except ValueError:
+            return None
+        async with self.pool.acquire() as conn:
+            rad = await conn.fetchrow(
+                "select bild_bred, bild_telefon from plattformsarende_granskningar where id = $1::uuid",
+                str(granskning_id),
+            )
+        return None if rad is None else {"bred": rad["bild_bred"], "telefon": rad["bild_telefon"]}
+
+    async def gallra_granskningsbilder(self, *, nu: datetime) -> dict[str, int]:
+        # En uppdatering, inte en radering: rapporten står kvar och backendens roll har
+        # ingen rätt att radera (migration 214).
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                hade = await conn.fetch(
+                    """
+                    with mal as (
+                      select id, (bild_bred is not null or bild_telefon is not null) as hade
+                        from plattformsarende_granskningar
+                       where bilder_gallrade_at is null and bilder_gallras_at <= $1
+                       for update
+                    )
+                    update plattformsarende_granskningar g
+                       set bild_bred = null, bild_telefon = null, bilder_gallrade_at = $1
+                      from mal
+                     where g.id = mal.id
+                    returning mal.hade
+                    """,
+                    nu,
+                )
+                kvar = await conn.fetchval(
+                    """
+                    select count(*) from plattformsarende_granskningar
+                     where bild_bred is not null or bild_telefon is not null
+                    """
+                )
+        return {"gallrade": sum(1 for r in hade if r["hade"]), "kvar": int(kvar or 0)}
 
     async def skapa_kb_forslag(
         self,

@@ -32,6 +32,8 @@ import { Installningsskal } from "@/components/crm/app/installningar/Installning
 import type { Skalatgarder } from "@/components/crm/app/Skalet";
 import { forstaSektionen, sektionForVag, sektionTillaten, sektionsalias } from "@/lib/crm/installningar";
 import { demolage, type Demoprodukt } from "@/lib/demo/produkt";
+import { granskarTillstand, granskarenFarOppna, granskarensSidaFinnsInte } from "@/lib/snajp/granskarvy";
+import { APPENS_BAS, adress } from "@/lib/crm/adress";
 import { FORHANDS_BAS, KANDA_VYER, PUBLIK_DEMOLAGE, adminanropIDemon, adminvyVisas, arPahittadYta, arPublikDemo, kvittovyVisas, stoppasIForhandsvisning, stoppatSvar } from "@/lib/crm/forhandsvisning";
 import { svaraIris } from "./svar/iris";
 import { svaraOversikt } from "./svar/oversikt";
@@ -75,6 +77,7 @@ import { svaraKanaler } from "./svar/kanaler";
 import { svaraIntegrationer } from "./svar/integrationer";
 import { justeraPagar } from "./svar/pagar";
 import { medTestlage } from "./svar/testlage";
+import { medSvarspaket } from "./svar/svarspaket";
 import { OversiktVy } from "@/components/crm/app/OversiktVy";
 import { PersonerVy } from "@/components/crm/app/PersonerVy";
 import { SparrarVy } from "@/components/crm/app/SparrarVy";
@@ -1711,7 +1714,9 @@ function fangaAnrop() {
   };
   // Testkundens läge (svar/testlage.ts): `?testlage=1` och `?testlage=slut` svarar på lägets väg och lägger
   // testlägets spärrar framför svaren ovan. Utan parametern svarar lägets väg som för en vanlig kund.
-  window.fetch = medTestlage(window.fetch);
+  // Svarspaketet (svar/svarspaket.ts, uppgift 3.4): med `?svarspaket=` besvaras läsningarna ur granskarens
+  // inspelning, med påhittade värden, före allt annat. Utan parametern lämnas svaren ovan orörda.
+  window.fetch = medSvarspaket(medTestlage(window.fetch));
 }
 
 /** Lägena förhandsvisningen kan visa, ur adressen (se `[[...vy]]/page.tsx`). */
@@ -1736,7 +1741,36 @@ export type Forhandslage = {
   utanListtillagg?: boolean;
   /** Den publika demon (/demo): kundens nivå, alla lägen ovan avstängda utom `produkter`, som sidan sätter ur produktledet. */
   publik?: boolean;
+  /**
+   * `?granskare=1`: granskarens session hos Exempelbolaget AB (K2), med samma tillstånd som
+   * layouten bygger ur sessionen (`granskarTillstand`): rapportörens roll och insyn
+   * (`&roll=`, ägaren som standard, och `&insyn=tom`, `&korIris=1` som ovan), skrivskyddat,
+   * utan inloggning. En vy granskaren inte får öppna visar proxyns 404.
+   */
+  granskare?: boolean;
 };
+
+/** Granskarens påhittade session i förhandsvisningen. Aldrig en riktig biljett eller ett riktigt ärende. */
+const FORHANDS_GRANSKARLAGE = {
+  biljettId: "00000000-0000-4000-8000-00000000b111",
+  arendeId: "00000000-0000-4000-8000-00000000a222",
+  workspaceId: "00000000-0000-4000-8000-00000000c333",
+  slug: "exempelbolaget",
+  giltigTill: "2099-01-01T00:00:00.000Z"
+};
+
+/**
+ * Det proxyn ger granskaren på en sida den inte får öppna (proxy.ts, `granskarProxybeslut`):
+ * 404 med en JSON-kropp, som webbläsaren visar som ren text. Ingen meny och ingen
+ * inloggning. Kroppen bär redan båda språken (`message` och `meddelande`).
+ */
+function GranskarensNej() {
+  return (
+    <pre style={{ margin: 0, padding: 16, minHeight: "100vh", background: "#fff", color: "#000", whiteSpace: "pre-wrap", wordBreak: "break-word", font: "13px/1.5 monospace" }}>
+      {JSON.stringify(granskarensSidaFinnsInte().kropp)}
+    </pre>
+  );
+}
 
 /**
  * Vem som tittar. Plattformsadmin som standard (CRM:et släpps bara till admin i
@@ -1748,6 +1782,19 @@ function lage(l: Forhandslage): DashboardState {
   if (l.publik) return l.produkter ? demolage(l.produkter.filter((p): p is Demoprodukt => p === "leads" || p === "support")) : PUBLIK_DEMOLAGE;
   const admin = !l.kund && !l.lasare && !l.roll && l.demo !== "yta";
   const produkter = (l.produkter ?? ["leads", "support"]).filter((p): p is "leads" | "support" | "bookkeeping" => p === "leads" || p === "support" || p === "bookkeeping");
+  if (l.granskare) {
+    // Rapportörens roll (`&roll=`, ägaren som standard) och insyn, som backenden svarar för sessionen.
+    const roll = l.roll ?? "agare";
+    return granskarTillstand(
+      FORHANDS_GRANSKARLAGE,
+      { namn: "Exempelbolaget AB", produkter: produkter.filter((p) => p !== "bookkeeping"), tillagg: l.utanListtillagg ? [] : ["leadlists"] },
+      {
+        roll,
+        insyn: roll === "saljare" || roll === "lasare" ? { produkter: l.insynTom ? [] : null, tilldelade: false, korIris: roll === "saljare" && l.korIris === true } : null
+      },
+      "both"
+    );
+  }
   return {
     products: produkter,
     addons: l.utanListtillagg ? [] : ["leadlists"],
@@ -1830,15 +1877,22 @@ export function CrmForhandsvisning({
   const saknad = lagen.publik ? null : saknadAgent(vald, state.products);
   const visad = saknad ? "erbjudande" : vald;
 
+  // Granskarens session (K2): en vy granskaren inte får öppna (adminytan, Plattform, Kvitton)
+  // ritas aldrig. Proxyn svarar 404 med sin kropp, och webbläsaren visar den som text.
+  if (lagen.granskare && !granskarenFarOppna(adress(APPENS_BAS, vy))) {
+    return <GranskarensNej />;
+  }
+
   return (
     <DashboardProvider state={state}>
       <CrmRam
         tema={tema}
         bas={bas}
         arbetsyta={state.workspaceName ?? undefined}
-        // Hjälprutan tar emot frågor och felrapporter från en inloggad: inte i den publika demon.
-        hjalp={!lagen.publik && !state.isDemo && state.vy !== "demo"}
-        notiser={!state.isDemo}
+        // Hjälprutan tar emot frågor och felrapporter från en inloggad: inte i den publika demon,
+        // och inte för granskaren, som layouten (`state.signedIn`).
+        hjalp={!lagen.publik && !state.isDemo && state.vy !== "demo" && !state.granskare}
+        notiser={!state.isDemo && !state.granskare}
         atgarder={FORHANDSATGARDER}
         publikDemo={lagen.publik === true}
       >

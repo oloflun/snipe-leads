@@ -2,6 +2,7 @@ import { omfangsrubriker } from "@/lib/snajp/omfangsrubriker";
 import { NextResponse } from "next/server";
 import { LASROLL, LASROLL_FEL } from "@/lib/auth/lasroll";
 import { medTestflagga } from "@/lib/crm/testflagga";
+import { granskarNekar } from "@/lib/snajp/granskare";
 import { loggaOmKundbesok } from "@/lib/snajp/kundbesoksloggDb";
 import { requireSnajpTenant, SnajpTenantError, snajpIdentitet, svarForTenantfel } from "@/lib/snajp/tenant";
 import { proxyWithApiKey } from "./_lib";
@@ -67,6 +68,15 @@ async function vidarebefordra(path: string, init: RequestInit) {
     let backendPath = path;
     const metod = String(begaran.method ?? "GET").toUpperCase();
     const arSkrivning = metod !== "GET" && metod !== "HEAD";
+
+    // Granskarens session (uppgift 2.1, lib/snajp/granskare.ts): bara läsningar, och
+    // aldrig en adminväg. Först av allt, så att ingen gren nedan (märkningen som test,
+    // kundbesökets logg) ens prövas. Backenden nekar samma skrivning med sessionsnyckeln
+    // (INV-GRANSK-001), så det här är det första av två lås, inte det enda.
+    if (tenant.granskare) {
+      const nej = granskarNekar(metod, backendPath);
+      if (nej) return NextResponse.json(nej.kropp, { status: nej.status });
+    }
 
     // Läsrollen (lib/auth/lasroll.ts): en viewer läser varje tenant-scopad
     // yta men skriver ingenting. Spärren sitter HÄR för att varje inloggad

@@ -13,6 +13,9 @@
  * Kör: node --test "lib/**\/*.test.ts"
  */
 
+import type { Granskning } from "../crm/granskning.ts";
+import type { Overlamning } from "../crm/overlamning.ts";
+
 export const STATUSAR = [
   "mottagen",
   "undersoks",
@@ -66,6 +69,18 @@ export type AdminArende = {
   kalla?: "kund" | "system";
   /** Den kodande agentens varv, äldst först (planen 2026-12-04 del L4). */
   ka_varv?: KaVarv[];
+  /**
+   * Överlämningskortet (planen 2026-12-13, uppgift 2.9): bara när ärendet lämnats till en
+   * människa och GRANSKARE_PA är på. Saknas i äldre svar.
+   */
+  overlamning?: Overlamning | null;
+  /**
+   * Granskarens senaste rapport på ärendet (planen 2026-12-13, uppgift 2.6, lib/crm/granskning.ts):
+   * utan kundens ord och utan bilderna. Bara med GRANSKARE_PA på. Saknas i äldre svar.
+   */
+  granskning?: Granskning | null;
+  /** Granskningarna gick inte att läsa just nu: det sägs, och resten av ärendet står kvar. */
+  granskning_kunde_inte_lasas?: boolean;
   handelser: AdminHandelse[];
 };
 
@@ -82,25 +97,40 @@ export type Stoppvy = {
   senast: string | null;
 };
 
-/** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 183. */
+/** Varvens lägen, samma lista som snajp-support/app/ka/tillstand.py och migration 211. */
 export const KA_LAGEN = [
   "underlag",
   "kodar",
   "grind",
   "granskas",
+  "publiceras",
   "forhandsvisning",
   "merge",
+  "vantar_manniska",
+  "slutkontroll",
   "hos_kunden",
+  "vantar_main",
+  "kontroll_main",
   "lost",
   "nytt_varv",
   "aterstalls",
   "aterstalld",
   "eskalerad",
   "stoppad",
-  "utgangen"
+  "utgangen",
+  "skuggad"
 ] as const;
 export type KaLage = (typeof KA_LAGEN)[number];
-export const KA_SLUTLAGEN: readonly KaLage[] = ["lost", "nytt_varv", "aterstalls", "aterstalld", "eskalerad", "stoppad", "utgangen"];
+export const KA_SLUTLAGEN: readonly KaLage[] = [
+  "lost",
+  "nytt_varv",
+  "aterstalls",
+  "aterstalld",
+  "eskalerad",
+  "stoppad",
+  "utgangen",
+  "skuggad"
+];
 
 /** Eskaleringens koder (tillstand.ESKALERINGSSKAL). */
 export const KA_ESKALERINGAR = [
@@ -113,7 +143,30 @@ export const KA_ESKALERINGAR = [
   "kundtaket",
   "aterstalld",
   "alltid_eskaleras",
-  "kraver_backenden"
+  "kraver_backenden",
+  "tidsgransen",
+  "taket",
+  "utanfor_uppdraget",
+  "kunde_inte_aterskapa",
+  "styrforsok",
+  "publiceringen_foll",
+  "spar_sakerhet",
+  "spar_data",
+  "spar_miljo",
+  "spar_beslut",
+  "spar_oklart",
+  "spar_svar",
+  "samma_lage",
+  "andringsbegaran_stangd",
+  "vantade_for_lange",
+  "main_stangd",
+  "main_vantade_for_lange",
+  "kontroll_main_foll",
+  "main_publicering_foll",
+  "slutkontrollen_foll",
+  "slutkontrollen_hollt_inte",
+  "starten_avvisad",
+  "granskningen_foll"
 ] as const;
 
 export type KaVarv = {
@@ -123,16 +176,44 @@ export type KaVarv = {
   granskarvarv: number;
   gren: string | null;
   andringsbegaran: number | null;
+  /** Länken till ändringsbegäran, byggd av backenden ur KA_GITHUB_REPO (uppgift 5.3). Saknas i äldre svar. */
+  andringsbegaran_url?: string | null;
   version: string | null;
   grind: { godkand: boolean; version?: string; brister: { regel: string; var: string }[] } | null;
   granskare: { beslut: string; version?: string | null; vyer?: string[]; skal?: string[] } | null;
   bilder: number;
   har_underlag: boolean;
   forhandsvisning_url: string | null;
+  /** Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran. Null utan kunskapsfil; saknas i äldre svar. */
+  kunskap?: KaKunskap | null;
   eskalering: string | null;
+  /** Skuggläget (uppgift 6.1): varvet publicerades aldrig och syns inte för kunden. Saknas i äldre svar. */
+  skugga?: boolean;
+  /** Det som skulle ha publicerats, eller hur ett skuggat varv slutade: bara koder och tal. Saknas i äldre svar. */
+  skuggans_utfall?: Record<string, string | number | boolean | string[] | null> | null;
+  /** Varvets körningar i öre; en död körning räknas med hela taket (uppgift 1.9). Saknas i äldre svar. */
+  kostnad_ore?: number;
+  /** Nya starter efter en körning som dog (uppgift 1.3). Saknas i äldre svar. */
+  forsok?: number;
   created_at: string;
   updated_at: string;
 };
+
+/** Kunskapsfilens lägen (snajp-support/app/storage/base.py, KA_KUNSKAPSLAGEN). */
+export const KA_KUNSKAPSLAGEN = [
+  "falld",
+  "godkand",
+  "publiceras",
+  "vantar_manniska",
+  "ihopslagen",
+  "stangd",
+  "publicering_fel",
+  "avbruten"
+] as const;
+export type KaKunskapslage = (typeof KA_KUNSKAPSLAGEN)[number];
+
+/** Kunskapsfilen på varvets rad, som backenden ger den (`plattformsarenden._kunskapens_vy`). */
+export type KaKunskap = { lage: KaKunskapslage; andringsbegaran: number | null; andringsbegaran_url: string | null };
 
 /** Ärendets senaste varv, eller null. */
 export function kaAktuellt(varv: readonly KaVarv[] | undefined): KaVarv | null {
@@ -148,6 +229,39 @@ export function kaAktuellt(varv: readonly KaVarv[] | undefined): KaVarv | null {
 export function kaKanStoppas(arende: Pick<AdminArende, "kalla" | "demoforfragan" | "status" | "ka_varv">): boolean {
   if (arende.kalla !== "kund" || arende.demoforfragan || arende.status === "stangd") return false;
   return !(arende.ka_varv ?? []).some((v) => v.lage === "stoppad");
+}
+
+/** En länk till en ändringsbegäran hos GitHub, och inget annat (https, rätt värd, `/ägare/namn/pull/nr`). */
+const ANDRINGSBEGARAN = /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/;
+
+/**
+ * Raden "väntar på dig" (planen 2026-12-13, uppgift 5.3): det senaste varvet väntar på att en
+ * människa slår ihop ändringsbegäran eller stänger den. Länken visas bara när backenden byggt en
+ * adress till en ändringsbegäran hos GitHub; annars står numret ensamt. Null när inget väntar.
+ */
+export function kaVantarPaDig(
+  varv: readonly Pick<KaVarv, "varv" | "lage" | "andringsbegaran" | "andringsbegaran_url">[] | undefined
+): { varv: number; andringsbegaran: number | null; url: string | null } | null {
+  if (!varv || varv.length === 0) return null;
+  const v = varv.reduce((x, y) => (y.varv > x.varv ? y : x));
+  if (v.lage !== "vantar_manniska") return null;
+  const url = typeof v.andringsbegaran_url === "string" && ANDRINGSBEGARAN.test(v.andringsbegaran_url) ? v.andringsbegaran_url : null;
+  return { varv: v.varv, andringsbegaran: v.andringsbegaran ?? null, url };
+}
+
+/**
+ * Kunskapsfilen på ett varvs rad (uppgift 5.5): läget, ändringsbegärans nummer, och länken bara
+ * när den är en ändringsbegäran hos GitHub. Null utan kunskapsfil eller med ett okänt läge.
+ * `vantar` är sant när kunskapsfilen väntar på att en människa slår ihop den.
+ */
+export function kaKunskapen(
+  v: Pick<KaVarv, "kunskap"> | undefined
+): { lage: KaKunskapslage; andringsbegaran: number | null; url: string | null; vantar: boolean } | null {
+  const k = v?.kunskap;
+  if (!k || !(KA_KUNSKAPSLAGEN as readonly string[]).includes(k.lage)) return null;
+  const nummer = Number.isInteger(k.andringsbegaran) && (k.andringsbegaran as number) > 0 ? (k.andringsbegaran as number) : null;
+  const url = nummer && typeof k.andringsbegaran_url === "string" && ANDRINGSBEGARAN.test(k.andringsbegaran_url) ? k.andringsbegaran_url : null;
+  return { lage: k.lage, andringsbegaran: nummer, url, vantar: k.lage === "vantar_manniska" };
 }
 
 /** Den kodande agentens rad i listan: varvet och läget, eller null när agenten inte rört ärendet. */

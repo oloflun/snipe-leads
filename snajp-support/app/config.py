@@ -1,12 +1,15 @@
 """Central konfiguration för Snajp-Support-tjänsten."""
 
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_logger = logging.getLogger("snajp-support.config")
 
 # Default-tenanten (Nordlys Handel) — samma fasta UUID som i 003_snajp_multitenant.sql.
 DEFAULT_TENANT_ID = "00000000-0000-4000-a000-000000000001"
@@ -556,6 +559,20 @@ class Settings(BaseSettings):
             return varde
         return str(varde or "").strip().lower() in ("1", "true")
 
+    # Autopilotens lås (`LEADS_AUTOPILOT`) som tjänsten läste det när den startade.
+    # Svepet läser variabeln själv (app/leads/autopilot.py: aktiv); fältet här är
+    # granskarens bild av låset (app/granskare/miljolage.py, planen 2026-12-13,
+    # uppgift 2.5): ett värde som satts i miljön efter driftsättningen syns inte här.
+    leads_autopilot: bool = False
+
+    @field_validator("leads_autopilot", mode="before")
+    @classmethod
+    def _autopiloten_som_svepet(cls, varde: object) -> bool:
+        """Bara `1` är på, som i svepet (`autopilot.aktiv`)."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip() == "1"
+
     # Högst så här många rader ändras hos EN kund per körning. Är urvalet
     # större görs ingenting hos kunden och plattformsadmin larmas; ett
     # felaktigt policyvärde ska ge ett larm, inte en tom kund.
@@ -610,26 +627,174 @@ class Settings(BaseSettings):
     # nyckeln som signerar och prövar lägesbilden. Tom = ingen lägesbild skickas och
     # ingen godtas; hjälpen svarar då som förut, utan tal. Env: HJALP_LAGESBILD_NYCKEL.
     hjalp_lagesbild_nyckel: str = ""
+    # Den utökade lägesbilden (planen 2026-12-13, fas 7, app/hjalp_lagesbild.py): mejlvalet och
+    # avsändarens hinder, inkorgarnas kopplingssätt, kön per stoppskäl, autopiloten, foten, den
+    # frågandes öppna felrapporter och kontots sort, allt som koder, heltal och tider. AV som
+    # standard i varje miljö. Av: lägesbilden är densamma som före fas 7. Verkar bara när
+    # HJALP_LAGESBILD_NYCKEL också är satt. Env: HJALP_LAGESBILD_UTOKAD.
+    hjalp_lagesbild_utokad: bool = False
     # Den kodande agentens dirigent (planen 2026-12-04 del L9, app/ka/dirigent.py). AV som
     # standard i varje miljö. Påslagen gör den ändå ingenting förrän riktiga motparter mot
-    # GitHub, Claude och Railway finns, och sådana är inte byggda. Env: KA_PA.
+    # GitHub och Railway är inställda och KA_POLL_SEKUNDER är över noll. Env: KA_PA.
     ka_pa: bool = False
     # De riktiga motparterna (app/ka/motparter.py, riktiga_motparter): tomma i varje miljö.
     # Skrivna mot dokumentationen, inte prövade. Utan alla värden byggs inga motparter.
-    # Env: KA_CLAUDE_KODARE_URL, KA_CLAUDE_KODARE_NYCKEL, KA_CLAUDE_GRANSKARE_URL,
-    # KA_CLAUDE_GRANSKARE_NYCKEL, KA_CLAUDE_BETA, KA_GITHUB_REPO, KA_GITHUB_NYCKEL,
-    # KA_GRANSKARE_GITHUB_LOGIN, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL, KA_APPENS_URSPRUNG.
-    ka_claude_kodare_url: str = ""
-    ka_claude_kodare_nyckel: str = ""
-    ka_claude_granskare_url: str = ""
-    ka_claude_granskare_nyckel: str = ""
-    ka_claude_beta: str = ""
+    # Körar-repot (planen 2026-12-13, uppgift 1.5, app/ka/korare.py): det privata repot där
+    # kodningen och granskningen körs i GitHub Actions, och dirigentens enda nyckel: den startar
+    # och läser arbetsflöden där och läser det publika repot (KA_GITHUB_REPO, som bara läses).
+    # Env: KA_KORAR_REPO, KA_KORAR_NYCKEL, KA_GITHUB_REPO, KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL,
+    # KA_APPENS_URSPRUNG.
+    ka_korar_repo: str = ""
+    ka_korar_nyckel: str = ""
     ka_github_repo: str = ""
-    ka_github_nyckel: str = ""
-    ka_granskare_github_login: str = ""
     ka_railway_projekt: str = ""
     ka_railway_nyckel: str = ""
     ka_appens_ursprung: str = ""
+    # Inkopplingen, taken och säkringen (planen 2026-12-13, uppgift 1.9, app/jobs/ka_dirigent.py).
+    # Dirigenten startas i uppstarten bara när KA_PA är sann, KA_POLL_SEKUNDER är över noll och
+    # alla riktiga motparter finns: 0 = inget jobb. Taken räknas i öre: en körnings tak (också
+    # agentens eget tak i uppdraget, och det en körning som dog utan resultat räknas med) och
+    # månadens tak över alla varv. Säkringen: så många varv i rad som slutat i kodningen_foll
+    # eller tidsgransen gör att inga nya ärenden tas. Env: KA_POLL_SEKUNDER, KA_TAK_ORE_KORNING,
+    # KA_TAK_ORE_MANAD, KA_SAKRING_FEL_I_RAD.
+    ka_poll_sekunder: int = 0
+    ka_tak_ore_korning: int = 15000
+    ka_tak_ore_manad: int = 150000
+    ka_sakring_fel_i_rad: int = 3
+    # Maskningen i två nivåer (den autonoma supportagenten, uppgift 3.1 till 3.3,
+    # app/ka/ordlista.py och app/ka/underlag.py). AV som standard i varje miljö. På: dirigenten
+    # läser kundens ordlista, det kända i underlaget byts mot platshållare och kontrollen efter
+    # maskningen är strikt. Av: underlaget skrivs och kontrolleras som förut. Env: KA_MASKNING_PA.
+    ka_maskning_pa: bool = False
+    # Backendspåret (den autonoma supportagenten, uppgift 5.1, app/ka/underlag.py:backend_pa).
+    # AV som standard i varje miljö. Av: ett ärende i kategorin backend går till en människa
+    # (`kraver_backenden`), som förut. På: backend stryks ur det som alltid eskaleras, ärendet
+    # når den kodande agenten med profilen `backend`, och grinden prövar ändringen med
+    # backendprofilen (app/ka/grind.py). Env: KA_BACKEND_PA.
+    ka_backend_pa: bool = False
+    # Kunskapsfilen (den autonoma supportagenten, uppgift 5.5, app/ka/kunskap.py). AV som standard
+    # i varje miljö. Av: en kunskapsfil bredvid rättningen prövas inte och publiceras aldrig;
+    # rättningen går som förut. På: dirigenten prövar den i kunskapsfilens grind
+    # (app/ka/grind.py:prova_kunskap) och publicerar den efter granskarens ja som en egen
+    # ändringsbegäran som alltid väntar på en människa. Env: KA_KUNSKAP_PA.
+    ka_kunskap_pa: bool = False
+    # Skuggläget (den autonoma supportagenten, uppgift 6.1, app/ka/dirigent.py). AV som standard i
+    # varje miljö. På: varje nytt varv skapas i skuggläget och går till och med granskarens utslag.
+    # Ingenting publiceras, kundens status rörs inte, kunden får ingen händelse och ingen människa
+    # aviseras; det som skulle ha publicerats sparas på varvet som koder och tal
+    # (`ka_varv.skuggans_utfall`, migration 223). Läget står på varvet från starten, så att en
+    # brytare som slås om mitt i ett varv inte ändrar det. Env: KA_SKUGGA.
+    ka_skugga: bool = False
+    # Människans väg utan skrivarbete (den autonoma supportagenten, uppgift 6.4,
+    # app/ka/manniskans_vag.py). AV som standard i varje miljö. På: dirigentens runda läser commits
+    # som bär ärendenumret genom GitHub-motparten när ärendet en människa tagit över är klart, och
+    # adminens väg POST /api/admin/ka/manniskans-vag tar emot sessionens sammanfattning i koder och
+    # filnamn. Båda skriver bara protokollets fält manniskans_vag (migration 225). Av: ingen läsning,
+    # och vägen svarar 404. Env: KA_MANNISKANS_VAG_PA.
+    ka_manniskans_vag_pa: bool = False
+    # Kontrollen i main (den autonoma supportagenten, uppgift 8.2b, app/ka/kontroll_main.py). AV som
+    # standard i varje miljö. Av: kundens ja slutar i varvläget lost med kundens status
+    # i_development, som förut. På: kundens ja ger varvläget vantar_main (sju dagar på en människas
+    # merge mot main), sedan kontroll_main (45 minuter), där granskaren ser kundens sida i main och
+    # fem villkor prövas av kod. Bara då sätts kundens status i_main ("Ute i Snajp"); annars tar en
+    # människa ärendet med kortet. Hör hemma i miljön där kunderna är. Env: KA_MAIN_PA.
+    ka_main_pa: bool = False
+    # Systemets kraschrapporter hos dirigenten (den autonoma supportagenten, uppgift 8.4,
+    # app/ka/kraschrapporter.py). AV som standard i varje miljö. Av: dirigenten tar bara kundens
+    # ärenden, som förut. På: den tar också appens egna kraschrapporter som bär kraschens spår,
+    # efter kundens ärenden och den som kommit flest gånger först, högst samma tak per dygn som en
+    # kund. Demoförfrågningar, stoppade utskick och övriga systemärenden tas aldrig. Slås på före
+    # kundernas ärenden, miljö för miljö (checklistan i DEPLOY.md). Env: KA_KRASCHRAPPORTER_PA.
+    ka_kraschrapporter_pa: bool = False
+    # Bara kraschrapporterna (uppgift 8.4, planens ordning: först appens egna kraschrapporter, sedan
+    # kundernas ärenden). AV som standard i varje miljö. Av: kundens ärenden tas som förut. På:
+    # dirigenten tar inga nya kundärenden, bara kraschrapporter (med KA_KRASCHRAPPORTER_PA på); ett
+    # kundärende som redan har ett varv drivs vidare till slutet. Env: KA_BARA_KRASCHRAPPORTER.
+    ka_bara_kraschrapporter: bool = False
+    # Grenen och versionen den här tjänsten är driftsatt ur. Railway sätter dem själv för en tjänst
+    # som driftsätts ur GitHub; kontrollen i main läser dem (kontroll_main.miljons_version). Sätts
+    # aldrig för hand. Env: RAILWAY_GIT_BRANCH, RAILWAY_GIT_COMMIT_SHA.
+    railway_git_branch: str = ""
+    railway_git_commit_sha: str = ""
+    # Granskarsessionen (den autonoma supportagenten, uppgift 2.1, app/granskare/session.py).
+    # AV som standard i varje miljö. Av: ingen biljett utfärdas, ingen löses in och ingen
+    # sessionsnyckel godtas, också en som redan utfärdats. Slås på samtidigt i `api` och
+    # `web` (samma namn, lib/snajp/granskare.ts). Env: GRANSKARE_PA.
+    granskare_pa: bool = False
+    # Fångsttjänsten som dirigenten anropar för ett ärendes sida (K3, app/ka/motparter.py:
+    # riktig_fangst, tjänsten i granskare/). Adressen (http eller https, t.ex. Railways interna
+    # adress) och den delade nyckeln, samma värde som tjänstens GRANSKARE_NYCKEL. Tomma i varje
+    # miljö: utan dem, eller med GRANSKARE_PA av, anropas ingen fångst. Env: GRANSKARE_URL,
+    # GRANSKARE_NYCKEL.
+    granskare_url: str = ""
+    granskare_nyckel: str = ""
+    # Slutkontrollen i kundens vy (den autonoma supportagenten, uppgift 8.1b,
+    # app/granskare/slutkontroll.py): förhandsmiljöns ursprung (http eller https), som granskaren
+    # öppnar ärendets sida i innan kunden får "Redo att testa". Gäller bara med GRANSKARE_PA på.
+    # Förhandsmiljön med kundens data (uppgift 8.1) finns inte än: tom i varje miljö, och tom går
+    # varje slutkontroll till en människa i stället för till kunden. Env: KA_SLUTKONTROLL_URSPRUNG.
+    ka_slutkontroll_ursprung: str = ""
+    # Granskningar en runda av dirigenten högst startar (K3, app/ka/dirigent.py:
+    # GRANSKNINGAR_PER_RUNDA). Resten tas nästa runda, äldst först. Under ett räknas som ett.
+    # Env: GRANSKARE_PER_RUNDA.
+    granskare_per_runda: int = 3
+    # De proaktiva kontrollerna (den autonoma supportagenten, uppgift 2.8, app/jobs/proaktiva.py):
+    # det som stod i systemet innan någon sa till blir systemärenden genom sorteringen. Egen
+    # brytare, AV som standard i varje miljö, och jobbet startas bara när också GRANSKARE_PA är
+    # på. Intervallet i sekunder mellan två rundor. Env: PROAKTIVA_PA, PROAKTIVA_SEKUNDER.
+    proaktiva_pa: bool = False
+    proaktiva_sekunder: int = 3600
+    # Ingångarna (den autonoma supportagenten, fas 4). AV som standard i varje miljö. På:
+    # avsändarens äkthet sparas med varje mottaget mejl (uppgift 4.1, app/email_pipeline/
+    # akthet.py, migration 221). Av: mejlraden sparas som förut. Env: MEJLINGANG_PA.
+    mejlingang_pa: bool = False
+    # De servrar (authserv-id, t.ex. mx.google.com) vars översta rad Authentication-Results
+    # får styrka en avsändare, kommaseparerade (fas 4, email_pipeline/akthet.py:styrkt_av).
+    # Läses i ingest och i brons omprövning (email_pipeline/kundmejl.py). Tom som standard:
+    # då räknas inget mejl som styrkt, och inget går genom bron; allt går den vanliga vägen.
+    # Env: MEJLINGANG_BETRODDA.
+    mejlingang_betrodda: str = ""
+    # Snajps supportadress (uppgift 4.4, email_pipeline/sender.py:skicka_kundsvar): avsändaren
+    # och svarsadressen på hjälpens svar till en kund som mejlat Snajp, t.ex.
+    # "Snajp support <support@...>" eller bara adressen. Adressen står aldrig i koden. Tom eller
+    # ogiltig = inget svar skickas och mejlet går till en människa i Att hantera; inget faller
+    # tillbaka på en annan avsändare. Env: SNAJP_SUPPORTADRESS.
+    snajp_supportadress: str = ""
+
+    @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
+                     "ka_skugga", "ka_main_pa", "ka_kraschrapporter_pa", "ka_bara_kraschrapporter",
+                     "hjalp_lagesbild_utokad", "ka_pa", "ka_manniskans_vag_pa", mode="before")
+    @classmethod
+    def _granskare_som_webben(cls, varde: object) -> bool:
+        """Bara `1` och `true` (oavsett versaler) är på, som i webben
+        (lib/snajp/granskare.ts:granskarePa) och som SUPPORTATKOMST_KRAVS."""
+        if isinstance(varde, bool):
+            return varde
+        return str(varde or "").strip().lower() in ("1", "true")
+
+    @field_validator("ka_poll_sekunder", "ka_tak_ore_korning", "ka_tak_ore_manad", "ka_sakring_fel_i_rad",
+                     "granskare_per_runda", "proaktiva_sekunder", mode="before")
+    @classmethod
+    def _heltal_eller_forvalet(cls, varde: object, info: ValidationInfo) -> object:
+        """Ett tomt eller otolkbart värde blir förvalet och en varning med variabelns namn,
+        aldrig värdet. Ett halvt värde ska stänga av eller lämna förvalet, inte fälla
+        uppstarten. Undantaget är månadstaket: ett värde som står där men inte går att läsa
+        räknas som 0, så att inga nya ärenden tas, i stället för att bli ett högre tak än den
+        som skrev värdet menade."""
+        if isinstance(varde, int) and not isinstance(varde, bool):
+            return varde
+        text = str(varde if varde is not None else "").strip()
+        try:
+            return int(text)
+        except ValueError:
+            namn = (info.field_name or "").upper()
+            if text and info.field_name == "ka_tak_ore_manad":
+                _logger.warning("%s är inget heltal: taket räknas som 0 och inga nya ärenden tas "
+                                "förrän värdet är rättat.", namn)
+                return 0
+            forval = cls.model_fields[info.field_name].default
+            _logger.warning("%s är tom eller inget heltal: förvalet %s används.", namn, forval)
+            return forval
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)
@@ -1134,6 +1299,13 @@ class Settings(BaseSettings):
             f"personuppgifter, oavsett vilken värd den kör på — det var "
             f"precis så den bortglömda Render-stacken kunde köra DeepSeek "
             f"mot skarp data utan att någon spärr sa ifrån."
+        )
+
+    def mejlingang_betrodda_servrar(self) -> frozenset[str]:
+        """MEJLINGANG_BETRODDA som en mängd authserv-id, utan blanksteg och i gemener.
+        Tom mängd = ingen server är betrodd (akthet.styrkt_av godtar då ingen rad)."""
+        return frozenset(
+            s.strip().lower() for s in (self.mejlingang_betrodda or "").split(",") if s.strip()
         )
 
     def vertex_regioner(self) -> list[str]:

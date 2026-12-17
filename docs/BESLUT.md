@@ -7,6 +7,327 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-17 — Den autonoma supportagenten: val i sömgranskningen inför första riktiga körningen (agentens val, inte Antons ord)
+
+**Beslutet:** sex läsare gick igenom sömmarna mot de riktiga tjänsterna (GitHub, Railway, Vertex,
+Gmail) innan något slagits på, en motläsare prövade varje fynd, och det som gick att rätta utan
+ägaren rättades. Valen nedan gjordes då. Inget av dem är Antons ord, och inget är prövat mot en
+riktig tjänst. Allt ligger bakom brytare som är av, utom punkt 5, 8 och 9.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. **En avvisad start och en fallen kodgranskning har egna skäl.** Avvisar GitHub ett startanrop
+   lämnas ärendet över direkt med `starten_avvisad`, utan kostnad. En kodgranskning vars körning
+   föll lämnas över med `granskningen_foll`. Båda räknas mot säkringen. Förut stod varvet till
+   tidsgränsen och bokfördes med körningens hela tak. Något andra granskningsförsök görs inte.
+   `snajp-support/app/ka/tillstand.py`, `dirigent.py`, `korare.py`.
+2. **Grinden kräver avsnitten om säkerhet och AI i ändringsbegärans text.** Det publika repots
+   kontroll kräver dem av varje ändringsbegäran, också agentens. Kodaren skriver dem och kryssar
+   raden som stämmer; återställningen och släppet till main har fasta rader. Vilken rad en
+   agentändring ska kryssa är en fråga om efterlevnad som Anton kan avgöra annorlunda.
+   `snajp-support/app/ka/grind.py`, `dirigent.aterstallningens_text`.
+3. **Granskaren godtar bara en bild av sidan som begärdes.** Leder sidan vidare till en annan
+   sökväg, till exempel inloggningen, blir det en överlämning i stället för en rapport.
+   `granskare/src/fangst.js`.
+4. **Hjälpens mejlsvar skickas inte i en miljö som speglar produktionen.** Bron går att pröva fram
+   till svaret i development, och utskicket prövas i main. `email_pipeline/sender.py`.
+5. **Snajps egna kunskapsbaser speglas inte från main.** De ägs av filerna och synkas av varje
+   miljös api vid uppstart. Speglingen hade annars lagt tillbaka mains äldre artiklar i
+   development. Verkar först när synktjänsten kör en main som bär ändringen.
+   `scripts/railway_synk.py`.
+6. **Löftesartikeln om språkmodellen följer `KA_PA`.** Med agenten på säger hjälpen inte längre
+   att bara en modell i EU läser det kunden skriver om ett fel. `tenants/hjalp_loften.py`.
+7. **Mejlingångens äkthetskontroll läser `header.i` när raden saknar `header.d`.** Så skriver
+   Gmail raden. Det ändrar ett tidigare medvetet val, där en sådan rad räknades som ostyrkt. Vill
+   Anton ha den strängare regeln backas den ändringen. `email_pipeline/akthet.py`.
+8. **Ett halvt värde på en brytare eller ett heltal stoppar inte api:t.** Det ger förvalet och en
+   varning med variabelns namn. En halv påslagning skriver i loggen vad som saknas. `app/config.py`,
+   `jobs/ka_dirigent.py`.
+9. **Ordlistornas prov tål en liten avdrift.** Vokabulären och appens ord fick förut inte skilja
+   sig från källorna med ett enda ord, och då fäller varje ändrad text kontrollen, också agentens
+   egna rättningar. Nu fäller proven först över ett tak (200 ord i vokabulären). En lista som
+   ligger efter är ofarlig: ett ord som saknas stoppar underlaget hos en människa.
+   `snajp-support/tests/ka/test_vokabular.py`, `tests/granskare/test_appens_ord.py`.
+10. **Nycklarna är finkorniga personliga nycklar hos GitHub, inte en app.** Arbetsflödena läser en
+    fast nyckel, och en apps nyckel går ut efter en timme. Planens steg S2 är ändrat efter det.
+11. **Railway-nyckeln ska vara en nyckel för arbetsytan.** En projektnyckel är bunden till en
+    miljö, och dirigenten skapar en miljö per ärende. Dirigenten avgör nyckelns sort själv och
+    förkontrollen säger nej till en projektnyckel. `motparter.railways_rubriker`.
+12. **Tre skript sätter upp och visar läget:** `scripts/railway_granskare.py` (fångsttjänsten),
+    `scripts/railway_hemlighet.py` (variablerna, utan att värdet syns) och
+    `scripts/ka_forkontroll.py` (vad som återstår, bara läsning).
+
+**Frågor till Anton:**
+
+- Railway-nyckeln når hela arbetsytan, också produktionens variabler. Ska förhandsmiljöerna
+  ligga i ett eget projekt i en egen arbetsyta i stället?
+- Vilken plan eller budget hos GitHub ska körar-repot ha? Gratisplanens kvot räcker till något
+  tiotal varv i månaden.
+- Vem ska stå som författare till agentens ändringsbegäran mot main? Med Antons egen nyckel kan han
+  inte godkänna den själv där grenskyddet kräver hans granskning.
+- Ska ordlistorna krävas helt färska vid varje släpp till main?
+
+## 2026-12-16 — Den autonoma supportagenten: val under bygget av fas 2 till 8 (agentens val, inte Antons ord)
+
+**Beslutet:** de val som byggarna och dirigenten gjorde under bygget av fas 2 till 8 och resterna
+efter granskningarna, och som planen 2026-12-13 inte avgjorde. Inget av dem är Antons ord. Nästan
+allt ligger bakom brytare som är av i varje miljö (`GRANSKARE_PA`, `PROAKTIVA_PA`, `KA_MASKNING_PA`,
+`MEJLINGANG_PA`, `CHATT_HJALP_PA`, `KA_BACKEND_PA`, `KA_KUNSKAP_PA`, `KA_SKUGGA`,
+`KA_MANNISKANS_VAG_PA`, `HJALP_LAGESBILD_UTOKAD`, `KA_MAIN_PA`, `KA_KRASCHRAPPORTER_PA`,
+`KA_BARA_KRASCHRAPPORTER`, utöver `KA_PA`). Det som inte gör det säger det i sin punkt: 7, 19, 24,
+29, 30, 35, 41, 46, 47, 49 och 50. Hjälpartiklarna och
+samtalsreglerna (47, 49, 50) märks av kunderna när grenen släpps.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+Gemensamt för hela bygget:
+
+1. **Migrationerna fick nummer 213 till 227 i den ordning de byggdes, inte planens.** Två spår
+   byggde samtidigt, och varje uppgift tog nästa lediga nummer. Planens nummer gäller inte längre;
+   numret står i filnamnet under `db/migrations/`.
+2. **I adminytan heter den som läser en ändring kodgranskaren, och den som ser kundens sida
+   granskaren.** Samma ord för två roller på samma panel gick inte att förstå. Orden står i
+   `lib/admin/sprak.ts`.
+
+Fas 2, ögonen:
+
+3. **Granskaren ser det rapportören såg.** Först byggdes granskaren som läsare med insyn i alla
+   produkter; dirigenten ändrade det så att bilden visar kundens egen vy. En rapportör som inte står i
+   ärendets arbetsyta ger läsarens vy utan insyn i stället för en nekad biljett, eftersom många
+   befintliga prov utfärdar biljetter så. `snajp-support/app/granskare/session.py`, migration 217.
+4. **Biljetten och sessionen är två nycklar.** Biljetten löses in en gång mot en egen sessionsnyckel
+   som slutar gälla med biljetten efter tio minuter, så att granskaren aldrig bär kundens nyckel.
+   Ingen biljett utfärdas för ett stängt ärende, hjälpens gemensamma kund eller en kund som inte är
+   aktiv. Migration 213, `app/api/granskare/session/route.ts`, `snajp-support/app/api/granskare.py`.
+5. **Lagret självt vägrar skrivningar under granskarens session** (Postgres med en skrivskyddad
+   session, minnet genom att jämföra före och efter varje anrop). Ett lås i lagret gäller varje väg,
+   också de som läggs till senare. `snajp-support/app/storage/postgres.py` och `memory.py`.
+6. **En sida granskaren inte får öppna svarar 404 i ren text, och vägen slås upp exakt mot de vyer
+   som finns.** Då hamnar ingen inloggningssida i bilderna. Proxyn prövar granskarens session mot
+   backenden med ett minne på tio sekunder. `lib/snajp/granskarvy.ts`, `lib/snajp/granskarproxy.ts`.
+7. **Bildernas livstid är 30 dagar, som en konstant.** Bilderna gallras genom att sättas till null
+   och rapporten står kvar; gallringsjobbet går i varje miljö tills inga bilder finns kvar, så att
+   inget blir ogallrat om brytaren slås av. `BILDERNAS_LIVSTID` i `snajp-support/app/granskare/rapport.py`,
+   `snajp-support/app/jobs/granskare_gallring.py`.
+8. **Rapporten har en fast form, och allt utanför den går till en människa.** Fälten utöver planens
+   (slag, ror, visshet, kontrollfråga) är byggarens tolkning av vad sorteringen behöver.
+   `snajp-support/app/granskare/rapport.py`.
+9. **Sorteringens egna val:** betalning och önskemål ger spåret beslut, ett besked utan nästa steg
+   ger rättning och ett ärende till Snajp, och låg visshet eller ett svar utanför formen ger en människa
+   (`spar_oklart`). Sex nya skäl (`spar_*`) och `samma_lage`. Ett ärende som ska till en människa får
+   ett varv som eskaleras direkt och räknas inte mot kundens tak. `snajp-support/app/granskare/spar.py`,
+   `snajp-support/app/ka/tillstand.py`.
+10. **Bara miljö, data och beslut kräver ett ja och får frågan ensam och först.** Säkerhet och samma
+    läge hos flera kunder får bara ett nästa steg. `KRAVER_JA` i `snajp-support/app/ka/overlamning.py`.
+11. **Låsen läses ur inställningarna tjänsten startade med, och bara när de rör ärendet.** Annars
+    hade varje ärende blivit ett miljöärende så fort ett lås är av. I en spegel läses lås och kö inte
+    alls, eftersom spegelns värden inte är kundens. En läsning som faller görs om tre gånger.
+    `snajp-support/app/granskare/miljolage.py`.
+12. **En provkund är en testkund vars provperiod har startats.** Planen definierade det inte.
+    `snajp-support/app/granskare/miljolage.py`.
+13. **Klassen byggs av sidan och de hinder läget visar, och räknar olika kunder på samma sida.** Två
+    olika fel på samma sida ska inte slås ihop. Kunden får systemärendets nummer också i klassfallet
+    (dirigentens beslut), och beskedets systemärende är ett per sida, eftersom rapporten inte säger
+    vilket besked det gäller. `snajp-support/app/granskare/klass.py`.
+14. **Granskarens besök skrivs i kundens åtkomstlogg när biljetten löses in, och en rad som inte går
+    att skriva fäller besöket.** Kunden ser en rad per ärende; varje besök sparas internt. Även adminens
+    visning av en granskarbild skrivs, eftersom bilden visar kundens sida. Migration 216,
+    `snajp-support/app/granskare/session.py`.
+15. **De proaktiva kontrollerna kräver både `PROAKTIVA_PA` och `GRANSKARE_PA`, och deras ärenden
+    når aldrig den kodande agenten.** Ett ärende stängs inte av sig självt när kontrollen slutar slå
+    till; en människa stänger det. Ett fel i hela miljön blir ett ärende när minst två kunder utan eget
+    skäl har det, leveransstoppet prövas före takten, och Googles tak varnar från 80 av 100.
+    `snajp-support/app/jobs/proaktiva.py`.
+16. **Fångsttjänsten läser bara.** Den tillåter bara GET och HEAD, prövar varje omdirigering för sig,
+    tar en fångst åt gången och har tak på storleken. `playwright-core` är låst på 1.60.0 här och i
+    körar-repot. `granskare/`.
+17. **Granskningen och sorteringen görs i samma runda, högst `GRANSKARE_PER_RUNDA` (3) i taget,
+    äldst först.** Varje fel i fångsten blir `fangsten_foll`, och vyns antal räknas ur två API-svar.
+    Det granskarens vy saknar står i en lista, så att rapporten aldrig kallar det kundens fel.
+    `snajp-support/app/granskare/granskning.py`, `vyn.py`, `snajp-support/app/ka/dirigent.py`.
+18. **Kraschernas spår är högst åtta rader, innerst först, utan värd och mapp, och ingår inte i
+    signaturen.** Samma krasch hos många kunder ska bli ett ärende. `lib/felrapport.ts`,
+    `snajp-support/app/felrapport.py`.
+19. **Releasens migrationskontroll körs på varje push till development, i miljön drift-development,
+    och drift-main får ingen obligatorisk granskare.** En miljö går inte att begränsa till en gren på
+    en ändringsbegäran, och en granskare hade fått migrationerna efter release-mergen att vänta.
+    Det gäller arbetsflödena, inte kunden, och har ingen brytare. `.github/workflows/migrera.yml`,
+    `verify.yml`, `DEPLOY.md`.
+
+Fas 3, maskningen och svarspaketet:
+
+20. **Maskningen har en egen brytare, `KA_MASKNING_PA`, och rapporten maskas med samma nyckel som
+    underlaget.** Planen nämnde bara underlaget. Platshållarna numreras löpande över alla slag.
+    `snajp-support/app/ka/underlag.py` (maskningen), `ordlista.py` (kundens ord).
+21. **Det strikta stoppet stoppar på varje okänt ord, med en vokabulär ur appens egna texter.**
+    Vokabulären läses bara ur filer git följer och aldrig ur marknadssidorna (dirigentens beslut). Tal
+    med högst två siffror och datum släpps med flit; i facit går 41 % utan människa, med noll läckor.
+    `snajp-support/app/ka/underlag.py`, `scripts/ka_vokabular.py`, `snajp-support/app/ka/vokabular.txt`.
+22. **Svarspaketet behåller lägen och appens egna koder, och ett påhittat tal blir aldrig
+    originalet.** En räknare står kvar bara om den går att räkna fram ur paketets egna listor. Paketet
+    byggs bara med `GRANSKARE_PA` och `KA_MASKNING_PA`, sparas i migration 218 och kapas bakifrån om
+    det inte ryms. `snajp-support/app/granskare/svarspaket.py`, `scripts/ka_appens_ord.py`.
+23. **Formbeskrivningen bär bara form.** En okänd mejlrubrik räknas utan namn, och ett tal ger bara
+    sin typ. `snajp-support/app/granskare/formbeskrivning.py`.
+
+Fas 4, ingångarna:
+
+24. **Mejlbron kräver att den betrodda serverns rad säger `dmarc=pass`, eller `dkim=pass` för
+    avsändarens egen domän (dirigentens beslut).** Servrarna står i `MEJLINGANG_BETRODDA`, som inte har
+    något värde i någon miljö. Kontrollen av leadssvaren skärptes utan brytare och gäller direkt när
+    grenen driftsätts. `snajp-support/app/email_pipeline/akthet.py`, migration 221.
+25. **Avsändaren slås upp på exakt en träff.** Två användare med samma adress hos samma kund ger
+    ingen. `anvandaradress` i `snajp-support/app/storage/base.py`.
+26. **Bron gör ett ärende när hjälpagenten eskalerar, och lämnar mejlet till en människa när hjälpen
+    inte kan svara.** Bron sätter mejlet i Att hantera innan hjälpen svarar, kör aldrig om ett mejl den
+    redan lämnat över, och skriver kundens svar på ärendet också när hjälpen faller.
+    `SNAJP_SUPPORTADRESS` är både avsändare och svarsadress. `snajp-support/app/email_pipeline/kundmejl.py`.
+27. **Ärendets ingång är en egen kolumn, och bara hjälprutan, mejlet och chatten är kundens
+    ingångar.** API:t tar bara hjälprutan och chatten. `KUNDINGANGAR` i `snajp-support/app/ka/dirigent.py`,
+    migration 221.
+28. **Hela marknadsytan räknas som startsidan för den inloggades chatt, och ett fel ger den publika
+    chatten.** Hörnets läge ligger bakom `CHATT_HJALP_PA`. `components/snajp/HjalpRuta.tsx` och
+    rotlayouten.
+29. **Två kontroller i chattens backend ligger inte bakom någon brytare**, eftersom de bara nekar
+    det webben redan nekar. En fråga med märket för anonym räknas mot kundens anonyma chattak, också
+    utan klientadress, och det kan en kund märka. `snajp-support/app/api/chat.py`.
+
+Fas 5, backendspåret och kunskapsfilen:
+
+30. **Grinden ligger i `snajp-support/app/ka/grind.py`, och `scripts/ka_grind.py` är ett omslag.**
+    Api-tjänstens avbild bär inte `scripts/`; avbilden får också `package.json`, så att grinden kan
+    läsa beroendena i drift. Tillägget i avbilden (`Dockerfile`) har ingen brytare men ändrar inget
+    en kund ser.
+31. **Backendprofilen är strängare än planen:** fler spärrade filer än planens fem, bara `.py`, och
+    ett befintligt prov får bara nya toppnoder. Profilen räknas om vid varje kodning och i grinden, så
+    att en backendändring fälls om brytaren slås av mitt i ett varv. `snajp-support/app/ka/grind.py`.
+32. **Ett utslag utan `prov_forst` läses som okänt och släpper aldrig en backendändring, och en
+    blandad ändring kräver bilder.** `snajp-support/app/ka/korare.py`, `grind.py`.
+33. **En backendändring väntar på en människa efter förhandsvisningen, högst sju dagar, med ett eget
+    skäl som inte räknas mot säkringen.** Profilen sparas på varvet, så att ändringen väntar även om
+    brytaren slås av. Plattformsadmin får ett mejl en gång. Migration 219, `snajp-support/app/ka/dirigent.py`.
+34. **Räknaren räknar en backendändring som orörd bara när sista commiten är agentens.** En
+    människas uppdatering av grenen räknas som ändrad. Migration 220, `snajp-support/app/ka/raknaren.py`.
+35. **Kunskapsfilen har en egen brytare och kolumn, och publiceras först efter kodgranskarens ja.**
+    Kolumnen rör inte varvets tid, så att filen inte flyttar tidsgränsen. Facit står i
+    `snajp-support/tests/sokfragor.py`: en ny fråga är en tupel av exakt tre texter, och de befintliga
+    ändras aldrig. Fältet i adminvyn har ingen egen brytare, eftersom raden bara finns när brytaren
+    varit på. Migration 222, `snajp-support/app/ka/kunskap.py`, `grind.py`.
+36. **En ny spärr kräver en migration i samma ändring som fyller i bakåt.** Det som inte går att
+    pröva mekaniskt vilar på kodgranskaren. `snajp-support/app/ka/grind.py`.
+37. **Uppdragets tak är 100 000 byte och prövas bara när ett svarspaket ska med.**
+    `UPPDRAGETS_TAK_BYTE` i `snajp-support/app/ka/korare.py`.
+38. **Granskarens session får aldrig CRM-API:ts adminomfång.** Nekandet har en egen kod,
+    `granskare_admin`, som rapporten inte räknar som kundens fel, och granskaren har ett eget tak per
+    kund (600 i minuten). `snajp-support/app/api/crm_v1.py`, `snajp-support/app/granskare/rapport.py`.
+39. **Körar-repots kontrakt gick från version 2 till 5.** Allt utanför `snajp-support/` räknas som
+    webben och kräver bilder; kunskapsläget får ett fast tillägg i rubriken i stället för egen fri
+    text; svarspaketet läggs i agentens arbetskatalog och utesluts ur ändringsfilen; ändringsfilen
+    byggs med en egen git-katalog och tom konfiguration, med attributen ur basen; och läget mot main
+    tar ingen fri text och använder exakt den commit som development fick. Dirigentens kopia:
+    `snajp-support/tests/ka/fixtures/korar_kontrakt.json`.
+
+Fas 6, lärslingan:
+
+40. **Skuggläget (`KA_SKUGGA`) har ett eget slutläge, `skuggad`, och märket sätts bara när varvet
+    skapas.** Det hoppar över kundens dygnstak, men månadstaket och säkringen räknar dess kostnad,
+    eftersom pengarna är verkliga. Inga aviseringar och ingen kontrollfråga; efter kodgranskarens ja
+    prövas grinden igen och utfallet sparas som koder. Kundens vy visar aldrig ett skuggat varv.
+    Migration 223, `snajp-support/app/ka/dirigent.py`.
+41. **Bedömningen låses i databasen när den är skriven, utan brytare.** Ingen kod skriver den två
+    gånger i dag, så inget ändras; bedömningen sparas nu också när sorteringen ger ärendet till den
+    kodande agenten. Migration 224, `BedomningenArLast` i `snajp-support/app/storage/base.py`.
+42. **Lärdomsprotokollet skrivs av en utlösare på varven, för eskalerad, återställd, stoppad och
+    skuggad.** Då fångas också stopp och skrivningar för hand. Bär bedömningen något annat än koder
+    skrivs protokollet utan den och märks bortrensat. Protokollet raderas med ärendet. Migration 225,
+    `snajp-support/app/ka/lardomar.py`.
+43. **Människans väg läses ur git en gång per klart läge, högst fem ärenden per runda och 60 dagar
+    bakåt, bakom `KA_MANNISKANS_VAG_PA`.** Commitens meddelande sparas aldrig, bara slag och område.
+    `snajp-support/app/ka/manniskans_vag.py`, `POST /api/admin/ka/manniskans-vag`.
+44. **Sorteringens facit prövar dirigentens egen regel, `spar.atgard`, och inte kontrollfrågans
+    ordalydelse**, som granskarens modell skriver. `scripts/ka_facit.py`, `snajp-support/app/granskare/spar.py`.
+45. **Veckorapporten har ingen yta i adminen, och "lösta av agenten" räknar också en backendändring
+    som en människa slagit ihop, med räknaren bredvid.** En tabell per spår hade blivit en panel
+    ovanpå. Ärendets spår tas ur den första bedömningen: först ett spår till en människa, sedan
+    backend (också när grindens profil var backend), sedan rättning, och rättning när bedömning
+    saknas. Skuggläget har ett eget block och räknas inte i andelen lösta. Veckan räknas från måndag
+    svensk tid. `arendets_spar` i `snajp-support/app/ka/veckorapport.py`,
+    `scripts/ka_veckorapport.py`.
+
+Fas 7, svarsspåret:
+
+46. **Den utökade lägesbilden har en egen brytare, `HJALP_LAGESBILD_UTOKAD`, och färre kopplingar
+    med den på**, så att bilden ryms i kuvertets tak. Bilden signeras utan tomma fält också med
+    brytaren av. Med den på stämmer lägesbilden av avsändarraderna som mejlsidan gör, men aldrig i
+    granskarens session. `snajp-support/app/hjalp_lagesbild.py`.
+47. **Hjälpartiklarna följer koden där ytan säger annat** (sändfönstret och signaturens byte i osända
+    utkast), och kundbesöket blev en egen artikel för plattformsadmin. Artiklarna har ingen brytare.
+    `snajp-support/app/tenants/snajp_hjalp_crm.py`.
+48. **Klickvägarna står i ett eget fält per läge i funktionsgrafen, och talen i en egen fil.**
+    Vägprovet godtar en sammanhängande del av en känd väg. `lib/crm/funktionsgraf.ts`, `lib/crm/talen.ts`.
+49. **Hjälpagentens samtalsregler är ett eget block som bara läggs till för hjälpens kund**, eftersom
+    agentens instruktionsfil delas av alla kunders agenter. Utöver veckans fyra kontrollfrågor finns en
+    femte om oro. Blocket har ingen brytare. `snajp-support/app/tenants/hjalp_samtal.py`.
+50. **Löftestabellen har tre rader, var och en med belägg och prov, och en säkerhetsfråga besvaras
+    bara ur den.** Annars säger agenten att den kontrollerar med en människa. Den äldre artikeln om
+    dataskydd tas bort ur hjälpen, eftersom den lovade mer än koden håller. Ingen brytare.
+    `snajp-support/app/tenants/hjalp_loften.py`, `snajp_kb.py`.
+
+Fas 8, sista milen:
+
+51. **Kontrollen i main (`KA_MAIN_PA`) räknar en ändring som driftsatt när api-tjänstens version
+    innehåller mergens commit.** Ett falskt nej ger en människa, aldrig ett falskt ja. Tre nya skäl
+    räknas inte mot säkringen, och villkoren sparas som koder på varvet. Migration 226,
+    `snajp-support/app/ka/kontroll_main.py`.
+52. **Bara rättningar i `components/`, `app/` och `lib/crm/` går vägen mot main; resten går dagens
+    väg till development.** `app/` räknas som gränssnitt, också serverrutterna. En publicering som
+    faller ger skälet `main_publicering_foll`. Pausen stoppar starten men inte de sju dagarna.
+    `GRANSSNITTETS_ROTTER` i `snajp-support/app/ka/main_vagen.py`.
+53. **En slutkontroll som inte stämmer ger ett nytt varv inom kundens varvtak, och en osäker ger en
+    människa.** En återställning går aldrig till slutkontrollen. Kontrollen öppnar en fast adress,
+    `KA_SLUTKONTROLL_URSPRUNG`. Migration 227, `snajp-support/app/granskare/slutkontroll.py`.
+54. **En kraschrapport räknas som löst när felet inte kommit igen på sju dagar, och som inte löst
+    när det kommer igen.** Ingen kund svarar på en krasch. Agenten tar kraschrapporter bara med
+    `KA_KRASCHRAPPORTER_PA`, och `KA_BARA_KRASCHRAPPORTER` låter den ta
+    bara kraschrapporter, så att planens ordning går att följa; de går inte genom granskaren eller
+    slutkontrollen, och plattformen räknas som en kund för taket. `snajp-support/app/ka/kraschrapporter.py`,
+    `matning.py`.
+
+**Kostnad:** ingen i drift så länge brytarna är av. Med dem på tillkommer fångsttjänsten som egen
+tjänst, granskarens anrop till Vertex och fler läsningar mot GitHubs API. Skuggläget kostar som det
+skarpa och räknas i månadstaket.
+
+**Frågor till Anton (väntar på hans svar):**
+
+- Ska granskaren ha rapportörens roll och insyn, som nu, och ska kundens val om supportåtkomst styra
+  granskarens besök?
+- Är 30 dagar rätt livstid för granskarens bilder?
+- Ska adminens visning av en granskarbild, och granskarens besök i skuggläget, skriva en rad i
+  kundens åtkomstlogg?
+- Ska ett ärende som tagits i skuggläget tas på riktigt när `KA_SKUGGA` slås av? I dag blir det kvar
+  hos en människa.
+- Ska ett stopp efter en eskalering skrivas på det eskalerade varvets lärdomsprotokoll i stället för
+  ett andra protokoll?
+- Vad betyder "löst av agenten" i veckorapporten: ska en backendändring som en människa slagit ihop
+  räknas?
+- Får hjälpartiklarna och samtalsreglerna gå ut utan brytare när grenen släpps, och gäller
+  sändfönstret som koden säger eller som ytan säger?
+- Ska regeln att aldrig nämna webbplatsbedömningen grindas per kund, så att de kunder som ser
+  bedömningen får svar om den?
+- Ska en rättning som är gemensam för flera kunder alltid gå till en människa i kontrollen i main?
+- Ska main-ändringens nummer synas i adminens panel innan `KA_MAIN_PA` slås på?
+- Vilken regel gäller för kraschrapporter i main, där rättningen bara slås ihop med development?
+- Ska slutkontrollen öppna varvets förhandsvisning i stället för en fast adress, och ska dess varv
+  räknas mot kundens varvtak?
+- Får kontrollfrågan till kunden visas utan att en människa läst den?
+- Ska en anonym fråga utan klientadress räknas mot det anonyma chattaket?
+- Vilken plan hos GitHub ska körar-repot ha, eftersom miljöer i ett privat repo kräver en betald?
+- Stämmer löftestabellens tre rader med driften i main?
+- Löftesartikeln slutar med en mening till agenten om hur den ska svara, och kunden kan läsa den.
+  Ska den skrivas om till kunden?
+- Får den utökade lägesbilden stämma av avsändarraderna när en admin besöker kunden, som mejlsidan
+  gör, eller ska den läsa utan avstämning?
+
 ## 2026-12-16 — Snajp AI Handelsbolag, den korta foten och den orange loggan som standard i signaturerna (Anton)
 
 **Beslutet:** bolaget heter Snajp AI Handelsbolag, org.nr 969805-3783 (`lib/bolag.ts`, Snajp-tenanten, sökmotorns
@@ -512,6 +833,181 @@ skickade mejl och ingen köstatus ändras, och det som väntar på granskning v�
 **Kostnad:** ingen. Ingen modell körs.
 
 **I koden:** `db/migrations/20261214200000_211_provperioden_tva_manader.sql`.
+## 2026-12-14 — Den autonoma supportagenten: val under bygget av fas 1 (agentens val, inte Antons ord)
+
+**Beslutet:** femton val som bygget av fas 1 och härdningen efter det krävde och som planen
+2026-12-13 inte avgjorde. Inget av dem är Antons ord. Allt ligger bakom `KA_PA`, som är av, så inget av valen ändrar vad en kund ser.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. **Pausen ligger i en egen tabell, `ka_installningar` (migration 212).** Pausen gäller alla
+   ärenden, inte ett varv, och ska gå att slå på och av utan driftsättning och stå kvar efter en
+   omladdning. En miljövariabel kräver en omstart, och en kolumn på varven har ingen rad att stå på
+   när inget ärende är öppet. En rad i en egen tabell bär pausen och spärren som dirigenten själv
+   skriver. Planens senare migrationsnummer flyttas därför ett steg.
+2. **Att återuppta agenten nollställer säkringen.** Säkringen stannar agenten tills en människa
+   sett efter, och att återuppta är just det beslutet. Utan nollställning skulle samma varv som
+   löste ut säkringen stoppa agenten igen nästa runda. Varv som slutade före återupptagandet räknas
+   inte längre. Månadstaket nollställs inte: det är pengar, inte ett omdöme.
+3. **En fallen kodning får ett nytt försök per varv, inte per kodning.** En maskin som dör en gång
+   är ofta ett tillfälligt fel; två gånger i samma varv är ett mönster som en människa ska se. Ett
+   försök per kodning skulle ge varje ny kodning efter granskarens nej ett försök till, och låta ett
+   varv kosta fler tak än planen räknat med.
+4. **Agentens eget kostnadstak i uppdraget räknas ur `ka_tak_ore_korning`** (13,63 dollar vid 150
+   kronor och 11 kronor per dollar, i stället för kontraktets avrundade 14). En körning som dör utan
+   resultat räknas av dirigenten med körningens hela tak. Får agenten ett högre tak än det kan en
+   körning kosta mer än dirigenten räknar, och då räknar månadstaket för lågt.
+5. **Säkringen räknar även ärenden som agenten själv avböjt.** Planens ord är tre misslyckade
+   körningar i rad, och en avböjd körning har kostat utan att ge en rättning. Tre avböjda ärenden i
+   rad tyder på att något i uppdraget eller flödet är fel, och då ska en människa se efter innan
+   fler körningar kostar.
+6. **De tre arbetssätts-skillsen ligger kopierade med kontrollsummor och hämtas inte vid
+   körning.** Maskinen ska bara köra det som prövats. En hämtning vid körning kan ge en annan
+   version än den som granskades och gör varje körning beroende av ännu en tjänst. Kontrollsummorna
+   gör en ändrad kopia synlig i proven; ändras källan tas kopian om.
+7. **Pausen håller bara starter den hoppade över.** En körning som startat före pausen står kvar
+   under lägets tidsgräns och eskaleras som vanligt, och återupptagandet ger den ingen ny tid.
+   Planens första granskningspunkt är att ett ärende aldrig står kvar längre än lägets tidsgräns:
+   en körning som redan går kan dö under pausen lika väl som annars. Bara ett varv vars start pausen
+   hoppade över hålls, och dess gräns räknas från återupptagandet, när starten görs.
+8. **Månadstaket räknar varv som skapats eller ändrats i månaden.** Kostnaden skrivs när körningen
+   läses färdigt, och det kan ske efter månadsskiftet för ett varv som skapades dagen före. Räknat
+   bara på när varvet skapades skulle den kostnaden inte räknas alls. Taket får aldrig räkna för
+   lågt, hellre för högt.
+
+Härdningen efter första varvet (kontraktet med körar-repot och publiceringen som faller):
+
+9. **Dirigenten läser publiceringens och ihopslagningens körning innan den startar något.** En
+   körning som pågår får vänta, en som slutat med fel eskaleras direkt (`publiceringen_foll`
+   respektive `mergen_foll`), och bara när ingen körning finns startas en. Förut startades
+   publiceringen om varje runda och ett fel syntes först när lägets tidsgräns gick ut, med fel kod.
+   En publicering som lyckats utan att en öppen ändringsbegäran finns räknas också som fallen:
+   arbetsflödet öppnar ingen ny när en för grenen redan finns, även en stängd, så ingen kommer.
+10. **En start som ännu inte syns hos GitHub räknas som pågående i tre minuter**, samma frist som
+    köraren har för kodningen och granskningen. Tiden hålls i minnet: efter en omstart av tjänsten
+    kan samma start göras en gång till, vilket arbetsflödena tål eftersom en omstart med samma
+    indata inte gör något nytt. En kolumn i databasen för det vore mer att underhålla än det sparar.
+11. **En ändring vars prov inte gick, eller hade noll körda, är en fallen kodning utan kod, med den
+    kostnad resultatet uppger.** Den får ett nytt försök och sedan `kodningen_foll`, som en körning
+    som dog. Kostnaden är känd ur resultatet, så hela taket räknas inte: det gäller bara körningar
+    som dog utan resultat. Ett prov utanför kontraktets form räknas däremot som en död körning.
+12. **Sökningen efter en körning läser högst tio sidor om 100, och en äldre kodning hittas på sin
+    artefakts namn.** En återställning kan komma veckor efter kodningen, långt bortom de senaste
+    100 körningarna. Artefakten bär körningens id i namnet, så den hittas utan att hela historiken
+    läses. Har artefakten löpt ut (90 dagar) går ändringsfilen inte att hämta, och varvet eskaleras
+    med `publiceringen_foll` till en människa.
+13. **En enda dirigentnyckel.** `KA_GITHUB_NYCKEL` användes bara av den kodande agentens dirigent och
+    är borttagen. `KA_KORAR_NYCKEL` startar och läser arbetsflödena i körar-repot och läser det
+    publika repot, som planen sa. En nyckel färre att lägga in, byta och hålla hemlig.
+14. **Grenens namn följer arbetsflödet.** Publiceringen pushar `ka/<ärende>-v<varv>` med
+    ärendenumret som det är; dirigenten skrev det med gemener och hade aldrig hittat
+    ändringsbegäran. Arbetsflödenas namn gäller, så dirigenten ändrades, inte arbetsflödet.
+15. **Kunskapsfilen läses inte förrän kontraktet bär den.** Kontraktets artefakt har ingen
+    `kunskap.patch`, så ett resultat som uppger en ligger utanför kontraktet och ger en fallen
+    kodning. Uppgift 5.5 lägger till filen i båda repona samtidigt.
+
+**Kostnad:** ingen i drift. Valen 4, 7 och 8 gör taken och tidsgränsen strängare, aldrig lösare.
+Valen 9, 10 och 12 ger några fler läsningar mot GitHubs API per runda, långt under gränsen för
+anrop per timme, och kostar inget.
+
+**I koden:** `snajp-support/app/ka/dirigent.py` (pausen, säkringen, taken och försöken, och
+läsningen av publiceringens och ihopslagningens körning), `snajp-support/app/ka/motparter.py`
+(agentens tak, räknat ur inställningen, arbetsflödenas körningar och den enda nyckeln) och
+`snajp-support/app/ka/korare.py` (uppdraget som bär taket, artefakternas namn, proven och
+sökningen), `db/migrations/*_212_ka_installningar.sql`, `snajp-support/app/storage/`
+(inställningarna) och proven i `snajp-support/tests/ka/`. Kontraktet med körar-repot ligger som
+kopia i `snajp-support/tests/ka/fixtures/korar_kontrakt.json` och prövas i
+`tests/ka/test_korar_kontrakt.py`. Kopiorna av skillsen ligger i körarens eget repo, inte här.
+
+## 2026-12-13 — Den autonoma supportagenten: körsättet, vad som får lämna EU och ingångarna (Anton)
+
+**Beslutet:** den kodande agenten och granskaren blir Claude-agenter mot Anthropics API (Agent
+SDK), i engångsmaskiner utan riktig data och utan nycklar till Snajp. Till Anthropic går bara
+maskat material: felunderlaget efter maskningen, ärendets svarspaket med påhittade värden och
+formbeskrivningar. Kundens bilder och omaskad text lämnar aldrig EU; riktig kunddata behandlas
+bara hos Snajp och i Vertex i en EU-region (INV-DATA-006). Mejl till Snajps adresser och chatten
+på startsidan blir ingångar som skapar ärendet utan kundens klick. Allt byggs bakom brytare som är
+av i varje miljö, och `KA_PA` är av tills Anton slår på den.
+
+**Antons ord 2026-12-13:**
+
+- "Utgå från Anthropics API, eftersom vi har krediter där och allt kommer maskerat."
+- "Allt till kontakt@snajp.se, team@snajp.se, sebastian, anton, samt en kommande support@snajp.se"
+- "Skriv klart planen i faser, där du bygger så långt som möjligt utan mina steg eller annan input."
+
+**Vad orden avgör:**
+
+- **Körsättet.** Det första citatet väljer Anthropics API för kodaren och granskaren, i stället för
+  molnrutinerna i Claude Code som del L byggdes mot (`ClaudeRutiner` i
+  `snajp-support/app/ka/motparter.py`). Skälet är hans: krediterna finns där, och materialet är
+  maskat.
+- **Maskat material till Anthropic.** Samma citat sätter villkoret: allt som når Anthropic är
+  maskat. Anthropic tas därför inte in som underbiträde för kunddata. Leverantörsposten får rollen
+  "kodande agent, maskat felunderlag", och åtgärden "aldrig kunddata" står kvar
+  (`docs/compliance/leverantorer.json`, `docs/registerforteckning.md` A3). Det avgör den öppna
+  frågan i del L0, om Anthropic skulle bli underbiträde eller bara få det tvättade underlaget.
+- **Mejladresserna.** Det andra citatet anger mejlingången: kontakt@, team@, sebastian@ och anton@
+  på snajp.se, och support@ när den finns. Alla är alias till samma gemensamma brevlåda. Ett mejl
+  dit från en styrkt avsändare som är registrerad användare hos en kund blir ett hjälpsamtal och,
+  när något är fel, ett ärende utan klick (`CLAUDE.md`, Hjälprutan regel 10). Brytaren är
+  `MEJLINGANG_PA`, av.
+- **Arbetsordningen.** Det tredje citatet: planen skrivs i faser, och agenten bygger så långt det går
+  utan hans steg. Det som kräver honom (API-nyckeln med utgiftstak, GitHub-appen för publiceringen,
+  tjänsten för granskarens besök och ett ja till varje påslagning) samlas som egna steg.
+
+Sedan tidigare gäller hans ord 2026-12-04 (`CLAUDE.md`, Hjälprutan regel 4–7): flödet går utan
+människa, på egen gren, med en granskare som sett ändringen med egna ögon, synligt bara för kunden
+som anmälde, och med automatisk merge.
+
+**Förval som gäller eftersom Anton inte sagt emot dem** (planen 2026-12-13):
+
+| Fråga | Förval |
+|---|---|
+| Backendrättningar | Allt fram till ändringsbegäran är automatiskt. Anton eller Sebbe slår ihop, tills tio gått igenom orörda |
+| Granskaren i kundens konto | Ja, skrivskyddat och bundet till ärendet. En rad per ärende i åtkomstloggen |
+| Vad som lämnar EU | Maskad text och ärendets svarspaket med påhittade värden. Aldrig kundens bilder |
+| Vilka kunder får kodspåret | Riktiga kunder och provkunder. Testkunder och demokonton får svarsspåret |
+| Första riktiga körningarna | Appens egna kraschrapporter, som inte bär någon kundtext |
+| Superpowers | Tre låsta skills. Resten används aldrig |
+| Supportskillen | Hela arbetssättet i de två agenternas instruktion från start, ur en källa. Säkerhetssvaren och ärendelistans säkerhetsdel stannar utanför maskinen |
+| Lärslingan | Facit släpper en ändrad regel. Regler om svar till kund kräver Antons ja |
+
+**Byggstarten 2026-12-14 (Anton):** "Bygg ut planen med ultracode så långt det går fram till det
+som absolut kräver mig." Bygget går på en egen gren från `development`. Ingen push, och ingenting
+slås på utan hans ja.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. Körplatsen är GitHub Actions i ett eget privat repo: en ny maskin per körning som rivs efteråt,
+   med inbyggd tidsgräns. Det vänder novemberplanens nej till Actions; skälet att arbetsflödena
+   stod stilla gäller inte längre. Reserven är en egen tjänst hos Railway.
+2. Agentens arbete lämnar maskinen som en ändringsfil med kontrollsumma, aldrig som en push. Vanlig
+   kod prövar filen, granskaren ser den, och först därefter publicerar ett betrott steg den som en
+   gren.
+3. Agenten utgår från `main`, det kunden kör.
+4. Modellen är `claude-opus-5-5` för både kodare och granskare.
+5. Tak: 150 kronor per körning, 1 500 kronor per månad, och en säkring som pausar flödet efter tre
+   misslyckade körningar i rad. Alla tre är inställningar (`DEPLOY.md`, Den kodande agenten).
+6. En återställning ("det blev sämre") görs av vanlig kod som vänder ändringsfilen, utan agent.
+7. Mejl och chatt har inget klick: där skapar agenten ärendet själv när den bedömer att något är fel.
+8. Granskningen sker i två maskiner: den första bygger och tar bilderna utan nyckel, den andra läser
+   ändringen, bilderna och provens utfall och skriver utslaget utan att köra något ur ändringen.
+9. Agenten körs som en användare utan administratörsrätt, och API-nyckeln finns bara i agentens
+   eget steg.
+10. Ett försök till ges bara när maskinen dog utan resultat. En kod från agenten går direkt till en
+    människa.
+
+De två delmålen i `GOALS.md` (kedjan och hjälpagenten) är förslag tills Anton sagt ja till orden.
+
+**Kostnad:** den här posten ändrar ingen kod och kostar ingenting i drift. Flödet får tak när det
+byggs: 150 kronor per körning och 1 500 kronor i månaden mot Anthropics API. Minuterna i GitHub
+Actions och granskarens tjänst hos Railway (fas 2) mäts när de byggs, med
+`scripts/railway_kostnad.py` för Railway.
+
+**I koden:** inget i den här commiten. Dokumenten: `CLAUDE.md` (Hjälprutan regel 8–10), `DEPLOY.md`
+(Den kodande agenten: de nya inställningarna), `GOALS.md` (två föreslagna delmål),
+`docs/compliance/leverantorer.json` och `docs/registerforteckning.md`. Planen ligger lokalt
+utanför repot, eftersom den beskriver skydden i detalj.
 
 ## 2026-12-13 — Iris svarar och följer upp som en människa, inte som en mall (Sebbe)
 

@@ -24,7 +24,7 @@ from app.config import get_settings
 from app.storage.memory import MemoryStorage
 from app.tenants import egen_kb, hjalp_funktionsgraf, snajp_hjalp
 from app.tenants.snajp_hjalp_crm import PRODUKTHJALP_CRM
-from tests.sokfragor import HJALPFRAGOR
+from tests.sokfragor import HJALPFRAGOR, VAGFACIT
 
 BUNDNA = [a for a in snajp_hjalp.KB_ARTICLES if a.get("noder")]
 ADMIN = [a for a in BUNDNA if a.get("bara_plattformsadmin")]
@@ -99,6 +99,10 @@ def test_en_artikel_utan_text_far_skelettet_ur_grafen():
     assert "Kalender står i menyn under Kunder." in kalender
     assert "Leads eller tillägget Snajp CRM" in kalender
     assert "/dashboard" not in kalender and "kod:" not in kalender
+    # Skelettet bär orden på skärmen, inte registrets namn: Admin-översikten står överst som Översikt.
+    admin_oversikt = hjalp_funktionsgraf.skelett(("vy:admin",))
+    assert "Admin-översikt står överst i menyn, som Översikt" in admin_oversikt
+    assert "under Plattform" not in admin_oversikt
 
 
 def test_urvalet_lamnar_adminens_artiklar_bara_till_plattformsadmin():
@@ -166,3 +170,89 @@ async def test_agenten_ser_adminens_artikel_bara_som_plattformsadmin():
 
     assert ADMIN[0]["title"] not in await prompt("agare")
     assert ADMIN[0]["title"] in await prompt("plattformsadmin")
+
+
+# --- Vägarna, lägena och talen (planen för den autonoma supportagenten, fas 7) ----------------------
+CRM_ARTIKLAR = [a for a in snajp_hjalp.KB_ARTICLES if a.get("yta") == snajp_hjalp.CRM]
+UR_GRAFEN = [a for a in snajp_hjalp.KB_ARTICLES if a.get("ur_grafen")]
+
+
+@pytest.mark.parametrize(("svar", "haller"), VAGFACIT, ids=[s for s, _ in VAGFACIT])
+def test_hjalpagentens_facit_faller_ett_svar_med_en_vag_utanfor_grafen(svar, haller):
+    okanda = hjalp_funktionsgraf.okanda_vagar(svar)
+    assert (not okanda) == haller, f"{svar!r}: {okanda or 'varje väg står i grafen'}"
+
+
+def test_facit_bar_bade_svar_som_haller_och_svar_som_falls():
+    assert sum(h for _, h in VAGFACIT) >= 5 and sum(not h for _, h in VAGFACIT) >= 5
+
+
+@pytest.mark.parametrize("artikel", CRM_ARTIKLAR, ids=lambda a: a["title"])
+def test_varje_vag_i_en_artikel_om_snajp_crm_star_i_grafen(artikel):
+    """Artiklarna är det hjälpagenten upprepar: en väg i dem som grafen inte kan belägga är en väg ur minnet."""
+    okanda = hjalp_funktionsgraf.okanda_vagar(f"{artikel['title']}\n{artikel['content']}")
+    assert not okanda, f"{artikel['title']!r} beskriver vägar som inte står i funktionsgrafen: {okanda}"
+
+
+def test_varje_vag_grafen_bar_haller_i_varje_lage_och_pa_bada_spraken():
+    for n in hjalp_funktionsgraf.noder():
+        for lage in (n.get("vagar") or {}):
+            for sprak in ("sv", "en"):
+                svar = f"Gå till {hjalp_funktionsgraf.vagtext(n['id'], lage, sprak)}."
+                assert not hjalp_funktionsgraf.okanda_vagar(svar), (n["id"], lage, sprak)
+
+
+def test_vagarna_skiljer_lagena_at():
+    v = hjalp_funktionsgraf.vagtext
+    assert v("vy:oversikt", "kund") == "Översikt" and v("vy:oversikt", "admin") == "Arbetsytan"
+    assert v("vy:admin/kunder", "kund") is None and v("vy:admin/kunder", "kundbesok") == "Plattform › Kunder"
+    assert v("vy:leads/samtal", "mobil") == "Öppna navigering › Leads › Konversationer › Samtal"
+    assert v("installning:team", "kundbesok") is None and v("installning:team", "kund") == "Inställningar › Team"
+    # Två poster heter Kunder (underlagets Ä17): grafen säger det.
+    assert hjalp_funktionsgraf.nod("vy:admin/kunder")["sammaOrd"] == ["kategori:kunder"]
+
+
+def test_kontrolltalet_raknar_inte_vagarna(monkeypatch):
+    """Vägarna prövas mot artiklarnas text ovan. Kontrolltalet fäller ett ändrat krav, inte en ny väg."""
+    nu = hjalp_funktionsgraf.nod("vy:leads/utkast")
+    fore = hjalp_funktionsgraf.kontrolltal(("vy:leads/utkast",))
+    ny_vag = {**nu, "vagar": {"kund": [{"sv": "Någon", "en": "Some"}]}}
+    monkeypatch.setattr(hjalp_funktionsgraf, "nod", lambda i: ny_vag)
+    assert hjalp_funktionsgraf.kontrolltal(("vy:leads/utkast",)) == fore
+    monkeypatch.setattr(hjalp_funktionsgraf, "nod", lambda i: {**nu, "kraver": {"produkt": "support"}})
+    assert hjalp_funktionsgraf.kontrolltal(("vy:leads/utkast",)) != fore
+
+
+def test_varje_tal_i_grafen_forklaras_i_en_artikel():
+    texter = "\n".join(a["content"] for a in UR_GRAFEN)
+    for t in hjalp_funktionsgraf.tal():
+        assert f"{t['etikett']['sv']}: {t['raknar']['sv']}" in texter, t["id"]
+        for rad in t["rader"]:
+            vag = hjalp_funktionsgraf.vagtext(rad["nod"], "kund") or hjalp_funktionsgraf.vagtext(rad["nod"], "admin")
+            assert vag in texter, (t["id"], rad["nod"])
+
+
+def test_talet_som_inte_gick_att_hitta_har_sina_rader():
+    """Underlagets Ä21: talet efter "av" på Leads-översikten är Att bearbeta och Bearbetade tillsammans."""
+    leads = next(a for a in UR_GRAFEN if a["ur_grafen"] == ("tal", "vy:leads"))["content"]
+    assert "Leads › Leads, vyn Att bearbeta" in leads and "Leads › Leads, vyn Bearbetade" in leads
+
+
+def test_artiklarna_ur_grafen_foljer_grafen(monkeypatch):
+    graf = hjalp_funktionsgraf.graf()
+    andrad = {**graf, "tal": [{**t, "raknar": {"sv": "Något annat.", "en": "Something else."}} if t["id"] == "tal:leads/svar" else t
+                              for t in graf["tal"]]}
+    monkeypatch.setattr(hjalp_funktionsgraf, "graf", lambda: andrad)
+    assert "Svar, 4 veckor: Något annat." in hjalp_funktionsgraf.artikeltext(("tal", "vy:leads"))
+
+
+def test_lagena_for_kunden_och_for_adminen_halls_isar():
+    kund = next(a for a in UR_GRAFEN if a["ur_grafen"] == ("lagen", ("kund", "mobil")))
+    admin = next(a for a in UR_GRAFEN if a["ur_grafen"] == ("lagen", ("admin", "kundbesok")))
+    assert not kund.get("bara_plattformsadmin") and "Plattform" not in kund["content"]
+    assert "Öppna navigering" in kund["content"] and "Sök eller hoppa till" in kund["content"]
+    assert admin.get("bara_plattformsadmin") is True
+    assert "Plattform › Kunder" in admin["content"] and "Avsluta besöket" in admin["content"]
+    assert admin["title"] not in {a["title"] for a in snajp_hjalp.urval(snajp_hjalp.KB_ARTICLES, snajp_hjalp.CRM, {"roll": "agare"})}
+    # Fråga först var kunden står (underlagets Ä17).
+    assert "Fråga först vad som står överst i sidofältet" in kund["content"]

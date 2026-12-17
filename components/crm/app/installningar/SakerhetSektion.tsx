@@ -46,7 +46,9 @@ import { useLocale, type Localized } from "@/lib/i18n";
  *
  * Åtkomstloggen: varje gång Snajps personal läst eller ändrat något hos kunden.
  * När, vem (bara "Snajp support" eller "Snajps system", aldrig ett namn), vad
- * och var (ruttens mall, aldrig ett id). Senaste 100 raderna.
+ * och var (ruttens mall, aldrig ett id). Senaste 100 raderna. Supportagentens
+ * besök (planen 2026-12-13, uppgift 2.6) står som en rad per ärende, med
+ * ärendets nummer.
  */
 export function SakerhetSektion() {
   return (
@@ -187,10 +189,18 @@ function Atkomstloggpanel() {
   }, [hamta]);
 
   const titel = text({ sv: "Åtkomstlogg", en: "Access log" });
-  const fot = text({
-    sv: "Varje gång Snajps personal läst eller ändrat något hos er, senaste 100. Loggen visar vad, aldrig innehållet och aldrig vem hos Snajp.",
-    en: "Every time Snajp staff read or changed something of yours, latest 100. The log shows what, never the content and never who at Snajp."
-  });
+  // Supportagenten nämns bara när loggen bär ett av dess besök: med GRANSKARE_PA av ser
+  // kunden samma text som i dag.
+  const medAgenten = rader?.some((r) => r.kanal === "granskare") === true;
+  const fot = medAgenten
+    ? text({
+        sv: "Varje gång Snajps personal läst eller ändrat något hos er, och en rad per ärende där Snajps supportagent tittat på er sida. Senaste 100. Loggen visar vad, aldrig innehållet och aldrig vem hos Snajp.",
+        en: "Every time Snajp staff read or changed something of yours, and one row per ticket where Snajp's support agent looked at your page. Latest 100. The log shows what, never the content and never who at Snajp."
+      })
+    : text({
+        sv: "Varje gång Snajps personal läst eller ändrat något hos er, senaste 100. Loggen visar vad, aldrig innehållet och aldrig vem hos Snajp.",
+        en: "Every time Snajp staff read or changed something of yours, latest 100. The log shows what, never the content and never who at Snajp."
+      });
   const vad = (r: Atkomstrad) => text(vadText(r));
 
   const kolumner: TableColumn<Atkomstrad & { id: string }>[] = [

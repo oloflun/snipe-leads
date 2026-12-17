@@ -204,6 +204,8 @@ KASKAD = [
     ("plattformsarende_handelser", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
     # Den kodande agentens varv (183): underlaget är tvättat men kan bära rester av kundens text.
     ("ka_varv", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
+    # Granskarens bilder (214) visar kundens sida och kan bära kundens kunders uppgifter.
+    ("plattformsarende_granskningar", f"arende_id in ({_FELRAPPORT})", "plattformsarenden"),
 ]
 
 #: Adressen står i en rad som hör till någon annan, och bara kolumnerna nollas

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FELBESKED, FELRUBRIK, rapporteraFel } from "@/lib/felrapport";
+import { FELBESKED, FELRUBRIK, rapporteraFel, sparUrFel } from "@/lib/felrapport";
 
 /**
  * Sista skyddsnätet: fångar fel i rotlayouten själv, där app/error.tsx inte
@@ -39,7 +39,7 @@ export default function GlobalError({
   const [sprak, setSprak] = useState<"sv" | "en">("sv");
   useEffect(() => {
     if (!navigator.language?.toLowerCase().startsWith("sv")) setSprak("en");
-    rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name });
+    rapporteraFel({ kod: null, vag: window.location.pathname, referens: error.digest ?? null, feltyp: "felgrans", felnamn: error.name, spar: sparUrFel(error) });
   }, [error]);
   return (
     <html lang={sprak}>

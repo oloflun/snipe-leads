@@ -79,6 +79,13 @@ ANON_ALLOWLIST: dict[str, str] = {
         "bara den kod som står i länken, genom avregistrera_via_token (security definer, "
         "den enda dörren in i suppressions); GET svarar 405. Ingen backend, ingen nyckel."
     ),
+    "granskare/session/route.ts": (
+        "Inlösningen av granskarens biljett (den autonoma supportagenten, uppgift 2.1). "
+        "Granskarens webbläsare har ingen inloggning med flit: biljetten i huvudet är "
+        "grinden, löses in en gång av backenden under master-nyckeln och ger en session "
+        "som bara läser hos ärendets kund (INV-GRANSK-001 till 003). En inloggad nekas. "
+        "Med GRANSKARE_PA av finns vägen inte."
+    ),
     "health/route.ts": (
         "Hälsokontroll. Railways healthcheck skickar ingen cookie, så en "
         "grindad kontroll kan inte användas av det som ska kontrollera hälsan. "

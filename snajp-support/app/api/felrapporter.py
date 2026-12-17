@@ -37,6 +37,10 @@ class FelrapportRequest(BaseModel):
     referens: str | None = Field(default=None, max_length=64)
     feltyp: str | None = Field(default=None, max_length=60)
     kund: str | None = Field(default=None, max_length=100)
+    #: Kraschens spår (uppgift 2.7): en rad per ram, `fil:rad[:kolumn] funktion`.
+    #: Tvättas rad för rad i `felrapport.ren_spar`, och används bara med
+    #: GRANSKARE_PA på. En rad som inte håller stryks, rapporten avvisas inte.
+    spar: str | None = Field(default=None, max_length=2000)
 
     @field_validator("vag")
     @classmethod
@@ -67,5 +71,6 @@ async def ta_emot_felrapport(
         referens=payload.referens,
         feltyp=payload.feltyp,
         kund=payload.kund,
+        spar=payload.spar,
     )
     return {"mottagen": True, "arende": nummer is not None}

@@ -1,0 +1,18 @@
+{
+  "name": "snajp-granskare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fångsten: öppnar en sida skrivskyddat i Chromium och lämnar bilder, text, konsolfel och svar.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright-core": "1.60.0"
+  }
+}

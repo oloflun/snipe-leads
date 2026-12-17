@@ -53,10 +53,14 @@ _pagaende: set[asyncio.Task] = set()
 def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     """Den kodande agentens förlopp som kunden ser det (planen 2026-12-04 del L4): bara
     vilket försök det är, hur många som finns, och om rättningen ligger i en
-    förhandsvisning. Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
-    ärende som en människa stoppat (då är det hennes besked som gäller)."""
+    förhandsvisning, och efter kundens ja om rättningen väntar på att släppas i main eller
+    kontrolleras där (`main`, uppgift 8.2b: `vantar` eller `kontroll`, annars None; bara med
+    KA_MAIN_PA på når ett varv de lägena). Inga lägen, koder, grenar eller utslag. None utan varv, och för ett
+    ärende som en människa stoppat (då är det hennes besked som gäller). Ett varv i skuggläget
+    (uppgift 6.1) syns aldrig för kunden: det räknas som om det inte fanns."""
     from ..ka import tillstand
 
+    varv = [v for v in varv or [] if not tillstand.ar_skugga(v)]
     if not varv or tillstand.ar_stoppat(varv):
         return None
     aktuellt = tillstand.aktuellt(varv) or {}
@@ -66,12 +70,51 @@ def kavy_kund(varv: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         "av": tillstand.KUNDTAK,
         "i_forhandsvisning": aktuellt.get("lage") == "hos_kunden",
         "aterstalls": aktuellt.get("slag") == "aterstallning" and aktuellt.get("lage") not in tillstand.SLUTLAGEN,
+        "main": {"vantar_main": "vantar", "kontroll_main": "kontroll"}.get(str(aktuellt.get("lage"))),
     }
 
 
-def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+#: Det publika repots namn, `ägare/namn` (KA_GITHUB_REPO). Allt annat ger ingen länk.
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+
+
+def andringsbegarans_adress(repo: str | None, nummer: Any) -> str | None:
+    """Länken till ändringsbegäran hos GitHub (uppgift 5.3, raden "väntar på dig"), eller None
+    när repot inte är inställt eller inte har formen `ägare/namn`, eller numret inte är ett
+    positivt heltal. Byggs här, så att webben aldrig sätter ihop en adress själv."""
+    if not isinstance(nummer, int) or isinstance(nummer, bool) or nummer <= 0:
+        return None
+    repo = (repo or "").strip()
+    if not _REPO.fullmatch(repo) or ".." in repo:
+        return None
+    return f"https://github.com/{repo}/pull/{nummer}"
+
+
+def _kunskapens_vy(kunskap: Any, repo: str) -> dict[str, Any] | None:
+    """Kunskapsfilen på varvets rad (uppgift 5.5): läget, ändringsbegärans nummer och länken,
+    byggd som rättningens. Brister, kontrollsumma och gren följer inte med. None utan
+    kunskapsfil eller med ett läge som inte är kunskapsfilens."""
+    from ..storage.base import KA_KUNSKAPSLAGEN
+
+    if not isinstance(kunskap, dict) or kunskap.get("lage") not in KA_KUNSKAPSLAGEN:
+        return None
+    nummer = kunskap.get("andringsbegaran")
+    nummer = nummer if isinstance(nummer, int) and not isinstance(nummer, bool) and nummer > 0 else None
+    return {
+        "lage": kunskap["lage"],
+        "andringsbegaran": nummer,
+        "andringsbegaran_url": andringsbegarans_adress(repo, nummer),
+    }
+
+
+def kavy_admin(varv: list[dict[str, Any]] | None, *, repo: str | None = None) -> list[dict[str, Any]]:
     """Varvens spår för plattformsadmin. Underlaget följer inte med i listan, bara att det
-    finns; bilderna bara som antal (de ligger i Snajps lagring)."""
+    finns; bilderna bara som antal (de ligger i Snajps lagring). `repo` är det publika repot för
+    länken till ändringsbegäran; None läser KA_GITHUB_REPO ur inställningarna."""
+    if repo is None:
+        from ..config import get_settings
+
+        repo = getattr(get_settings(), "ka_github_repo", "") or ""
     return [
         {
             "varv": v["varv"],
@@ -80,13 +123,25 @@ def kavy_admin(varv: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
             "granskarvarv": v.get("granskarvarv") or 0,
             "gren": v.get("gren"),
             "andringsbegaran": v.get("andringsbegaran"),
+            # Länken till ändringsbegäran (uppgift 5.3): raden "väntar på dig" visar den.
+            "andringsbegaran_url": andringsbegarans_adress(repo, v.get("andringsbegaran")),
             "version": v.get("version"),
             "grind": v.get("grind_utslag"),
             "granskare": v.get("granskare_utslag"),
             "bilder": len(v.get("bilder") or []),
             "har_underlag": v.get("underlag") is not None,
             "forhandsvisning_url": v.get("forhandsvisning_url"),
+            # Kunskapsfilen (uppgift 5.5): läget och dess egen ändringsbegäran, inget annat.
+            "kunskap": _kunskapens_vy(v.get("kunskap"), repo),
             "eskalering": v.get("eskalering"),
+            # Skuggläget (uppgift 6.1): varvet publicerades aldrig och syns inte för kunden. Utfallet
+            # är det som skulle ha publicerats, eller hur varvet slutade: bara koder och tal.
+            "skugga": v.get("skugga") is True,
+            "skuggans_utfall": v.get("skuggans_utfall"),
+            # Körningens kostnad och antal nya starter (uppgift 1.9): en död körning räknas
+            # med hela taket, så att talet aldrig visar för lite.
+            "kostnad_ore": int(v.get("kostnad_ore") or 0),
+            "forsok": int(v.get("forsok") or 0),
             "created_at": v.get("created_at"),
             "updated_at": v.get("updated_at"),
         }
@@ -144,14 +199,29 @@ def _stoppvy(arende: dict[str, Any]) -> dict[str, Any] | None:
     return stoppvy(arende)
 
 
-def adminvy(arende: dict[str, Any], varv: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def adminvy(
+    arende: dict[str, Any],
+    varv: list[dict[str, Any]] | None = None,
+    overlamning: dict[str, Any] | None = None,
+    granskning: dict[str, Any] | None = None,
+    granskning_kunde_inte_lasas: bool = False,
+) -> dict[str, Any]:
     """Plattformsadminens vy: allt i kundvyn, hela kontexten och alla
     händelser. Bilden själv följer inte med, bara att den finns."""
     vy = kundvy(arende, varv)
     vy.update(
         {
+            # Överlämningskortet (planen 2026-12-13, uppgift 2.9, app/ka/overlamning.py):
+            # None utom när ärendet lämnats till en människa och GRANSKARE_PA är på.
+            "overlamning": overlamning,
+            # Granskarens senaste rapport på ärendet (uppgift 2.6, app/granskare/ytan.py):
+            # utan kundens ord och utan bilderna. None med brytaren av eller utan granskning.
+            "granskning": granskning,
+            "granskning_kunde_inte_lasas": bool(granskning_kunde_inte_lasas),
             # Källan (migration 183) och den kodande agentens spår (planen del L4).
             "kalla": arende.get("kalla") or "system",
+            # Ingången (migration 221, uppgift 4.6): hjälpruta, mejl, chatt eller system.
+            "ingang": arende.get("ingang") or ("hjalpruta" if arende.get("kalla") == "kund" else "system"),
             "ka_varv": kavy_admin(varv),
             "rapportor_user_id": arende["rapportor_user_id"],
             "rapportor_namn": arende.get("rapportor_namn"),
@@ -256,7 +326,9 @@ async def skapa_arende(
     går efter svaret och bär bara numret och en länk."""
     falt = payload.model_dump()
     falt["bild"] = _validera_bild(payload.bild)
-    arende = await request.app.state.storage.skapa_plattformsarende(falt)
+    # Ingången (uppgift 4.6): hjälprutan eller chatten på startsidan, aldrig mejl eller system.
+    ingang = falt.pop("ingang")
+    arende = await request.app.state.storage.skapa_plattformsarende(falt, ingang=ingang)
     uppgift = asyncio.create_task(omfang.bakgrund(_mejla_ny_rapport(arende["nummer"], arende["id"], tenant["tenant_id"])))
     _pagaende.add(uppgift)
     uppgift.add_done_callback(_pagaende.discard)

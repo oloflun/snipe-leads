@@ -4,6 +4,7 @@
  * Komponentomfång: ingen sidstruktur. Formen är Livrustningswidgetens (public/widget.js:
  * etiketten, den runda knappen, panelen 380×600) i Snajps egna token, ingen ny riktning. */
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { SupportChat } from "@/components/snajp/SupportChat";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { bestandigtSessionsId } from "@/lib/sessionslagring";
 import { chattknappPaSidan } from "@/lib/snajp/chattknapp";
+import type { Startchatt } from "@/lib/snajp/startchatt";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,6 +26,10 @@ import { cn } from "@/lib/utils";
  * - Med `oppna` (inloggad med hjälp, CrmRam): knappen öppnar Hjälprutan, den
  *   inloggade supportagenten med kontext till kontot. En andra chatt bredvid den
  *   hade gett två svar på samma fråga.
+ *
+ * På marknadssidorna, bakom CHATT_HJALP_PA (uppgift 4.5), väljer layouten läget ur
+ * sessionen: den inloggade får Hjälprutan i hörnet, den anonyma den egna panelen
+ * med en länk till inloggningen (`ChattKnappPaSidan`).
  *
  * Aldrig på kundens domän (layouten monterar den inte där) och aldrig i
  * `/embed` eller `/chat`, som själva är chatten.
@@ -39,17 +45,46 @@ const TEXT = {
     sv: "Chatten använder AI. Dela inte känsliga personuppgifter.",
     en: "This chat uses AI. Do not share sensitive personal data."
   },
-  policy: { sv: "Integritetspolicy", en: "Privacy policy" }
+  policy: { sv: "Integritetspolicy", en: "Privacy policy" },
+  // Uppgift 4.5: bara för den anonyma besökaren, bakom CHATT_HJALP_PA.
+  kundfraga: { sv: "Kund hos Snajp?", en: "Already a Snajp customer?" },
+  loggaIn: { sv: "Logga in för hjälp med ditt konto", en: "Sign in for help with your account" }
 } satisfies Record<string, Localized>;
+
+/**
+ * Hjälprutan laddas först när den inloggade öppnar den. Den är stor, och med en vanlig import
+ * hade den följt med i varje marknadssidas paket, också när brytaren är av och ingen ser den.
+ */
+const HjalpRuta = dynamic(() => import("@/components/snajp/HjalpRuta").then((m) => m.HjalpRuta), { ssr: false });
 
 /** Sessionen för chatten i hörnet. Skild från demons och widgetens, så att samtalen inte blandas. */
 const SESSIONSNYCKEL = "snajp.sajtchatt.session";
 
-/** Layoutens variant: hoppar över sidorna ovan. */
-export function ChattKnappPaSidan() {
+/**
+ * Layoutens variant: hoppar över sidorna ovan.
+ *
+ * `lage` sätts av rotlayouten ur serverns session (lib/snajp/startchattServer.ts,
+ * uppgift 4.5). "som_i_dag" (brytaren CHATT_HJALP_PA av) är hörnet som förut.
+ * "hjalp": den inloggade kunden får hjälprutan, samma som i appen. "anonym": den
+ * publika chatten med en länk till inloggningen.
+ */
+export function ChattKnappPaSidan({ lage = "som_i_dag", lasare = false }: Readonly<{ lage?: Startchatt; lasare?: boolean }>) {
   const sokvag = usePathname();
   if (!chattknappPaSidan(sokvag)) return null;
-  return <ChattKnapp />;
+  return <Hornchatt lage={lage} lasare={lasare} />;
+}
+
+/** Hörnet i ett givet läge, utan sidregeln (förhandsvisningen app/forhandsvisning/startchatt visar varje läge). */
+export function Hornchatt({ lage, lasare = false }: Readonly<{ lage: Startchatt; lasare?: boolean }>) {
+  const [hjalpOppen, setHjalpOppen] = useState(false);
+  const stangHjalp = useCallback(() => setHjalpOppen(false), []);
+  if (lage !== "hjalp") return <ChattKnapp inloggningslank={lage === "anonym"} />;
+  return (
+    <>
+      {lage === "hjalp" && hjalpOppen ? <HjalpRuta plats="horn" lasare={lasare} onStang={stangHjalp} /> : null}
+      <ChattKnapp oppna={() => setHjalpOppen(true)} dold={hjalpOppen} />
+    </>
+  );
 }
 
 const IKON_BUBBLA = (
@@ -63,7 +98,16 @@ const IKON_KRYSS = (
   </svg>
 );
 
-export function ChattKnapp({ oppna, dold = false }: Readonly<{ oppna?: () => void; dold?: boolean }>) {
+export function ChattKnapp({
+  oppna,
+  dold = false,
+  inloggningslank = false
+}: Readonly<{
+  oppna?: () => void;
+  dold?: boolean;
+  /** Uppgift 4.5: en rad i panelens fot som leder den anonyma besökaren till inloggningen. */
+  inloggningslank?: boolean;
+}>) {
   const { text } = useLocale();
   const [oppen, setOppen] = useState(false);
   // Chatten monteras först vid första öppningen och står sedan kvar, så att en stängd
@@ -152,6 +196,14 @@ export function ChattKnapp({ oppna, dold = false }: Readonly<{ oppna?: () => voi
             {session ? <SupportChat tenant="snajp" session={session} layout="fyll" /> : null}
           </div>
           <p className="shrink-0 bg-paper2/40 px-5 pb-3 pt-1 text-[0.75rem] leading-[1.35] text-ink-subtle">
+            {inloggningslank ? (
+              <span className="mb-1 block text-[0.8125rem] text-ink-muted">
+                {text(TEXT.kundfraga)}{" "}
+                <a href="/login" className="focus-ring rounded-[2px] font-medium text-ink underline underline-offset-2 hover:text-ink-muted">
+                  {text(TEXT.loggaIn)}
+                </a>
+              </span>
+            ) : null}
             {text(TEXT.ai)}{" "}
             <a href="/integritetspolicy" className="focus-ring rounded-[2px] text-ink-muted underline underline-offset-2 hover:text-ink">
               {text(TEXT.policy)}

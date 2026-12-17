@@ -1,5 +1,21 @@
 # Förslag: CI och grenskydd innan den kodande agenten får skrivrätt (del L1 till L3)
 
+> **Ersatt 2026-12-17. Följ inte det här dokumentet.** Det som byggdes står i `DEPLOY.md`, avsnitten
+> "CI:s hemligheter i miljöer, och skyddet på `development` (steg S3)" och "Den kodande agenten:
+> `KA_PA`". Tre saker här säger emot det byggda:
+>
+> - Avsnitt 3: `drift-main` har **ingen** granskare som måste godkänna. Med en sådan väntar
+>   migrationerna efter release-mergen på ett godkännande.
+> - Avsnitt 4: ingen miljö `release` används. Jobbet `granska` ligger i `drift-development`.
+> - Avsnitt 7, 8 och 10: det finns ingen kontroll `ka-grind` och inget arbetsflöde `ka-grind.yml`.
+>   Grinden (`snajp-support/app/ka/grind.py`, med `scripts/ka_grind.py` som kommandorad) körs i
+>   dirigenten. Görs `ka-grind` till en obligatorisk kontroll
+>   rapporteras den aldrig, och då spärras varje ändringsbegäran mot `development`. Kontrollerna som
+>   krävs är `Verify` och `säkerhets- och AI-frågan besvarad` (DEPLOY.md, S3 steg 4).
+>
+> Avsnitt 9 (apparna) är också ersatt: dirigenten har en enda nyckel, `KA_KORAR_NYCKEL`, och
+> publiceringen sker från körar-repots arbetsflöden. Resten står kvar som bakgrund till besluten.
+
 Skrivet 2026-12-04 av byggaren för del L (`PLAN-STORA-DELAR.md`). **Ett förslag, inte en ändring.**
 `.github/` ägs av Anton (`CODEOWNERS`), och arbetsflöden med hemligheter ska han ändra själv.
 Ingenting här är inlagt i `.github/`, och inga regler är ändrade hos GitHub. Det enda som är ändrat i

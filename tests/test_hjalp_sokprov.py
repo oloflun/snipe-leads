@@ -61,3 +61,67 @@ def test_domen_over_en_fraga():
     assert hjalp_sokprov.utfall(manga, CRM, _LISTOR, urvalstak=8, soktak=8)[0] == "bracklig"
     # En artikel som föll utanför de hämtade är en miss, hur många som än döljs sedan.
     assert hjalp_sokprov.utfall(manga, CRM, _SAMTAL, urvalstak=8, soktak=8)[0] == "miss"
+
+
+def test_vagprovet_haller_facit_och_artiklarna_utan_databas():
+    """Fas 7: ett svar med en väg som inte står i funktionsgrafen fälls (VAGFACIT i sokfragor.py)."""
+    assert hjalp_sokprov.vagprov() == []
+    assert any(not h for _, h in hjalp_sokprov.VAGFACIT)
+
+
+def test_vagprovet_faller_ett_svar_med_en_vag_ur_minnet(monkeypatch):
+    monkeypatch.setattr(hjalp_sokprov, "VAGFACIT", [("Kundlistan står under Admin › Kunder.", True)])
+    fel = hjalp_sokprov.vagprov()
+    assert len(fel) == 1 and "Admin › Kunder" in fel[0]
+
+
+# --- Samtalsfacit (fas 7: samtalsreglerna och svarets ordning) ----------------------------------
+def test_samtalsprovet_haller_facit_utan_databas():
+    assert hjalp_sokprov.samtalsprov() == []
+
+
+def test_facit_tacker_varje_arende_med_fas_7_och_veckans_fyra_fragor():
+    rader = hjalp_sokprov.SAMTALSFACIT
+    assert {r["arende"] for r in rader} == set(hjalp_sokprov.FAS7_ARENDEN)
+    assert {"google", "var_texten", "sidofaltet", "inkorgen"} <= {r.get("kontrollfraga") for r in rader}
+    # Svarets ordning prövas åt båda hållen: frågan först, och klickvägen först när kunden häver stoppet.
+    assert {kod for *_, kod in hjalp_sokprov.SAMTALSFACIT_FEL} >= {"fraga_inte_forst", "klickvag_inte_forst"}
+
+
+def test_facits_rader_med_artikel_provas_ocksa_i_sokningen():
+    for rad in hjalp_sokprov.SAMTALSFACIT:
+        if rad.get("artikel") and rad["lage"].get("roll") != "plattformsadmin":
+            assert (rad["sida"], rad["fraga"], rad["artikel"]) in hjalp_sokprov.HJALPFRAGOR
+
+
+def _rad(arende: str, **byt) -> dict:
+    return {**next(r for r in hjalp_sokprov.SAMTALSFACIT if r["arende"] == arende), **byt}
+
+
+def test_samtalsprovet_faller_ett_svar_med_fragan_sist(monkeypatch):
+    rad = _rad("Ä10")
+    rad["svar"] = rad["svar"].replace("{fraga} ", "") + " {fraga}"
+    monkeypatch.setattr(hjalp_sokprov, "SAMTALSFACIT", [rad])
+    fel = hjalp_sokprov.samtalsprov()
+    assert any("Ä10" in f and "fraga_inte_forst" in f for f in fel), fel
+
+
+def test_samtalsprovet_faller_ett_belagg_som_agenten_inte_far(monkeypatch):
+    rad = _rad("Ä12", belagg=("inom en timme",), svar="Ja, inom en timme byts signaturen i utkasten som står i kö.")
+    monkeypatch.setattr(hjalp_sokprov, "SAMTALSFACIT", [rad])
+    fel = hjalp_sokprov.samtalsprov()
+    assert any("inom en timme" in f for f in fel), fel
+
+
+def test_samtalsprovet_faller_en_artikel_som_kunden_inte_far_se(monkeypatch):
+    rad = _rad("Ä1", lage={"roll": "agare", "vy": "kund"}, artikel="Snajp CRM: kundbesöket, att titta som kunden",
+               belagg=(), svar="Ett kundbesök är skrivskyddat.")
+    monkeypatch.setattr(hjalp_sokprov, "SAMTALSFACIT", [rad])
+    fel = hjalp_sokprov.samtalsprov()
+    assert any("urvalet" in f for f in fel), fel
+
+
+def test_samtalsprovet_faller_ett_fel_svar_som_slapps(monkeypatch):
+    monkeypatch.setattr(hjalp_sokprov, "SAMTALSFACIT_FEL", [("Ä13", "Det skyddas väl.", {}, "ursakt")])
+    fel = hjalp_sokprov.samtalsprov()
+    assert any("Ä13" in f and "ursakt" in f for f in fel), fel

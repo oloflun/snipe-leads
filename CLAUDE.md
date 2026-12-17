@@ -411,10 +411,40 @@ mot kundens inlogg och mergas automatiskt UTAN människa, efter review av en age
    längre för det här flödet.
 6. **Kundens återkoppling styr nästa steg:** ett nytt försök, eller en eskalering till en människa.
 7. **Det som står kvar:** regel 1 (hjälpen går under sin egen nyckel), kundisoleringen, dataskyddet,
-   webbplatsbedömningens sekretess och att hemligheter aldrig skrivs ut. Flödet är **inte byggt**.
-   Arkitekturen och de öppna punkterna (vilken gren den automatiska mergen går till, grenskyddet på `main`
-   som kräver Antons granskning, och vad agenten aldrig får röra) står i
-   `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 10 och 11. Bygg inte förbi de punkterna: fråga Anton.
+   webbplatsbedömningens sekretess och att hemligheter aldrig skrivs ut. Flödet **byggs bakom brytare
+   som är av** i varje miljö (`KA_PA`, och en egen brytare för varje ny del), och ingenting slås på utan
+   Antons ja. Arkitekturen och de öppna punkterna (vilken gren den automatiska mergen går till, grenskyddet
+   på `main` som kräver Antons granskning, och vad agenten aldrig får röra) står i
+   `docs/crm/plan-2026-12-04/PLAN.md` avsnitt 10 och 11. Besluten 2026-12-13 nedan går före där de
+   krockar. Bygg inte förbi det som fortfarande är öppet: fråga Anton.
+
+**Ändring 2026-12-13 (Anton) — körsättet, vad som får lämna EU och ingångarna.** Antons ord: "Utgå från
+Anthropics API, eftersom vi har krediter där och allt kommer maskerat." och "Allt till kontakt@snajp.se,
+team@snajp.se, sebastian, anton, samt en kommande support@snajp.se". Skälen och förvalen står i
+[`docs/BESLUT.md`](docs/BESLUT.md) 2026-12-13.
+
+8. **Körsättet och ändringsfilen.** Den kodande agenten och granskaren är Claude-agenter (Agent SDK mot
+   Anthropics API) i engångsmaskiner i GitHub Actions i ett eget privat repo, utan riktig data och utan
+   nycklar till Snajp. Agentens arbete lämnar maskinen som en ändringsfil med kontrollsumma, **aldrig som en
+   push**: agenten har ingen skrivrätt utanför sin egen maskin och öppnar aldrig en ändringsbegäran. Vanlig
+   kod prövar filen i grinden, granskaren ser den (i en egen maskin, utan att köra något ur ändringen), och
+   först därefter publicerar ett betrott arbetsflöde den som en gren mot `development`. Kontrollsumman prövas
+   i varje steg; en fil som bytts på vägen publiceras aldrig. Dirigenten är vanlig kod utan modell, med en
+   tidsgräns på varje läge, och nyckeln med skrivrätt i det publika repot ligger aldrig hos Railway.
+9. **Vad som får lämna EU.** Riktig kunddata (kundens text, bilder, kundens sida och konto) behandlas bara hos
+   Snajp och i Vertex i en EU-region (INV-DATA-006). Granskarens besök i kundens konto sker i EU,
+   skrivskyddat och bundet till ärendet. Till Anthropic går **bara** felunderlaget efter maskningen,
+   ärendets svarspaket med påhittade värden och formbeskrivningar. Aldrig kundens bilder, aldrig omaskad
+   text, aldrig en nyckel. Ett underlag som bär ett namn maskningen inte kände stoppar ärendet. Anthropic är
+   inte underbiträde för kunddata (`docs/compliance/leverantorer.json`: "kodande agent, maskat felunderlag",
+   åtgärden "aldrig kunddata" står kvar). Inget av kundens ord når GitHub, som förut.
+10. **Mejl och chatt skapar ärendet utan klick.** I hjälprutan skapar kundens klick ärendet, som förut. Mejl
+    till Snajps adresser (kontakt@, team@, sebastian@, anton@ och kommande support@ på snajp.se, alias till
+    samma brevlåda) och chatten på startsidan har inget klick: där skapar agenten ärendet själv när den
+    bedömer att något är fel. Det gäller bara en avsändare som är styrkt och registrerad användare hos en
+    kund, och ärendet hamnar under användarens egen identitet. Ett ostyrkt mejl eller en anonym besökare får
+    ingen insyn i något konto, och svaret går bara till den registrerade adressen. Brytaren är
+    `MEJLINGANG_PA`, av.
 
 ## Dataskydd: DeepSeek får inte se kunddata
 

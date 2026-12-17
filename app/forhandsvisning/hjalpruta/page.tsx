@@ -24,10 +24,13 @@ import { cn } from "@/lib/utils";
  *   lasroll   samma kort för läsrollen: knappen avstängd, förklaringen synlig
  *   fel       felkortet med de tre fälten och det som skickas med
  *   kvitto    ett kvitterat ärende
- *   arenden   Mina ärenden med ett ärende i varje kundläge
+ *   arenden   Mina ärenden med ett ärende i varje kundläge (F-0043 bär händelsen
+ *             `till_snajp`: ett fel hos Snajp, ett besked utan nästa steg eller samma
+ *             läge hos flera kunder, anmält som ärende F-0090)
  *   agent     Mina ärenden med den kodande agentens förlopp i varje steg (planen
  *             2026-12-04 del L4): taget, kodar, i förhandsvisningen, löst, återställs
- *             och eskalerat
+ *             och eskalerat, och efter kundens ja (uppgift 8.2b, KA_MAIN_PA): F-0050
+ *             väntar på att släppas i Snajp och F-0049 kontrolleras där
  *   av        hjälpen är inte påslagen (503)
  *
  * Sidomenyn till vänster är en kuliss med den riktiga Meny-knappen, så att
@@ -93,6 +96,8 @@ const ARENDEN: Arende[] = [
   ]),
   arende("F-0043", "undersoks", "Exempel: bytte språk till engelska.", [
     { tid: iso(2000), typ: "skapad", status: "mottagen", meddelande: null },
+    // Sorteringen såg ett besked utan nästa steg (byggloggens K5): bara numret kommer från backenden.
+    { tid: iso(1900), typ: "till_snajp", status: "mottagen", meddelande: "F-0090" },
     { tid: iso(1800), typ: "status", status: "undersoks", meddelande: null }
   ], { sida: "/dashboard" }),
   arende("F-0042", "i_main", "Exempel: laddade upp en PDF i kunskapsbasen.", [
@@ -151,7 +156,20 @@ const ARENDEN_AGENT: Arende[] = [
     { tid: iso(6000), typ: "status", status: "redo_att_testa", meddelande: null },
     { tid: iso(5000), typ: "utslag", status: "kund_godkand", meddelande: null },
     { tid: iso(4990), typ: "status", status: "i_development", meddelande: null }
-  ], { sida: "/dashboard/kunder", ka: KA(1) })
+  ], { sida: "/dashboard/kunder", ka: KA(1) }),
+  // Kontrollen i main (uppgift 8.2b): kunden har sagt ja, och rättningen är inte ute i Snajp än.
+  arende("F-0050", "i_development", "Exempel: kopierade en lista till en kampanj.", [
+    { tid: iso(3000), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(1500), typ: "status", status: "redo_att_testa", meddelande: null },
+    { tid: iso(120), typ: "utslag", status: "kund_godkand", meddelande: null },
+    { tid: iso(115), typ: "status", status: "i_development", meddelande: null }
+  ], { sida: "/dashboard/leads/listor", ka: KA(1, { main: "vantar" }) }),
+  arende("F-0049", "i_development", "Exempel: bytte mall för utkasten.", [
+    { tid: iso(5000), typ: "skapad", status: "mottagen", meddelande: null },
+    { tid: iso(2500), typ: "status", status: "redo_att_testa", meddelande: null },
+    { tid: iso(1400), typ: "utslag", status: "kund_godkand", meddelande: null },
+    { tid: iso(1395), typ: "status", status: "i_development", meddelande: null }
+  ], { sida: "/dashboard/leads/utkast", ka: KA(1, { main: "kontroll" }) })
 ];
 
 function json(kropp: unknown, status = 200) {

@@ -1,0 +1,144 @@
+{
+  "version": 6,
+  "bildkrav": {
+    "utan_bilder": { "profil": "backend", "bara_under": ["snajp-support/"] }
+  },
+  "artefakternas_dagar": 90,
+  "interna_artefakternas_dagar": 7,
+  "arbetsfloden": {
+    "koda": {
+      "fil": "koda.yml",
+      "run_name": "{korning}",
+      "samtidighet": "{korning}",
+      "indata": {
+        "korning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "uppdrag": { "typ": "string", "kravs": true }
+      },
+      "artefakt": {
+        "namn": "kodning-{korning}",
+        "filer": ["uppdrag.json", "resultat.json", "andring.patch", "kunskap.patch", "bilder/"]
+      },
+      "interna_artefakter": [],
+      "hamtar": []
+    },
+    "granska": {
+      "fil": "granska.yml",
+      "run_name": "{korning}",
+      "samtidighet": "{korning}",
+      "indata": {
+        "korning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
+        "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "andring_sha256": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{64}$" }
+      },
+      "artefakt": {
+        "namn": "granskning-{korning}",
+        "filer": ["utslag.json"]
+      },
+      "interna_artefakter": [
+        {
+          "namn": "granskningsunderlag-{korning}",
+          "filer": ["prov.json", "vyer.json", "bilder/"]
+        }
+      ],
+      "hamtar": ["kodning-{kodkorning}"]
+    },
+    "publicera": {
+      "fil": "publicera.yml",
+      "run_name": "ka/{arende}-v{varv}",
+      "samtidighet": "ka/{arende}-v{varv}",
+      "namntillagg": { "indata": "kunskap", "text": "-kunskap" },
+      "kunskapens_tillagg": {
+        "indata": "kunskap",
+        "rubrik": " (hjälpartikeln)",
+        "text": "Ändringsbegäran ändrar bara hjälpartikeln: artiklarna, deras källistor och facit. Rättningen för samma ärende är en egen ändringsbegäran."
+      },
+      "main_lage": {
+        "indata": "main",
+        "namntillagg": "-main",
+        "gren": "ka/{arende}-v{varv}-main",
+        "bas": "main",
+        "kraver": ["commit", "nummer"],
+        "tomma": ["rubrik", "text", "commitrad"],
+        "uteslutar": ["omvand", "kunskap"],
+        "rubrik": "{arende}: rättningen till main",
+        "text": "Rättningen för ärende {arende}: samma commit som slogs ihop i development genom #{nummer}, {commit}, och ingenting annat ur development. Flödet slår aldrig ihop den här ändringsbegäran: en människa gör det.\n\n## Säkerhet och dataskydd\n\n- [x] Besvarad i #{nummer}, som bär samma commit.\n\n## AI-påverkan\n\n- [x] Besvarad i #{nummer}, som bär samma commit.\n"
+      },
+      "indata": {
+        "arende": { "typ": "string", "kravs": true, "monster": "^F-[A-Z0-9]{4,8}$" },
+        "varv": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,3}$" },
+        "bas": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" },
+        "kodkorning": { "typ": "string", "kravs": true, "monster": "^[0-9A-Za-z-]{1,64}$" },
+        "andring_sha256": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{64}$" },
+        "rubrik": { "typ": "string", "kravs": false },
+        "text": { "typ": "string", "kravs": false },
+        "commitrad": { "typ": "string", "kravs": false },
+        "omvand": { "typ": "boolean", "kravs": false, "standard": false },
+        "kunskap": { "typ": "boolean", "kravs": false, "standard": false },
+        "kunskap_sha256": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{64}$" },
+        "main": { "typ": "boolean", "kravs": false, "standard": false },
+        "commit": { "typ": "string", "kravs": false, "monster": "^[0-9a-f]{40}$" },
+        "nummer": { "typ": "string", "kravs": false, "monster": "^[1-9][0-9]{0,6}$" }
+      },
+      "artefakt": null,
+      "interna_artefakter": [],
+      "hamtar": ["kodning-{kodkorning}"]
+    },
+    "slaihop": {
+      "fil": "slaihop.yml",
+      "run_name": "slaihop-{nummer}-{version}",
+      "samtidighet": "slaihop-{nummer}",
+      "indata": {
+        "nummer": { "typ": "string", "kravs": true, "monster": "^[1-9][0-9]{0,6}$" },
+        "version": { "typ": "string", "kravs": true, "monster": "^[0-9a-f]{40}$" }
+      },
+      "artefakt": null,
+      "interna_artefakter": [],
+      "hamtar": []
+    }
+  },
+  "uppdrag": {
+    "fil": "uppdrag.json",
+    "falt": ["korning", "arende", "varv", "bas", "underlag", "svarspaket", "granskarens_skal", "tak", "profil"],
+    "valfria": { "profil": "granssnitt" },
+    "profiler": ["granssnitt", "backend"],
+    "tak": ["steg", "kostnad_usd"]
+  },
+  "resultat": {
+    "fil": "resultat.json",
+    "falt": [
+      "korning", "utfall", "kod", "rubrik", "text", "commitrad", "andring_sha256", "kunskap_sha256", "prov",
+      "kostnad_usd", "steg"
+    ],
+    "utfall": ["andring", "ingen_andring", "fel"],
+    "koder": [
+      "utanfor_uppdraget", "kraver_backenden", "kunde_inte_aterskapa", "tak_steg", "tak_kostnad", "avbojde",
+      "styrforsok"
+    ],
+    "prov": {
+      "npm_test": ["utfall", "korda"],
+      "typkontroll": ["utfall"],
+      "invarianter": ["utfall", "korda"]
+    },
+    "provutfall": ["ok", "fel", "ej_kort"]
+  },
+  "kunskap": {
+    "fil": "kunskap.patch",
+    "summa": "kunskap_sha256",
+    "filer": [
+      "scripts/hjalp_sokprov.py", "snajp-support/app/tenants/snajp_hjalp.py", "snajp-support/app/tenants/snajp_hjalp_crm.py",
+      "snajp-support/tests/sokfragor.py"
+    ]
+  },
+  "utslag": {
+    "fil": "utslag.json",
+    "falt": ["beslut", "andring_sha256", "bilder", "vyer", "skal", "prov_forst"],
+    "beslut": ["ja", "nej"],
+    "prov_forst": ["faller_forst", "faller_inte_forst", "gar_inte_efter", "inga_nya_prov", "ej_kort"],
+    "skal": [
+      "test_rott", "bild_visar_fel", "konsolfel", "spill_i_sidled", "fel_vy", "oklar_andring", "tillganglighet",
+      "text_saknar_oversattning", "utanfor_uppdraget", "text_ovanpa_felvag", "fel_lage",
+      "prov_faller_inte_forst", "kunskap_saknas", "sparr_utan_ifyllnad"
+    ]
+  }
+}

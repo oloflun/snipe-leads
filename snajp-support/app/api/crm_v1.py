@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 from ..avtalsgrind import avtal_saknas
 from ..config import get_settings
 from ..crm import adaptrar, falt, handelser, lagring, nycklar, supportrapport, synk, tillgang, webhooks
+from ..granskare import session as granskarsession
 from ..integrationer import hemligheter
 from .deps import kraev_uuid, require_crm_nyckel
 from .rate_limit import RateLimitExceededError, RateLimitRule, SlidingWindowRateLimiter
@@ -84,6 +85,12 @@ def kraev(omfang: str):
         if not nycklar.tillater(tenant.get("omfang"), omfang):
             raise fel(403, "scope_missing", f"The key lacks the scope {omfang}.",
                       f"Nyckeln saknar omfånget {omfang}.", scope=omfang)
+        # Granskarens session (app/granskare/session.py) får aldrig adminomfånget, vilken
+        # roll rapportören än har: webhooks bär hemliga adresser, och granskaren
+        # fotograferar bara det som felet gäller (dirigentens beslut efter varv 3c).
+        granskare = tenant.get("granskare")
+        if omfang == "crm:admin" and granskare:
+            raise HTTPException(status_code=403, detail=dict(granskarsession.NEKAD_ADMIN))
         # crm:admin (webhooks och deras hemliga adresser, anslutningarnas skrivningar) är
         # företagets för en inloggad användare, också att läsa (granskningen RS2). Rollen
         # kommer ur rubrikerna med den fulla nyckeln; en integrationsnyckel har ingen.
@@ -94,8 +101,11 @@ def kraev(omfang: str):
         # CRM:et är ett tillägg, fritt under provperioden (app/crm/tillgang.py).
         if not await tillgang.har_tillgang(request.app.state.storage, tenant["tenant_id"]):
             raise tillagg_saknas()
+        # Granskarens läsningar räknas inte mot kundens gräns: de har ett eget tak per kund,
+        # så att en granskning aldrig tar kundens anrop och ändå inte är obegränsad.
+        hink = f"crm-granskare:{tenant['tenant_id']}" if granskare else f"crm:{tenant['tenant_id']}"
         try:
-            _begransare.check(f"crm:{tenant['tenant_id']}", _TAK)
+            _begransare.check(hink, _TAK)
         except RateLimitExceededError:
             raise HTTPException(
                 status_code=429,
@@ -104,7 +114,7 @@ def kraev(omfang: str):
                 headers={"Retry-After": "60", "X-RateLimit-Limit": str(_TAK.max_requests),
                          "X-RateLimit-Remaining": "0"},
             ) from None
-        kvar = _TAK.max_requests - len(_begransare._hits[f"crm:{tenant['tenant_id']}"])
+        kvar = _TAK.max_requests - len(_begransare._hits[hink])
         response.headers["X-RateLimit-Limit"] = str(_TAK.max_requests)
         response.headers["X-RateLimit-Remaining"] = str(max(kvar, 0))
         return tenant

@@ -1266,19 +1266,32 @@ class PlattformsarendeRequest(BaseModel):
     #: Bara sökvägen, aldrig adressen med frågesträng: en frågesträng kan bära
     #: ett lead-id, en sökterm eller en mejladress.
     sida: str = Field(..., min_length=1, max_length=300)
-    gjorde: str = Field(..., min_length=1, max_length=4000)
-    hande: str = Field(..., min_length=1, max_length=4000)
+    #: Ett ifyllt fält räcker, som rutan säger ("Fyll i minst ett av fälten") och som webbens
+    #: väg släpper igenom (lib/snajp/hjalp.ts:rapportkropp). Kravet prövas i
+    #: `_minst_ett_falt_ifyllt` nedan.
+    gjorde: str = Field(default="", max_length=4000)
+    hande: str = Field(default="", max_length=4000)
     vantade: str = Field(default="", max_length=4000)
     #: Data-URL, samma tak och samma kontroll som chattens bilagor (chat.py).
     bild: str | None = None
     #: Samma lägesbild som chatten (migration 180), så att den som rättar felet
     #: ser paket, tillägg, roll och vad som var valt på sidan.
     lage: HjalpLage | None = None
+    #: Ärendets ingång (migration 221, uppgift 4.6). Den här vägen tar bara rutans två:
+    #: hjälprutan i appen och samma ruta i chatten på startsidan. Mejlbron och systemet
+    #: skapar sina ärenden i lagringen och kan aldrig anges härifrån.
+    ingang: Literal["hjalpruta", "chatt"] = "hjalpruta"
 
     @field_validator("lage", mode="wrap")
     @classmethod
     def _lagesbilden_faller_aldrig_rapporten(cls, varde: object, handler) -> HjalpLage | None:
         return _lage_eller_inget(varde, handler)
+
+    @model_validator(mode="after")
+    def _minst_ett_falt_ifyllt(self) -> "PlattformsarendeRequest":
+        if not (self.gjorde.strip() or self.hande.strip() or self.vantade.strip()):
+            raise ValueError("Fyll i minst ett av fälten: vad du gjorde, vad som hände eller vad du väntade dig.")
+        return self
 
     @field_validator("sida")
     @classmethod
@@ -1340,6 +1353,26 @@ class PlattformsarendeStatusRequest(BaseModel):
         if delar.scheme.lower() != "https" or not delar.netloc or any(t.isspace() for t in varde):
             raise ValueError("testversion_url måste vara en https-adress")
         return varde
+
+
+class KaPausRequest(BaseModel):
+    """POST /api/admin/ka/paus — plattformsadmin pausar eller återupptar den kodande
+    agentens dirigent (planen 2026-12-13, uppgift 1.9). Bara sant eller falskt."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    pausad: bool
+
+
+class KaManniskansVagRequest(BaseModel):
+    """POST /api/admin/ka/manniskans-vag — sessionens sammanfattning för ett ärendenummer, från
+    skillen sessionsgenomgang (den autonoma supportagenten, uppgift 6.4). Bara koder, tal och
+    filnamn; formen prövas i app/ka/manniskans_vag.py:las_sessionen."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    nummer: str = Field(..., min_length=3, max_length=16)
+    sessionen: dict[str, object]
 
 
 class KbForslagChattRequest(BaseModel):

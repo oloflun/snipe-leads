@@ -58,7 +58,8 @@ test("den publika demon: inget installationsval, och offlineraden säger bara at
   const ram = las("components/crm/app/CrmRam.tsx");
   assert.match(ram, /<Arbetsytemeny[\s\S]*?publikDemo=\{publikDemo\}[\s\S]*?\/>/);
   const meny = las("components/crm/app/Arbetsytemeny.tsx");
-  assert.match(meny, /<InstalleraMenyval publikDemo=\{publikDemo\}/);
+  // Granskaren får aldrig valet heller (K2): appen öppnar inloggningen.
+  assert.match(meny, /<InstalleraMenyval publikDemo=\{publikDemo \|\| Boolean\(granskare\)\}/);
   const banderoll = las("components/crm/app/Banderoll.tsx");
   assert.match(banderoll, /<Offlinerad publikDemo=\{props\.publikDemo === true\} \/>/);
 });

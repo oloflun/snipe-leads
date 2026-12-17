@@ -46,7 +46,7 @@ async def test_kunden_ser_forsoket_och_forhandsvisningen_men_inga_koder_och_admi
                                                             "forhandsvisning_url": "https://f.invalid"})
 
             kund = (await c.get(f"/api/plattformsarenden?rapportor={ANNA}", headers=hjalp)).json()["arenden"][0]
-            assert kund["ka"] == {"forsok": 2, "av": 3, "i_forhandsvisning": True, "aterstalls": False}
+            assert kund["ka"] == {"forsok": 2, "av": 3, "i_forhandsvisning": True, "aterstalls": False, "main": None}
             text = str(kund)
             for internt in ("ka/f-x-v1", "abc", "grind", "hos_kunden", "eskalering", "Öppna Leads"):
                 assert internt not in text

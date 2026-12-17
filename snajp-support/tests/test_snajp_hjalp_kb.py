@@ -49,9 +49,9 @@ def test_artiklarna_ar_hela_och_unika():
         assert artikel["category"] in KB_CATEGORIES
         assert artikel.get("yta") in (None, KLASSISK, CRM)
         assert "supportbot" not in artikel["content"].lower()
-    # Snajps artiklar följer med, utom den med den gamla menyn.
+    # Snajps artiklar följer med, utom den med den gamla menyn och dataskyddet (löftestabellen i dess ställe).
     assert "Hitta rätt på arbetsytan" not in rubriker
-    assert {a["title"] for a in SNAJP_KB} - {"Hitta rätt på arbetsytan"} <= set(rubriker)
+    assert {a["title"] for a in SNAJP_KB} - set(snajp_hjalp.UTESLUTNA_SNAJP_RUBRIKER) <= set(rubriker)
     for rubrik in ("Så kör du Iris", "Så godkänner du ett utkast", "Så lägger du till en produkt",
                    "Så lägger du till kunskap i kunskapsbasen",
                    "Rapportera ett fel i Snajp, och vad som händer sedan"):
@@ -101,6 +101,68 @@ def test_artikeln_namner_bara_knappar_som_finns_i_kallan(artikel):
             f"{etikett!r} finns inte i {artikel['kallor']}. Har knappen bytt namn? "
             f"Rätta artikeln {artikel['title']!r} i samma ändring."
         )
+
+
+# --- Artiklarna som skrevs ikapp (planen för den autonoma supportagenten, fas 7) ------------
+def _artikel(rubrik: str) -> dict:
+    return next(a for a in snajp_hjalp.KB_ARTICLES if a["title"] == rubrik)
+
+
+SANDFONSTRET = "Snajp CRM: när godkända mejl skickas, sändfönstret och dagens tak"
+FAS7 = (
+    SANDFONSTRET,
+    "Snajp CRM: Avsändare saknas och andra besked om att inget mejl går ut",
+    "Snajp CRM: koppla Gmail eller Outlook, Googles varning och vanliga problem",
+    "Snajp CRM: ta bort en brevlåda ur Snajp",
+    "Snajp CRM: när autopiloten inte startar",
+    "Snajp CRM: foten i mejlen och en egen fot",
+    "Snajp CRM: länken till er integritetspolicy",
+    "Snajp CRM: Snajp-adressen, hur den bildas och vart svaren går",
+    "Snajp CRM: kontomejl, mejl om ert eget konto",
+    "Snajp CRM: kundbesöket, att titta som kunden",
+)
+
+
+def test_luckorna_har_var_sin_artikel():
+    rubriker = _rubriker(snajp_hjalp.KB_ARTICLES)
+    assert set(FAS7) <= rubriker, sorted(set(FAS7) - rubriker)
+
+
+def test_sandfonstret_i_artikeln_ar_det_som_galler_i_korningen():
+    """Två ställen i koden säger var sitt: tidsgrinden stänger kallmejlen 16, sändarens fönster
+    (regel 5a) stänger 17. I körningen släpper sändaren kallmejl och uppföljningar till 16 och svar
+    i en tråd där bolaget svarat till 17 (scheduler.process_godkanda). Ändras talen ska artikeln
+    ändras i samma ändring."""
+    from app.leads import send_guard, timing_gate
+
+    text = _artikel(SANDFONSTRET)["content"]
+    start, kallt, trad = timing_gate.WINDOW_START_HOUR, timing_gate.COLD_OUTREACH_END_HOUR, send_guard.SENAST_TIMME
+    assert send_guard.TIDIGAST_TIMME == start
+    assert f"mellan {start:02d} och {kallt}" in text and f"mellan {start:02d} och {trad}" in text
+    for tal in (send_guard.UPPVARMNING_TAK_PER_DAG, send_guard.UPPTRAPPNING_STEG, send_guard.TAK_PER_DAG,
+                send_guard.KARENS_DAGAR_PER_FORETAG, send_guard.LEVERANS_FONSTER_DAGAR,
+                send_guard.UPPTRAPPNING_FONSTER_DAGAR):
+        assert re.search(rf"\b{tal}\b", text), f"talet {tal} ur sändspärrarna står inte i artikeln"
+    assert send_guard.UPPVARMNING_DAGAR == 14 and "två veckor" in text
+    assert send_guard.GRANSKADE_FORSTA_UTSKICK == 3 and "tre första" in text
+
+
+def test_signaturartikeln_bar_fotkortet_och_bytet_i_osanda_utkast():
+    signatur = _artikel("Snajp CRM: Signatur, det som står sist i era mejl")
+    assert "components/crm/app/installningar/Fotkort.tsx" in signatur["kallor"]
+    assert "inte har skickats" in signatur["content"]
+    fot = _artikel("Snajp CRM: foten i mejlen och en egen fot")
+    assert "components/crm/app/installningar/Fotkort.tsx" in fot["kallor"]
+    # Fotens radtak står i webbens källa och i artikeln med samma tal.
+    tak = re.search(r"FOT_MAX_RADER = (\d+)", (ROT / "lib/crm/signaturfot.ts").read_text(encoding="utf-8")).group(1)
+    assert f"högst {tak} rader" in fot["content"]
+
+
+def test_kundbesoket_ar_skrivskyddat_och_bara_for_plattformsadmin():
+    besok = _artikel("Snajp CRM: kundbesöket, att titta som kunden")
+    assert besok.get("bara_plattformsadmin") is True
+    assert "skrivskyddat" in besok["content"] and "Välj hur ni skickar" in besok["content"]
+    assert besok["title"] not in {a["title"] for a in snajp_hjalp.urval(snajp_hjalp.KB_ARTICLES, CRM, {"roll": "agare"})}
 
 
 # --- Sidan kunden står på ---------------------------------------------------

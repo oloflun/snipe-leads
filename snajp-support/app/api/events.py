@@ -245,6 +245,8 @@ def install_exception_handler(app) -> None:
                 metod=request.method,
                 referens=anrops_id(),
                 feltyp=type(error).__name__,
+                # Spåret (filer, funktioner, rader) läses ur felet bara med GRANSKARE_PA på.
+                undantag=error,
             )
         logger.exception("Ohanterat fel på %s %s", request.method, request.url.path)
         return JSONResponse(

@@ -43,6 +43,7 @@ from .api import (
     drift,
     efterkontroll,
     felrapporter,
+    granskare,
     hjalp,
     inbox,
     integrationer,
@@ -462,6 +463,27 @@ async def lifespan(app: FastAPI):
 
         gallring_task = asyncio.create_task(run_gallring(app.state))
 
+    # Den kodande agentens dirigent (planen 2026-12-13, uppgift 1.9): bara när KA_PA är
+    # sann, KA_POLL_SEKUNDER är över noll och alla riktiga motparter är inställda. Pausen
+    # och taken läses av dirigenten varje runda. Se app/jobs/ka_dirigent.py.
+    from .jobs.ka_dirigent import starta_ka_dirigent
+
+    ka_task = starta_ka_dirigent(app.state, settings)
+
+    # Gallringen av granskarens bilder (uppgift 2.3, migration 214). Går så länge
+    # GRANSKARE_PA är på eller bilder finns kvar, och slutar annars efter första varvet.
+    # Se app/jobs/granskare_gallring.py.
+    from .jobs.granskare_gallring import run_bildgallring
+
+    bildgallring_task = asyncio.create_task(run_bildgallring(app.state))
+
+    # De proaktiva kontrollerna (uppgift 2.8): det som står i systemet innan någon säger
+    # till blir systemärenden genom sorteringen. Startas bara när PROAKTIVA_PA och
+    # GRANSKARE_PA båda är på. Se app/jobs/proaktiva.py.
+    from .jobs.proaktiva import starta_proaktiva
+
+    proaktiva_task = starta_proaktiva(app.state, settings)
+
     # Vertex-tokenen hämtas och hålls färsk utanför händelseloopen (H7): utan
     # det blockerade det första kundanropet efter varje deploy, och sedan ett
     # i timmen, hela api:t medan tokenen förnyades. Se agent/llm.py.
@@ -479,7 +501,8 @@ async def lifespan(app: FastAPI):
     uppgifter = [
         t
         for t in (poller_task, send_scheduler_task, stadare_task, trial_task, kontomejl_task, gallring_task, vertex_task,
-                  webhook_task, stadjobb_task, *chat_worker_tasks, *leads_worker_tasks)
+                  webhook_task, stadjobb_task, ka_task, bildgallring_task, proaktiva_task, *chat_worker_tasks,
+                  *leads_worker_tasks)
         if t is not None
     ]
     for task in uppgifter:
@@ -611,6 +634,9 @@ app.include_router(felrapporter.router)
 # till Snajp (Antons beslut 2026-12-03); se app/demoforfragan.py.
 app.include_router(demoforfragningar.router)
 app.include_router(admin_plattformsarenden.router)
+# Granskarsessionen (den autonoma supportagenten, uppgift 2.1): inlösningen under
+# master-nyckeln och sessionens uppslag. Båda svarar 404 med GRANSKARE_PA av.
+app.include_router(granskare.router)
 app.include_router(analytics.router)
 app.include_router(support_oversikt.router)
 # Journalens tenant-scopade förbrukning (Livrustning-piloten) — samma fråga

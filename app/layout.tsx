@@ -13,6 +13,7 @@ import { Felfangare } from "@/components/Felrapportor";
 import { InstalleraApp } from "@/components/InstalleraApp";
 import { MjukScroll } from "@/components/MjukScroll";
 import { ChattKnappPaSidan } from "@/components/snajp/ChattKnapp";
+import { startchattForBesokaren } from "@/lib/snajp/startchattServer";
 
 export async function generateMetadata(): Promise<Metadata> {
   const tenant = await getCurrentTenant();
@@ -118,6 +119,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
    * dessutom aldrig varit inne i /settings och kan inte ha satt den.
    */
   const tema = tenant ? "ljust" : parseTema((await cookies()).get(TEMA_COOKIE)?.value);
+  /**
+   * Hörnets läge (uppgift 4.5, lib/snajp/startchattServer.ts): bakom CHATT_HJALP_PA får
+   * den inloggade hjälprutan och den anonyma den publika chatten med en länk till
+   * inloggningen. Utan brytaren läses ingen session och hörnet är som förut.
+   */
+  const startlage = tenant ? null : await startchattForBesokaren();
 
   return (
     <html
@@ -150,7 +157,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           {children}
           {/* Chattknappen i hörnet (components/snajp/ChattKnapp.tsx). Inte på kundens domän:
               där är kundens egen widget chatten. */}
-          {tenant ? null : <ChattKnappPaSidan />}
+          {startlage ? <ChattKnappPaSidan lage={startlage.lage} lasare={startlage.lasare} /> : null}
         </LocaleProvider>
         {/* Samma mjuka scroll på hela Snajp, också i arbetsytan. Inte på kundens domän. */}
         {tenant ? null : <MjukScroll />}

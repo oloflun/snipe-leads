@@ -148,3 +148,17 @@ test("ett stopp i proxyn lämnar en loggrad med slag och kund, aldrig adressen",
     { handelse: "chattstopp_proxy", slag: "kunde_inte_starta", kund: null }
   ]);
 });
+
+test("loggraden bär högst 64 tecken av besökarens text", (t) => {
+  // Kunden i raden kommer ur besökarens kropp: utan tak kan en enda fråga fylla loggen.
+  const rader: string[] = [];
+  t.mock.method(console, "warn", (rad: string) => rader.push(rad));
+  loggaStopp("inte_en_chattsession", "a".repeat(5000));
+  loggaStopp("inte_en_chattsession", "å".repeat(63) + "😀😀");
+  loggaStopp("inte_en_chattsession", "b".repeat(64));
+  const kunder = rader.map((r) => JSON.parse(r).kund as string);
+  assert.equal(kunder[0], "a".repeat(64));
+  assert.equal(kunder[1], "å".repeat(63) + "😀"); // tecken, inte halva tecken
+  assert.equal(kunder[2], "b".repeat(64));
+  assert.ok(rader.every((r) => r.length < 200));
+});
