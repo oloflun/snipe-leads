@@ -177,20 +177,28 @@ för hand startas från main (`gh workflow run synk.yml --ref main`), migrera f�
 hand från grenen med miljöns namn. Vilken hemlighet som går till vilken miljö
 avgör `scripts/ci_hemligheter_till_miljoer.py` ur repots hemligheter i dag.
 
-Ordningen, och den är inte valfri: ändringen i `.github/workflows/` anger
-miljöerna, och en miljö som inte finns skapas av GitHub utan grenregel när ett
-jobb nämner den.
+Ändringen i `.github/workflows/` ligger i ändringsbegäran #149 (grenen
+`ka/autonom-supportagent` mot `development`). Den anger miljöerna, och en miljö som
+inte finns skapas av GitHub utan grenregel när ett jobb nämner den. Kör därför
+steg 1 före ihopslagningen. Slås ändringen ihop först är det ofarligt så länge
+repohemligheten `ENV_DEPLOY` finns kvar: jobben läser den tills miljön har en egen,
+och skriptet ger en miljö som GitHub redan skapat sin grenregel i efterhand.
 
-1. **Miljöerna skapas**, med sin enda gren:
+1. **Miljöerna skapas**, med sin enda gren, före ihopslagningen av #149:
    `python scripts/ci_hemligheter_till_miljoer.py` visar planen,
-   `python scripts/ci_hemligheter_till_miljoer.py --apply` skapar dem.
-2. **Hemligheterna sätts.** Skriptet skriver ett kommando per hemlighet och miljö,
-   till exempel `gh secret set RAILWAY_MAIN_PG_PASSWORD --repo oloflun/snipe-leads --env drift-main`.
-   `gh` frågar efter värdet med dold inmatning, eller läser det som pipas in.
-   Värdena står i `.env.deploy`. Lägg dem aldrig som argument. Skriptet varnar om
-   `SCHEMA_LASNYCKEL` saknas: då behöver releasens kontroll mains anslutning
-   också i `drift-development`, och det är bättre att sätta nyckeln först
-   (`docs/compliance/synkflytt-runbook.md`, steg 10b).
+   `python scripts/ci_hemligheter_till_miljoer.py --apply` skapar dem. Inga värden sätts.
+2. **Hemligheterna sätts.** Sätt först de smala i repot om de saknas, så att den breda
+   `ENV_DEPLOY` (som bär mains lösenord) bara behövs i `drift-main`:
+   `gh secret set RAILWAY_DEVELOPMENT_PG_PASSWORD --repo oloflun/snipe-leads` och likadant för
+   `_HOST`, `_PORT`, mains tre och `SCHEMA_LASNYCKEL` (`docs/compliance/synkflytt-runbook.md`,
+   steg 10b). Skriptet listar de som saknas. Kör sedan skriptet igen: det skriver ett kommando
+   per hemlighet och miljö, till exempel
+   `gh secret set RAILWAY_MAIN_PG_PASSWORD --repo oloflun/snipe-leads --env drift-main`, och `gh`
+   frågar efter värdet med dold inmatning. Värdena står i `.env.deploy`. Lägg dem aldrig som
+   argument. **`ENV_DEPLOY` är hela filen och klistras aldrig in**: frågan tar bara första raden,
+   och då faller nästa migrering. Kör dess kommando i Git Bash, i katalogen där `.env.deploy` ligger:
+   `gh secret set ENV_DEPLOY --repo oloflun/snipe-leads --env drift-main < .env.deploy`. Inte i
+   Windows PowerShell 5.1, som saknar `<` och kodar om en pipe.
 3. **Ändringen slås ihop** till `development`. Se att `migrera` (kontrollen
    `releasens migrationer`) och `Verify` går gröna på pushen. Därefter tas
    repohemligheterna bort:

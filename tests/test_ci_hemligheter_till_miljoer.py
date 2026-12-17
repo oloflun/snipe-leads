@@ -163,8 +163,27 @@ def test_kommandona_tar_vardet_pa_stdin_aldrig_som_argument(capsys):
     plan, _ = ci.fordelning(ALLA_I_REPOT)
     assert len(rader) == sum(len(v) for v in plan.values())
     for rad in rader:
-        assert re.fullmatch(r"gh secret set [A-Z0-9_]+ --repo \S+ --env drift-(development|main)", rad), rad
+        assert re.fullmatch(r"gh secret set [A-Z0-9_]+ --repo \S+ --env drift-(development|main)( < \.env\.deploy)?",
+                            rad), rad
         assert "--body" not in rad and " -b" not in rad
+
+
+@pytest.mark.parametrize("repo", [{"ENV_DEPLOY"}, ALLA_I_REPOT])
+def test_env_deploy_ar_en_fil_som_laeses_och_aldrig_klistras_in(capsys, repo):
+    """ENV_DEPLOY är hela .env.deploy, många rader. gh:s dolda fråga tar en rad, så filen går in
+    med omdirigering i Git Bash. De andra kommandona är enradiga och frågar som förut."""
+    _, ut = _kor(FalskGh(repo), capsys=capsys)
+    rader = [r.strip() for r in ut.splitlines() if r.strip().startswith("gh secret set")]
+    env_rader = [r for r in rader if r.startswith("gh secret set ENV_DEPLOY ")]
+    assert env_rader and all(r.endswith(" < .env.deploy") for r in env_rader)
+    assert all(not r.endswith("< .env.deploy") for r in rader if r not in env_rader)
+    assert "Git Bash" in ut and "aldrig in" in ut
+
+
+def test_utan_de_smala_sags_att_de_satts_i_repot_forst(capsys):
+    _, ut = _kor(FalskGh({"ENV_DEPLOY"}), capsys=capsys)
+    assert "gh secret set RAILWAY_DEVELOPMENT_PG_PASSWORD --repo" in ut
+    assert "gh secret set SCHEMA_LASNYCKEL --repo" in ut
 
 
 def test_utan_gh_skrivs_hela_planen_anda(capsys):

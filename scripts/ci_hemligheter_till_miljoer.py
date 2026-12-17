@@ -13,9 +13,10 @@ grenregel:
   drift-main          grenen main          migrera.yml (kör), synk.yml
 
 Skriptet kan inte läsa en hemlighets värde (GitHub lämnar aldrig ut det), så det flyttar NAMNEN:
-det skapar miljöerna och skriver ett kommando per hemlighet och miljö. Kommandot tar värdet på stdin
-(`gh secret set` frågar med dold inmatning, eller läser det som pipas in), aldrig som argument, och
-värdet skrivs aldrig ut. Anton kör dem. Ordningen står i DEPLOY.md, "CI:s hemligheter i miljöer".
+det skapar miljöerna och skriver ett kommando per hemlighet och miljö. Kommandot tar värdet på stdin,
+aldrig som argument, och värdet skrivs aldrig ut: en enradig hemlighet genom `gh secret set`:s dolda
+fråga, och ENV_DEPLOY, som är hela filen .env.deploy, med `< .env.deploy` i Git Bash. Anton kör dem.
+Ordningen står i DEPLOY.md, "CI:s hemligheter i miljöer".
 
 `--ta-bort-repohemligheter` tar bort en repohemlighet först när varje miljö den ska till har den och
 miljöns grenregel är den rätta. Annars lämnas den, och skriptet säger vilken som saknas.
@@ -193,10 +194,22 @@ def skapa_miljo(gh: Gh, miljo: str, gren: str, apply: bool) -> tuple[bool, list[
     return True, rader
 
 
+#: Hemligheter vars värde är en hel fil med många rader. gh:s dolda fråga tar bara en rad, så
+#: filen går in med omdirigering (`gh secret set --help`: `gh secret set MYSECRET < myfile.txt`).
+FILER: dict[str, str] = {"ENV_DEPLOY": ".env.deploy"}
+
+
 def satt_kommandon(plan: dict[str, list[str]]) -> list[str]:
-    """Ett kommando per hemlighet och miljö. Värdet går på stdin, aldrig som argument."""
-    return [f"gh secret set {namn} --repo {REPO} --env {miljo}"
+    """Ett kommando per hemlighet och miljö. Värdet går på stdin, aldrig som argument: en fil med
+    omdirigering, en enradig hemlighet genom gh:s dolda fråga."""
+    return [f"gh secret set {namn} --repo {REPO} --env {miljo}" + (f" < {FILER[namn]}" if namn in FILER else "")
             for miljo in MILJOER for namn in plan.get(miljo, [])]
+
+
+def smala_kommandon(repo: set[str]) -> list[str]:
+    """Repohemligheterna som saknas för att ENV_DEPLOY bara ska behövas i drift-main."""
+    return [f"gh secret set {namn} --repo {REPO}" for namn in [*UTV_PG, *MAIN_PG, "SCHEMA_LASNYCKEL"]
+            if namn not in repo]
 
 
 def flytta(gh: Gh, apply: bool) -> int:
@@ -225,8 +238,20 @@ def flytta(gh: Gh, apply: bool) -> int:
     if saknas:
         print(f"  Finns inte i repot och flyttas inte: {', '.join(saknas)}")
 
-    print("\n3. Värdena sätter du själv, ett kommando i taget. Klistra in värdet när gh frågar "
-          "(dold inmatning), eller pipa in det. Skriv det aldrig som argument:")
+    smala = smala_kommandon(repo) if "ENV_DEPLOY" in plan["drift-development"] else []
+    if smala:
+        print("\n   Helst först: sätt de smala hemligheterna i repot och kör skriptet igen. Då behövs "
+              "ENV_DEPLOY, som bär mains lösenord, bara i drift-main. Ett värde per rad, dold inmatning:")
+        for rad in smala:
+            print(f"    {rad}")
+
+    print("\n3. Värdena sätter du själv, ett kommando i taget och aldrig som argument. En enradig "
+          "hemlighet klistrar du in när gh frågar (dold inmatning).")
+    if any(namn in FILER for namen in plan.values() for namn in namen):
+        print("   ENV_DEPLOY är hela filen .env.deploy, med många rader, och klistras aldrig in: gh:s "
+              "fråga tar bara första raden. Kör kommandot med `< .env.deploy` i Git Bash, i katalogen "
+              "där .env.deploy ligger. Inte i Windows PowerShell 5.1: där finns ingen <-omdirigering, "
+              "och en pipe kodar om filen och lägger till en radbrytning.")
     for rad in satt_kommandon(plan):
         print(f"    {rad}")
 
