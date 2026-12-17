@@ -26,7 +26,7 @@ import pytest
 from app import hjalp_lagesbild as hl
 from app.hjalp_lagesbild import KopplingLage, Lagesbild
 
-NYCKEL = "testnyckel-for-lagesbilden"
+NYCKEL = "testnyckel-for-lagesbilden-0123456789"
 ANVANDARE = "00000000-0000-4000-8000-000000000001"
 ANNAN_ANVANDARE = "00000000-0000-4000-8000-000000000002"
 AVSANDARE = f"{ANVANDARE}@kund.snajp.se"

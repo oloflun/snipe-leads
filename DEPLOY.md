@@ -746,7 +746,8 @@ tjänst, så nyckeln behövs bara där.
 | `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
 
 Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
-som förut, utan tal. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
+som förut, utan tal. Ett värde under 32 tecken räknas som saknat (`hjalp_lagesbild.nyckel_duger`),
+och `api`:s logg säger en gång variabelns namn och längd, aldrig värdet. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
 variabeln i någon miljö.
 
 **Tillägg 2026-12-15 (planen 2026-12-13, fas 7): `HJALP_LAGESBILD_UTOKAD` (av).** Med

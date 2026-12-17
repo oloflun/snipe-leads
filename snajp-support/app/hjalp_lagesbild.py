@@ -687,9 +687,34 @@ def _ar_uuid(varde: object) -> bool:
     return True
 
 
+#: Kortaste nyckel som används (DEPLOY.md: HJALP_LAGESBILD_NYCKEL, minst 32 tecken). En kortare,
+#: till exempel en klippt inklistring, räknas som ingen: då stängs lägesbilden av i stället för
+#: att kuverten signeras med en svag nyckel.
+NYCKEL_MIN_TECKEN = 32
+
+#: Längderna som redan varnats för, så att loggen säger det en gång per värde och process.
+_varnat_kort_nyckel: set[int] = set()
+
+
+def nyckel_duger(nyckel: str | None) -> bool:
+    """Är nyckeln satt och minst NYCKEL_MIN_TECKEN lång? En för kort loggas en gång, med
+    variabelns namn och längd, aldrig värdet."""
+    if not nyckel:
+        return False
+    if len(nyckel) >= NYCKEL_MIN_TECKEN:
+        return True
+    if len(nyckel) not in _varnat_kort_nyckel:
+        _varnat_kort_nyckel.add(len(nyckel))
+        log.warning(
+            "HJALP_LAGESBILD_NYCKEL är %d tecken, minst %d krävs: ingen lägesbild signeras eller godtas.",
+            len(nyckel), NYCKEL_MIN_TECKEN,
+        )
+    return False
+
+
 def signera(bild: Lagesbild, *, anvandare: str, nyckel: str, nu: datetime | None = None) -> dict[str, Any] | None:
-    """Kuvertet med signatur. None utan nyckel eller utan en användare som är ett uuid."""
-    if not nyckel or not _ar_uuid(anvandare):
+    """Kuvertet med signatur. None utan en nyckel som duger eller utan en användare som är ett uuid."""
+    if not nyckel_duger(nyckel) or not _ar_uuid(anvandare):
         return None
     tid = (nu or datetime.now(timezone.utc)).astimezone(timezone.utc)
     kuvert: dict[str, Any] = {
@@ -720,9 +745,9 @@ def prova(
 ) -> Lagesbild | None:
     """Lägesbilden om kuvertet håller, annars None (tyst).
 
-    Prövas: att nyckeln finns, formen, längden, versionen, signaturen (konstant tid),
-    att användaren är densamma som frågar, åldern och att bilden håller formen."""
-    if not nyckel or not anvandare or not isinstance(kuvert, dict):
+    Prövas: att nyckeln duger (nyckel_duger), formen, längden, versionen, signaturen (konstant
+    tid), att användaren är densamma som frågar, åldern och att bilden håller formen."""
+    if not anvandare or not isinstance(kuvert, dict) or not nyckel_duger(nyckel):
         return None
     try:
         if len(json.dumps(kuvert, ensure_ascii=False)) > KUVERT_MAX_TECKEN:

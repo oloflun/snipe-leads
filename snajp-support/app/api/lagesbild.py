@@ -33,7 +33,7 @@ async def hamta_lagesbild(request: Request, tenant: dict = Depends(require_tenan
     settings = get_settings()
     nyckel = settings.hjalp_lagesbild_nyckel
     anvandare = request.headers.get("x-snajp-user")
-    if not nyckel or not anvandare:
+    if not anvandare or not hjalp_lagesbild.nyckel_duger(nyckel):
         return {"lagesbild": None}
     slug = testlage.slug_ur(tenant)
     if slug == settings.hjalp_tenant_slug:

@@ -18,7 +18,7 @@ from app import hjalp_lagesbild as hl
 from app.config import KB_CATEGORIES
 from app.hjalp_lagesbild import KopplingLage, KorningLage, Lagesbild
 
-NYCKEL = "testnyckel-for-lagesbilden"
+NYCKEL = "testnyckel-for-lagesbilden-0123456789"
 ANVANDARE = "00000000-0000-4000-8000-000000000001"
 ANNAN = "00000000-0000-4000-8000-000000000002"
 AVSANDARE = f"{ANVANDARE}@kund.snajp.se"
@@ -57,6 +57,23 @@ def test_ett_signerat_kuvert_gar_igenom_for_samma_anvandare():
 def test_utan_nyckel_signeras_inget_och_inget_godtas():
     assert hl.signera(BILD, anvandare=ANVANDARE, nyckel="", nu=NU) is None
     assert hl.prova(_kuvert(), anvandare=ANVANDARE, nyckel="", nu=NU) is None
+
+
+def test_en_for_kort_nyckel_raknas_som_ingen_och_loggas_utan_vardet(caplog):
+    """DEPLOY.md kräver minst 32 tecken. Ett kortare värde (till exempel en klippt inklistring)
+    signerar inget och godtar inget, och loggen säger variabelns namn och längd, aldrig värdet."""
+    kort = NYCKEL[: hl.NYCKEL_MIN_TECKEN - 1]
+    assert hl.NYCKEL_MIN_TECKEN == 32 and len(NYCKEL) >= hl.NYCKEL_MIN_TECKEN
+    hl._varnat_kort_nyckel.clear()
+    with caplog.at_level("WARNING", logger=hl.log.name):
+        assert hl.signera(BILD, anvandare=ANVANDARE, nyckel=kort, nu=NU) is None
+        assert hl.prova(hl.signera(BILD, anvandare=ANVANDARE, nyckel=kort + "x", nu=NU), anvandare=ANVANDARE,
+                        nyckel=kort, nu=NU) is None
+        assert hl.talblock(_kuvert(), customer_email=AVSANDARE, nyckel=kort, nu=NU) == ""
+    varningar = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(varningar) == 1, varningar
+    assert "HJALP_LAGESBILD_NYCKEL" in varningar[0] and str(len(kort)) in varningar[0]
+    assert kort not in varningar[0]
 
 
 def test_anvandaren_maste_vara_ett_uuid():
@@ -188,6 +205,11 @@ async def test_vagen_signerar_for_den_inloggade_och_ar_tom_utan_nyckel(monkeypat
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             monkeypatch.setattr(get_settings(), "hjalp_lagesbild_nyckel", "")
+            svar = await client.get("/api/lagesbild", headers=huvud)
+            assert svar.status_code == 200 and svar.json() == {"lagesbild": None}
+
+            # En för kort nyckel räknas som ingen.
+            monkeypatch.setattr(get_settings(), "hjalp_lagesbild_nyckel", NYCKEL[: hl.NYCKEL_MIN_TECKEN - 1])
             svar = await client.get("/api/lagesbild", headers=huvud)
             assert svar.status_code == 200 and svar.json() == {"lagesbild": None}
 
