@@ -1038,6 +1038,12 @@ Tjänsten `api`:
 | `MEJLINGANG_BETRODDA` | tom | De servrar (authserv-id, kommaseparerade) vars översta rad Authentication-Results får styrka en avsändare, både när mejlet tas emot och när bron prövar om det. Ska vara den server som sätter huvudet i Snajps inkorg. Tom: inget mejl räknas som styrkt och inget går till hjälpen, allt går den vanliga vägen |
 | `SNAJP_SUPPORTADRESS` | tom | Snajps supportadress, `Namn <adress>` eller bara adressen: avsändare och svarsadress på hjälpens svar till kunden. Domänen måste vara verifierad hos sändleverantören. Tom eller ogiltig: inget svar skickas, och mejlet står kvar oavbockat i Att hantera för en människa |
 
+I `development` går bron att pröva fram till svaret: hjälpsamtalet, ärendet och mejlet i Att
+hantera. Själva svaret skickas aldrig där (`sender.skicka_kundsvar` stannar vid spegelmarkören,
+2026-12-17), eftersom registret i development är mains riktiga användare. Mejlet står då kvar
+oavbockat i Att hantera, och beslutsloggen säger att miljön speglar produktionen. Utskicket provas i
+`main`.
+
 Tjänsten `web` (läses när sidan körs, inte vid bygget):
 
 | Variabel | Förval | Vad |

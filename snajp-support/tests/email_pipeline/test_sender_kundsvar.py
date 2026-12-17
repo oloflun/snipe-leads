@@ -201,3 +201,33 @@ async def test_kundsvar_misslyckad_sandning_kastar():
     provider = _Skickare(spricker=True)
     with pytest.raises(SandningsFel):
         await skicka_kundsvar(_lager(), _mejl(), user_id=KIM, tenant_id=SNAJP, content="Hej!", provider=provider)
+
+
+@pytest.mark.parametrize("lage", ["envags", "tvavags"])
+async def test_kundsvar_i_en_spegel_av_produktionen_skickas_inget(lage):
+    """Development speglar produktionen och bär mains riktiga användare. Bron kan nås där (en
+    inkorg kopplad i development, Hämta eller en omkörning), men svaret går aldrig ut därifrån:
+    bron står kvar hos en människa, oavbockad, och utskicket provas i main."""
+    lager = _lager()
+
+    async def spegel():
+        return {"lage": lage}
+
+    lager.spegel_info = spegel  # type: ignore[method-assign]
+    provider = _Skickare()
+    with pytest.raises(SandningsFel):
+        await skicka_kundsvar(lager, _mejl(), user_id=KIM, tenant_id=SNAJP, content="Hej!", provider=provider)
+    assert provider.skickade == []
+
+
+async def test_kundsvar_nar_spegelmarkoren_inte_gar_att_lasa_skickas_inget():
+    lager = _lager()
+
+    async def faller():
+        raise RuntimeError("databasen svarar inte")
+
+    lager.spegel_info = faller  # type: ignore[method-assign]
+    provider = _Skickare()
+    with pytest.raises(SandningsFel):
+        await skicka_kundsvar(lager, _mejl(), user_id=KIM, tenant_id=SNAJP, content="Hej!", provider=provider)
+    assert provider.skickade == []

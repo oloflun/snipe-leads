@@ -137,6 +137,23 @@ async def _vagra_testlage(storage: Any, tenant_id: str) -> None:
         raise TestlageSparr(testlage.detalj()["message"])
 
 
+async def _vagra_spegel(storage: Any) -> None:
+    """En miljö med spegelmarkör (development speglar produktionen) skickar inga kundsvar:
+    registret där är mains riktiga användare. Som de andra utskicken i en spegel
+    (svarsmottagning, kundnotiser, kalendern). Går markören inte att läsa skickas inget."""
+    try:
+        spegel = await storage.spegel_info()
+    except Exception as fel:  # noqa: BLE001 — miljön går inte att avgöra: inget skickas
+        logger.exception("Spegelmarkören gick inte att läsa för kundsvaret")
+        raise SandningsFel(
+            "Svaret skickades inte: miljön gick inte att avgöra. Försök igen om en stund."
+        ) from fel
+    if spegel:
+        raise SandningsFel(
+            "Svaret skickades inte: miljön speglar produktionen och skickar inga svar. Utskicket provas i main."
+        )
+
+
 #: Reservämnet när kundens mejl saknade ämne, per svarsspråk (planen
 #: 2026-12-04, del D).
 _RESERVAMNE = {"sv": "Re: ert ärende", "en": "Re: your enquiry"}
@@ -327,6 +344,7 @@ async def skicka_kundsvar(
     fran_namn, fran = avsandare
 
     await _vagra_testlage(storage, tenant_id)
+    await _vagra_spegel(storage)
 
     if not provider.levererar:
         return NOT_SIMULERAT
