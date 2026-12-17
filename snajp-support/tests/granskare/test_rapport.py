@@ -412,6 +412,31 @@ async def test_modellsteget_gar_genom_vertexklienten_utan_verktyg_och_med_fast_f
     assert rad["rapport"] and rad["modell"] == "gemini-2.5-flash"
 
 
+@pytest.mark.parametrize("modellnamn", ["gemini-2.5-flash", "gemini-3.8-flash"])
+async def test_tankandet_ryms_under_taket_sa_att_svaret_inte_klipps(monkeypatch, modellnamn):
+    """Gemini räknar sitt tänkande mot max_tokens: utan styrning tänker 2.5 Flash upp till
+    8 192 tokens och kan klippa rapportens JSON. Tänkandet hålls lågt, och taket lämnar
+    plats för svaret efter det."""
+    anrop: list[dict] = []
+
+    class Klient:
+        class chat:  # noqa: N801 - samma form som openai-klienten
+            class completions:  # noqa: N801
+                @staticmethod
+                async def create(**kwargs):
+                    anrop.append(kwargs)
+                    meddelande = SimpleNamespace(content=json.dumps(GILTIGT))
+                    return SimpleNamespace(choices=[SimpleNamespace(message=meddelande)])
+
+    from app.agent import llm
+
+    monkeypatch.setattr(llm, "get_vision_client", lambda: Klient)
+    await r._vertexmodell(_pa(vision_model=modellnamn))([{"role": "user", "content": "x"}])
+    (kwargs,) = anrop
+    assert kwargs["reasoning_effort"] == "low"
+    assert kwargs["max_tokens"] - 1024 >= 4000
+
+
 async def test_utan_vertexklient_blir_det_overlamning(monkeypatch):
     from app.agent import llm
 

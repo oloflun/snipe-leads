@@ -373,7 +373,11 @@ def _vertexmodell(settings: Any, *, form: dict[str, Any] | None = None, namn: st
             response_format={"type": "json_schema",
                              "json_schema": {"name": namn, "schema": form}},
             temperature=0.0,
-            max_tokens=4000,
+            # Gemini räknar tänkandet mot taket, och 2.5 Flash tänker annars upp till
+            # 8 192 tokens: svaret klipps och blir fel_form. Tänkandet hålls lågt
+            # (1 024 på 2.5), och taket lämnar plats för hela svaret efter det.
+            max_tokens=8000,
+            **llm.gemini_tank_kwargs(None, "low", settings.vision_model),
         )
         return svar.choices[0].message.content or ""
 
