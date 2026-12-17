@@ -1,12 +1,15 @@
 """Central konfiguration för Snajp-Support-tjänsten."""
 
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_logger = logging.getLogger("snajp-support.config")
 
 # Default-tenanten (Nordlys Handel) — samma fasta UUID som i 003_snajp_multitenant.sql.
 DEFAULT_TENANT_ID = "00000000-0000-4000-a000-000000000001"
@@ -760,7 +763,7 @@ class Settings(BaseSettings):
 
     @field_validator("granskare_pa", "proaktiva_pa", "mejlingang_pa", "ka_maskning_pa", "ka_backend_pa", "ka_kunskap_pa",
                      "ka_skugga", "ka_main_pa", "ka_kraschrapporter_pa", "ka_bara_kraschrapporter",
-                     "hjalp_lagesbild_utokad", mode="before")
+                     "hjalp_lagesbild_utokad", "ka_pa", "ka_manniskans_vag_pa", mode="before")
     @classmethod
     def _granskare_som_webben(cls, varde: object) -> bool:
         """Bara `1` och `true` (oavsett versaler) är på, som i webben
@@ -768,6 +771,24 @@ class Settings(BaseSettings):
         if isinstance(varde, bool):
             return varde
         return str(varde or "").strip().lower() in ("1", "true")
+
+    @field_validator("ka_poll_sekunder", "ka_tak_ore_korning", "ka_tak_ore_manad", "ka_sakring_fel_i_rad",
+                     "granskare_per_runda", "proaktiva_sekunder", mode="before")
+    @classmethod
+    def _heltal_eller_forvalet(cls, varde: object, info: ValidationInfo) -> object:
+        """Ett tomt eller otolkbart värde blir förvalet och en varning med variabelns namn,
+        aldrig värdet. Ett halvt värde ska stänga av eller lämna förvalet, inte fälla
+        uppstarten."""
+        if isinstance(varde, int) and not isinstance(varde, bool):
+            return varde
+        text = str(varde if varde is not None else "").strip()
+        try:
+            return int(text)
+        except ValueError:
+            namn = (info.field_name or "").upper()
+            forval = cls.model_fields[info.field_name].default
+            _logger.warning("%s är tom eller inget heltal: förvalet %s används.", namn, forval)
+            return forval
 
     # Email-pipeline
     inbox_poll_seconds: int = 0  # 0 = ingen bakgrundspolling (mock triggas manuellt)
