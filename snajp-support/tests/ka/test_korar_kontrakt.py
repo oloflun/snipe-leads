@@ -83,8 +83,11 @@ class Natet:
         self.anrop.append(r)
         vag = r.url.path
         if r.method == "POST" and vag.endswith("/dispatches"):
-            self.starter.append((vag, json.loads(r.content)))
-            return httpx.Response(200, json={"workflow_run_id": 1})
+            kropp = json.loads(r.content)
+            # GitHubs ändringslogg 2026-02-19: id:t bara med `return_run_details`, annars 204 utan kropp.
+            med_id = kropp.pop("return_run_details", False) is True
+            self.starter.append((vag, kropp))
+            return httpx.Response(200, json={"workflow_run_id": 1}) if med_id else httpx.Response(204)
         if r.method == "GET" and vag.endswith("/runs"):
             return httpx.Response(200, json={"total_count": len(self.korningar), "workflow_runs": self.korningar})
         if r.method == "GET" and vag == f"{KORAR}/actions/artifacts":

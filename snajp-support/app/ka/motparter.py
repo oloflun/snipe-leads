@@ -96,6 +96,17 @@ class ArtefaktenHarLoptUt(LookupError):
     90 dagar). Filen går inte att hämta igen: en återställning så sent görs av en människa."""
 
 
+class StartenAvvisad(RuntimeError):
+    """GitHub avvisade ett startanrop med ett svar som inte går över av sig självt: fel nyckel
+    (401), ingen rätt (403 utan tecken på hastighetsgräns), arbetsflödet saknas på körar-repots
+    huvudgren (404) eller indata som arbetsflödet inte tar (422). Ingen körning startades.
+    Dirigenten eskalerar varvet direkt (`starten_avvisad`) i stället för att vänta ut lägets gräns."""
+
+    def __init__(self, status: int) -> None:
+        self.status = int(status)
+        super().__init__(f"Startanropet avvisades med {self.status}.")
+
+
 @dataclass(frozen=True)
 class Kodning:
     """Den kodande körningens läge."""
@@ -131,7 +142,9 @@ class Andringspaket:
 class Granskning:
     """Granskarens utslag i fast form. Gäller bara ändringen med `andring_sha256`."""
 
-    beslut: Literal["vantar", "ja", "nej"]
+    #: "fel": granskningens körning föll, eller den lyckades utan ett utslag i fast form. Dirigenten
+    #: eskalerar då direkt (`granskningen_foll`) i stället för att vänta ut lägets gräns.
+    beslut: Literal["vantar", "ja", "nej", "fel"]
     andring_sha256: str | None = None
     #: Nycklar till bilderna i Snajps lagring, aldrig bilderna själva och aldrig på GitHub.
     bilder: tuple[str, ...] = ()
@@ -392,6 +405,61 @@ async def sok_korningar(las_sida: Callable[[int], Awaitable[Any]], namn: str, gr
     return hittade
 
 
+def senaste_kontrollerna(korningar: Any) -> list[dict[str, Any]]:
+    """Den senaste körningen per kontroll (appen och namnet). Listan för en commit behåller
+    en kontroll som kördes om, till exempel när en ändringsbegärans text redigerats (`edited`) eller
+    en människa kört om den: bara den senaste avgör om kontrollen är grön."""
+    senaste: dict[tuple[Any, Any], dict[str, Any]] = {}
+    for k in korningar if isinstance(korningar, list) else []:
+        if not isinstance(k, dict):
+            continue
+        nyckel = ((k.get("app") or {}).get("id") if isinstance(k.get("app"), dict) else None, k.get("name"))
+        tidigare = senaste.get(nyckel)
+        if tidigare is None or _kontrollens_ordning(k) >= _kontrollens_ordning(tidigare):
+            senaste[nyckel] = k
+    return list(senaste.values())
+
+
+def _kontrollens_ordning(k: dict[str, Any]) -> tuple[int, str]:
+    """En senare körning har högre id hos GitHub; starttiden avgör bara när id saknas (en körning
+    som köar har ännu ingen starttid)."""
+    return (k["id"] if isinstance(k.get("id"), int) and not isinstance(k.get("id"), bool) else -1,
+            str(k.get("started_at") or ""))
+
+
+def _tillfalligt_avslag(svar: httpx.Response) -> bool:
+    """Ett avslag som går över av sig självt: hastighetsgränsen (429, eller 403 med
+    `x-ratelimit-remaining: 0` eller `retry-after`) och GitHubs egna fel (5xx)."""
+    if svar.status_code == 429 or svar.status_code >= 500:
+        return True
+    return svar.status_code == 403 and (svar.headers.get("x-ratelimit-remaining") == "0"
+                                        or "retry-after" in svar.headers)
+
+
+async def skicka_start(post: Callable[[dict[str, Any]], Awaitable[httpx.Response]], ref: str,
+                       inputs: dict[str, Any]) -> int | None:
+    """Skickar "Create a workflow dispatch event" och ger körningens id när svaret bär det.
+
+    `return_run_details` ber om körningens id (GitHubs ändringslogg 2026-02-19: med parametern svarar
+    API:t 200 med `workflow_run_id`, utan den 204 utan kropp). Avvisar API:t anropet med 422 görs
+    samma start en gång utan parametern: 422 betyder att ingen körning startades. Ett tillfälligt
+    avslag kastar `httpx.HTTPStatusError` (rundan försöker igen), ett beständigt `StartenAvvisad`."""
+    svar = await post({"ref": ref, "inputs": inputs, "return_run_details": True})
+    if svar.status_code == 422:
+        svar = await post({"ref": ref, "inputs": inputs})
+    if svar.is_success:
+        try:
+            korningsid = svar.json().get("workflow_run_id")
+        except (ValueError, AttributeError):
+            return None
+        return korningsid if isinstance(korningsid, int) and not isinstance(korningsid, bool) else None
+    if _tillfalligt_avslag(svar) or svar.status_code < 400:
+        svar.raise_for_status()
+        raise httpx.HTTPStatusError(f"Oväntat svar {svar.status_code} på startanropet.", request=svar.request,
+                                    response=svar)
+    raise StartenAvvisad(svar.status_code)
+
+
 def korningarnas_lage(korningar: list[dict[str, Any]]) -> Literal["pagar", "klar", "fel"]:
     """En körning som inte är avslutad gör läget pågående. Annars räcker en som lyckades (en
     dubblerad start som samtidighetsgruppen avbröt fäller inte den som gick). Annars fel."""
@@ -537,7 +605,8 @@ class GitHubHttp:
     #: arbetsflödena gör ingenting nytt av en omstart med samma indata.
     _startade: dict[str, datetime] = field(default_factory=dict, repr=False)
 
-    async def _anrop(self, metod: str, vag: str, *, accept: str = "application/vnd.github+json", **kw: Any) -> httpx.Response:
+    async def _anrop(self, metod: str, vag: str, *, accept: str = "application/vnd.github+json",
+                     kasta: bool = True, **kw: Any) -> httpx.Response:
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport) as klient:
             svar = await klient.request(
                 metod, f"{self.bas}{vag}",
@@ -545,7 +614,8 @@ class GitHubHttp:
                          "X-GitHub-Api-Version": "2022-11-28"},
                 **kw,
             )
-        svar.raise_for_status()
+        if kasta:
+            svar.raise_for_status()
         return svar
 
     async def _pr(self, nummer: int) -> dict[str, Any]:
@@ -579,8 +649,9 @@ class GitHubHttp:
     async def andring(self, nummer: int) -> Andring:
         pr = await self._pr(nummer)
         version = pr["head"]["sha"]
-        korningar = (await self._anrop("GET", f"/repos/{self.repo}/commits/{version}/check-runs",
-                                       params={"per_page": 100})).json().get("check_runs", [])
+        korningar = senaste_kontrollerna((await self._anrop(
+            "GET", f"/repos/{self.repo}/commits/{version}/check-runs", params={"per_page": 100})).json()
+            .get("check_runs", []))
         if not korningar or any(k.get("status") != "completed" for k in korningar):
             kontroller = "vantar"
         elif all(k.get("conclusion") in ("success", "neutral", "skipped") for k in korningar):
@@ -661,17 +732,27 @@ class GitHubHttp:
 
     async def _starta_arbetsflode(self, fil: str, namn: str, indata: dict[str, str | bool]) -> None:
         """Startar ett arbetsflöde i körar-repot ("Create a workflow dispatch event", dokumentationen
-        läst 2026-12-14: högst 25 indata och 65 535 tecken, svaret bär körningens id och adress).
+        läst 2026-12-14: högst 25 indata och 65 535 tecken; `skicka_start`). Körningen letas sedan på
+        sitt namn, så körningens id i svaret används inte här.
         Indata har kontraktets typer: text, och sant eller falskt för en indata av typen boolean.
         Utan körar-repo startas ingenting. Tiden skrivs före anropet: går svaret förlorat räknas
-        körningen ändå som pågående i synlighetsfristen."""
+        körningen ändå som pågående i synlighetsfristen. Avvisas starten (`StartenAvvisad`) tas
+        tiden bort: ingen körning finns att vänta på."""
         self._kontrollera_korar_repo()
         if len(indata) > STORSTA_ANTAL_INDATA \
                 or sum(len(k) + len(str(v)) for k, v in indata.items()) > STORSTA_INDATA_TECKEN:
             raise ValueError("Arbetsflödets indata är för stora.")
         self._startade[namn] = self.nu()
-        await self._anrop("POST", f"/repos/{self.korar_repo}/actions/workflows/{fil}/dispatches",
-                          json={"ref": self.korar_gren, "inputs": indata})
+
+        async def post(kropp: dict[str, Any]) -> httpx.Response:
+            return await self._anrop("POST", f"/repos/{self.korar_repo}/actions/workflows/{fil}/dispatches",
+                                     json=kropp, kasta=False)
+
+        try:
+            await skicka_start(post, self.korar_gren, indata)
+        except StartenAvvisad:
+            self._startade.pop(namn, None)
+            raise
 
     async def _korningens_lage(self, fil: str, namn: str) -> Arbetsflodets:
         """Arbetsflödets körning med namnet, ur körar-repots lista över körningar (högst

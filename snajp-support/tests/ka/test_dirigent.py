@@ -813,6 +813,59 @@ async def test_en_granskning_vars_start_foll_gors_om_med_samma_korning():
 
 
 @pytest.mark.anyio
+async def test_en_granskning_som_foll_eskaleras_direkt_och_inte_av_tidsgransen():
+    """Granskningens körning föll, eller lyckades utan ett utslag i fast form (`Granskning("fel")`):
+    varvet eskaleras i samma runda med `granskningen_foll`, och ingenting publiceras."""
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor(); await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
+    await p.kor(); await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert v["lage"] == "granskas"
+    p.m.claude.granskningar[v["granskorning"]] = Granskning("fel")
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "granskningen_foll")
+    assert p.publiceringar() == []
+    assert "granskningen_foll" in d.SAKRINGENS_SKAL
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [401, 404, 422])
+async def test_en_avvisad_kodningsstart_eskaleras_direkt_utan_korningens_tak(status):
+    """GitHub avvisade starten: ingen körning finns att vänta på. Varvet eskaleras i samma runda med
+    `starten_avvisad`, och ingen kostnad bokförs för en kodning som aldrig kördes."""
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    p.m.claude.avvisa_starter = status
+    await p.kor(); await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "starten_avvisad")
+    assert int(v.get("kostnad_ore") or 0) == 0
+    assert (await p.arende(a["id"]))["status"] == "undersoks"
+
+
+@pytest.mark.anyio
+async def test_en_avvisad_granskningsstart_och_publicering_eskaleras_direkt():
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    await p.kor(); await p.kor()
+    p.koda_klart(a["nummer"], (await p.varv(a["id"]))[-1])
+    await p.kor()                                      # ändringen klar -> grind
+    p.m.claude.avvisa_starter = 403
+    await p.kor()                                      # grinden godkänner, granskningens start avvisas
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "starten_avvisad")
+
+    p = Prov(); a = await p.s.skapa_plattformsarende(FALT)
+    v = await _till_publiceras(p, a)
+    assert v["lage"] == "publiceras"
+    p.m.github.avvisa_starter = 422
+    p.m.github.publiceringar.clear()
+    await p.kor()
+    v = (await p.varv(a["id"]))[-1]
+    assert (v["lage"], v["eskalering"]) == ("eskalerad", "starten_avvisad")
+
+
+@pytest.mark.anyio
 async def test_underlaget_med_personuppgifter_eskaleras_innan_nagon_agent_startar():
     p = Prov()
 

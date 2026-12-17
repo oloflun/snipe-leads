@@ -34,6 +34,8 @@ publiceringen → förhandsvisningen → ihopslagning med development → kunden
                ──kund_samre──▶ aterstalls (ett återställningsvarv börjar i publiceras, utan agent)
                ──tidsgrans (sju dagar utan svar)──▶ utgangen
     varje läge som inte är ett slutläge ──stoppa──▶ stoppad
+    varje läge som inte är ett slutläge ──starten_avvisad──▶ eskalerad (starten_avvisad)
+    granskas ──granskning_fel──▶ eskalerad (granskningen_foll)
     varje aktivt läge utom hos_kunden ──lagets_tidsgrans──▶ eskalerad (tidsgransen; vantade_for_lange
                                                              i vantar_manniska)
 
@@ -161,6 +163,8 @@ HANDELSER: tuple[str, ...] = (
     "main_publicering_fel",
     # Slutkontrollen i kundens vy (uppgift 8.1b).
     "ihopslagen_kontroll", "slutkontroll_stammer", "slutkontroll_stammer_inte", "slutkontroll_foll",
+    # GitHub avvisade ett startanrop (401, 403, 404, 422), och granskningens körning föll.
+    "starten_avvisad", "granskning_fel",
 )
 
 #: Skälen som följer med en eskalering. Fasta koder, aldrig kundens text.
@@ -185,6 +189,10 @@ ESKALERINGSSKAL: tuple[str, ...] = (
     # Slutkontrollen i kundens vy (uppgift 8.1b): den gick inte att pröva (fångsten föll, granskaren
     # kunde inte avgöra, tiden gick ut), eller det stämde inte och varvtaket var nått.
     "slutkontrollen_foll", "slutkontrollen_hollt_inte",
+    # GitHub avvisade ett startanrop med ett svar som inte går över av sig självt (fel nyckel, ingen
+    # rätt, arbetsflödet saknas, indata som avvisas): ingen körning startades. Och granskningens
+    # körning föll, eller lyckades utan ett utslag i fast form.
+    "starten_avvisad", "granskningen_foll",
 )
 
 #: Nya körningar ett varv får efter en kodning som dog utan kod (maskinen avbröts, nätfel),
@@ -278,6 +286,10 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
     if handelse == "stoppa":
         return Overgang("stoppad")
 
+    if handelse == "starten_avvisad":
+        # Ingen körning startades, och ingen kommer: en människa, direkt och inte efter lägets gräns.
+        return Overgang("eskalerad", eskalera="starten_avvisad")
+
     if handelse == "lagets_tidsgrans" and lage in TIDSGRANSER:
         return Overgang("eskalerad", eskalera=TIDSGRANSENS_SKAL.get(lage, "tidsgransen"))
 
@@ -292,6 +304,7 @@ def overgang(varv: dict[str, Any], handelse: str) -> Overgang:
         ("kodar", "kodning_fel"): Overgang("eskalerad", eskalera="kodningen_foll"),
         ("grind", "grind_godkand"): Overgang("granskas"),
         ("grind", "grind_falld"): Overgang("eskalerad", eskalera="grinden_fallde"),
+        ("granskas", "granskning_fel"): Overgang("eskalerad", eskalera="granskningen_foll"),
         ("granskas", "granskare_ja"): Overgang("publiceras"),
         ("publiceras", "publicerad"): Overgang("forhandsvisning"),
         ("publiceras", "publicering_fel"): Overgang("eskalerad", eskalera="publiceringen_foll"),

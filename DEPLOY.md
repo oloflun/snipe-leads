@@ -789,10 +789,15 @@ att ingenting startas.
 | `KA_POLL_SEKUNDER` | `0` | Hur ofta dirigenten går en runda. Jobbet startas bara när `KA_PA` är sann, värdet är över noll och riktiga motparter finns |
 | `KA_TAK_ORE_KORNING` | `15000` | Tak per körning i öre (150 kronor) |
 | `KA_TAK_ORE_MANAD` | `150000` | Månadens tak i öre (1 500 kronor). Över taket tar dirigenten inga nya ärenden och aviserar en gång |
-| `KA_SAKRING_FEL_I_RAD` | `3` | Säkringen: så många varv i rad som slutat i `kodningen_foll` eller `tidsgransen` gör att dirigenten inte tar nya ärenden och aviserar en gång |
+| `KA_SAKRING_FEL_I_RAD` | `3` | Säkringen: så många varv i rad som slutat i `kodningen_foll`, `granskningen_foll`, `starten_avvisad` eller `tidsgransen` gör att dirigenten inte tar nya ärenden och aviserar en gång |
 
 En körning som dog utan resultat räknas med körningens hela tak, så att månadstaket och säkringen
-aldrig räknar för lågt. Pausen ("Pausa agenten" i adminens Felrapporter) är ingen variabel: den
+aldrig räknar för lågt. Avvisar GitHub ett startanrop (fel eller utgången `KA_KORAR_NYCKEL`, en nyckel
+utan rätt att starta arbetsflöden, ett arbetsflöde som saknas på körar-repots huvudgren eller indata
+som arbetsflödet inte tar) eskaleras varvet direkt med `starten_avvisad`, utan körningens tak, och
+statuskoden står i dirigentens logg ("GitHub avvisade starten för ... med ..."). En granskning vars
+körning föll eskaleras direkt med `granskningen_foll`. Ett tillfälligt fel hos GitHub (5xx,
+hastighetsgränsen, en artefakt som inte gick att hämta) görs om nästa runda. Pausen ("Pausa agenten" i adminens Felrapporter) är ingen variabel: den
 sparas i databasen (tabellen `ka_installningar`, migration 212) och läses varje runda, så att den
 går att slå på utan driftsättning. Med pausen på tas inga nya ärenden och inga nya körningar
 startas, men det som pågår läses färdigt. Att återuppta agenten nollställer säkringen: den räknar

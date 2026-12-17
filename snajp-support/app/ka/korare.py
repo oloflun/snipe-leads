@@ -4,7 +4,10 @@ Dokumentationen lästes 2026-12-14 innan modulen byggdes:
 
   * https://docs.github.com/en/rest/actions/workflows?apiVersion=2022-11-28#create-a-workflow-dispatch-event
     (``POST /repos/{ägare}/{repo}/actions/workflows/{fil}/dispatches`` med ``ref`` och ``inputs``;
-    högst 25 indata; svaret 200 bär ``workflow_run_id``, ``run_url`` och ``html_url``)
+    högst 25 indata), och GitHubs ändringslogg 2026-02-19
+    (https://github.blog/changelog/2026-02-19-workflow-dispatch-api-now-returns-run-ids): med
+    ``return_run_details`` svarar API:t 200 med ``workflow_run_id``, utan den 204 utan kropp
+    (``motparter.skicka_start``)
   * https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
     (indata högst 25 egenskaper och högst 65 535 tecken)
   * https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#run-name
@@ -39,7 +42,9 @@ och dirigenten lämnar återställningen till en människa.
 
 Dirigenten läser bara de fasta fälten. Varje fält utanför kontraktet, en okänd kod eller en
 kontrollsumma som inte stämmer med filen ger ``Kodning("fel")``, och ett utslag utanför den fasta
-formen ger ``Granskning("vantar")``: ingenting släpps på en tvetydighet. En ändring där något prov
+formen ger ``Granskning("fel")``: ingenting släpps på en tvetydighet, och dirigenten eskalerar i
+stället för att vänta ut lägets gräns. Ett tillfälligt fel när artefakten hämtas (ett annat svar än
+adressen till filen, en hämtning som föll) kastas, så att nästa runda försöker igen. En ändring där något prov
 har ett annat utfall än ok, eller noll körda, är en fallen kodning (planens kontrakt för
 ``resultat.json``): en testkörning som aldrig startade får aldrig se grön ut.
 
@@ -54,10 +59,11 @@ import io
 import json
 import math
 import re
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import IO, Any, Callable
 
 import httpx
 
@@ -71,10 +77,12 @@ from .motparter import (
     Granskning,
     Kodning,
     KorningSaknas,
+    StartenAvvisad,
     ar_korningen,
     filer_i_diff,
     korningarnas_lage,
     las_utslag,
+    skicka_start,
     sok_korningar,
     vyer_for_filer,
 )
@@ -97,8 +105,15 @@ ARTEFAKTERNAS_DAGAR = 90
 #: (koda.yml), och Linux tar högst 131 072 byte per sträng i miljön, namnet medräknat. GitHubs tak
 #: räknas i tecken, och ett tecken som å är två byte: taket lämnar god marginal under Linux.
 UPPDRAGETS_TAK_BYTE = 100_000
-#: Största artefakt som hämtas, packad och uppackad. Bilderna läses inte.
+#: Största mängd som packas upp ur en artefakt: filerna som läses (`KODNINGENS_FILER`,
+#: `GRANSKNINGENS_FILER`). Bilderna läses inte.
 STORSTA_ARTEFAKT = 20 * 1024 * 1024
+#: Största packade artefakt som hämtas. Kodningens artefakt bär också bilderna (koda.yml laddar upp
+#: ka/bilder/ i samma artefakt), som köraren aldrig läser men som räknas i storleken. Hämtningen
+#: skrivs till en tillfällig fil, inte i minnet.
+STORSTA_PACKADE_ARTEFAKT = 1024 * 1024 * 1024
+#: Hämtningen hålls i minnet upp till så här mycket, sedan i en tillfällig fil.
+_I_MINNET = 8 * 1024 * 1024
 #: Fälten i `resultat.json` (planens kontrakt). Varken fler eller färre.
 RESULTATETS_FALT = frozenset({
     "korning", "utfall", "kod", "rubrik", "text", "commitrad", "andring_sha256", "kunskap_sha256", "prov",
@@ -250,11 +265,11 @@ def tolka_resultat(filer: dict[str, bytes], *, korning: str, ore_per_usd: int) -
     return Kodning("klar", andring_sha256=data["andring_sha256"], kostnad_ore=kostnad_ore), data
 
 
-def packa_upp(innehall: bytes, filer: tuple[str, ...]) -> dict[str, bytes] | None:
-    """Artefaktens filer ur zip-arkivet, bara de som står i `filer`, eller None för ett trasigt
-    eller för stort arkiv."""
+def packa_upp(innehall: bytes | IO[bytes], filer: tuple[str, ...]) -> dict[str, bytes] | None:
+    """Artefaktens filer ur zip-arkivet (som byte eller en öppen fil), bara de som står i `filer`,
+    eller None för ett trasigt arkiv eller för stora filer."""
     try:
-        with zipfile.ZipFile(io.BytesIO(innehall)) as z:
+        with zipfile.ZipFile(io.BytesIO(innehall) if isinstance(innehall, bytes) else innehall) as z:
             ut: dict[str, bytes] = {}
             totalt = 0
             for info in z.infolist():
@@ -270,6 +285,13 @@ def packa_upp(innehall: bytes, filer: tuple[str, ...]) -> dict[str, bytes] | Non
             return ut
     except (zipfile.BadZipFile, OSError, ValueError, RuntimeError):
         return None
+
+
+def _kasta_tillfalligt(svar: httpx.Response, vad: str) -> None:
+    """Kastar `httpx.HTTPStatusError` för ett svar som inte var det väntade: rundan avbryts för
+    ärendet, och nästa runda försöker igen."""
+    raise httpx.HTTPStatusError(f"Oväntat svar {svar.status_code} när {vad} hämtades.", request=svar.request,
+                                response=svar)
 
 
 @dataclass
@@ -360,14 +382,17 @@ class ActionsKorare:
         # synlighetsfristen, i stället för att startas en gång till direkt. Varje start får sin
         # egen frist: en omstart efter fristen räknas från omstarten, inte från första starten.
         self._startade[korning] = self.nu()
-        svar = await self._anrop("POST", f"/actions/workflows/{fil}/dispatches",
-                                 json={"ref": self.gren, "inputs": indata})
-        svar.raise_for_status()
+
+        async def post(kropp: dict[str, Any]) -> httpx.Response:
+            return await self._anrop("POST", f"/actions/workflows/{fil}/dispatches", json=kropp)
+
         try:
-            korningsid = svar.json().get("workflow_run_id")
-        except ValueError:
-            korningsid = None
-        if isinstance(korningsid, int) and not isinstance(korningsid, bool):
+            korningsid = await skicka_start(post, self.gren, indata)
+        except StartenAvvisad:
+            # Ingen körning startades: inget att vänta på i synlighetsfristen.
+            self._startade.pop(korning, None)
+            raise
+        if korningsid is not None:
             self._korningsid[korning] = korningsid
 
     async def _artefakt(self, korning: str, namn: str, filer: tuple[str, ...],
@@ -401,18 +426,35 @@ class ActionsKorare:
                 raise ArtefaktenHarLoptUt(korning)
             return None
         storlek = giltig.get("size_in_bytes")
-        if not isinstance(storlek, int) or storlek > STORSTA_ARTEFAKT:
+        if not isinstance(storlek, int) or storlek > STORSTA_PACKADE_ARTEFAKT:
             return None
+        # Ett svar som inte är adressen till filen, eller en hämtning som föll, är ett tillfälligt
+        # fel: det kastas, och nästa runda försöker igen. Bara ett arkiv som inte går att tolka ger
+        # None (en körning utan giltig artefakt).
         svar = await self._anrop("GET", f"/actions/artifacts/{giltig['id']}/zip")
+        if svar.status_code == 410:
+            raise ArtefaktenHarLoptUt(korning)
         adress = svar.headers.get("location", "")
-        if svar.status_code != 302 or not adress.startswith("https://"):
+        if svar.status_code != 302:
+            _kasta_tillfalligt(svar, "artefaktens adress")
+        if not adress.startswith("https://"):
             return None
-        # Lagringsadressen är förhandssignerad: den hämtas utan dirigentens nyckel.
-        async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport, follow_redirects=True) as klient:
-            hamtad = await klient.get(adress)
-        if hamtad.status_code != 200 or len(hamtad.content) > STORSTA_ARTEFAKT:
-            return None
-        uppackade = packa_upp(hamtad.content, filer)
+        # Lagringsadressen är förhandssignerad och gäller en minut: den hämtas utan dirigentens
+        # nyckel, till en tillfällig fil.
+        with tempfile.SpooledTemporaryFile(max_size=_I_MINNET) as fil:
+            async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport,
+                                         follow_redirects=True) as klient:
+                async with klient.stream("GET", adress) as hamtad:
+                    if hamtad.status_code != 200:
+                        _kasta_tillfalligt(hamtad, "artefakten")
+                    hamtat = 0
+                    async for bit in hamtad.aiter_bytes():
+                        hamtat += len(bit)
+                        if hamtat > STORSTA_PACKADE_ARTEFAKT:
+                            return None
+                        fil.write(bit)
+            fil.seek(0)
+            uppackade = packa_upp(fil, filer)
         if uppackade is not None:
             self._artefakter[korning] = uppackade
         return uppackade
@@ -506,15 +548,21 @@ class ActionsKorare:
                                               "andring_sha256": andring_sha256})
 
     async def granskningens_utslag(self, *, korning: str) -> Granskning:
+        """Granskningens utslag. "vantar" bara medan körningen pågår. En körning som slutat utan
+        att lyckas, en lyckad körning utan artefakt eller utan ett utslag i fast form, och en
+        artefakt som löpt ut ger "fel": ingenting släpps, och dirigenten väntar inte ut lägets gräns."""
         try:
             lage, filer = await self._lage(GRANSKA, korning, GRANSKNINGENS_ARTEFAKT.format(korning=korning),
                                            GRANSKNINGENS_FILER)
         except ArtefaktenHarLoptUt:
+            return Granskning("fel")
+        if lage == "pagar":
             return Granskning("vantar")
         if lage != "klar" or filer is None or "utslag.json" not in filer:
-            return Granskning("vantar")
+            return Granskning("fel")
         try:
             data = json.loads(filer["utslag.json"].decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
-            return Granskning("vantar")
-        return las_utslag(data)
+            return Granskning("fel")
+        utslag = las_utslag(data)
+        return Granskning("fel") if utslag.beslut == "vantar" else utslag

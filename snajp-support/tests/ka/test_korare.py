@@ -19,7 +19,14 @@ import pytest
 
 from app.ka import tillstand
 from app.ka.korare import ActionsKorare
-from app.ka.motparter import ArtefaktenHarLoptUt, Granskning, Kodning, KorningSaknas, riktiga_motparter
+from app.ka.motparter import (
+    ArtefaktenHarLoptUt,
+    Granskning,
+    Kodning,
+    KorningSaknas,
+    StartenAvvisad,
+    riktiga_motparter,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -70,6 +77,24 @@ class Klocka:
 
     def __call__(self) -> datetime:
         return self.tid
+
+
+def _som_github(id_: int = 77, satt: list[dict] | None = None):
+    """Svarar som "Create a workflow dispatch event" (GitHubs ändringslogg 2026-02-19): 200 med
+    körningens id bara när anropet ber om det med `return_run_details`, annars 204 utan kropp.
+    Starten loggas i `satt` utan parametern."""
+
+    def svar(request: httpx.Request) -> httpx.Response:
+        kropp = json.loads(request.content)
+        med_id = kropp.pop("return_run_details", False) is True
+        if satt is not None:
+            satt.append(kropp)
+        if not med_id:
+            return httpx.Response(204)
+        return httpx.Response(200, json={"workflow_run_id": id_, "run_url": "https://api.github.com/x",
+                                         "html_url": "https://github.com/x"})
+
+    return svar
 
 
 def _korare(natet: Natet, klocka: Klocka | None = None) -> ActionsKorare:
@@ -146,14 +171,8 @@ def _kodning_filer(resultat: dict | str, diff: str | None = DIFF) -> dict[str, b
 
 async def test_kodningen_startas_med_bara_id_och_uppdraget():
     satt: list[dict] = []
-
-    def starta(request: httpx.Request) -> httpx.Response:
-        satt.append(json.loads(request.content))
-        return httpx.Response(200, json={"workflow_run_id": 77, "run_url": "https://api.github.com/x",
-                                         "html_url": "https://github.com/x"})
-
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
-                   ("POST", "api.github.com", f"{KODA}/dispatches"): starta})
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): _som_github(77, satt)})
     await _korare(natet).starta_kodning(korning=KORNING, arendenummer="F-0046", varv=2, bas=BAS,
                                         underlag={"sidnamn": "Kalender", "steg": "..."},
                                         granskarens_skal=("konsolfel",))
@@ -191,8 +210,7 @@ async def test_starten_vagrar_ett_falaktigt_id_en_falaktig_bas_och_for_stora_ind
 async def test_granskningen_startas_med_bara_id_basen_och_kontrollsumman():
     satt: list[dict] = []
     natet = Natet({("GET", "api.github.com", f"{GRANSKA}/runs"): _korningar(),
-                   ("POST", "api.github.com", f"{GRANSKA}/dispatches"): lambda r: (
-                       satt.append(json.loads(r.content)), httpx.Response(200, json={"workflow_run_id": 78}))[1]})
+                   ("POST", "api.github.com", f"{GRANSKA}/dispatches"): _som_github(78, satt)})
     await _korare(natet).starta_granskning(korning=GRANSKORNING, bas=BAS, kodkorning=KORNING, andring_sha256=SUMMA)
     assert satt == [{"ref": "main", "inputs": {"korning": GRANSKORNING, "bas": BAS, "kodkorning": KORNING,
                                                "andring_sha256": SUMMA}}]
@@ -200,13 +218,74 @@ async def test_granskningen_startas_med_bara_id_basen_och_kontrollsumman():
         await _korare(natet).starta_granskning(korning=GRANSKORNING, bas=BAS, kodkorning=KORNING, andring_sha256="kort")
 
 
+async def test_starten_ber_om_korningens_id_och_klarar_ett_svar_utan_kropp():
+    """GitHubs ändringslogg 2026-02-19: utan `return_run_details` svarar API:t 204 utan kropp. Starten
+    ber om id:t, och ett svar utan kropp går också: körningen hittas då på sitt namn."""
+    for svar in (_som_github(77), lambda r: httpx.Response(204)):
+        natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                       ("POST", "api.github.com", f"{KODA}/dispatches"): svar})
+        korare = _korare(natet)
+        await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+        [start] = [a for a in natet.anrop if a.method == "POST"]
+        assert json.loads(start.content)["return_run_details"] is True
+    assert korare._korningsid == {}
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): _som_github(77)})
+    korare = _korare(natet)
+    await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    assert korare._korningsid == {KORNING: 77}
+
+
+async def test_ett_api_som_inte_tar_parametern_far_samma_start_utan_den():
+    kroppar: list[dict] = []
+
+    def svar(request: httpx.Request) -> httpx.Response:
+        kroppar.append(json.loads(request.content))
+        return httpx.Response(422, json={}) if "return_run_details" in kroppar[-1] else httpx.Response(204)
+
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): svar, **INGA_ARTEFAKTER})
+    korare = _korare(natet)
+    await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    assert [set(k) for k in kroppar] == [{"ref", "inputs", "return_run_details"}, {"ref", "inputs"}]
+    assert await korare.kodningens_lage(korning=KORNING) == Kodning("pagar")
+
+
+@pytest.mark.parametrize("status, huvud", [(401, {}), (403, {}), (404, {}), (422, {})])
+async def test_ett_bestandigt_avslag_kastar_starten_avvisad_och_vantar_inte(status, huvud):
+    """Fel nyckel, ingen rätt, ett arbetsflöde som saknas eller indata som avvisas: ingen körning
+    startades. Ingen synlighetsfrist: körningen saknas direkt."""
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): httpx.Response(status, headers=huvud, json={}),
+                   **INGA_ARTEFAKTER})
+    korare = _korare(natet)
+    with pytest.raises(StartenAvvisad) as fel:
+        await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    assert fel.value.status == status
+    with pytest.raises(KorningSaknas):
+        await korare.kodningens_lage(korning=KORNING)
+
+
+@pytest.mark.parametrize("status, huvud", [(500, {}), (502, {}), (429, {}), (403, {"x-ratelimit-remaining": "0"}),
+                                           (403, {"retry-after": "60"})])
+async def test_ett_tillfalligt_avslag_kastas_som_ett_natfel(status, huvud):
+    """Hastighetsgränsen och GitHubs egna fel går över: rundan försöker igen, och starten räknas som
+    pågående i synlighetsfristen (svaret kan ha gått förlorat efter att körningen startat)."""
+    natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): httpx.Response(status, headers=huvud, json={}),
+                   **INGA_ARTEFAKTER})
+    korare = _korare(natet)
+    with pytest.raises(httpx.HTTPStatusError):
+        await korare.starta_kodning(korning=KORNING, arendenummer="F-0046", varv=1, bas=BAS, underlag={})
+    assert await korare.kodningens_lage(korning=KORNING) == Kodning("pagar")
+
+
 # -- Kodningens läge -------------------------------------------------------------------------
 
 
 async def test_en_startad_korning_som_annu_inte_syns_ar_pagande_i_tre_minuter():
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
-                   ("POST", "api.github.com", f"{KODA}/dispatches"): httpx.Response(200, json={
-                       "workflow_run_id": 77, "run_url": "https://api.github.com/x", "html_url": "https://github.com/x"}),
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): _som_github(77),
                    ("GET", "api.github.com", "/repos/exempel/korare/actions/runs/77"): httpx.Response(404, json={}),
                    **INGA_ARTEFAKTER})
     klocka = Klocka()
@@ -229,7 +308,7 @@ async def test_en_omstart_efter_fristen_far_en_egen_frist():
 
     def starta(request: httpx.Request) -> httpx.Response:
         starter.append(klocka.tid)
-        return httpx.Response(200, json={"workflow_run_id": 77})
+        return _som_github(77)(request)
 
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
                    ("POST", "api.github.com", f"{KODA}/dispatches"): starta,
@@ -313,11 +392,56 @@ async def test_ett_resultat_utanfor_kontraktet_ger_fel(filer):
 
 
 async def test_en_artefakt_som_saknas_eller_ar_for_stor_ger_fel():
-    natet = _natet_med_artefakt(_kodning_filer(_resultat()), storlek=200 * 1024 * 1024)
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()), storlek=2 * 1024 * 1024 * 1024)
     assert await _korare(natet).kodningens_lage(korning=KORNING) == Kodning("fel")
     natet = _natet_med_artefakt(_kodning_filer(_resultat()))
     natet.svar[("GET", "api.github.com", ARTEFAKTER)] = httpx.Response(200, json={"total_count": 0, "artifacts": []})
     assert await _korare(natet).kodningens_lage(korning=KORNING) == Kodning("fel")
+
+
+async def test_bilderna_raknas_inte_mot_taket_for_filerna_som_lases(tmp_path, monkeypatch):
+    """Kodningens artefakt bär också bilderna (koda.yml laddar upp ka/bilder/). Den packade storleken
+    får vara långt över taket för filerna som läses, och hämtningen skrivs till en tillfällig fil."""
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    filer = {**_kodning_filer(_resultat()), "bilder/kalender--full.png": bytes(21 * 1024 * 1024)}
+    natet = _natet_med_artefakt(filer, storlek=300 * 1024 * 1024)
+    korare = _korare(natet)
+    assert (await korare.kodningens_lage(korning=KORNING)).lage == "klar"
+    assert (await korare.andringen(korning=KORNING)).diff == DIFF
+
+
+@pytest.mark.parametrize("status", [500, 502, 403, 404])
+async def test_ett_annat_svar_an_adressen_till_artefakten_ar_tillfalligt(status):
+    """GitHub ger artefaktens adress som 302. Allt annat är ett fel som nästa runda försöker igen:
+    en färdig kodning räknas aldrig som en körning som dog."""
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()))
+    natet.svar[("GET", "api.github.com", f"{ARTEFAKTER}/5/zip")] = httpx.Response(status, json={})
+    korare = _korare(natet)
+    with pytest.raises(httpx.HTTPStatusError):
+        await korare.kodningens_lage(korning=KORNING)
+    with pytest.raises(httpx.HTTPStatusError):
+        await korare.andringen(korning=KORNING)
+    # Nästa runda svarar GitHub som vanligt, och kodningen är klar.
+    natet.svar[("GET", "api.github.com", f"{ARTEFAKTER}/5/zip")] = httpx.Response(
+        302, headers={"Location": "https://nedladdning.example/artefakt.zip?sig=x"})
+    assert (await korare.kodningens_lage(korning=KORNING)).lage == "klar"
+
+
+@pytest.mark.parametrize("status", [500, 503, 403])
+async def test_en_hamtning_som_faller_ar_tillfallig(status):
+    """Lagringsadressen gäller en minut. En hämtning som föll, eller en adress som hunnit gå ut, görs om
+    nästa runda med en ny adress."""
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()))
+    natet.svar[("GET", "nedladdning.example", "/artefakt.zip")] = httpx.Response(status)
+    with pytest.raises(httpx.HTTPStatusError):
+        await _korare(natet).kodningens_lage(korning=KORNING)
+
+
+async def test_en_artefakt_som_github_sager_har_gatt_ut_sags_som_det():
+    natet = _natet_med_artefakt(_kodning_filer(_resultat()))
+    natet.svar[("GET", "api.github.com", f"{ARTEFAKTER}/5/zip")] = httpx.Response(410, json={})
+    with pytest.raises(ArtefaktenHarLoptUt):
+        await _korare(natet).andringen(korning=KORNING)
 
 
 @pytest.mark.parametrize("kod", ["kraver_backenden", "utanfor_uppdraget", "tak_kostnad", "styrforsok"])
@@ -487,17 +611,32 @@ async def test_ett_giltigt_utslag_las_i_fast_form():
     json.dumps(_utslag(extra="x")), json.dumps(_utslag(skal=["jag tycker inte om den"])),
     json.dumps(_utslag(prov_forst="fallde")), json.dumps(_utslag(andring_sha256="kort")), "Ser bra ut, släpp den!",
 ])
-async def test_ett_utslag_utanfor_den_fasta_formen_ger_vantar(utslag):
+async def test_ett_utslag_utanfor_den_fasta_formen_ger_fel(utslag):
+    """En lyckad granskning utan ett utslag i fast form släpper ingenting, och väntar inte heller:
+    dirigenten eskalerar (`granskningen_foll`) i stället för att vänta ut lägets gräns."""
     natet = _natet_med_artefakt({"utslag.json": utslag}, vag=GRANSKA, namn=GRANSKORNING)
-    assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("vantar")
+    assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("fel")
 
 
-@pytest.mark.parametrize("status, slutsats", [("in_progress", None), ("completed", "failure"),
-                                               ("completed", "cancelled")])
-async def test_en_granskning_som_inte_lyckats_ger_vantar(status, slutsats):
+async def test_en_granskning_som_pagar_ger_vantar():
     natet = Natet({("GET", "api.github.com", f"{GRANSKA}/runs"): _korningar(
-        _korning(namn=GRANSKORNING, status=status, slutsats=slutsats))})
+        _korning(namn=GRANSKORNING, status="in_progress", slutsats=None))})
     assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("vantar")
+
+
+@pytest.mark.parametrize("slutsats", ["failure", "cancelled", "timed_out"])
+async def test_en_granskning_som_inte_lyckats_ger_fel(slutsats):
+    natet = Natet({("GET", "api.github.com", f"{GRANSKA}/runs"): _korningar(
+        _korning(namn=GRANSKORNING, status="completed", slutsats=slutsats))})
+    assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("fel")
+
+
+async def test_en_lyckad_granskning_utan_artefakt_eller_utslag_ger_fel():
+    natet = _natet_med_artefakt({"utslag.json": "{}"}, vag=GRANSKA, namn=GRANSKORNING)
+    natet.svar[("GET", "api.github.com", ARTEFAKTER)] = httpx.Response(200, json={"total_count": 0, "artifacts": []})
+    assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("fel")
+    natet = _natet_med_artefakt({"annat.json": "{}"}, vag=GRANSKA, namn=GRANSKORNING)
+    assert await _korare(natet).granskningens_utslag(korning=GRANSKORNING) == Granskning("fel")
 
 
 async def test_en_granskning_som_inte_syns_saknas():
@@ -538,14 +677,8 @@ def test_molnrutinernas_installningar_ar_borta():
 async def test_backendens_profil_star_i_uppdraget_bara_nar_den_ar_backend():
     """Kontraktets version 3 (uppgift 5.1): ett uppdrag utan profil är gränssnitt hos köraren."""
     satt: list[dict] = []
-
-    def starta(request: httpx.Request) -> httpx.Response:
-        satt.append(json.loads(request.content))
-        return httpx.Response(200, json={"workflow_run_id": 77, "run_url": "https://api.github.com/x",
-                                         "html_url": "https://github.com/x"})
-
     natet = Natet({("GET", "api.github.com", f"{KODA}/runs"): _korningar(),
-                   ("POST", "api.github.com", f"{KODA}/dispatches"): starta})
+                   ("POST", "api.github.com", f"{KODA}/dispatches"): _som_github(77, satt)})
     for profil in ("granssnitt", "backend"):
         await _korare(natet).starta_kodning(korning=f"{KORNING[:-1]}{len(satt)}", arendenummer="F-0046", varv=1,
                                             bas=BAS, underlag={"kategori": "backend"}, profil=profil)

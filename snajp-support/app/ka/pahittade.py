@@ -22,6 +22,7 @@ from .motparter import (
     Kodning,
     KorningSaknas,
     Motparter,
+    StartenAvvisad,
     bar_numret,
     ihopslagningens_namn,
     kunskapens_namn,
@@ -55,8 +56,12 @@ class PahittadClaude:
     fall_nasta_start: bool = False
     #: Kodningar vars artefakt har löpt ut (90 dagar): ändringsfilen går inte att hämta.
     utgangna: set[str] = field(default_factory=set)
+    #: GitHub avvisar varje start med den här statuskoden (401, 403, 404, 422): ingen körning startas.
+    avvisa_starter: int | None = None
 
     def _starta(self, namn: str, kw: dict[str, Any]) -> bool:
+        if self.avvisa_starter is not None:
+            raise StartenAvvisad(self.avvisa_starter)
         if self.fall_nasta_start:
             self.fall_nasta_start = False
             raise ConnectionError("påhittat nätfel: starten nådde aldrig köraren")
@@ -119,6 +124,8 @@ class PahittadGitHub:
     fall_nasta_publicering: bool = False
     #: Nästa ihopslagning faller med ett nätfel innan arbetsflödet startats.
     fall_nasta_ihopslagning: bool = False
+    #: GitHub avvisar varje start av publiceringen och ihopslagningen med den här statuskoden.
+    avvisa_starter: int | None = None
     #: Filerna på bas, per sökväg (grindens backendprofil läser dem hela, uppgift 5.1), och
     #: varje läsning som (sökväg, ref). Läsningarna står inte i `anrop`.
     filer: dict[str, str] = field(default_factory=dict)
@@ -154,6 +161,8 @@ class PahittadGitHub:
         return self.andringar[nummer]
 
     async def publicera(self, **kw: Any) -> None:
+        if self.avvisa_starter is not None:
+            raise StartenAvvisad(self.avvisa_starter)
         if self.fall_nasta_publicering:
             self.fall_nasta_publicering = False
             raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
@@ -167,6 +176,8 @@ class PahittadGitHub:
         return self.publiceringar.get(namn, "saknas")
 
     async def publicera_main(self, **kw: Any) -> None:
+        if self.avvisa_starter is not None:
+            raise StartenAvvisad(self.avvisa_starter)
         if self.fall_nasta_publicering:
             self.fall_nasta_publicering = False
             raise ConnectionError("påhittat nätfel: publiceringen startades aldrig")
@@ -177,6 +188,8 @@ class PahittadGitHub:
         return self.mot_main.get(gren)
 
     async def sla_ihop(self, nummer: int, *, version: str) -> bool:
+        if self.avvisa_starter is not None:
+            raise StartenAvvisad(self.avvisa_starter)
         if self.fall_nasta_ihopslagning:
             self.fall_nasta_ihopslagning = False
             raise ConnectionError("påhittat nätfel: ihopslagningen startades aldrig")

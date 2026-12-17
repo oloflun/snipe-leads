@@ -171,6 +171,7 @@ from .motparter import (
     ArtefaktenHarLoptUt,
     KorningSaknas,
     Motparter,
+    StartenAvvisad,
     filer_i_diff,
     kontrollsumma,
     mains_namn,
@@ -199,8 +200,9 @@ Grind = Callable[..., list[Any]]
 TAK_ORE_KORNING = 15000
 TAK_ORE_MANAD = 150000
 SAKRING_FEL_I_RAD = 3
-#: Skälen som räknas mot säkringen: körningen dog, eller ett läge stod för länge.
-SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen")
+#: Skälen som räknas mot säkringen: en körning dog (kodningen eller granskningen), GitHub avvisade
+#: en start, eller ett läge stod för länge.
+SAKRINGENS_SKAL: tuple[str, ...] = ("kodningen_foll", "tidsgransen", "granskningen_foll", "starten_avvisad")
 #: Lägena där pausen kan hålla ett varv: där startas nästa körning (eller skrivs underlaget
 #: som leder till den). Pausen håller bara ett varv vars start den hoppade över
 #: (`Dirigent._pausen_hoppade_over_starten`); en körning som startat före pausen står kvar
@@ -628,7 +630,22 @@ class Dirigent:
             await self.overga(arende, v, "lagets_tidsgrans", falt=falt)
             return
         hanterare = getattr(self, f"_i_{v['lage']}")
-        await hanterare(arende, v, varven)
+        try:
+            await hanterare(arende, v, varven)
+        except StartenAvvisad as fel:
+            await self._starten_avvisad(arende, fel)
+
+    async def _starten_avvisad(self, arende: dict[str, Any], fel: StartenAvvisad) -> None:
+        """GitHub avvisade ett startanrop (fel nyckel, ingen rätt, arbetsflödet saknas, indata som
+        avvisas). Ingen körning startades och ingen kommer: varvet eskaleras direkt med
+        `starten_avvisad`, utan körningens tak i kostnad. Varvet läses om, eftersom hanteraren kan ha
+        flyttat det innan starten (granskarens ja före publiceringen)."""
+        log.warning("Dirigenten: GitHub avvisade starten för %s med %s.", arende.get("nummer"), fel.status)
+        self.logg.append(f"{arende['nummer']}: starten avvisades ({fel.status})")
+        v = tillstand.aktuellt(await self.s.list_ka_varv(arende_ids=[arende["id"]]))
+        if v is None or v["lage"] in tillstand.SLUTLAGEN:
+            return
+        await self.overga(arende, v, "starten_avvisad")
 
     async def _kunskapen(self, arende: dict[str, Any], v: dict[str, Any], *, far_starta: bool) -> None:
         """Ett steg för varvets kunskapsfil, om den väntar (uppgift 5.5). Med pausen startas ingen
@@ -1067,6 +1084,11 @@ class Dirigent:
             await self._skicka_granskning(v)
             return
         if g.beslut == "vantar":
+            return
+        if g.beslut == "fel":
+            # Körningen föll, eller lyckades utan ett utslag i fast form: en människa, direkt och inte
+            # först av lägets gräns.
+            await self.overga(arende, v, "granskning_fel")
             return
         grind = v.get("grind_utslag") or {}
         utslag = {"beslut": g.beslut, "andring_sha256": g.andring_sha256, "vyer": list(g.vyer), "skal": list(g.skal),

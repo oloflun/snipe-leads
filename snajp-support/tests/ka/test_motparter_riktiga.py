@@ -129,7 +129,8 @@ async def test_andringens_lage_kontrollerna_och_vyerna():
     natet = Natet({
         ("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=_pr()),
         ("GET", "api.github.com", f"/repos/exempel/snajp/commits/{SHA}/check-runs"): httpx.Response(200, json={
-            "check_runs": [{"status": "completed", "conclusion": "success"}, {"status": "completed", "conclusion": "failure"}]}),
+            "check_runs": [{"id": 1, "name": "verify", "status": "completed", "conclusion": "success"},
+                           {"id": 2, "name": "invariants", "status": "completed", "conclusion": "failure"}]}),
         ("GET", "api.github.com", "/repos/exempel/snajp/pulls/12/files"): httpx.Response(200, json=[
             {"filename": "components/crm/app/OversiktVy.tsx"}]),
     })
@@ -144,11 +145,71 @@ async def test_andringens_lage_kontrollerna_och_vyerna():
         assert (await _github(natet).andring(12)).konflikt is konflikt
 
 
+@pytest.mark.parametrize(("korningar", "kontroller"), [
+    # Kontrollen kördes om när texten redigerades: den senare körningen är grön, och den avgör.
+    ([{"id": 10, "name": "säkerhets- och AI-frågan besvarad", "app": {"id": 15368}, "status": "completed",
+       "conclusion": "failure", "started_at": "2026-12-14T09:00:00Z"},
+      {"id": 11, "name": "säkerhets- och AI-frågan besvarad", "app": {"id": 15368}, "status": "completed",
+       "conclusion": "success", "started_at": "2026-12-14T09:05:00Z"}], "grona"),
+    # Omvänt: grön först och röd sist är röd.
+    ([{"id": 10, "name": "a", "app": {"id": 1}, "status": "completed", "conclusion": "success"},
+      {"id": 11, "name": "a", "app": {"id": 1}, "status": "completed", "conclusion": "failure"}], "roda"),
+    # En omkörning som köar gör kontrollen väntande.
+    ([{"id": 10, "name": "a", "app": {"id": 1}, "status": "completed", "conclusion": "failure"},
+      {"id": 11, "name": "a", "app": {"id": 1}, "status": "queued", "conclusion": None}], "vantar"),
+    # Samma namn från en annan app är en annan kontroll.
+    ([{"id": 10, "name": "a", "app": {"id": 1}, "status": "completed", "conclusion": "failure"},
+      {"id": 11, "name": "a", "app": {"id": 2}, "status": "completed", "conclusion": "success"}], "roda"),
+])
+async def test_bara_den_senaste_korningen_av_en_kontroll_avgor(korningar, kontroller):
+    natet = Natet({
+        ("GET", "api.github.com", "/repos/exempel/snajp/pulls/12"): httpx.Response(200, json=_pr()),
+        ("GET", "api.github.com", f"/repos/exempel/snajp/commits/{SHA}/check-runs"): httpx.Response(
+            200, json={"check_runs": korningar}),
+        ("GET", "api.github.com", "/repos/exempel/snajp/pulls/12/files"): httpx.Response(200, json=[]),
+    })
+    assert (await _github(natet).andring(12)).kontroller == kontroller
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 422])
+async def test_en_avvisad_publicering_kastar_starten_avvisad_och_saknas_direkt(status):
+    natet = Natet({
+        ("POST", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches"):
+            httpx.Response(status, json={}),
+        ("GET", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/runs"):
+            httpx.Response(200, json={"total_count": 0, "workflow_runs": []}),
+    })
+    gh = _github(natet)
+    with pytest.raises(motparter.StartenAvvisad) as fel:
+        await gh.publicera(arendenummer="F-0046", varv=1, bas=SHA, kodkorning="k" * 32, andring_sha256="c" * 64,
+                           rubrik="r", text="t", commitrad="c")
+    assert fel.value.status == status
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=1) == "saknas"
+
+
+async def test_ett_tillfalligt_avslag_av_publiceringen_ar_ett_natfel():
+    natet = Natet({
+        ("POST", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/dispatches"):
+            httpx.Response(503, json={}),
+        ("GET", "api.github.com", "/repos/exempel/korare/actions/workflows/publicera.yml/runs"):
+            httpx.Response(200, json={"total_count": 0, "workflow_runs": []}),
+    })
+    gh = _github(natet)
+    with pytest.raises(httpx.HTTPStatusError):
+        await gh.publicera(arendenummer="F-0046", varv=1, bas=SHA, kodkorning="k" * 32, andring_sha256="c" * 64,
+                           rubrik="r", text="t", commitrad="c")
+    assert await gh.publiceringens_lage(arendenummer="F-0046", varv=1) == "pagar"
+
+
 def _startat(satt: list[dict]):
-    """Svarar som "Create a workflow dispatch event" enligt dokumentationen (läst 2026-12-14)."""
+    """Svarar som "Create a workflow dispatch event" (dokumentationen läst 2026-12-14, och GitHubs
+    ändringslogg 2026-02-19): 200 med körningens id bara när `return_run_details` är sant, annars 204
+    utan kropp. Starten loggas utan parametern, som provet själv kräver."""
 
     def svar(request: httpx.Request) -> httpx.Response:
-        satt.append({"vag": request.url.path, **json.loads(request.content)})
+        kropp = json.loads(request.content)
+        assert kropp.pop("return_run_details") is True, "starten ber om körningens id"
+        satt.append({"vag": request.url.path, **kropp})
         return httpx.Response(200, json={"workflow_run_id": 1, "run_url": "https://api.github.com/x",
                                          "html_url": "https://github.com/x"})
 

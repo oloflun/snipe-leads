@@ -106,6 +106,10 @@ NASTA_STEG: dict[str, str] = {
     # varvtaket var nått. Rättningen ligger i development; kunden har inte fått något att testa.
     "slutkontrollen_foll": "ta_rattningen",
     "slutkontrollen_hollt_inte": "ta_rattningen",
+    # Ingen körning startades (starten avvisades), eller granskningens körning föll: rättningen är en
+    # människas, och varvets rad säger vilket steg som stannade.
+    "starten_avvisad": "ta_rattningen",
+    "granskningen_foll": "ta_rattningen",
 }
 #: Ett skäl kortet inte känner: ingen gissning, en människa läser och avgör.
 OKANT_STEG = "valj_spar"
