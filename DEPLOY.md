@@ -674,8 +674,11 @@ Development speglar produktionen: där kopplas aldrig en riktig kalender, och
 spegelmarkören stoppar varje inbjudan (`kalender/utskick.py`). Prova flödet
 lokalt med `KALENDER_PAHITTAD=1`, eller mot testprojekten med en testkund.
 
-Hemligheterna läggs in med skillen `api-key-setup` (värdet via stdin, aldrig
-utskrivet). Agenten skapar inga appar hos leverantörerna och läser inga värden.
+Variablerna läggs in med `scripts/railway_hemlighet.py`, en i taget och miljö för miljö:
+`python scripts/railway_hemlighet.py --namn KALENDER_GOOGLE_KLIENTHEMLIGHET --env <miljön> --apply`
+frågar efter hemligheten med dold inmatning och skriver den aldrig ut. Klientens id är inte hemligt
+och ges med `--varde`; skriptet sätter det på både `api` och `web`. Agenten skapar inga appar hos
+leverantörerna och läser inga värden.
 
 ## Inkorgen med inloggning hos Google och Microsoft (Buddy 2026-12-08) ▸ Anton
 
@@ -730,7 +733,8 @@ nycklar, som development inte kan läsa, och spegelmarkören stoppar utskicken d
 Prova kopplingen i development med en egen adress (läsningen och provmejlet).
 Prova utskicket i main.
 
-Hemligheterna läggs in med skillen `api-key-setup` och skrivs aldrig ut.
+Variablerna läggs in med `scripts/railway_hemlighet.py` (till exempel
+`--namn INKORG_GOOGLE_KLIENTHEMLIGHET --env <miljön> --apply`, dold inmatning) och skrivs aldrig ut.
 
 ## Hjälpens tal ur kundens data: `HJALP_LAGESBILD_NYCKEL` ▸ Anton
 
@@ -743,12 +747,17 @@ tjänst, så nyckeln behövs bara där.
 
 | Variabel (tjänsten `api`) | Värde | Var det kommer ifrån |
 |---|---|---|
-| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas för hand (till exempel `python -c "import secrets; print(secrets.token_urlsafe(48))"` i ett eget skal), läggs in med skillen `api-key-setup` |
+| `HJALP_LAGESBILD_NYCKEL` | En slumpad hemlighet, minst 32 tecken, egen per miljö | Skapas och sätts av `python scripts/railway_hemlighet.py --namn HJALP_LAGESBILD_NYCKEL --env <miljön> --apply`. Värdet skrivs aldrig ut och sparas bara hos Railway |
 
 Saknas variabeln i en miljö skickas ingen lägesbild och ingen godtas: hjälpen svarar
 som förut, utan tal. Ett värde under 32 tecken räknas som saknat (`hjalp_lagesbild.nyckel_duger`),
 och `api`:s logg säger en gång variabelns namn och längd, aldrig värdet. Webben (`web`) behöver ingenting nytt. Agenten har inte satt
 variabeln i någon miljö.
+
+Hjälpens egen kundnyckel på `web` (`SNAJP_KEY_SNAJP_HJALP`, se "Hjälprutan och felrapporter" i
+`CLAUDE.md`) är en annan sak och sätts av `scripts/snajps_egna_kunder.py`, inte av
+`railway_hemlighet.py`: först `python scripts/snajps_egna_kunder.py bas --kund hjalp --env development
+--skapa-utanfor-main --apply`, sedan `python scripts/snajps_egna_kunder.py web --env development --apply`.
 
 **Tillägg 2026-12-15 (planen 2026-12-13, fas 7): `HJALP_LAGESBILD_UTOKAD` (av).** Med
 brytaren på tjänsten `api` bär lägesbilden också mejlvalet och avsändarens hinder, hur
@@ -791,7 +800,10 @@ De prövas bara med ersatta http-anrop (`tests/ka/test_motparter_riktiga.py`). S
 bara när `KA_PA` är sann, `KA_POLL_SEKUNDER` är över noll och `riktiga_motparter` ger motparter,
 vilket den inte gör så länge `KA_PA` är av eller ett värde nedan saknas. Inget är satt i någon miljö.
 
-Tjänsten `api` (alla hemligheter läggs in med skillen `api-key-setup`, aldrig för hand i ett skal):
+Tjänsten `api` (alla variabler läggs in med `python scripts/railway_hemlighet.py --namn <namn> --env
+<miljön> --apply`: hemligheterna med dold inmatning, aldrig som argument och aldrig för hand i ett
+skal; de öppna med `--varde`, och `KA_GITHUB_REPO` och `KA_RAILWAY_PROJEKT` får repots och projektets
+värden om `--varde` saknas):
 
 | Variabel | Vad | Var den kommer ifrån |
 |---|---|---|
@@ -994,8 +1006,8 @@ innan nästa steg tas.
    Kraschrapporterna bär kraschens spår, och utan spår tar dirigenten ingen. Granskningen startas av
    dirigenten och syns därför först i steg 2: blir varje granskning en överlämning med skälet
    `fangsten_foll` saknas en av variablerna ovan, eller så svarar fångsten med en felkod.
-2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; de hemliga med
-   skillen `api-key-setup`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
+2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; var och en med
+   `python scripts/railway_hemlighet.py --namn <namn> --env <miljön> --apply`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
    `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL` och `KA_APPENS_URSPRUNG`. Saknas en av dem startas
    dirigenten inte, och loggen säger bara att en motparts inställning saknas. Sedan `KA_PA`,
    `KA_POLL_SEKUNDER` (över noll), `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA` och
