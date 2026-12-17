@@ -7,6 +7,66 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-17 — Den autonoma supportagenten: val i sömgranskningen inför första riktiga körningen (agentens val, inte Antons ord)
+
+**Beslutet:** sex läsare gick igenom sömmarna mot de riktiga tjänsterna (GitHub, Railway, Vertex,
+Gmail) innan något slagits på, en motläsare prövade varje fynd, och det som gick att rätta utan
+ägaren rättades. Valen nedan gjordes då. Inget av dem är Antons ord, och inget är prövat mot en
+riktig tjänst. Allt ligger bakom brytare som är av, utom punkt 5, 8 och 9.
+
+**Agentens val, inte Antons ord, som han kan rätta:**
+
+1. **En avvisad start och en fallen kodgranskning har egna skäl.** Avvisar GitHub ett startanrop
+   lämnas ärendet över direkt med `starten_avvisad`, utan kostnad. En kodgranskning vars körning
+   föll lämnas över med `granskningen_foll`. Båda räknas mot säkringen. Förut stod varvet till
+   tidsgränsen och bokfördes med körningens hela tak. Något andra granskningsförsök görs inte.
+   `snajp-support/app/ka/tillstand.py`, `dirigent.py`, `korare.py`.
+2. **Grinden kräver avsnitten om säkerhet och AI i ändringsbegärans text.** Det publika repots
+   kontroll kräver dem av varje ändringsbegäran, också agentens. Kodaren skriver dem och kryssar
+   raden som stämmer; återställningen och släppet till main har fasta rader. Vilken rad en
+   agentändring ska kryssa är en fråga om efterlevnad som Anton kan avgöra annorlunda.
+   `snajp-support/app/ka/grind.py`, `dirigent.aterstallningens_text`.
+3. **Granskaren godtar bara en bild av sidan som begärdes.** Leder sidan vidare till en annan
+   sökväg, till exempel inloggningen, blir det en överlämning i stället för en rapport.
+   `granskare/src/fangst.js`.
+4. **Hjälpens mejlsvar skickas inte i en miljö som speglar produktionen.** Bron går att pröva fram
+   till svaret i development, och utskicket prövas i main. `email_pipeline/sender.py`.
+5. **Snajps egna kunskapsbaser speglas inte från main.** De ägs av filerna och synkas av varje
+   miljös api vid uppstart. Speglingen hade annars lagt tillbaka mains äldre artiklar i
+   development. Verkar först när synktjänsten kör en main som bär ändringen.
+   `scripts/railway_synk.py`.
+6. **Löftesartikeln om språkmodellen följer `KA_PA`.** Med agenten på säger hjälpen inte längre
+   att bara en modell i EU läser det kunden skriver om ett fel. `tenants/hjalp_loften.py`.
+7. **Mejlingångens äkthetskontroll läser `header.i` när raden saknar `header.d`.** Så skriver
+   Gmail raden. Det ändrar ett tidigare medvetet val, där en sådan rad räknades som ostyrkt. Vill
+   Anton ha den strängare regeln backas den ändringen. `email_pipeline/akthet.py`.
+8. **Ett halvt värde på en brytare eller ett heltal stoppar inte api:t.** Det ger förvalet och en
+   varning med variabelns namn. En halv påslagning skriver i loggen vad som saknas. `app/config.py`,
+   `jobs/ka_dirigent.py`.
+9. **Ordlistornas prov tål en liten avdrift.** Vokabulären och appens ord fick förut inte skilja
+   sig från källorna med ett enda ord, och då fäller varje ändrad text kontrollen, också agentens
+   egna rättningar. Nu fäller proven först över ett tak (200 ord i vokabulären). En lista som
+   ligger efter är ofarlig: ett ord som saknas stoppar underlaget hos en människa.
+   `snajp-support/tests/ka/test_vokabular.py`, `tests/granskare/test_appens_ord.py`.
+10. **Nycklarna är finkorniga personliga nycklar hos GitHub, inte en app.** Arbetsflödena läser en
+    fast nyckel, och en apps nyckel går ut efter en timme. Planens steg S2 är ändrat efter det.
+11. **Railway-nyckeln ska vara en nyckel för arbetsytan.** En projektnyckel är bunden till en
+    miljö, och dirigenten skapar en miljö per ärende. Dirigenten avgör nyckelns sort själv och
+    förkontrollen säger nej till en projektnyckel. `motparter.railways_rubriker`.
+12. **Tre skript sätter upp och visar läget:** `scripts/railway_granskare.py` (fångsttjänsten),
+    `scripts/railway_hemlighet.py` (variablerna, utan att värdet syns) och
+    `scripts/ka_forkontroll.py` (vad som återstår, bara läsning).
+
+**Frågor till Anton:**
+
+- Railway-nyckeln når hela arbetsytan, också produktionens variabler. Ska förhandsmiljöerna
+  ligga i ett eget projekt i en egen arbetsyta i stället?
+- Vilken plan eller budget hos GitHub ska körar-repot ha? Gratisplanens kvot räcker till något
+  tiotal varv i månaden.
+- Vem ska stå som författare till agentens ändringsbegäran mot main? Med Antons egen nyckel kan han
+  inte godkänna den själv där grenskyddet kräver hans granskning.
+- Ska ordlistorna krävas helt färska vid varje släpp till main?
+
 ## 2026-12-16 — Den autonoma supportagenten: val under bygget av fas 2 till 8 (agentens val, inte Antons ord)
 
 **Beslutet:** de val som byggarna och dirigenten gjorde under bygget av fas 2 till 8 och resterna
