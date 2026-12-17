@@ -11,8 +11,9 @@
 # package-lock.json (1.60.0), så att Chromium-revisionen stämmer med
 # biblioteket. Byts den ena måste den andra bytas i samma commit.
 #
-# Driftsätts inte av det här bygget: tjänsten hos Railway är Antons steg S5.
-# Den ska ligga i en EU-region, eftersom den ser kundens sidor och bilder
+# Driftsätts inte av det här bygget: tjänsten hos Railway sätts upp av
+# scripts/railway_granskare.py (Antons steg S5), som också kopierar api:s
+# EU-region före första bygget, eftersom tjänsten ser kundens sidor och bilder
 # (INV-DATA-006). Inga hemligheter i avbilden: GRANSKARE_PA, GRANSKARE_VARD
 # och GRANSKARE_NYCKEL kommer ur tjänstens variabler vid körning, och utan dem
 # vägrar tjänsten varje fångst.

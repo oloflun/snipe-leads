@@ -872,22 +872,63 @@ granskningen av ett nytt ärende: en biljett för ärendet, fångsttjänsten (`g
 sida och rapporten. Faller något sparas en överlämning, och ärendet går till en människa. Inget är
 satt i någon miljö, och förvalen gör att ingenting startas.
 
+**Fångsttjänsten sätts upp med ett skript** (Antons steg S5), en miljö i taget:
+
+```bash
+python scripts/railway_granskare.py --env development            # visar läget och planen
+python scripts/railway_granskare.py --env development --apply    # skapar och ställer in
+python scripts/railway_region.py --env development               # tjänsten ska stå i EU
+```
+
+Skriptet skapar tjänsten (`granskare` i `development`, `granskare-main` i `main`) ur repot med
+`railway/Dockerfile.granskare`, rotkatalogen `/`, hälsokontrollen `/halsa` och de bevakade sökvägarna
+`granskare/**` och `railway/Dockerfile.granskare*`, så att en push som inte rör fångsten inte bygger om
+avbilden. Regionen kopieras från `api` i samma miljö innan repot kopplas, så att tjänsten aldrig byggs
+utanför EU (INV-DATA-006); går regionen inte att läsa kopplas repot inte. Tjänsten får ingen publik
+domän. Skriptet sätter fångsttjänstens `PORT`, `GRANSKARE_VARD` och `GRANSKARE_NYCKEL`, och `api`:s
+`GRANSKARE_NYCKEL` och `GRANSKARE_URL`. Nyckeln skapas av skriptet, får samma värde på båda tjänsterna och
+skrivs aldrig ut. `GRANSKARE_URL` är tjänstens interna namn med porten
+(`http://<tjänst>.railway.internal:8080`), och namnet finns först när tjänsten är skapad: kör skriptet en
+gång till efter första bygget. En ändring i `api`:s variabler bygger om `api`. Brytaren `GRANSKARE_PA`
+sätter skriptet aldrig.
+
 Tjänsten `api`:
 
 | Variabel | Förval | Vad |
 |---|---|---|
 | `GRANSKARE_PA` | av | Brytaren. Slås på samtidigt i `api`, `web` och fångsttjänsten |
-| `GRANSKARE_URL` | tom | Fångsttjänstens adress, http eller https, t.ex. Railways interna adress. Tom: ingen fångst anropas, och varje granskning blir en överlämning |
-| `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Läggs in med skillen `api-key-setup` |
+| `GRANSKARE_URL` | tom | Fångsttjänstens interna adress, `http://<tjänst>.railway.internal:8080`. Sätts av `scripts/railway_granskare.py`. Tom: ingen fångst anropas, och varje granskning blir en överlämning med skälet `fangsten_foll` |
+| `GRANSKARE_NYCKEL` | tom | Den delade nyckeln (hemlig), samma värde som fångsttjänstens `GRANSKARE_NYCKEL`. Skapas och sätts av `scripts/railway_granskare.py`. Tom: som för `GRANSKARE_URL` |
 | `GRANSKARE_PER_RUNDA` | 3 | Granskningar en runda av dirigenten högst startar. Fångstens anrop går i följd och får ta upp till 120 s vardera. Resten tas nästa runda, äldst först. Under 1 räknas som 1 |
+| `KA_SLUTKONTROLL_URSPRUNG` | tom | Slutkontrollen i kundens vy (uppgift 8.1b): förhandsmiljöns ursprung, http eller https utan inloggning i adressen. Med `GRANSKARE_PA` på går en ihopslagen rättning till läget `slutkontroll`, där granskaren öppnar ärendets sida här och jämför med kundens väntat och faktiskt innan kunden får Redo att testa. Tom: ingen fångst anropas, och varje slutkontroll går till en människa i stället för till kunden. **Lämnas tom tills uppgift 8.1 är byggd** (se nedan) |
 
-| `KA_SLUTKONTROLL_URSPRUNG` | tom | Slutkontrollen i kundens vy (uppgift 8.1b): förhandsmiljöns ursprung, http eller https utan inloggning i adressen. Med `GRANSKARE_PA` på går en ihopslagen rättning till läget `slutkontroll`, där granskaren öppnar ärendets sida här och jämför med kundens väntat och faktiskt innan kunden får Redo att testa. Tom: ingen fångst anropas, och varje slutkontroll går till en människa i stället för till kunden |
+Tjänsten `web`:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren för granskarens session (`/api/granskare/session`, som fångsten löser in biljetten mot), granskarens läge i appen och kraschrapporternas spår (`/api/felrapport`). Av: vägen svarar 404, och fångsten får `inlosning_misslyckad` |
+
+Fångsttjänsten (`granskare`, `granskare-main`):
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `GRANSKARE_PA` | av | Brytaren. Av: varje fångst svarar 503 `avstangd` |
+| `GRANSKARE_VARD` | tom | Den enda värd tjänsten når: ursprunget i `api`:s `PUBLIK_BAS_URL` i samma miljö. Sätts av skriptet. Tom: 503 `vard_saknas` |
+| `GRANSKARE_NYCKEL` | tom | Samma värde som `api`:s `GRANSKARE_NYCKEL` (hemlig). Sätts av skriptet. Tom: 503 `nyckel_saknas` |
+| `PORT` | 8080 | Porten tjänsten lyssnar på. Sätts av skriptet till 8080, så att `GRANSKARE_URL` går att skriva i förväg |
 
 Fångsten öppnar `PUBLIK_BAS_URL` med ärendets sökväg. Fångsttjänstens `GRANSKARE_VARD` ska därför ha
 samma ursprung som `PUBLIK_BAS_URL` i samma miljö, annars nekar tjänsten adressen och granskningen
-blir en överlämning. Slutkontrollen öppnar `KA_SLUTKONTROLL_URSPRUNG` i stället: tjänsten når bara en
-värd, så förhandsmiljön (uppgift 8.1) behöver en egen fångst eller en tjänst som tillåter båda, innan
-inställningen sätts.
+blir en överlämning. Leder sidan vidare till en annan sida på värden, till exempel inloggningen, svarar
+fångsten `fel_sida` och granskningen blir en överlämning i stället för en rapport om fel sida.
+
+**`KA_SLUTKONTROLL_URSPRUNG` lämnas tom tills uppgift 8.1 är byggd.** Slutkontrollen utfärdar biljetten i
+`api`:s egen databas, och fångsten löser in den mot förhandsmiljöns `POST /api/granskare/session`.
+Förhandsmiljön skapas per ärende med en egen adress (`ka-<id>`), har ingen backend och får bara
+variablerna i `FORHANDSMILJONS_VARIABLER`, utan `GRANSKARE_PA`. Den kan därför inte lösa in en biljett som
+`api` utfärdat, och ett fast ursprung kan inte peka på en miljö som skapas per ärende. En andra
+fångsttjänst räcker inte. Med `GRANSKARE_PA` på och inställningen tom går varje ihopslagen rättning till en
+människa i stället för till kunden: det är det väntade utfallet tills 8.1 är byggd.
 
 ### Påslagningen, miljö för miljö (planen 2026-12-13, uppgift 8.3 och 8.4) ▸ Anton
 
@@ -897,8 +938,16 @@ Först `development`, sedan `main`. I varje miljö först appens egna kraschrapp
 `python scripts/ka_veckorapport.py --env <miljön>`: mätningen (uppgift 8.5) ska visa noll läckor
 innan nästa steg tas.
 
-1. `GRANSKARE_PA` (på `api` och `web`): kraschrapporterna bär kraschens spår, och utan spår tar
-   dirigenten ingen.
+1. Granskaren. Först `python scripts/railway_granskare.py --env <miljön> --apply`, två gånger (se
+   Granskaren ovan), och `python scripts/railway_region.py --env <miljön>`. Sedan `GRANSKARE_PA` på
+   `api`, `web` och fångsttjänsten. Efter steget ska varje tjänst ha:
+   - `api`: `GRANSKARE_PA`, `GRANSKARE_URL` och `GRANSKARE_NYCKEL`;
+   - `web`: `GRANSKARE_PA`;
+   - fångsttjänsten: `GRANSKARE_PA`, `GRANSKARE_VARD`, `GRANSKARE_NYCKEL` och `PORT`.
+
+   Kraschrapporterna bär kraschens spår, och utan spår tar dirigenten ingen. Granskningen startas av
+   dirigenten och syns därför först i steg 2: blir varje granskning en överlämning med skälet
+   `fangsten_foll` saknas en av variablerna ovan, eller så svarar fångsten med en felkod.
 2. Kraschrapporterna i skuggläget: `KA_PA`, `KA_POLL_SEKUNDER`, `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA`
    och `KA_BARA_KRASCHRAPPORTER`.
 3. Kraschrapporterna skarpt: `KA_SKUGGA` av.
