@@ -77,6 +77,29 @@ def test_torrkorningen_skriver_uppdraget_och_kommandona_och_startar_inget(tmp_pa
         assert text in ut
 
 
+def test_indata_skriver_en_fil_per_korning_som_gh_tar_pa_stdin(tmp_path, capsys):
+    """`--indata` skriver exakt det köraren skulle skicka till koda.yml, med tidsmaskinens id, så
+    att körningen för hand startas med `gh workflow run koda.yml --json < fil` och koda.yml:s kontroll
+    att uppdragets korning är körningens id håller."""
+    katalog = tmp_path / "indata"
+    assert tm.main([str(lista(tmp_path)), "--korar-repo", "exempel/korare", "--indata", str(katalog)]) == 0
+    ut = capsys.readouterr().out
+    plan = tm.planera(tm.las_lista(lista(tmp_path)), korar_repo="exempel/korare")
+    for p in plan:
+        fil = katalog / f"{p.korning}.json"
+        data = json.loads(fil.read_text(encoding="utf-8"))
+        assert data == p.indata and set(data) == {"korning", "uppdrag"}
+        assert json.loads(data["uppdrag"])["korning"] == data["korning"] == p.korning
+        assert (f"gh workflow run koda.yml --repo exempel/korare --ref main --json < "
+                f"{(katalog / f'{p.korning}.json').as_posix()}") in ut
+    assert "Git Bash" in ut
+
+
+def test_indata_far_inte_ligga_i_repot(tmp_path, capsys):
+    assert tm.main([str(lista(tmp_path)), "--indata", str(ROOT / "tidsmaskin-indata")]) == 2
+    assert not (ROOT / "tidsmaskin-indata").exists()
+
+
 def test_korningens_id_ar_detsamma_varje_gang_sa_att_en_omstart_inte_ger_tva_korningar(tmp_path):
     rader = tm.las_lista(lista(tmp_path))
     a = [p.korning for p in tm.planera(rader, korar_repo="exempel/korare")]

@@ -31,9 +31,15 @@ id räknas ur raden (ärendet, basen och rättningen), så att en omstart av skr
 körning hos köraren i stället för att starta en till.
 
     python scripts/ka_tidsmaskin.py C:/någonstans/utanför/git/tidsmaskin.json
+    python scripts/ka_tidsmaskin.py C:/någonstans/utanför/git/tidsmaskin.json --indata C:/någonstans/utanför/git/indata
     python scripts/ka_tidsmaskin.py C:/någonstans/utanför/git/tidsmaskin.json --kor
 
-Kommandona körs för hand efter körningen, i repots rot: `gh run download` hämtar kodningens
+Med `--indata <katalog>` (utanför git) skrivs `<körning>.json` per rad, exakt den indata köraren
+skulle skicka, och skriptet ger kommandot som startar körningen för hand med ägarens egen
+inloggning i gh: `gh workflow run koda.yml --repo <körar-repot> --ref main --json < <fil>`. Id:t
+är tidsmaskinens, och uppdraget bär samma, så koda.yml:s kontroll håller. Ingen nyckel i skalet.
+
+Kommandona är skrivna för Git Bash. De körs för hand efter körningen, i repots rot: `gh run download` hämtar kodningens
 artefakt, ett eget arbetsträd utcheckat på basen får agentens ändringsfil, rättningens provfiler
 hämtas ur rättningens commit, och proven körs. Gröna prov är ett löst ärende.
 """
@@ -235,11 +241,38 @@ def planera(rader: list[dict[str, Any]], *, korar_repo: str | None, tak_ore: int
     return planer
 
 
-def _skriv(plan: list[Plan]) -> None:
+def skriv_indata(plan: list[Plan], katalog: Path) -> dict[str, Path]:
+    """En fil per körning, `<katalog>/<körning>.json`, med exakt den indata köraren skulle skicka
+    till koda.yml (`korning` och `uppdrag` som den sträng köraren byggt). Katalogen ska ligga
+    utanför repot: underlaget kommer ur veckans riktiga ärenden. Körning -> fil."""
+    katalog = Path(katalog).resolve()
+    if katalog.is_relative_to(ROT):
+        raise OgiltigLista("indatans katalog ska ligga utanför repot, underlagen kommer ur riktiga ärenden")
+    katalog.mkdir(parents=True, exist_ok=True)
+    filer: dict[str, Path] = {}
+    for p in plan:
+        fil = katalog / f"{p.korning}.json"
+        fil.write_bytes(json.dumps(p.indata, ensure_ascii=False).encode("utf-8"))
+        filer[p.korning] = fil
+    return filer
+
+
+def startkommando(korning: str, fil: Path, korar_repo: str | None) -> str:
+    """Kommandot som startar körningen för hand med ägarens egen inloggning i gh. Indatan går på
+    stdin (`gh workflow run --json`), så att uppdragets citattecken aldrig passerar ett skal."""
+    return (f"gh workflow run koda.yml --repo {korar_repo or OKANT_REPO} --ref main --json < "
+            f"{Path(fil).as_posix()}")
+
+
+def _skriv(plan: list[Plan], filer: dict[str, Path] | None = None, korar_repo: str | None = None) -> None:
+    print("Kommandona nedan är skrivna för Git Bash (inte Windows PowerShell 5.1) och körs i repots rot.\n")
     for p in plan:
         print(f"== {p.rad['arende']}: körningen {p.korning}")
         print("Uppdraget som skulle startas (koda.yml):")
         print(json.dumps(p.uppdrag, ensure_ascii=False, indent=2))
+        if filer and p.korning in filer:
+            print("Starta körningen för hand (id:t är tidsmaskinens, och uppdraget bär samma):")
+            print(f"  {startkommando(p.korning, filer[p.korning], korar_repo)}")
         print("Kommandona som kör den riktiga rättningens prov mot agentens ändringsfil, efter körningen:")
         for k in p.kommandon:
             print(f"  {k}")
@@ -274,6 +307,8 @@ def main(argv: list[str] | None = None, *, transport: Any = None) -> int:
     tolk.add_argument("--korar-repo", default=None, help="körar-repot, ägare/namn (annars KA_KORAR_REPO)")
     tolk.add_argument("--tak-ore", type=int, default=TAK_ORE_KORNING, help="körningens tak i öre")
     tolk.add_argument("--arbetskatalog", default=ARBETSKATALOG, help="där artefakter och arbetsträd läggs")
+    tolk.add_argument("--indata", default=None,
+                      help="katalog utanför git: skriv <körning>.json per rad, för gh workflow run --json")
     args = tolk.parse_args(argv)
     try:
         rader = las_lista(Path(args.lista))
@@ -281,8 +316,12 @@ def main(argv: list[str] | None = None, *, transport: Any = None) -> int:
         print(f"Listan går inte att använda: {fel}", file=sys.stderr)
         return 2
     repo = args.korar_repo or os.environ.get("KA_KORAR_REPO") or None
+    if args.indata and Path(args.indata).resolve().is_relative_to(ROT):
+        print("Indatans katalog ska ligga utanför repot, underlagen kommer ur riktiga ärenden.", file=sys.stderr)
+        return 2
     plan = planera(rader, korar_repo=repo, tak_ore=args.tak_ore, arbetskatalog=args.arbetskatalog)
-    _skriv(plan)
+    filer = skriv_indata(plan, Path(args.indata)) if args.indata else None
+    _skriv(plan, filer, repo)
     if not args.kor:
         print("Torrkörning: ingenting startades. Med --kor startas körningarna genom köraren.")
         return 0
