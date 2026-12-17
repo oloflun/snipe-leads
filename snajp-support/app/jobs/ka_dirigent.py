@@ -49,11 +49,17 @@ def starta_ka_dirigent(app_state: Any, settings: Any) -> asyncio.Task | None:
     `app_state.ka_motparter`, så att jobbet och testerna använder samma."""
     from ..ka.motparter import riktiga_motparter
 
-    if not getattr(settings, "ka_pa", False) or int(getattr(settings, "ka_poll_sekunder", 0) or 0) <= 0:
+    if not getattr(settings, "ka_pa", False):
+        return None
+    if int(getattr(settings, "ka_poll_sekunder", 0) or 0) <= 0:
+        logger.warning("KA_PA är på men KA_POLL_SEKUNDER är 0 eller osatt: dirigenten startas inte.")
         return None
     motparter = riktiga_motparter(settings)
     if motparter is None:
         logger.warning("KA_PA och KA_POLL_SEKUNDER är satta men en motparts inställning saknas: dirigenten startas inte.")
         return None
+    if getattr(settings, "granskare_pa", False) is True and motparter.fangst is None:
+        logger.warning("GRANSKARE_PA är på men GRANSKARE_URL eller GRANSKARE_NYCKEL saknas eller är felformad: "
+                       "varje granskning blir en överlämning till en människa.")
     app_state.ka_motparter = motparter
     return asyncio.create_task(omfang.bakgrund(run_ka_dirigent(app_state)))

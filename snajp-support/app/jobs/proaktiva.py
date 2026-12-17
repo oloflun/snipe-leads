@@ -822,7 +822,13 @@ async def run_proaktiva(app_state: Any, *, settings: Any = None) -> None:
 
 def starta_proaktiva(app_state: Any, settings: Any) -> asyncio.Task | None:
     """Startar jobbet när båda brytarna är på och intervallet är över noll, annars None."""
-    if not proaktiva_pa(settings) or int(getattr(settings, "proaktiva_sekunder", 0) or 0) <= 0:
+    if not getattr(settings, "proaktiva_pa", False):
+        return None
+    if not proaktiva_pa(settings):
+        logger.warning("PROAKTIVA_PA är på men GRANSKARE_PA är av: de proaktiva kontrollerna startas inte.")
+        return None
+    if int(getattr(settings, "proaktiva_sekunder", 0) or 0) <= 0:
+        logger.warning("PROAKTIVA_PA är på men PROAKTIVA_SEKUNDER är 0: de proaktiva kontrollerna startas inte.")
         return None
     from .. import omfang
 

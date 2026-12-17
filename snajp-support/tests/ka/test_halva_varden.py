@@ -63,3 +63,109 @@ def test_ett_riktigt_heltal_lases_som_det_star(monkeypatch, caplog, namn):
 
 def test_ett_heltal_som_skickas_i_koden_godtas_som_forut():
     assert Settings(_env_file=None, ka_poll_sekunder=60, granskare_per_runda=1).ka_poll_sekunder == 60
+
+
+# -- Halva påslagningar lämnar en rad i loggen ------------------------------------------------
+
+ALLA = dict(
+    ka_pa=True, ka_poll_sekunder=60, ka_korar_repo="exempel/korare", ka_korar_nyckel="k",
+    ka_github_repo="exempel/snajp", ka_railway_projekt="p", ka_railway_nyckel="r",
+    ka_appens_ursprung="https://app.snajp.example", ka_tak_ore_korning=15000,
+)
+
+
+def _rader(caplog, logger: str) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == logger and r.levelno >= logging.WARNING]
+
+
+@pytest.mark.parametrize("poll", [0, -5])
+def test_ka_pa_utan_poll_startar_inget_och_sager_varfor(caplog, poll):
+    from types import SimpleNamespace
+
+    from app.jobs.ka_dirigent import starta_ka_dirigent
+
+    with caplog.at_level(logging.WARNING, logger="snajp-support.ka-dirigent"):
+        assert starta_ka_dirigent(SimpleNamespace(), SimpleNamespace(**{**ALLA, "ka_poll_sekunder": poll})) is None
+    assert any("KA_POLL_SEKUNDER" in r for r in _rader(caplog, "snajp-support.ka-dirigent"))
+
+
+def test_ka_av_ar_tyst(caplog):
+    from types import SimpleNamespace
+
+    from app.jobs.ka_dirigent import starta_ka_dirigent
+
+    with caplog.at_level(logging.WARNING, logger="snajp-support.ka-dirigent"):
+        assert starta_ka_dirigent(SimpleNamespace(), Settings(_env_file=None)) is None
+    assert _rader(caplog, "snajp-support.ka-dirigent") == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fangst", [{}, {"granskare_url": "https://fangst.example"},
+                                    {"granskare_url": "inte en adress", "granskare_nyckel": "n"}])
+async def test_granskare_pa_utan_fangstens_adress_eller_nyckel_sags_i_uppstarten(caplog, fangst):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.jobs.ka_dirigent import starta_ka_dirigent
+    from app.storage.memory import MemoryStorage
+
+    installning = SimpleNamespace(**{**ALLA, "granskare_pa": True, "granskare_url": "", "granskare_nyckel": "",
+                                     **fangst})
+    with caplog.at_level(logging.WARNING, logger="snajp-support.ka-dirigent"):
+        uppgift = starta_ka_dirigent(SimpleNamespace(storage=MemoryStorage()), installning)
+    try:
+        assert uppgift is not None
+        assert any("GRANSKARE_URL" in r and "GRANSKARE_NYCKEL" in r for r in _rader(caplog, "snajp-support.ka-dirigent"))
+        await asyncio.sleep(0)
+    finally:
+        uppgift.cancel()
+        await asyncio.gather(uppgift, return_exceptions=True)
+
+
+@pytest.mark.anyio
+async def test_granskare_pa_med_fangsten_ar_tyst(caplog):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.jobs.ka_dirigent import starta_ka_dirigent
+    from app.storage.memory import MemoryStorage
+
+    installning = SimpleNamespace(**{**ALLA, "granskare_pa": True, "granskare_url": "https://fangst.example",
+                                     "granskare_nyckel": "n"})
+    with caplog.at_level(logging.WARNING, logger="snajp-support.ka-dirigent"):
+        uppgift = starta_ka_dirigent(SimpleNamespace(storage=MemoryStorage()), installning)
+    try:
+        assert uppgift is not None and _rader(caplog, "snajp-support.ka-dirigent") == []
+        await asyncio.sleep(0)
+    finally:
+        uppgift.cancel()
+        await asyncio.gather(uppgift, return_exceptions=True)
+
+
+@pytest.mark.parametrize("installning, namn", [
+    ({"proaktiva_pa": True, "granskare_pa": False, "proaktiva_sekunder": 3600}, "GRANSKARE_PA"),
+    ({"proaktiva_pa": True, "granskare_pa": True, "proaktiva_sekunder": 0}, "PROAKTIVA_SEKUNDER"),
+])
+def test_proaktiva_pa_utan_granskaren_eller_intervallet_sager_varfor(caplog, installning, namn):
+    from types import SimpleNamespace
+
+    from app.jobs.proaktiva import starta_proaktiva
+
+    with caplog.at_level(logging.WARNING, logger="snajp-support.proaktiva"):
+        assert starta_proaktiva(SimpleNamespace(), SimpleNamespace(**installning)) is None
+    assert any(namn in r for r in _rader(caplog, "snajp-support.proaktiva"))
+
+
+def test_proaktiva_av_ar_tyst(caplog):
+    from types import SimpleNamespace
+
+    from app.jobs.proaktiva import starta_proaktiva
+
+    with caplog.at_level(logging.WARNING, logger="snajp-support.proaktiva"):
+        assert starta_proaktiva(SimpleNamespace(), Settings(_env_file=None)) is None
+    assert _rader(caplog, "snajp-support.proaktiva") == []
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
