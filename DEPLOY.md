@@ -754,11 +754,17 @@ kunden och kontots sort. Allt som koder, heltal och tider (INV-HJALP-004). Bara 
 
 Byggd 2026-12-04 (planen 2026-12-04, del L, `snajp-support/app/ka/`), **av i varje
 miljö**. `KA_PA` på tjänsten `api` styr dirigenten; utan värdet (förvalt falskt)
-gör den ingenting. Även påslagen gör den ingenting förrän riktiga motparter mot
-GitHub, Claude och Railway finns, och de är inte byggda: allt är prövat mot
-påhittade motparter (`app/ka/pahittade.py`), och jobbet är inte inkopplat i
-backendens uppstart. Sätt inte variabeln förrän stegen L0 till L2 och L6 till L8 i
-planen är gjorda (`docs/crm/plan-2026-12-04/FORSLAG-CI-OCH-GRENSKYDD.md`).
+gör den ingenting. Bara `1` och `true` räknas som på. Påslagen startar uppstarten
+dirigenten först när `KA_POLL_SEKUNDER` är över noll och alla sex motparternas
+variabler är satta (`KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
+`KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL`, `KA_APPENS_URSPRUNG`, tabellerna nedan). Allt
+är prövat mot påhittade motparter och ersatta http-anrop, inget mot tjänsterna. Slå
+på den bara genom "Påslagningen, miljö för miljö" nedan, med migrationerna körda först.
+
+*Ersatt 2026-12-17:* stycket sa tidigare att motparterna inte var byggda, att jobbet inte
+var inkopplat i uppstarten och att variabeln inte skulle sättas före stegen L0 till L8 i
+planen 2026-12-04. Motparterna och inkopplingen finns sedan 2026-12-14 (nedan), och
+påslagningen ersätter de stegen.
 
 **Tillägg 2026-12-04 (L6 till L9):** de riktiga motparterna är skrivna i
 `snajp-support/app/ka/motparter.py` (`GitHubHttp`, `RailwayHttp`, `riktiga_motparter`; köraren
@@ -858,12 +864,19 @@ vid bygget, så en ändring kräver en ny deploy:
 | `NEXT_PUBLIC_KA_PA` | `1` slår på ramen i hjälprutans ärende. Av som standard |
 | `NEXT_PUBLIC_KA_FORHANDS_MONSTER` | Reguljärt uttryck över förhandsmiljöernas hela ursprung, t.ex. `https://ka-[0-9a-f]{12}-web-[a-z0-9-]+\.up\.railway\.app`; kontrollera mot Railways faktiska adressform först |
 
-Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`), och
-mellanservern framför den står som färdig inställning i
-`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Rutinernas fasta
-uppdrag står i `snajp-support/app/ka/uppdrag/` och molnmiljöns uppstartsskript i
-`scripts/ka_molnmiljo_uppstart.sh`. Öppet: var granskaren lägger sina bilder i Snajps lagring
-(ingen väg för det är byggd), och hur förhandsmiljöns Dockerfile-steg startar Caddy framför Next.
+Förhandsmiljön själv får bara variablerna i `FORHANDSMILJONS_VARIABLER` (`motparter.py`). Dirigenten
+sätter dem själv när den bygger miljön, bland dem `NEXT_PUBLIC_KA_PA` och
+`NEXT_PUBLIC_KA_APPENS_URSPRUNG` (förhandsvisningens inramning, `app/forhandsvisning/crm/Forhandsvisning.tsx`)
+med värdet ur `api`:s `KA_APPENS_URSPRUNG`. De sätts aldrig för hand, och inte på `web`. Mellanservern
+framför den står som färdig inställning i
+`docs/crm/plan-2026-12-04/forhandsram-mellanserver.Caddyfile` (inte driftsatt). Granskarens bilder
+sparas på raden i `granskningar` (migration 214). Öppet: hur förhandsmiljöns Dockerfile-steg startar
+Caddy framför Next.
+
+*Ersatt 2026-12-14 av körar-repot:* molnrutinernas fasta uppdrag i `snajp-support/app/ka/uppdrag/` och
+molnmiljöns uppstartsskript `scripts/ka_molnmiljo_uppstart.sh` används inte längre. Rollernas uppdrag
+ligger i körar-repots `uppdrag/` och körs i dess arbetsflöden (se körar-repots README). Filerna står kvar
+i repot men läses inte av något körsätt.
 
 ### Granskaren: `GRANSKARE_PA`, `GRANSKARE_URL` och `GRANSKARE_NYCKEL` (av) ▸ Anton
 
@@ -912,7 +925,7 @@ Fångsttjänsten (`granskare`, `granskare-main`):
 
 | Variabel | Förval | Vad |
 |---|---|---|
-| `GRANSKARE_PA` | av | Brytaren. Av: varje fångst svarar 503 `avstangd` |
+| `GRANSKARE_PA` | av | Brytaren. Bara `1` och `true` räknas som på, som på `api` och `web`. Av: varje fångst svarar 503 `avstangd` |
 | `GRANSKARE_VARD` | tom | Den enda värd tjänsten når: ursprunget i `api`:s `PUBLIK_BAS_URL` i samma miljö. Sätts av skriptet. Tom: 503 `vard_saknas` |
 | `GRANSKARE_NYCKEL` | tom | Samma värde som `api`:s `GRANSKARE_NYCKEL` (hemlig). Sätts av skriptet. Tom: 503 `nyckel_saknas` |
 | `PORT` | 8080 | Porten tjänsten lyssnar på. Sätts av skriptet till 8080, så att `GRANSKARE_URL` går att skriva i förväg |
@@ -938,6 +951,22 @@ Först `development`, sedan `main`. I varje miljö först appens egna kraschrapp
 `python scripts/ka_veckorapport.py --env <miljön>`: mätningen (uppgift 8.5) ska visa noll läckor
 innan nästa steg tas.
 
+0. Migrationerna, innan något annat. `api`:s nya kod läser kolumnerna från agentens migrationer
+   oavsett brytarna: kundens ärendelista och Rapportera fel i hjälprutan, systemets kraschrapporter
+   och adminens Felrapporter svarar 500 eller sparar inget så länge schemat är det gamla. Railway
+   väntar inte på jobbet `migrera`, och `railway_migrate.py` stannar vid första migration som
+   faller, så att alla efter den står okörda. I `development` kör Anton därför, från grenens
+   utcheckning och **före ihopslagningen** till `development`:
+   - `python scripts/railway_migrate.py --env development` (torrkörning). Den ska lista agentens
+     sjutton migrationer, versionerna `20261214100000` (`_211_ka_korningar`) till `20261215130000`
+     (`_227_ka_varv_slutkontroll`), och inga andra. Står en annan där: ta reda på varför först.
+   - `python scripts/railway_migrate.py --env development --apply`. Varje rad ska sluta utan
+     `FAILED`; en ny torrkörning ska inte lista något.
+
+   Har ihopslagningen redan skett: se att jobbet `kör migrationerna` i `migrera.yml` blev grönt för
+   ihopslagningens commit, och att en torrkörning inte listar något, innan nästa steg. I `main` körs
+   migrationerna av `migrera.yml` när release-PR:en mergas; kontrollen `releasens migrationer` ska
+   vara grön, och jobbet `kör migrationerna` grönt, innan något slås på där.
 1. Granskaren. Först `python scripts/railway_granskare.py --env <miljön> --apply`, två gånger (se
    Granskaren ovan), och `python scripts/railway_region.py --env <miljön>`. Sedan `GRANSKARE_PA` på
    `api`, `web` och fångsttjänsten. Efter steget ska varje tjänst ha:
@@ -948,15 +977,34 @@ innan nästa steg tas.
    Kraschrapporterna bär kraschens spår, och utan spår tar dirigenten ingen. Granskningen startas av
    dirigenten och syns därför först i steg 2: blir varje granskning en överlämning med skälet
    `fangsten_foll` saknas en av variablerna ovan, eller så svarar fångsten med en felkod.
-2. Kraschrapporterna i skuggläget: `KA_PA`, `KA_POLL_SEKUNDER`, `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA`
-   och `KA_BARA_KRASCHRAPPORTER`.
+2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; de hemliga med
+   skillen `api-key-setup`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
+   `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL` och `KA_APPENS_URSPRUNG`. Saknas en av dem startas
+   dirigenten inte, och loggen säger bara att en motparts inställning saknas. Sedan `KA_PA`,
+   `KA_POLL_SEKUNDER` (över noll), `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA` och
+   `KA_BARA_KRASCHRAPPORTER`. Efter omstarten ska `api`:s logg visa raden "Den kodande agentens
+   dirigent aktiv" innan nästa steg tas. Står där i stället "dirigenten startas inte" eller
+   "varje granskning blir en överlämning", säger raden vilken variabel som saknas.
 3. Kraschrapporterna skarpt: `KA_SKUGGA` av.
 4. Kundernas ärenden i skuggläget, fem riktiga ärenden (8.3): `KA_SKUGGA` på och
    `KA_BARA_KRASCHRAPPORTER` av.
 5. Kundernas ärenden skarpt: `KA_SKUGGA` av.
 
-En krasch i backenden tas först när också `KA_BACKEND_PA` är på. `KA_MASKNING_PA`, `KA_KUNSKAP_PA`
-och `KA_MAIN_PA` ingår inte i den här ordningen: när de slås på är ett eget beslut.
+En krasch i backenden tas först när också `KA_BACKEND_PA` är på. `KA_MASKNING_PA`, `KA_KUNSKAP_PA`,
+`KA_MAIN_PA`, `KA_MANNISKANS_VAG_PA` och de proaktiva kontrollerna ingår inte i den här ordningen: när
+de slås på är ett eget beslut. Agentens och granskarens brytare räknar bara `1` och `true` som på.
+Ett tomt eller otolkbart värde i `KA_POLL_SEKUNDER`, `KA_TAK_ORE_KORNING`, `KA_TAK_ORE_MANAD`,
+`KA_SAKRING_FEL_I_RAD`, `GRANSKARE_PER_RUNDA` eller `PROAKTIVA_SEKUNDER` ger förvalet och en varning
+med variabelns namn i loggen, så `KA_POLL_SEKUNDER` måste vara ett heltal över noll för att något ska
+starta.
+
+Tjänsten `api`, brytarna utanför ordningen som inte står ovan:
+
+| Variabel | Förval | Vad |
+|---|---|---|
+| `KA_MANNISKANS_VAG_PA` | av | Människans väg utan skrivarbete (uppgift 6.4, `app/ka/manniskans_vag.py`, migration 225). På: dirigentens runda läser commits som bär ärendenumret när ärendet en människa tagit över är klart, och `POST /api/admin/ka/manniskans-vag` tar emot sessionens sammanfattning i koder och filnamn. Av: ingen läsning, och vägen svarar 404 |
+| `PROAKTIVA_PA` | av | De proaktiva kontrollerna (uppgift 2.8, `app/jobs/proaktiva.py`): det som står i systemet innan någon säger till blir systemärenden genom sorteringen. Startas bara när också `GRANSKARE_PA` är på; annars en varning i loggen |
+| `PROAKTIVA_SEKUNDER` | `3600` | Sekunder mellan två rundor av de proaktiva kontrollerna; under 300 räknas som 300. `0` startar inget jobb och ger en varning i loggen |
 
 ### Ingångarna: `MEJLINGANG_PA`, `MEJLINGANG_BETRODDA`, `SNAJP_SUPPORTADRESS` och `CHATT_HJALP_PA` (av) ▸ Anton
 

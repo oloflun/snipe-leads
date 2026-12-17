@@ -1023,8 +1023,8 @@ def riktig_fangst(settings: Any, *, transport: httpx.AsyncBaseTransport | None =
 
 
 def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | None = None) -> Motparter | None:
-    """De riktiga motparterna, eller None när en inställning saknas eller KA_PA är av. Kopplas
-    inte in i uppstarten härifrån: den som slår på flödet gör det, efter stegen L0 till L2."""
+    """De riktiga motparterna, eller None när en inställning saknas eller KA_PA är av. Uppstarten
+    anropar den genom `app.jobs.ka_dirigent.starta_ka_dirigent`."""
     from .korare import ActionsKorare  # korare.py läser formerna härifrån
 
     falt = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_railway_projekt", "ka_railway_nyckel",
