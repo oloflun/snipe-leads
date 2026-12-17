@@ -47,7 +47,7 @@ async def run_ka_dirigent(app_state: Any) -> None:
 def starta_ka_dirigent(app_state: Any, settings: Any) -> asyncio.Task | None:
     """Startar jobbet när alla tre grindarna är öppna, annars None. Motparterna sparas på
     `app_state.ka_motparter`, så att jobbet och testerna använder samma."""
-    from ..ka.motparter import riktiga_motparter
+    from ..ka.motparter import riktiga_motparter, saknade_motparter
 
     if not getattr(settings, "ka_pa", False):
         return None
@@ -56,7 +56,9 @@ def starta_ka_dirigent(app_state: Any, settings: Any) -> asyncio.Task | None:
         return None
     motparter = riktiga_motparter(settings)
     if motparter is None:
-        logger.warning("KA_PA och KA_POLL_SEKUNDER är satta men en motparts inställning saknas: dirigenten startas inte.")
+        saknas = ", ".join(saknade_motparter(settings)) or "okänt"
+        logger.warning("KA_PA och KA_POLL_SEKUNDER är satta men motparternas inställningar saknas (%s): "
+                       "dirigenten startas inte.", saknas)
         return None
     if getattr(settings, "granskare_pa", False) is True and motparter.fangst is None:
         logger.warning("GRANSKARE_PA är på men GRANSKARE_URL eller GRANSKARE_NYCKEL saknas eller är felformad: "

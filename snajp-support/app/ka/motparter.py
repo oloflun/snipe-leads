@@ -1022,14 +1022,23 @@ def riktig_fangst(settings: Any, *, transport: httpx.AsyncBaseTransport | None =
     return FangstHttp(url=url, nyckel=nyckel, transport=transport)
 
 
+#: Inställningarna de riktiga motparterna kräver, alla sex, också i skuggläget.
+MOTPARTERNAS_FALT = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_railway_projekt",
+                     "ka_railway_nyckel", "ka_appens_ursprung")
+
+
+def saknade_motparter(settings: Any) -> list[str]:
+    """Variablernas namn (`KA_KORAR_REPO` ...) för de motpartsinställningar som är tomma. Bara namn,
+    aldrig värden, så att listan går att skriva i loggen."""
+    return [f.upper() for f in MOTPARTERNAS_FALT if not str(getattr(settings, f, "") or "").strip()]
+
+
 def riktiga_motparter(settings: Any, *, transport: httpx.AsyncBaseTransport | None = None) -> Motparter | None:
     """De riktiga motparterna, eller None när en inställning saknas eller KA_PA är av. Uppstarten
     anropar den genom `app.jobs.ka_dirigent.starta_ka_dirigent`."""
     from .korare import ActionsKorare  # korare.py läser formerna härifrån
 
-    falt = ("ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_railway_projekt", "ka_railway_nyckel",
-            "ka_appens_ursprung")
-    if not getattr(settings, "ka_pa", False) or not all(str(getattr(settings, f, "") or "").strip() for f in falt):
+    if not getattr(settings, "ka_pa", False) or saknade_motparter(settings):
         return None
     # En enda dirigentnyckel (planen 2026-12-13, uppgift 1.5): den startar och läser arbetsflöden
     # i körar-repot och läser det publika repot.

@@ -1017,7 +1017,7 @@ innan nästa steg tas.
 2. Kraschrapporterna i skuggläget. Först motparternas sex variabler (tabellerna ovan; var och en med
    `python scripts/railway_hemlighet.py --namn <namn> --env <miljön> --apply`): `KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
    `KA_RAILWAY_PROJEKT`, `KA_RAILWAY_NYCKEL` och `KA_APPENS_URSPRUNG`. Saknas en av dem startas
-   dirigenten inte, och loggen säger bara att en motparts inställning saknas. Sedan `KA_PA`,
+   dirigenten inte, också i skuggläget, och loggen namnger de som saknas (bara namnen). Sedan `KA_PA`,
    `KA_POLL_SEKUNDER` (över noll), `KA_SKUGGA`, `KA_KRASCHRAPPORTER_PA` och
    `KA_BARA_KRASCHRAPPORTER`. Efter omstarten ska `api`:s logg visa raden "Den kodande agentens
    dirigent aktiv" innan nästa steg tas. Står där i stället "dirigenten startas inte" eller

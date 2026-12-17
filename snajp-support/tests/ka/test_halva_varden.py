@@ -89,6 +89,23 @@ def test_ka_pa_utan_poll_startar_inget_och_sager_varfor(caplog, poll):
     assert any("KA_POLL_SEKUNDER" in r for r in _rader(caplog, "snajp-support.ka-dirigent"))
 
 
+@pytest.mark.parametrize("falt", ["ka_korar_repo", "ka_korar_nyckel", "ka_github_repo", "ka_railway_projekt",
+                                  "ka_railway_nyckel", "ka_appens_ursprung"])
+def test_en_saknad_motpart_namnges_i_loggen_utan_varden(caplog, falt):
+    from types import SimpleNamespace
+
+    from app.jobs.ka_dirigent import starta_ka_dirigent
+
+    with caplog.at_level(logging.WARNING, logger="snajp-support.ka-dirigent"):
+        assert starta_ka_dirigent(SimpleNamespace(), SimpleNamespace(**{**ALLA, falt: ""})) is None
+    rader = _rader(caplog, "snajp-support.ka-dirigent")
+    assert any(falt.upper() in r for r in rader), rader
+    andra = [f for f in ("KA_KORAR_REPO", "KA_KORAR_NYCKEL", "KA_GITHUB_REPO", "KA_RAILWAY_PROJEKT",
+                         "KA_RAILWAY_NYCKEL", "KA_APPENS_URSPRUNG") if f != falt.upper()]
+    assert not any(f in r for r in rader for f in andra), "bara den saknade namnges"
+    assert not any(v in r for r in rader for v in ("exempel/korare", "exempel/snajp", "app.snajp.example"))
+
+
 def test_ka_av_ar_tyst(caplog):
     from types import SimpleNamespace
 
