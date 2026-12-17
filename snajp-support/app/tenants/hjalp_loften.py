@@ -60,6 +60,15 @@ LOFTEN: tuple[dict, ...] = (
             "Språkmodellen som läser era mejl och ärenden och skriver svar och utkast är Googles "
             "Vertex AI, och den används bara i en region inom EU."
         ),
+        # Med den kodande agenten på (KA_PA) går ett tvättat underlag av kundens felrapport, ur
+        # hjälpen eller ett mejl till Snajp, till en annan modell (app/ka/underlag.py och
+        # körar-repot). Då smalnar raden av till inkorgen, och artikeln säger vart felrapporten går.
+        "text_ka_pa": (
+            "Språkmodellen som läser mejlen i er inkorg och skriver svar och utkast är Googles "
+            "Vertex AI, och den används bara i en region inom EU. Det ni själva skriver till Snajp om "
+            "ett fel, i hjälpen eller i ett mejl, kan också läsas av en annan språkmodell när felet "
+            "rättas. Frågor om det besvaras av en människa hos Snajp."
+        ),
         "belagg": (
             ("snajp-support/app/config.py", "VERTEX_EU_REGIONER"),
             ("snajp-support/app/main.py", "llm_provider_fault"),
@@ -79,11 +88,15 @@ _VIDARE = (
 )
 
 
-def artikeltext() -> str:
-    """Artikelns text: inledningen, ett stycke per löfte och vart resten går."""
-    return "\n".join((_INLEDNING, *(f"• {rad['text']}" for rad in LOFTEN), _VIDARE))
+def artikeltext(ka_pa: bool = False) -> str:
+    """Artikelns text: inledningen, ett stycke per löfte och vart resten går. Med `ka_pa`
+    (den kodande agenten på, Settings.ka_pa) bär en rad med `text_ka_pa` den texten i stället:
+    den smalnar av löftet och lägger inte till något nytt."""
+    rader = (rad.get("text_ka_pa", rad["text"]) if ka_pa else rad["text"] for rad in LOFTEN)
+    return "\n".join((_INLEDNING, *(f"• {text}" for text in rader), _VIDARE))
 
 
-def artikel() -> dict:
-    """Artikeln i hjälpens kunskapsbas. Gäller båda gränssnitten och alla roller."""
-    return {"title": RUBRIK, "category": "ovrigt", "content": artikeltext()}
+def artikel(ka_pa: bool = False) -> dict:
+    """Artikeln i hjälpens kunskapsbas. Gäller båda gränssnitten och alla roller. `ka_pa` skickas
+    in av den som läst inställningarna (filen har inga av backendens beroenden)."""
+    return {"title": RUBRIK, "category": "ovrigt", "content": artikeltext(ka_pa)}

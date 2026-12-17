@@ -769,6 +769,14 @@ variabler är satta (`KA_KORAR_REPO`, `KA_KORAR_NYCKEL`, `KA_GITHUB_REPO`,
 är prövat mot påhittade motparter och ersatta http-anrop, inget mot tjänsterna. Slå
 på den bara genom "Påslagningen, miljö för miljö" nedan, med migrationerna körda först.
 
+`KA_PA` styr också hjälpens löftesartikel (`app/tenants/hjalp_loften.py`, 2026-12-17). På:
+raden om språkmodellen gäller bara inkorgen och säger att det kunden skriver om ett fel kan läsas
+av en annan språkmodell när felet rättas. Uppstartens synk byter artikeln, och Railway startar om
+`api` när variabeln ändras. Synkas hjälpens bas för hand i en miljö med `KA_PA` på:
+`python scripts/snajps_egna_kunder.py bas --kund hjalp --env <miljön> --ka-pa`. I `development`
+lägger speglingen tillbaka mains artikel tills undantaget för Snajps egna kunskapsbaser är släppt
+till `main` (se "Main är sanningen i allt").
+
 *Ersatt 2026-12-17:* stycket sa tidigare att motparterna inte var byggda, att jobbet inte
 var inkopplat i uppstarten och att variabeln inte skulle sättas före stegen L0 till L8 i
 planen 2026-12-04. Motparterna och inkopplingen finns sedan 2026-12-14 (nedan), och

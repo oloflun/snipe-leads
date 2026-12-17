@@ -791,15 +791,22 @@ async def ar_hjalpens(storage, tenant_id: str) -> bool:
     return bool(rad) and rad.get("slug") == _hjalpens_slug()
 
 
-def artiklar_for(ytor: tuple[str, ...] | None = None) -> list[dict]:
+def artiklar_for(ytor: tuple[str, ...] | None = None, *, ka_pa: bool = False) -> list[dict]:
     """Filens artiklar. Med `ytor`: de omärkta plus de som hör till något av gränssnitten.
 
     Urvalet finns för en miljö vars kod ännu inte kan välja efter gränssnitt
     (`for_ytan` kom 2026-11-30): där får basen inte bära det andra
-    gränssnittets artiklar, för agenten skulle visa dem för alla."""
+    gränssnittets artiklar, för agenten skulle visa dem för alla.
+
+    `ka_pa` (Settings.ka_pa, skickas in av den som läst inställningarna): löftesartikeln
+    i den form som gäller när den kodande agenten är på (hjalp_loften.artikel)."""
+    artiklar = KB_ARTICLES
+    if ka_pa:
+        loftet = hjalp_loften.artikel(ka_pa=True)
+        artiklar = [loftet if a["title"] == hjalp_loften.RUBRIK else a for a in KB_ARTICLES]
     if ytor is None:
-        return list(KB_ARTICLES)
-    return [a for a in KB_ARTICLES if a.get("yta") is None or a["yta"] in ytor]
+        return list(artiklar)
+    return [a for a in artiklar if a.get("yta") is None or a["yta"] in ytor]
 
 
 async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] | None = None) -> dict[str, int]:
@@ -818,11 +825,14 @@ async def seed_hjalp(storage, *, slug: str | None = None, ytor: tuple[str, ...] 
 
     Returnerar {"tillagda": n, "bytta": n, "borttagna": n}.
     """
+    from ..config import get_settings
+
     slug = slug or _hjalpens_slug()
     # kraver_avtal=False gäller bara en NY tenant (create_tenant är en upsert
     # som aldrig rör en befintligs flagga). Hjälpen är en intern tenant.
     tenant = await storage.create_tenant(slug=slug, name=HJALP_TENANT_NAME, kraver_avtal=False)
-    return await egen_kb.synka(storage, tenant["id"], artiklar_for(ytor), forlegade=forlegade())
+    artiklar = artiklar_for(ytor, ka_pa=get_settings().ka_pa)
+    return await egen_kb.synka(storage, tenant["id"], artiklar, forlegade=forlegade())
 
 
 async def main() -> None:

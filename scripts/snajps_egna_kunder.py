@@ -173,15 +173,17 @@ def _snajp_kb_fran(gren: str) -> tuple[list[dict], tuple[str, ...]]:
     return list(modul["KB_ARTICLES"]), tuple(modul.get("FORLEGADE_RUBRIKER", ()))
 
 
-def _artiklar(kund: str, bara_klassisk: bool, gren: str = "") -> tuple[list[dict], tuple[str, ...]]:
+def _artiklar(kund: str, bara_klassisk: bool, gren: str = "", ka_pa: bool = False) -> tuple[list[dict], tuple[str, ...]]:
     if gren:
         if kund != "snajp":
             raise Avbrott("--fran-gren gäller bara --kund snajp: hjälpens artiklar läses ur arbetskopian.")
         return _snajp_kb_fran(gren)
     if kund == "snajp":
+        if ka_pa:
+            raise Avbrott("--ka-pa gäller bara --kund hjalp: löftesartikeln finns bara i hjälpens bas.")
         return snajp_kb.KB_ARTICLES, tuple(snajp_kb.FORLEGADE_RUBRIKER)
     ytor = (snajp_hjalp.KLASSISK,) if bara_klassisk else None
-    return snajp_hjalp.artiklar_for(ytor), snajp_hjalp.forlegade()
+    return snajp_hjalp.artiklar_for(ytor, ka_pa=ka_pa), snajp_hjalp.forlegade()
 
 
 def _skapa_hjalpens_kund(api_url: str, master: str) -> str:
@@ -211,7 +213,7 @@ def bas(args) -> int:
     store, api_url, prefix = _miljo(args.env)
     nyckelnamn = f"{prefix}_KEY_{KUNDER[args.kund]}"
     nyckel = store.get(nyckelnamn)
-    artiklar, forlegade = _artiklar(args.kund, args.bara_klassisk, args.fran_gren)
+    artiklar, forlegade = _artiklar(args.kund, args.bara_klassisk, args.fran_gren, args.ka_pa)
     urval = " (utan artiklarna om Snajp CRM)" if args.kund == "hjalp" and args.bara_klassisk else ""
     urval += f" (som de står på {args.fran_gren})" if args.fran_gren else ""
     print(f"Miljö: {args.env}  Backend: {api_url}  Kund: {args.kund}  Filen bär {len(artiklar)} artiklar{urval}")
@@ -325,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--bara-klassisk", action="store_true", help="hjälpen: utan artiklarna om Snajp CRM")
     p.add_argument("--skapa-utanfor-main", action="store_true", help="skapa hjälpens kund i en annan miljö än main")
     p.add_argument("--fran-gren", default="", help="snajp: läs artiklarna ur den här grenens fil, till exempel origin/main")
+    p.add_argument("--ka-pa", action="store_true",
+                   help="hjälpen: löftesartikeln som den står när KA_PA är på i miljön (uppstarten väljer själv)")
     p.add_argument("--apply", action="store_true")
     p.set_defaults(kor=bas)
 

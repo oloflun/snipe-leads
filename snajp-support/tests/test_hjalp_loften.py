@@ -93,6 +93,57 @@ def test_hjalpen_bar_inte_den_gamla_dataskyddsartikeln():
     assert GAMLA_DATASKYDDET in snajp_hjalp.forlegade()
 
 
+def _ka_artikel() -> dict:
+    return next(a for a in snajp_hjalp.artiklar_for(ka_pa=True) if a["title"] == hjalp_loften.RUBRIK)
+
+
+def test_med_den_kodande_agenten_pa_lovar_artikeln_inte_att_bara_vertex_i_eu_laser_arenden():
+    """Med KA_PA på går ett tvättat underlag av kundens felrapport, ur hjälpen eller ett mejl, till
+    den kodande agenten hos en annan modell. Artikeln säger då inte att bara Vertex i EU läser
+    kundens ärenden, och den säger att det kunden skriver om ett fel kan läsas av en annan modell.
+    Av: artikeln är exakt den gamla."""
+    assert hjalp_loften.artikel() == hjalp_loften.artikel(ka_pa=False) == _artikel(hjalp_loften.RUBRIK)
+    text = _ka_artikel()["content"]
+    assert text == hjalp_loften.artikeltext(ka_pa=True) != hjalp_loften.artikeltext()
+    assert not re.search(r"ärende[^.]*\bbara\b[^.]*\bEU\b", text, re.I), text
+    assert not re.search(r"\bbara\b[^.]*\bEU\b[^.]*ärende", text, re.I), text
+    assert re.search(r"annan språkmodell", text)
+    for monster in FORBJUDNA:
+        assert not re.search(monster, text, re.I), monster
+    assert "en människa hos Snajp" in text
+    # Bara språkmodellens rad byts: skyddet mot andra kunder står kvar ordagrant.
+    andra = next(r for r in hjalp_loften.LOFTEN if r["id"] == "andra_kunder")
+    assert andra["text"] in text
+    assert {a["title"] for a in snajp_hjalp.artiklar_for(ka_pa=True)} == {a["title"] for a in snajp_hjalp.KB_ARTICLES}
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("pa", [True, False])
+async def test_uppstarten_ger_hjalpen_artikeln_som_foljer_ka_pa(monkeypatch, pa):
+    """Railway startar om api när KA_PA ändras, och uppstartens synk byter då artikeln."""
+    from app.config import get_settings
+    from app.storage.memory import MemoryStorage
+    from app.tenants import egen_kb
+
+    monkeypatch.setenv("KA_PA", "true" if pa else "false")
+    get_settings.cache_clear()
+    try:
+        storage = MemoryStorage()
+        await snajp_hjalp.seed_hjalp(storage)
+        await egen_kb.synka_vid_uppstart(storage)
+        hjalp = await egen_kb.kund_med_slug(storage, get_settings().hjalp_tenant_slug)
+        rad = next(a for a in await storage.list_kb(hjalp["id"]) if a["title"] == hjalp_loften.RUBRIK)
+        assert rad["content"].strip() == hjalp_loften.artikeltext(ka_pa=pa).strip()
+    finally:
+        monkeypatch.delenv("KA_PA", raising=False)
+        get_settings.cache_clear()
+
+
 def test_samtalsreglerna_svarar_pa_sakerhet_med_tabellen_och_lamnar_resten_vidare():
     block = hjalp_samtal.samtalsblock()
     assert hjalp_loften.RUBRIK in block
