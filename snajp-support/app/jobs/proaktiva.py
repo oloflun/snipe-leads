@@ -153,6 +153,9 @@ _AVSLUTADE = ("i_main", "kund_godkand", "stangd")
 _STOCKHOLM = ZoneInfo("Europe/Stockholm")
 _KOD = re.compile(r"^[a-z0-9_.:-]{1,40}$", re.IGNORECASE)
 _RAILWAY = "https://backboard.railway.com/graphql/v2"
+#: Cloudflare framför Railway svarar 403 (1010) på en klients förvalda User-Agent
+#: (scripts/railway.py:USER_AGENT); samma namn som driftskripten och motparterna.
+_RAILWAYS_USER_AGENT = "snajp-railway-client/1.0"
 _TIDSTAK = 20.0
 
 #: Sidan där kontrollens fel syns, för ärendet. Bara sökvägar.
@@ -383,7 +386,8 @@ async def las_tjanster_hos_railway(
     )
     try:
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=transport) as klient:
-            svar = await klient.post(_RAILWAY, headers={"Project-Access-Token": nyckel},
+            svar = await klient.post(_RAILWAY, headers={"Project-Access-Token": nyckel,
+                                                        "User-Agent": _RAILWAYS_USER_AGENT},
                                      json={"query": fraga, "variables": {"p": projekt}})
         svar.raise_for_status()
         data = svar.json()

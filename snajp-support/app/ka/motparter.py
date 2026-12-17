@@ -862,6 +862,12 @@ def miljonamn(arende_id: str) -> str:
     return "ka-" + re.sub(r"[^0-9a-f]", "", str(arende_id).lower())[:12]
 
 
+#: Railway sitter bakom Cloudflare, som svarar 403 (error 1010) på en klients förvalda
+#: User-Agent (uppmätt för Python-urllib, scripts/railway.py:USER_AGENT). Samma namn som
+#: driftskripten, så att anropen härifrån inte faller före nyckeln ens prövats.
+RAILWAYS_USER_AGENT = "snajp-railway-client/1.0"
+
+
 @dataclass
 class RailwayHttp:
     """Förhandsmiljön per ärende hos Railway, efter mönstret i scripts/railway_crm_miljo.py: en
@@ -878,7 +884,8 @@ class RailwayHttp:
 
     async def _gql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport) as klient:
-            svar = await klient.post(self.adress, headers={"Project-Access-Token": self.nyckel},
+            svar = await klient.post(self.adress, headers={"Project-Access-Token": self.nyckel,
+                                                           "User-Agent": RAILWAYS_USER_AGENT},
                                      json={"query": query, "variables": variables or {}})
         svar.raise_for_status()
         data = svar.json()

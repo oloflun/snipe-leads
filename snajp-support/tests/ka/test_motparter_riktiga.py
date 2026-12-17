@@ -352,6 +352,8 @@ def _railway(svar) -> tuple[RailwayHttp, list[dict]]:
         kropp = json.loads(request.content)
         fragor.append(kropp)
         assert request.headers["project-access-token"] == "proj-nyckel"
+        # Cloudflare framför Railway nekar en klients förvalda User-Agent (scripts/railway.py).
+        assert request.headers["user-agent"] == motparter.RAILWAYS_USER_AGENT
         return httpx.Response(200, json={"data": svar(kropp["query"], kropp["variables"])})
 
     natet = Natet({("POST", "backboard.railway.com", "/graphql/v2"): gql})

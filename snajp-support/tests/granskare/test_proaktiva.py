@@ -402,7 +402,8 @@ async def test_railways_lasning_bar_bara_miljons_tjanster(monkeypatch):
     anrop: list[dict] = []
 
     def svara(request: httpx.Request) -> httpx.Response:
-        anrop.append({"rubrik": request.headers.get("Project-Access-Token"), "kropp": json.loads(request.content)})
+        anrop.append({"rubrik": request.headers.get("Project-Access-Token"), "kropp": json.loads(request.content),
+                      "ua": request.headers.get("User-Agent")})
         instans = lambda miljo, status: {"node": {"environmentId": miljo, "latestDeployment": {"status": status}}}  # noqa: E731
         return httpx.Response(200, json={"data": {"project": {"services": {"edges": [
             {"node": {"name": "api", "serviceInstances": {"edges": [instans("miljo-1", "SUCCESS"),
@@ -415,6 +416,8 @@ async def test_railways_lasning_bar_bara_miljons_tjanster(monkeypatch):
     assert tjanster == {"api": "SUCCESS", "web": "CRASHED"}
     [a] = anrop
     assert a["rubrik"] == "nyckel-1" and a["kropp"]["variables"] == {"p": "projekt-1"}
+    # Cloudflare framför Railway nekar en klients förvalda User-Agent (scripts/railway.py).
+    assert a["ua"] == "snajp-railway-client/1.0"
     assert a["kropp"]["query"].lstrip().startswith("query")  # bara en läsning
 
 

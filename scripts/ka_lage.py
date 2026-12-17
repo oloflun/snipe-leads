@@ -178,7 +178,7 @@ def _railway_status(nyckel: str, projekt: str) -> str:
 
     try:
         svar = httpx.post("https://backboard.railway.com/graphql/v2", timeout=20,
-                          headers={"Project-Access-Token": nyckel},
+                          headers={"Project-Access-Token": nyckel, "User-Agent": "snajp-railway-client/1.0"},
                           json={"query": "query($id:String!){ project(id:$id){ id } }", "variables": {"id": projekt}})
     except httpx.HTTPError:
         return "nej, nätfel"
