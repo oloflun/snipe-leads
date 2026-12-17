@@ -391,6 +391,12 @@ def test_migration_216_ar_additiv_och_idempotent():
     assert "create table" not in lag and "drop column" not in lag and "drop table" not in lag
     # Kanalen granskare, och kundens vy med en rad per ärende för den.
     assert re.search(r"kanal in \('master', 'kundbesok', 'kund', 'granskare'\)", sql)
+    # Kontrollen läggs utan genomsökning av audit_logs: den nya mängden rymmer den gamla, så
+    # varje befintlig rad uppfyller den redan. En validering i samma transaktion hade sökt
+    # igenom tabellen under tabellåset och hållit varje skrivning till åtkomstloggen.
+    kontroll = re.search(r"add constraint audit_logs_kanal_check\s+check \([^;]*\)\s*not valid;", lag)
+    assert kontroll, "kontrollen ska läggas not valid"
+    assert "validate constraint audit_logs_kanal_check" not in lag
     assert "create or replace function public.logga_adminatkomst(" in sql
     assert "create or replace function public.kundens_atkomstlogg(" in sql
     assert "distinct on" in lag

@@ -24,11 +24,17 @@
 --   * Ett delindex för granskarens rader per kund och ärende.
 --
 -- Additiv och idempotent: kan köras om utan verkan.
+--
+-- Kontrollen läggs `not valid` och valideras inte. Den nya mängden rymmer den gamla, så
+-- varje befintlig rad uppfyller den redan, och nya rader prövas ändå. En validering hade
+-- sökt igenom hela audit_logs, och eftersom scripts/railway_migrate.py kör filen i en
+-- transaktion hade det skett under tabellåset (ACCESS EXCLUSIVE) från `drop constraint`,
+-- så att varje skrivning till åtkomstloggen fått vänta (se 203 om samma lås).
 
 alter table public.audit_logs drop constraint if exists audit_logs_kanal_check;
 alter table public.audit_logs
   add constraint audit_logs_kanal_check
-  check (kanal is null or kanal in ('master', 'kundbesok', 'kund', 'granskare'));
+  check (kanal is null or kanal in ('master', 'kundbesok', 'kund', 'granskare')) not valid;
 
 create index if not exists audit_logs_granskare_idx
   on public.audit_logs (tenant_id, entity_id, created_at desc) where kanal = 'granskare';
