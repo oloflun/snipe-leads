@@ -151,6 +151,22 @@ try {
       res.end();
       return;
     }
+    if (req.url === '/skyddad') {
+      // Som proxyn när granskarkakan inte bekräftas: sidan leder till inloggningen på samma värd.
+      res.writeHead(307, { location: '/login?next=%2Fskyddad' });
+      res.end();
+      return;
+    }
+    if (req.url.startsWith('/login')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body><h1>Logga in</h1></body></html>');
+      return;
+    }
+    if (req.url === '/sida?flik=2') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body><p>flik två</p></body></html>');
+      return;
+    }
     if (req.url === '/kedja') {
       res.writeHead(301, { location: '/omdirigera' });
       res.end();
@@ -305,17 +321,26 @@ describe('fångsten i Chromium', () => {
     assert.equal(b.uppgraderingar, 0);
   });
 
-  test('en omdirigering på värden följs och sidan fångas där den hamnar', villkor, async () => {
-    const fore = a.anrop.length;
-    const utfall = await fanga({ adress: `${vard}/flytta`, biljett: BILJETT, vard });
-    assert.match(utfall.text, /Texten som ska fångas/);
-    assert.equal(utfall.status.bred, 200);
-    const flytt = utfall.svar.find((s) => s.url === `${vard}/flytta` && s.vy === 'bred');
-    assert.equal(flytt.status, 302);
-    assert.equal(flytt.vidare, vard);
-    const nya = a.anrop.slice(fore);
-    assert.ok(nya.every((x) => x.kaka.includes(KAKAN) && x.biljett === undefined && x.metod === 'GET'));
+  test('en omdirigering på värden till en annan sida ger fel_sida, inte en bild av fel sida', villkor, async () => {
+    // Inloggningssidan och varje annan sida på värden: fångsten lämnar aldrig en
+    // bild av en annan sida än den som begärdes.
+    for (const vag of ['/skyddad', '/flytta']) {
+      const fore = a.anrop.length;
+      await assert.rejects(
+        fanga({ adress: `${vard}${vag}`, biljett: BILJETT, vard }),
+        (fel) => fel instanceof FangstFel && fel.kod === 'fel_sida' && fel.status === 422,
+        vag,
+      );
+      const nya = a.anrop.slice(fore);
+      assert.ok(nya.every((x) => x.kaka.includes(KAKAN) && x.biljett === undefined && x.metod === 'GET'));
+    }
     assert.deepEqual(b.anrop, []);
+  });
+
+  test('samma sida med en annan fråga i adressen fångas', villkor, async () => {
+    const utfall = await fanga({ adress: `${vard}/sida?flik=2`, biljett: BILJETT, vard });
+    assert.match(utfall.text, /flik två/);
+    assert.equal(utfall.adress, `${vard}/sida?flik=2`);
   });
 
   test('sidan når ingen annan värd över WebRTC (UDP eller TCP), som route aldrig ser', villkor, async () => {

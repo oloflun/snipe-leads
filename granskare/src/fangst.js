@@ -64,6 +64,12 @@ function kapa(text, max) {
   return strang.length > max ? strang.slice(0, max) : strang;
 }
 
+// Sökvägen utan fråga och utan avslutande snedstreck (utom roten).
+function sokvag(adress) {
+  const { pathname } = new URL(adress);
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+}
+
 function startargument(ursprung) {
   const { hostname } = new URL(ursprung);
   return [
@@ -199,8 +205,11 @@ async function fangaVy(webblasare, vyn, { adress, ursprung, kaka, insamling, til
   try {
     // Sessionskakan i båda vyerna: bunden till värden, httpOnly och SameSite=Strict.
     await kontext.addCookies([kaka]);
+    // Ett anrop som pågår när kontexten stängs (fångsten avbröts eller är klar)
+    // får inte lämna ett obehandlat fel efter sig. Annars nekas det.
     await kontext.route('**/*', (route) =>
-      hanteraAnrop(route, { ursprung, vy: vyn.vy, insamling }),
+      hanteraAnrop(route, { ursprung, vy: vyn.vy, insamling })
+        .catch(() => route.abort('failed').catch(() => {})),
     );
     // Webbsocketar behövs inte för att se en sida, och nekas alltid.
     await kontext.routeWebSocket(() => true, (ws) => {
@@ -238,6 +247,9 @@ async function fangaVy(webblasare, vyn, { adress, ursprung, kaka, insamling, til
       mal = insamling.nastaAdress;
     }
     if (!huvudsvar || !samma(sida.url(), ursprung)) throw new FangstFel('navigering_nekad', 422);
+    // Sidan som begärdes, inte en annan sida på värden: en omdirigering till
+    // inloggningen eller någon annanstans ger ingen bild som räknas som sidan.
+    if (sokvag(sida.url()) !== sokvag(adress)) throw new FangstFel('fel_sida', 422);
     await sida.waitForLoadState('networkidle', { timeout: TIDSGRANS_LUGN }).catch(() => {});
 
     const sidhojd = await sida.evaluate(() =>
