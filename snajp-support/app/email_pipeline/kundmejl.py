@@ -89,7 +89,8 @@ KANAL = "email"
 #: ärende: ett påhopp, och ett samtal som en medarbetare redan äger.
 INGET_ARENDE = frozenset({"pahopp", "medarbetare_tog_over"})
 
-#: Sidan på ärendet: ett mejl har ingen sida, och fältet kräver en sökväg.
+#: Sidan på ärendet och i hjälpens tur: ett mejl har ingen sida, och fältet kräver en
+#: sökväg. I turen gör den mejlet till en hjälpfråga (se `_kor_hjalpen`).
 SIDA = "/"
 
 #: Vyn på ärendet: kundens egen yta, som en rapport ur hjälprutan utan adminbesök.
@@ -152,9 +153,14 @@ async def _kor_hjalpen(
         )
     from ..agent.support_agent import run_support_agent
 
+    # `sida` gör turen till en hjälpfråga i agenten (support_agent: `hjalpfraga`):
+    # samtalsreglerna med säkerhetsregeln, urvalet utan plattformsadminens artiklar och
+    # ingen svarscache. SIDA pekar inte ut något gränssnitt (snajp_hjalp.plats ger
+    # okänt), och agenten säger då att kunden kan stå i vilket som helst.
     return await run_support_agent(
         storage, tenant_id, message=meddelande, subject=amne, channel=KANAL,
         customer_email=kundadress, customer_name=None, attachments=[], is_test=is_test,
+        sida=SIDA,
     )
 
 

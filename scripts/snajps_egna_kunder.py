@@ -5,8 +5,12 @@
     python scripts/snajps_egna_kunder.py bas --kund snajp --env main --apply
     python scripts/snajps_egna_kunder.py bas --kund snajp --env main --fran-gren origin/main --apply
     python scripts/snajps_egna_kunder.py bas --kund hjalp --env main --bara-klassisk --apply
-    python scripts/snajps_egna_kunder.py fraga --kund hjalp --env main "Hur kör jag Iris?"
+    python scripts/snajps_egna_kunder.py fraga --kund hjalp --env main --sida /dashboard "Hur kör jag Iris?"
     python scripts/snajps_egna_kunder.py web --env main --apply
+
+En fråga till hjälpen utan `--sida` körs utan hjälpens samtalsregler och artikelurval
+(agenten gör den till en hjälpfråga bara när den bär en sida). Hjälprutan skickar alltid
+sidan och mejlvägen `/`, så ett prov av hjälpen ska ha en sida.
 
 ## Varför skriptet finns
 
@@ -327,7 +331,8 @@ def main(argv: list[str] | None = None) -> int:
     p = kommandon.add_parser("fraga", help="ställ en testmärkt fråga till kundens agent och visa svaret")
     gemensamt(p)
     p.add_argument("text")
-    p.add_argument("--sida", default="", help="sidan frågan ställs från, till exempel /dashboard/leads")
+    p.add_argument("--sida", default="", help="sidan frågan ställs från, till exempel /dashboard/leads; "
+                   "hjälpen kör samtalsreglerna och urvalet bara med en sida (mejlvägen: /)")
     p.add_argument("--vanta", type=int, default=120, help="sekunder att vänta på svaret")
     p.set_defaults(kor=fraga)
 

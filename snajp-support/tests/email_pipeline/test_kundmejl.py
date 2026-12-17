@@ -911,3 +911,33 @@ async def test_kundmejl_utan_fel_och_utan_oppet_arende_skapas_inget(hjalpen):
     await process_email(storage, id_["snajp"], await _mejl(
         storage, id_["snajp"], amne="SV: Kampanjen skickas inte", text="Tack, nu gick det."))
     assert await storage.list_plattformsarenden() == []
+
+
+@pytest.mark.anyio
+async def test_kundmejl_hjalpen_kors_med_en_sida_sa_att_samtalsreglerna_och_urvalet_galler(monkeypatch):
+    """Agenten kör hjälpens samtalsregler, säkerhetsregel och artikelurval, och stänger av
+    svarscachen, bara när anropet bär en sida (support_agent: `hjalpfraga`). Mejlet har
+    ingen sida i gränssnittet, men det är en hjälpfråga och ska få samma regler: anropet
+    bär `SIDA`, som inte pekar ut något gränssnitt."""
+    from app.agent import support_agent
+    from app.config import Settings
+    from app.tenants import snajp_hjalp
+
+    anrop: list[dict] = []
+
+    async def agenten(storage, tenant_id, **kw):
+        anrop.append(kw)
+        return {"reply": "Hej!", "escalated": False, "escalation_code": None}
+
+    monkeypatch.setattr(Settings, "is_simulation", lambda self: False)
+    monkeypatch.setattr(support_agent, "run_support_agent", agenten)
+    await kundmejl._kor_hjalpen(
+        MemoryStorage(), "hjalp-id", meddelande="Hur skyddar ni vår data?", amne="Fråga",
+        kundadress=f"{KIM}@kund.snajp.se", is_test=False,
+    )
+
+    assert len(anrop) == 1
+    sida = anrop[0].get("sida")
+    assert sida, "utan sida körs hjälpen utan samtalsregler, urval och cachespärr"
+    assert sida == kundmejl.SIDA
+    assert snajp_hjalp.plats(sida) == (None, "")
