@@ -778,7 +778,9 @@ class Settings(BaseSettings):
     def _heltal_eller_forvalet(cls, varde: object, info: ValidationInfo) -> object:
         """Ett tomt eller otolkbart värde blir förvalet och en varning med variabelns namn,
         aldrig värdet. Ett halvt värde ska stänga av eller lämna förvalet, inte fälla
-        uppstarten."""
+        uppstarten. Undantaget är månadstaket: ett värde som står där men inte går att läsa
+        räknas som 0, så att inga nya ärenden tas, i stället för att bli ett högre tak än den
+        som skrev värdet menade."""
         if isinstance(varde, int) and not isinstance(varde, bool):
             return varde
         text = str(varde if varde is not None else "").strip()
@@ -786,6 +788,10 @@ class Settings(BaseSettings):
             return int(text)
         except ValueError:
             namn = (info.field_name or "").upper()
+            if text and info.field_name == "ka_tak_ore_manad":
+                _logger.warning("%s är inget heltal: taket räknas som 0 och inga nya ärenden tas "
+                                "förrän värdet är rättat.", namn)
+                return 0
             forval = cls.model_fields[info.field_name].default
             _logger.warning("%s är tom eller inget heltal: förvalet %s används.", namn, forval)
             return forval

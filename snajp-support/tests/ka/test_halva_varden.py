@@ -44,8 +44,11 @@ def test_bara_ett_och_true_slar_pa_brytaren(monkeypatch, namn, varde):
 def test_ett_otolkbart_heltal_ger_forvalet_och_en_varning_utan_vardet(monkeypatch, caplog, namn, varde):
     falt, forval = HELTAL[namn]
     monkeypatch.setenv(namn, varde)
+    # Månadstaket: ett värde som står där men inte går att läsa blir 0 (inga nya ärenden),
+    # aldrig ett högre tak än den som skrev värdet menade. Ett tomt värde är förvalet.
+    vantat = 0 if namn == "KA_TAK_ORE_MANAD" and varde.strip() else forval
     with caplog.at_level(logging.WARNING, logger="snajp-support.config"):
-        assert getattr(Settings(_env_file=None), falt) == forval
+        assert getattr(Settings(_env_file=None), falt) == vantat
     rader = [r.getMessage() for r in caplog.records if r.name == "snajp-support.config"]
     assert rader and all(namn in rad for rad in rader)
     if varde.strip():

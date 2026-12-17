@@ -1087,7 +1087,8 @@ de slås på är ett eget beslut. Agentens och granskarens brytare räknar bara 
 Ett tomt eller otolkbart värde i `KA_POLL_SEKUNDER`, `KA_TAK_ORE_KORNING`, `KA_TAK_ORE_MANAD`,
 `KA_SAKRING_FEL_I_RAD`, `GRANSKARE_PER_RUNDA` eller `PROAKTIVA_SEKUNDER` ger förvalet och en varning
 med variabelns namn i loggen, så `KA_POLL_SEKUNDER` måste vara ett heltal över noll för att något ska
-starta.
+starta. Undantaget är `KA_TAK_ORE_MANAD`: ett värde som står där men inte är ett heltal (till exempel
+`50 000`) räknas som 0, så att inga nya ärenden tas förrän det är rättat.
 
 Tjänsten `api`, brytarna utanför ordningen som inte står ovan:
 
