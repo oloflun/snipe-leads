@@ -214,12 +214,17 @@ export function FelrapportPanel({
                     ) : null}
 
                     <MetadataList title={demo ? text({ sv: "Förfrågan", en: "Request" }) : text({ sv: "Rapporten", en: "The report" })} label={ETIKETT}>
-                      <MetadataListItem label={a("frGjorde", locale)} icon={ikon(FileText)}>
-                        <span className="whitespace-pre-wrap break-words text-ink">{arende.gjorde}</span>
-                      </MetadataListItem>
-                      <MetadataListItem label={a("frHande", locale)} icon={ikon(FileText)}>
-                        <span className="whitespace-pre-wrap break-words text-ink">{arende.hande}</span>
-                      </MetadataListItem>
+                      {/* Rutan kräver bara ett ifyllt fält, så en rad visas bara när kunden skrev något där. */}
+                      {arende.gjorde ? (
+                        <MetadataListItem label={a("frGjorde", locale)} icon={ikon(FileText)}>
+                          <span className="whitespace-pre-wrap break-words text-ink">{arende.gjorde}</span>
+                        </MetadataListItem>
+                      ) : null}
+                      {arende.hande ? (
+                        <MetadataListItem label={a("frHande", locale)} icon={ikon(FileText)}>
+                          <span className="whitespace-pre-wrap break-words text-ink">{arende.hande}</span>
+                        </MetadataListItem>
+                      ) : null}
                       {arende.vantade ? (
                         <MetadataListItem label={a("frVantade", locale)} icon={ikon(FileText)}>
                           <span className="whitespace-pre-wrap break-words text-ink">{arende.vantade}</span>

@@ -1266,8 +1266,11 @@ class PlattformsarendeRequest(BaseModel):
     #: Bara sökvägen, aldrig adressen med frågesträng: en frågesträng kan bära
     #: ett lead-id, en sökterm eller en mejladress.
     sida: str = Field(..., min_length=1, max_length=300)
-    gjorde: str = Field(..., min_length=1, max_length=4000)
-    hande: str = Field(..., min_length=1, max_length=4000)
+    #: Ett ifyllt fält räcker, som rutan säger ("Fyll i minst ett av fälten") och som webbens
+    #: väg släpper igenom (lib/snajp/hjalp.ts:rapportkropp). Kravet prövas i
+    #: `_minst_ett_falt_ifyllt` nedan.
+    gjorde: str = Field(default="", max_length=4000)
+    hande: str = Field(default="", max_length=4000)
     vantade: str = Field(default="", max_length=4000)
     #: Data-URL, samma tak och samma kontroll som chattens bilagor (chat.py).
     bild: str | None = None
@@ -1283,6 +1286,12 @@ class PlattformsarendeRequest(BaseModel):
     @classmethod
     def _lagesbilden_faller_aldrig_rapporten(cls, varde: object, handler) -> HjalpLage | None:
         return _lage_eller_inget(varde, handler)
+
+    @model_validator(mode="after")
+    def _minst_ett_falt_ifyllt(self) -> "PlattformsarendeRequest":
+        if not (self.gjorde.strip() or self.hande.strip() or self.vantade.strip()):
+            raise ValueError("Fyll i minst ett av fälten: vad du gjorde, vad som hände eller vad du väntade dig.")
+        return self
 
     @field_validator("sida")
     @classmethod

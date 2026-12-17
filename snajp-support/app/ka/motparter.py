@@ -146,7 +146,9 @@ class Granskning:
     #: eskalerar då direkt (`granskningen_foll`) i stället för att vänta ut lägets gräns.
     beslut: Literal["vantar", "ja", "nej", "fel"]
     andring_sha256: str | None = None
-    #: Nycklar till bilderna i Snajps lagring, aldrig bilderna själva och aldrig på GitHub.
+    #: Namnen på bilderna, aldrig bilderna själva. Bilderna tas i körar-repots körning mot påhittade
+    #: data och ligger i körningens artefakt i det privata körar-repot, där de gallras med artefakten.
+    #: Bilderna av kundens egen sida är granskarens (tabellen `granskningar`), inte de här.
     bilder: tuple[str, ...] = ()
     #: Vyerna bilderna täcker (vyregistrets nycklar).
     vyer: tuple[str, ...] = ()

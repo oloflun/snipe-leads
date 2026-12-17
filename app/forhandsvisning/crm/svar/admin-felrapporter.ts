@@ -514,6 +514,8 @@ function medVarv(arenden: Arende[]): Arende[] {
       const status = MAINS_SKAL.includes(String(ov)) ? "i_development" : "undersoks";
       return { ...med, status, overlamning: overlamnat.kort, handelser: [...med.handelser, ...overlamnat.handelser] };
     }
+    // Ett ifyllt fält räcker i rutan: `?ettfalt=1` ger F-058 bara "Vad som hände".
+    if (sok.get("ettfalt") && x.id === uuid(58)) return { ...med, gjorde: "", vantade: "" };
     return sorterat && x.id === uuid(58) ? { ...med, status: "undersoks" } : med;
   });
 }

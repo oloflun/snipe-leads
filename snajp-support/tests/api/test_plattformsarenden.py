@@ -143,6 +143,24 @@ async def test_en_annan_rapportor_ser_inget():
 
 
 @pytest.mark.anyio
+async def test_ett_ifyllt_falt_racker_som_rutan_sager():
+    """Hjälprutan säger "Fyll i minst ett av fälten" och skickar en rapport med ett enda fält
+    ifyllt. Backenden tar emot den: vilket av de tre som helst räcker, och en rapport där alla
+    tre är tomma eller bara blanksteg avvisas."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        tomt = {"gjorde": "", "hande": "", "vantade": ""}
+        for falt in ("gjorde", "hande", "vantade"):
+            svar = await c.post("/api/plattformsarenden", headers=h, json=rapport(**{**tomt, falt: "Knappen gör inget"}))
+            assert svar.status_code == 201, (falt, svar.text)
+        utan = rapport()
+        del utan["gjorde"], utan["hande"]
+        assert (await c.post("/api/plattformsarenden", headers=h, json=utan)).status_code == 201
+        for kropp in (rapport(**tomt), rapport(gjorde="  ", hande="\n", vantade=" ")):
+            assert (await c.post("/api/plattformsarenden", headers=h, json=kropp)).status_code == 422
+
+
+@pytest.mark.anyio
 async def test_validering_av_sida_och_bild():
     async with app.router.lifespan_context(app), _klient() as c:
         h = await hjalpnyckel(c)
