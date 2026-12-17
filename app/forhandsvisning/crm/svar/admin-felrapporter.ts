@@ -57,6 +57,10 @@
  * `?overlamning=slutkontrollen_foll` (fångsten föll, kunden har inte fått något att testa) och
  * `?overlamning=slutkontrollen_hollt_inte` (felet syntes fortfarande efter tre varv).
  *
+ * Starten och kodgranskningen (sömgranskningen 2026-12-17): `?overlamning=starten_avvisad` (GitHub
+ * avvisade starten, ingen körning och ingen kostnad) och `?overlamning=granskningen_foll`
+ * (kodgranskningens körning föll, inget utslag).
+ *
  * Skuggläget (uppgift 6.1): `?skugga=<utfall>` ger F-058 ett varv i skuggläget, och ärendet står
  * kvar i Mottagen som hos backenden. `hade_publicerats`, `publiceringen_hade_fallit`,
  * `andringen_kunde_inte_lasas` och `kontrollfraga` slutar i läget skuggad med det utfallet;
@@ -553,7 +557,9 @@ const NASTA_STEG: Record<string, string> = {
   kontroll_main_foll: "ta_rattningen",
   main_publicering_foll: "ta_rattningen",
   slutkontrollen_foll: "ta_rattningen",
-  slutkontrollen_hollt_inte: "ta_rattningen"
+  slutkontrollen_hollt_inte: "ta_rattningen",
+  starten_avvisad: "ta_rattningen",
+  granskningen_foll: "ta_rattningen"
 };
 const KRAVER_JA: Record<string, string> = { spar_miljo: "fraga_miljo", spar_data: "fraga_data", spar_beslut: "fraga_beslut" };
 const REGLER: Record<string, string> = {
@@ -676,22 +682,22 @@ function overlamning(
     rad = { kodningar: 1, grind: "godkand", granskare: "ja", skal: [], granskarvarv: 0, bilder: 4, hos_kunden: 1, varv: 1 };
   } else {
     const nej = skal === "granskartaket";
-    const grind = skal === "grinden_fallde" ? { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }] } : skal === "kodningen_foll" || skal === "tidsgransen" || skal === "taket" ? null : GRIND_OK;
+    const grind = skal === "grinden_fallde" ? { godkand: false, brister: [{ regel: "spärrad fil", var: "lib/auth.ts" }] } : skal === "kodningen_foll" || skal === "tidsgransen" || skal === "taket" || skal === "starten_avvisad" ? null : GRIND_OK;
     varven = [
       varv(1, "eskalerad", 1, {
         andringsbegaran: skal === "mergen_foll" ? 440 : skal === "andringsbegaran_stangd" || skal === "vantade_for_lange" ? 446 : null,
         grind,
-        granskare: nej ? { beslut: "nej", skal: [kodNej] } : grind?.godkand && skal !== "utanfor_uppdraget" && skal !== "kunde_inte_aterskapa" ? { beslut: "ja", skal: [] } : null,
+        granskare: nej ? { beslut: "nej", skal: [kodNej] } : grind?.godkand && skal !== "utanfor_uppdraget" && skal !== "kunde_inte_aterskapa" && skal !== "granskningen_foll" ? { beslut: "ja", skal: [] } : null,
         granskarvarv: nej ? 2 : 0,
-        bilder: nej ? 3 : grind?.godkand ? 2 : 0,
+        bilder: nej ? 3 : grind?.godkand && skal !== "granskningen_foll" ? 2 : 0,
         forsok: skal === "kodningen_foll" ? 1 : 0,
         eskalering: skal,
-        kostnad_ore: skal === "taket" ? 15000 : 2600
+        kostnad_ore: skal === "taket" ? 15000 : skal === "starten_avvisad" ? 0 : 2600
       })
     ];
     const granskaren = varven[0].granskare as { beslut: string; skal: string[] } | null;
     rad = {
-      kodningar: skal === "kodningen_foll" ? 2 : 1,
+      kodningar: skal === "kodningen_foll" ? 2 : skal === "starten_avvisad" ? 0 : 1,
       grind: grind ? (grind.godkand ? "godkand" : "fallen") : null,
       granskare: granskaren?.beslut ?? null,
       skal: granskaren?.skal ?? [],

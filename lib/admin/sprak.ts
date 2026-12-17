@@ -780,6 +780,14 @@ export const ADMIN: Record<string, Localized> = {
     sv: "Felet syntes fortfarande i kundens vy efter tre varv. Kunden har inte fått något att testa",
     en: "The fault was still visible in the customer's view after three rounds. The customer has not been given anything to test"
   },
+  frKaEsk_starten_avvisad: {
+    sv: "GitHub tog inte emot starten av körningen, till exempel för att nyckeln saknar behörighet eller för att arbetsflödet inte finns. Ingen körning startades",
+    en: "GitHub did not accept the start of the run, for example because the key lacks permission or the workflow does not exist. No run was started"
+  },
+  frKaEsk_granskningen_foll: {
+    sv: "Kodgranskningens körning föll, eller gav inget utslag som gick att läsa",
+    en: "The code review run failed, or gave no verdict that could be read"
+  },
   /* Backendspåret (planen 2026-12-13, uppgift 5.3): raden "väntar på dig" i panelen. */
   frKaVantar: {
     sv: "Ändringen rör backenden, och agenten slår aldrig ihop den själv. Läs ändringsbegäran. Slår du ihop den går rättningen vidare till kunden som vanligt. Stänger du den lämnas ärendet över till dig. Kunden ser Rättning på gång så länge.",
@@ -901,6 +909,11 @@ export const ADMIN: Record<string, Localized> = {
   frOvIngetProvat: {
     sv: "Ingenting: sorteringen lämnade över innan agenten började.",
     en: "Nothing: the triage handed over before the agent started."
+  },
+  /* Agenten hade ärendet men ingen körning hann starta (till exempel skälet starten_avvisad). */
+  frOvIngetStartat: {
+    sv: "Ingenting: ingen körning hann starta.",
+    en: "Nothing: no run had started."
   },
   frOvLagen: { sv: "Hur långt det nått", en: "How far it got" },
   frOvLage_byggt_i_development: { sv: "Byggt i development", en: "Built in development" },

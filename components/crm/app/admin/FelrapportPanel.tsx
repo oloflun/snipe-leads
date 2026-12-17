@@ -864,7 +864,7 @@ function Overlamningen({
       </MetadataListItem>
 
       <MetadataListItem label={a("frOvProvat", locale)} icon={ikon(ListChecks)}>
-        <span className={provat.length ? "break-words text-ink" : dampad}>{provat.length ? provat.join(" · ") : a("frOvIngetProvat", locale)}</span>
+        <span className={provat.length ? "break-words text-ink" : dampad}>{provat.length ? provat.join(" · ") : a(b ? "frOvIngetProvat" : "frOvIngetStartat", locale)}</span>
       </MetadataListItem>
 
       <MetadataListItem label={a("frOvLagen", locale)} icon={ikon(Route)}>

@@ -164,7 +164,9 @@ export const KA_ESKALERINGAR = [
   "kontroll_main_foll",
   "main_publicering_foll",
   "slutkontrollen_foll",
-  "slutkontrollen_hollt_inte"
+  "slutkontrollen_hollt_inte",
+  "starten_avvisad",
+  "granskningen_foll"
 ] as const;
 
 export type KaVarv = {
