@@ -198,7 +198,13 @@ BRON_EJ_STYRKTA = {
     "dkim-annan-doman": ["mx.test; dkim=pass header.d=utskicket.test; spf=pass smtp.mailfrom=bageriet.test"],
     "dkim-underdoman": ["mx.test; dkim=pass header.d=studs.bageriet.test"],
     "dkim-overdoman": ["mx.test; dkim=pass header.d=test"],
-    "dkim-bara-header-i": ["mx.test; dkim=pass header.i=@bageriet.test"],
+    # header.i utan header.d (Gmails form): bara en adress vars domän är just From-domänen.
+    "dkim-header-i-annan-doman": ["mx.test; dkim=pass header.i=@utskicket.test"],
+    "dkim-header-i-underdoman": ["mx.test; dkim=pass header.i=@studs.bageriet.test"],
+    "dkim-header-i-utan-snabel-a": ["mx.test; dkim=pass header.i=bageriet.test"],
+    "dkim-header-d-gar-fore-header-i": ["mx.test; dkim=pass header.d=utskicket.test header.i=@bageriet.test"],
+    "gmail-dkim-och-dmarc-fail": ["mx.google.com; dkim=pass header.i=@bageriet.test header.s=s1 header.b=AbC1; "
+                                  "dmarc=fail (p=NONE sp=NONE dis=NONE) header.from=bageriet.test"],
     "dkim-fail": ["mx.test; dkim=fail header.d=bageriet.test"],
     "dkim-i-kommentar": ["mx.test; dkim=pass (header.d=bageriet.test) header.d=angripare.test"],
     "dmarc-underdoman": ["mx.test; dmarc=pass header.from=studs.bageriet.test"],
@@ -218,6 +224,15 @@ BRON_STYRKTA = {
     "dkim-bland-flera": (["mx.test; dkim=pass header.d=utskicket.test; dkim=pass header.d=Bageriet.TEST"], "dkim"),
     # Utan DMARC-post för domänen (dmarc=none) avgör signaturen.
     "dkim-och-dmarc-none": (["mx.test; dkim=pass header.d=bageriet.test; dmarc=none header.from=bageriet.test"], "dkim"),
+    # Gmail (mx.google.com) skriver signaturen som header.i, utan header.d. Utan DMARC-post för
+    # domänen står ingen dmarc=pass, och signaturen avgör.
+    "gmail-dkim-utan-dmarc": (["mx.google.com; dkim=pass header.i=@bageriet.test header.s=s1 header.b=AbC1; "
+                               "spf=pass (google.com: domain of kim@bageriet.test designates 192.0.2.1 as permitted "
+                               "sender) smtp.mailfrom=kim@bageriet.test"], "dkim"),
+    "gmail-med-dmarc": (["mx.google.com; dkim=pass header.i=@bageriet.test header.s=s1 header.b=AbC1; "
+                         "spf=pass smtp.mailfrom=kim@bageriet.test; dmarc=pass (p=QUARANTINE sp=QUARANTINE dis=NONE) "
+                         "header.from=bageriet.test"], "dmarc"),
+    "dkim-header-i-med-lokaldel": (["mx.test; dkim=pass header.i=kim@Bageriet.TEST"], "dkim"),
 }
 
 

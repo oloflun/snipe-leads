@@ -17,7 +17,9 @@ räknas aldrig som styrkt.
 
 Bron från mejl till hjälpsamtal (`kundmejl.py`) har en strängare regel,
 `styrkt_for_bron`: `dmarc=pass` med `header.from` på just From-domänen, eller
-`dkim=pass` med `header.d` på just From-domänen. `spf=pass` räcker inte där.
+`dkim=pass` med `header.d` på just From-domänen. Saknar raden `header.d`, som
+Gmail (mx.google.com) gör, läses domänen i `header.i`: signaturen är då gjord av
+From-domänen eller av dess överdomän. `spf=pass` räcker inte där.
 Den regeln avgör också flaggan som sparas med mejlet, eftersom bara bron läser
 den. Svarsmottagningen för leadssvar använder `fran_styrkt` som förut.
 
@@ -87,6 +89,12 @@ def _utan_kommentarer(rad: str) -> str | None:
     return None if djup else "".join(ut)
 
 
+def _egenskap(resten: str, namn: str) -> str | None:
+    """Värdet på egenskapen `namn` (header.d, header.i, header.from ...) i ett resultat."""
+    v = re.search(rf"(?:^|\s){re.escape(namn)}\s*=\s*([^\s;]+)", resten, re.I)
+    return v.group(1) if v else None
+
+
 def _authserv_id(forsta_delen: str) -> str:
     """Serverns namn: första ordet före första semikolonet (RFC 8601)."""
     ord_ = forsta_delen.split()
@@ -98,7 +106,8 @@ def _godkanda(
 ) -> tuple[str, list[tuple[str, str]]] | None:
     """From-domänen och de godkända resultaten på den översta raden, som par
     (mekanism, domänen egenskapen bär): dmarc med header.from, spf med
-    smtp.mailfrom, dkim med header.d. None när raden inte går att lita på: den
+    smtp.mailfrom, dkim med header.d (eller domänen i header.i när header.d
+    saknas). None när raden inte går att lita på: den
     saknas, går inte att läsa entydigt, saknar authserv-id, är skriven av en
     server som inte är betrodd, eller bär dmarc eller spf mer än en gång.
 
@@ -128,11 +137,20 @@ def _godkanda(
         if not m or m.group(2).lower() != "pass":
             continue
         mekanism = m.group(1).lower()
-        v = re.search(rf"(?:^|\s){re.escape(_EGENSKAP[mekanism])}\s*=\s*([^\s;]+)", m.group(3), re.I)
+        v = _egenskap(m.group(3), _EGENSKAP[mekanism])
         # Den signerande domänen (header.d) är en domän, aldrig en adress.
-        if v and mekanism == "dkim" and "@" in v.group(1):
+        if v and mekanism == "dkim" and "@" in v:
             continue
-        styrkt = avsandarval._idna(v.group(1).rsplit("@", 1)[-1]) if v else None
+        if v is None and mekanism == "dkim":
+            # Gmail (mx.google.com) skriver signaturen som header.i, utan header.d. Domänen i i=
+            # är d= eller en underdomän till den (RFC 6376 3.5), och servern har prövat det när
+            # den skrev pass: är i=-domänen From-domänen är signaturen gjord av From-domänen
+            # eller av dess överdomän, samma ägare. Bara en adress med snabel-a räknas.
+            i = _egenskap(m.group(3), "header.i")
+            if not i or "@" not in i:
+                continue
+            v = i
+        styrkt = avsandarval._idna(v.rsplit("@", 1)[-1]) if v else None
         # En domän utan punkt (en toppdomän ensam) styrker ingenting.
         if styrkt and "." in styrkt:
             godkanda.append((mekanism, styrkt))
@@ -168,7 +186,9 @@ def styrkt_for_bron(
 ) -> str | None:
     """Brons strängare regel (kundmejl.py): `dmarc` när dmarc=pass gäller just
     From-domänen, `dkim` när en godkänd signatur är gjord av just From-domänen
-    (header.d), annars None. spf=pass räcker aldrig här: SPF styrker bara
+    (header.d), eller, när header.d saknas som hos Gmail, när domänen i header.i
+    är just From-domänen (signerad av From-domänen eller dess överdomän), annars
+    None. spf=pass räcker aldrig här: SPF styrker bara
     kuvertets domän, som på en delad tjänst kan skilja sig från From. En
     underdomän eller överdomän räknas inte. Samma krav på raden som styrkt_av.
     Säger raden dmarc=fail avgör det: en signatur av just From-domänen ger dmarc=pass
