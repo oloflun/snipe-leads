@@ -84,9 +84,11 @@ test('bara GET och HEAD räknas som läsningar', () => {
   }
 });
 
-test('brytaren är av som standard och läses som pydantics sanna värden', () => {
-  for (const varde of ['1', 'true', 'TRUE', 'yes', 'on', 't', 'y']) assert.equal(arSann(varde), true, varde);
-  for (const varde of [undefined, '', '0', 'false', 'nej', 'off', 'pa']) assert.equal(arSann(varde), false, String(varde));
+test('brytaren är av som standard och läses som api:ts och webbens brytare', () => {
+  for (const varde of ['1', 'true', 'TRUE', ' True ']) assert.equal(arSann(varde), true, varde);
+  for (const varde of [undefined, '', '0', 'false', 'nej', 'off', 'pa', 'yes', 'on', 't', 'y', 'ja']) {
+    assert.equal(arSann(varde), false, String(varde));
+  }
   const inst = lasInstallningar({});
   assert.equal(inst.pa, false);
   assert.equal(inst.vard, '');

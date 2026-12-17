@@ -6,8 +6,9 @@
 // GRANSKARE_NYCKEL den delade nyckel anroparen skickar som Bearer.
 // PORT             porten tjänsten lyssnar på (Railway sätter den).
 
-// Samma sanna värden som pydantic läser för backendens brytare (KA_PA m.fl.).
-const SANNA = new Set(['1', 'true', 'yes', 'on', 't', 'y']);
+// Samma sanna värden som api:ts och webbens brytare: bara 1 och true, oavsett versaler
+// (snajp-support/app/config.py och lib/snajp/granskare.ts).
+const SANNA = new Set(['1', 'true']);
 
 export function arSann(varde) {
   return typeof varde === 'string' && SANNA.has(varde.trim().toLowerCase());
