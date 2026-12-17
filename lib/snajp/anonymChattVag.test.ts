@@ -133,7 +133,7 @@ test("chattfönstrets id per meddelande går vidare, så att ett omförsök inte
 test("varje fråga som går vidare bär den anonyma vägens märke, också utan klientadress", async () => {
   // Backenden (snajp-support/app/api/chat.py) prövar själv adressen och fälten för
   // frågor med märket. Utan kantproxyns adress och för en registrerad kund fanns annars inget.
-  for (const huvuden of [{}, { "x-real-ip": "203.0.113.7" }]) {
+  for (const huvuden of [{}, { "x-real-ip": "203.0.113.7" }] as Record<string, string>[]) {
     const { vidare } = await posta(JSON.stringify(BESOKARE), huvuden);
     assert.ok(vidare, "begäran ska gå vidare till backenden");
     const skickade = new Headers((vidare.init as RequestInit).headers);
