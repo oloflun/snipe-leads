@@ -398,6 +398,26 @@ def test_skriptets_val(skript):
         skript.tolka(["--env", "produktion"])
 
 
+def test_sedan_ger_tiden_fram_till_nu_inte_forra_veckan(skript):
+    """Mellan påslagningens steg mäts tiden sedan förra steget, inte förra hela veckan."""
+    nu = datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
+    assert skript.tolka(["--env", "development", "--sedan"]).sedan == "24h"
+    assert skript.granser(skript.tolka(["--env", "development", "--sedan"]), nu) == (nu - timedelta(hours=24), nu)
+    assert skript.granser(skript.tolka(["--env", "development", "--sedan", "6h"]), nu) == (nu - timedelta(hours=6), nu)
+    # En tid utan zon är svensk tid (vintertid, UTC+1).
+    sedan, till = skript.granser(skript.tolka(["--env", "development", "--sedan", "2026-12-18T09:30"]), nu)
+    assert (sedan, till) == (datetime(2026, 12, 18, 8, 30, tzinfo=timezone.utc), nu)
+    sedan, _ = skript.granser(skript.tolka(["--env", "development", "--sedan", "2026-12-18T09:30+00:00"]), nu)
+    assert sedan == datetime(2026, 12, 18, 9, 30, tzinfo=timezone.utc)
+    # Utan --sedan och --vecka: förra hela veckan, som förut.
+    assert skript.granser(skript.tolka(["--env", "development"]), nu) == vr.veckans_granser(nu)[:2]
+    for fel in (["--sedan", "igar"], ["--sedan", "2026-12-19T09:00"], ["--sedan", "0h"]):
+        with pytest.raises(SystemExit):
+            skript.granser(skript.tolka(["--env", "development", *fel]), nu)
+    with pytest.raises(SystemExit):
+        skript.tolka(["--env", "development", "--sedan", "--vecka", "2026-W49"])
+
+
 def test_lokalt_kraver_en_uttrycklig_adress(skript, monkeypatch):
     """Lokalt läses bara den databas LOKAL_DSN pekar ut: aldrig en standardadress."""
     monkeypatch.delenv("LOKAL_DSN", raising=False)

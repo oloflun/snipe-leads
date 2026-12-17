@@ -985,8 +985,10 @@ människa i stället för till kunden: det är det väntade utfallet tills 8.1 �
 Varje steg är Antons ja (S8) och görs på tjänsten `api` om inget annat står. Värdena står inte här.
 Först `development`, sedan `main`. I varje miljö först appens egna kraschrapporter, sedan kundernas
 ärenden, och var och en först i skuggläget. Mellan två steg körs
-`python scripts/ka_veckorapport.py --env <miljön>`: mätningen (uppgift 8.5) ska visa noll läckor
-innan nästa steg tas.
+`python scripts/ka_veckorapport.py --env <miljön> --sedan <tiden då förra steget togs>` (till exempel
+`--sedan 2026-12-18T09:30`, svensk tid; `--sedan` utan värde ger de senaste 24 timmarna): mätningen
+(uppgift 8.5) ska visa noll läckor och de varv steget gav innan nästa steg tas. Utan `--sedan` läser
+skriptet förra hela veckan, alltså tiden innan steget togs.
 
 0. Migrationerna, innan något annat. `api`:s nya kod läser kolumnerna från agentens migrationer
    oavsett brytarna: kundens ärendelista och Rapportera fel i hjälprutan, systemets kraschrapporter
