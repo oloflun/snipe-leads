@@ -210,7 +210,7 @@ def test_migration_220_ar_additiv_och_idempotent_och_lagren_laser_falten():
     from app.storage.base import KA_VARV_FALT, KA_VARV_JSONB
     from app.storage.postgres import PostgresStorage
 
-    sql = next((ROT / "db" / "migrations").glob("*_220_*.sql")).read_text(encoding="utf-8")
+    sql = next((ROT / "db" / "migrations").glob("*_220_ka_varv_ihopslagen.sql")).read_text(encoding="utf-8")
     for namn, typ in (("ihopslagen_version", "text"), ("ihopslagen_at", "timestamptz")):
         assert f"add column if not exists {namn} {typ};" in sql, namn
         assert namn in KA_VARV_FALT and namn not in KA_VARV_JSONB, namn

@@ -558,7 +558,7 @@ async def test_gallringsjobbet_fortsatter_nar_lagret_faller_medan_brytaren_ar_pa
 def test_migration_214_ar_additiv_och_idempotent_och_postgres_laser_samma_falt():
     from app.storage.postgres import PostgresStorage
 
-    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_214_*.sql")).read_text(
+    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_214_granskningar.sql")).read_text(
         encoding="utf-8")
     assert "create table if not exists public.plattformsarende_granskningar" in sql
     for kolumn in ("arende_id", "varv", "utfall", "skal", "rapport", "modell", "bild_bred", "bild_telefon",

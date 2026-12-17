@@ -330,7 +330,7 @@ def test_migration_215_lagger_till_bedomningen_additivt_och_postgres_laser_den()
     from app.storage.base import KA_VARV_FALT, KA_VARV_JSONB
     from app.storage.postgres import PostgresStorage
 
-    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_215_*.sql")).read_text(encoding="utf-8")
+    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_215_ka_varv_bedomning.sql")).read_text(encoding="utf-8")
     assert "add column if not exists bedomning jsonb" in sql
     assert "bedomning" in KA_VARV_FALT and "bedomning" in KA_VARV_JSONB
     assert "bedomning" in PostgresStorage._KA_VARV_KOLUMNER

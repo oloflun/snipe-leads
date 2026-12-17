@@ -488,7 +488,7 @@ async def test_varv_sedan_tar_alla_arendens_varv():
 
 
 def test_migration_212_ar_additiv_och_postgres_laser_installningarna():
-    sql = next((ROT / "db" / "migrations").glob("*_212_*.sql")).read_text(encoding="utf-8").lower()
+    sql = next((ROT / "db" / "migrations").glob("*_212_ka_installningar.sql")).read_text(encoding="utf-8").lower()
     assert "create table if not exists public.ka_installningar" in sql
     assert "enable row level security" in sql and "drop table" not in sql
     for kolumn in ("pausad", "pausad_av", "pausad_at", "aterupptagen_at", "sparr", "sparr_at"):

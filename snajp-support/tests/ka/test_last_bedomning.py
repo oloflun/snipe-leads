@@ -137,7 +137,7 @@ async def test_dirigenten_sparar_bedomningen_nar_agenten_tar_arendet(skugga):
 
 def _migration() -> str:
     mappen = Path(__file__).resolve().parents[3] / "db" / "migrations"
-    [fil] = list(mappen.glob("*_224_*.sql"))
+    [fil] = list(mappen.glob("*_224_ka_varv_bedomning_last.sql"))
     return fil.read_text(encoding="utf-8")
 
 
@@ -156,4 +156,4 @@ def test_migration_224_lagger_laset_i_databasen_additivt_och_idempotent():
         assert farligt not in lagt, farligt
     # Numret är ledigt: ingen annan migration bär 224.
     mappen = Path(__file__).resolve().parents[3] / "db" / "migrations"
-    assert len(list(mappen.glob("*_224_*.sql"))) == 1
+    assert len(list(mappen.glob("*_224_ka_varv_bedomning_last.sql"))) == 1

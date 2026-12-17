@@ -79,7 +79,7 @@ def test_migration_211_lagger_till_falten_additivt_och_postgres_laser_dem():
     from app.storage.base import KA_VARV_FALT
     from app.storage.postgres import PostgresStorage
 
-    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_211_*.sql")).read_text(encoding="utf-8")
+    sql = next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_211_ka_korningar.sql")).read_text(encoding="utf-8")
     nya = ("bas", "kodkorning", "granskorning", "andring_sha256", "forsok", "main_andringsbegaran")
     for namn in nya:
         assert f"add column if not exists {namn} " in sql, namn

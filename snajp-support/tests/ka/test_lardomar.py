@@ -316,7 +316,7 @@ async def test_listan_tar_aldrig_kundens_ord_och_filtrerar_pa_tid():
 
 def _migration() -> str:
     mappen = Path(__file__).resolve().parents[3] / "db" / "migrations"
-    [fil] = list(mappen.glob("*_225_*.sql"))
+    [fil] = list(mappen.glob("*_225_ka_lardomar.sql"))
     return fil.read_text(encoding="utf-8")
 
 
@@ -338,4 +338,4 @@ def test_migration_225_ar_additiv_och_idempotent_med_radskydd():
     for farligt in ("drop column", "drop table", "delete from", "truncate public", "alter column"):
         assert farligt not in lagt, farligt
     mappen = Path(__file__).resolve().parents[3] / "db" / "migrations"
-    assert len(list(mappen.glob("*_225_*.sql"))) == 1
+    assert len(list(mappen.glob("*_225_ka_lardomar.sql"))) == 1

@@ -378,7 +378,7 @@ async def test_brytaren_av_ger_ingen_rad():
 
 
 def _migration() -> str:
-    return next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_216_*.sql")).read_text(
+    return next((Path(__file__).resolve().parents[3] / "db" / "migrations").glob("*_216_granskarens_besok_i_atkomstloggen.sql")).read_text(
         encoding="utf-8"
     )
 
