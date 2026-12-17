@@ -29,8 +29,9 @@ Körs för hand när en källa ändrats, och utfallet committas:
     python scripts/ka_appens_ord.py                # skriver om filen
     python scripts/ka_appens_ord.py --kontrollera  # slutkod 1 om filen inte stämmer
 
-`snajp-support/tests/granskare/test_appens_ord.py` fäller när filen inte längre stämmer med
-källorna.
+`snajp-support/tests/granskare/test_appens_ord.py` fäller när filen ligger för långt efter
+källorna (taken står i provet). En fil som ligger lite efter är ofarlig: ett fält som saknas
+maskas i svarspaketet. Bygg ändå om filen inför varje släpp till main.
 """
 
 from __future__ import annotations

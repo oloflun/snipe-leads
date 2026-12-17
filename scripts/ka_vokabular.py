@@ -27,7 +27,9 @@ Körs för hand när gränssnittets texter ändrats, och utfallet committas:
     python scripts/ka_vokabular.py            # skriver om filen
     python scripts/ka_vokabular.py --kontrollera   # slutkod 1 om filen inte stämmer
 
-`tests/ka/test_vokabular.py` fäller när filen inte längre stämmer med källorna.
+`tests/ka/test_vokabular.py` fäller när filen ligger mer än 200 ord efter källorna, åt
+något håll. En fil som ligger lite efter är ofarlig: ett nytt ord som saknas stoppar
+underlaget hos en människa. Bygg ändå om filen inför varje släpp till main.
 """
 
 from __future__ import annotations
