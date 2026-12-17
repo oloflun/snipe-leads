@@ -283,7 +283,12 @@ def kontroll_a(env: str, k: Kallor, gh_skal: str | None) -> Kontroll:
             pr = f"#{lista[0].get('number')}"
             detaljer.append(f"ändringsbegäran {pr} från {lokal} till {gren} är öppen")
 
-    if not saknade and inne is not False:
+    # Markörfilerna avgör. Den lokala grenens commit fäller bara medan en ändringsbegäran från
+    # den står öppen: efter en ihopslagning med squash eller rebase finns commiten aldrig i grenen.
+    if not saknade and (inne is not False or not pr):
+        if inne is False:
+            detaljer.append("den lokala grenens commit finns inte i grenen och ingen ändringsbegäran står öppen: "
+                            "väntat efter en ihopslagning med squash, annars är lokalt arbete inte pushat")
         return Kontroll("a", rubrik, KLART, steg=steg, ordning=30, blockerar=True, detaljer=detaljer)
     skal = "; ".join(filter(None, [f"{len(saknade)} av byggets filer saknas i {gren}" if saknade else "", skal_sha]))
     if env == "main":

@@ -100,7 +100,7 @@ VARIABLER: dict[str, Variabel] = {
     "KA_KORAR_NYCKEL": Variabel(
         "klistras", ("api",), "dirigentens nyckel hos GitHub: körar-repots arbetsflöden och läsning av det publika repot"),
     "KA_RAILWAY_NYCKEL": Variabel(
-        "klistras", ("api",), "projektnyckel hos Railway för förhandsmiljöerna (projektets Tokens)"),
+        "klistras", ("api",), "nyckel för arbetsytan hos Railway, för förhandsmiljöerna (inte en projektnyckel: den är bunden till en miljö)"),
     "KA_KORAR_REPO": Variabel("oppen", ("api",), "körar-repot, ägare/namn", _repo),
     "KA_GITHUB_REPO": Variabel("oppen", ("api",), "det publika repot, ägare/namn", _repo, PUBLIKA_REPOT),
     "KA_RAILWAY_PROJEKT": Variabel("oppen", ("api",), "Railway-projektets id", _uuid, PROJEKTETS_ID),

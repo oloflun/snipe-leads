@@ -321,6 +321,19 @@ def test_lokal_commit_som_inte_ar_pushad(capsys, monkeypatch):
     assert "git push origin ka/bygget, och slå sedan ihop ändringsbegäran #149" in text
 
 
+def test_en_ihopslagning_med_squash_faller_inte_kontrollen(capsys, monkeypatch):
+    """Efter en squash finns den lokala grenens commit aldrig i grenen. Markörfilerna avgör då,
+    så länge ingen ändringsbegäran från grenen står öppen. Med en öppen ändringsbegäran saknas koden."""
+    v = Varld()
+    v.compare = {"status": "diverged", "ahead": 190}
+    kod, text = kor(v, capsys)
+    assert kod == 1 and "190 commits i den lokala grenen saknas" in text
+    orig = v.gh
+    monkeypatch.setattr(v, "gh", lambda args: (0, "[]", "") if args[0] == "pr" else orig(args))
+    kod, text = kor(v, capsys)
+    assert kod == 0 and "väntat efter en ihopslagning med squash" in text
+
+
 def test_halv_paslagning_syns(capsys):
     v = Varld()
     v.api["KA_PA"] = "true"

@@ -332,7 +332,7 @@ class Motparter:
 #                                                        den startar och läser arbetsflöden där och läser det
 #                                                        publika repot (uppgift 1.5, `korare.ActionsKorare`)
 #   KA_GITHUB_REPO                                       det publika repot (ägare/namn), som bara läses
-#   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en projektnyckel hos Railway
+#   KA_RAILWAY_PROJEKT, KA_RAILWAY_NYCKEL                projektet och en nyckel för arbetsytan hos Railway
 #   KA_APPENS_URSPRUNG                                   appens ursprung, som förhandsmiljön får ramas in av
 #   GRANSKARE_URL, GRANSKARE_NYCKEL                      fångsttjänsten och dess delade nyckel (K3, valfria:
 #                                                        utan dem blir varje granskning en överlämning)
@@ -866,26 +866,59 @@ def miljonamn(arende_id: str) -> str:
 #: User-Agent (uppmätt för Python-urllib, scripts/railway.py:USER_AGENT). Samma namn som
 #: driftskripten, så att anropen härifrån inte faller före nyckeln ens prövats.
 RAILWAYS_USER_AGENT = "snajp-railway-client/1.0"
+RAILWAYS_ADRESS = "https://backboard.railway.com/graphql/v2"
+#: Frågan som bara en projektnyckel svarar på: vilken miljö nyckeln är bunden till.
+_PROJEKTNYCKELNS_FRAGA = "query{ projectToken{ projectId environmentId } }"
+
+
+async def railways_rubriker(
+    nyckel: str, *, transport: httpx.AsyncBaseTransport | None = None, adress: str = RAILWAYS_ADRESS,
+) -> dict[str, str]:
+    """Rubrikerna som bär `KA_RAILWAY_NYCKEL`, efter nyckelns sort (som scripts/railway.py:auktorisering).
+
+    En nyckel för kontot eller arbetsytan går som `Authorization: Bearer`. En projektnyckel går i
+    `Project-Access-Token` och avvisas som Bearer. Sorten avgörs med frågan som bara en projektnyckel
+    svarar på. Förhandsmiljöerna kräver en nyckel för arbetsytan: enligt Railways dokumentation är en
+    projektnyckel bunden till EN miljö och når bara den, så den kan inte skapa en ny miljö per ärende
+    (inte prövat här). Ett tillfälligt fel (429, 5xx) kastas, så att sorten avgörs vid nästa anrop."""
+    async with httpx.AsyncClient(timeout=_TIDSTAK, transport=transport) as klient:
+        svar = await klient.post(adress, headers={"Project-Access-Token": nyckel, "User-Agent": RAILWAYS_USER_AGENT},
+                                 json={"query": _PROJEKTNYCKELNS_FRAGA, "variables": {}})
+    if svar.status_code == 429 or svar.status_code >= 500:
+        svar.raise_for_status()
+    projektnyckel = False
+    if svar.status_code == 200:
+        try:
+            data = svar.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            projektnyckel = bool((((data.get("data") or {}).get("projectToken")) or {}).get("projectId"))
+    bar = {"Project-Access-Token": nyckel} if projektnyckel else {"Authorization": f"Bearer {nyckel}"}
+    return {**bar, "User-Agent": RAILWAYS_USER_AGENT}
 
 
 @dataclass
 class RailwayHttp:
     """Förhandsmiljön per ärende hos Railway, efter mönstret i scripts/railway_crm_miljo.py: en
     TOM miljö (ingen kopia av development, som bär spegeln av produktionen), en webbtjänst ur
-    grenen, en adress och bara variablerna i `FORHANDSMILJONS_VARIABLER`. Projektnyckeln går i
-    rubriken Project-Access-Token."""
+    grenen, en adress och bara variablerna i `FORHANDSMILJONS_VARIABLER`. Nyckeln ska vara en nyckel
+    för arbetsytan: en projektnyckel är bunden till en miljö och kan inte skapa en ny per ärende.
+    Rubriken väljs efter nyckelns sort (`railways_rubriker`), en gång per process."""
 
     projekt: str
     nyckel: str
     repo: str
     appens_ursprung: str
     transport: httpx.AsyncBaseTransport | None = None
-    adress: str = "https://backboard.railway.com/graphql/v2"
+    adress: str = RAILWAYS_ADRESS
+    _rubriker: dict[str, str] | None = field(default=None, init=False, repr=False, compare=False)
 
     async def _gql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self._rubriker is None:
+            self._rubriker = await railways_rubriker(self.nyckel, transport=self.transport, adress=self.adress)
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=self.transport) as klient:
-            svar = await klient.post(self.adress, headers={"Project-Access-Token": self.nyckel,
-                                                           "User-Agent": RAILWAYS_USER_AGENT},
+            svar = await klient.post(self.adress, headers=self._rubriker,
                                      json={"query": query, "variables": variables or {}})
         svar.raise_for_status()
         data = svar.json()

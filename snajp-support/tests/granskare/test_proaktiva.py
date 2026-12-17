@@ -402,7 +402,11 @@ async def test_railways_lasning_bar_bara_miljons_tjanster(monkeypatch):
     anrop: list[dict] = []
 
     def svara(request: httpx.Request) -> httpx.Response:
-        anrop.append({"rubrik": request.headers.get("Project-Access-Token"), "kropp": json.loads(request.content),
+        kropp = json.loads(request.content)
+        if "projectToken" in kropp["query"]:
+            # Frågan som avgör nyckelns sort: en nyckel för arbetsytan är ingen projektnyckel.
+            return httpx.Response(200, json={"errors": [{"message": "Not Authorized"}], "data": None})
+        anrop.append({"rubrik": request.headers.get("Authorization"), "kropp": kropp,
                       "ua": request.headers.get("User-Agent")})
         instans = lambda miljo, status: {"node": {"environmentId": miljo, "latestDeployment": {"status": status}}}  # noqa: E731
         return httpx.Response(200, json={"data": {"project": {"services": {"edges": [
@@ -415,7 +419,7 @@ async def test_railways_lasning_bar_bara_miljons_tjanster(monkeypatch):
     tjanster = await p.las_tjanster_hos_railway(settings, transport=httpx.MockTransport(svara))
     assert tjanster == {"api": "SUCCESS", "web": "CRASHED"}
     [a] = anrop
-    assert a["rubrik"] == "nyckel-1" and a["kropp"]["variables"] == {"p": "projekt-1"}
+    assert a["rubrik"] == "Bearer nyckel-1" and a["kropp"]["variables"] == {"p": "projekt-1"}
     # Cloudflare framför Railway nekar en klients förvalda User-Agent (scripts/railway.py).
     assert a["ua"] == "snajp-railway-client/1.0"
     assert a["kropp"]["query"].lstrip().startswith("query")  # bara en läsning

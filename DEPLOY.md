@@ -817,7 +817,7 @@ värden om `--varde` saknas):
 |---|---|---|
 | `KA_GITHUB_REPO` | Det publika repot, `ägare/namn`. Läses bara, med dirigentens nyckel `KA_KORAR_NYCKEL` (nedan) | |
 | `KA_RAILWAY_PROJEKT` | Railway-projektets id | Projektets inställningar |
-| `KA_RAILWAY_NYCKEL` | En **projektnyckel** hos Railway (hemlig), för att bygga och riva förhandsmiljöer | Projektets Tokens |
+| `KA_RAILWAY_NYCKEL` | En nyckel för **arbetsytan** hos Railway (hemlig), för att bygga och riva förhandsmiljöer. Inte en projektnyckel, se "Nycklarnas sort" nedan | Arbetsytans inställningar, Tokens |
 | `KA_APPENS_URSPRUNG` | Appens ursprung, t.ex. `https://app.snajp.se`; förhandsmiljön får bara ramas in av det | |
 
 **Tillägg 2026-12-13 (Antons beslut om körsättet, `docs/BESLUT.md`):** kodaren och granskaren
@@ -846,6 +846,40 @@ går att slå på utan driftsättning. Med pausen på tas inga nya ärenden och 
 startas, men det som pågår läses färdigt. Att återuppta agenten nollställer säkringen: den räknar
 bara varv som slutat efter återupptagandet. Månadstaket släpper först när månaden byts eller
 taket höjs. Spärren och månadens kostnad syns i samma yta (`GET /api/admin/ka/lage`).
+
+**Nycklarnas sort (sömgranskningen 2026-12-17).** Ingen av nycklarna är prövad mot tjänsterna än.
+`python scripts/ka_lage.py --env <miljön>` läser med dem och säger ja eller nej.
+
+- `KA_KORAR_NYCKEL` är en **finkornig personlig nyckel** hos GitHub (Settings, Developer settings,
+  Fine-grained tokens) med samma ägare som körar-repot. Repository access: bara körar-repot.
+  Rättigheter: Actions läs och skriv, Metadata läs. Läsningen av det publika repot följer med för
+  varje finkornig nyckel, eftersom repot är publikt. Välj ett utgångsdatum själv och lägg en
+  påminnelse: förvalet är 30 dagar, och när nyckeln går ut avvisas varje start (`starten_avvisad`).
+  En klassisk nyckel ska inte användas: den får skrivrätt i det publika repot. En GitHub-apps
+  nyckel fungerar inte: den går ut efter en timme.
+- `PUBLIKA_REPOT_NYCKEL` (i körar-repots miljö `publika-repot`, aldrig hos Railway) är också en
+  finkornig personlig nyckel. Repository access: bara det publika repot. Rättigheter: Contents läs
+  och skriv, Pull requests läs och skriv, Metadata läs. Ändringsbegäran står då på nyckelns ägare.
+  Kräver grenskyddet på `main` en granskning av samma person kan den personen inte godkänna sin
+  egen ändringsbegäran. Det spelar ingen roll för `development`, men avgörs före steg 5
+  (`KA_MAIN_PA`): antingen ett eget konto för publiceringen, eller ägarens förbigång som administratör.
+- `KA_RAILWAY_NYCKEL` är en nyckel för **arbetsytan** (Railway, arbetsytans inställningar, Tokens).
+  En projektnyckel räcker inte: enligt Railways dokumentation är den bunden till en miljö och når
+  bara den, och dirigenten skapar en miljö per ärende. Dirigenten avgör nyckelns sort själv och
+  skickar den i rätt rubrik (`motparter.railways_rubriker`), så en projektnyckel går att lägga in,
+  men `ka_lage.py` svarar då nej. En nyckel för arbetsytan når varje projekt och varje miljö i
+  arbetsytan, också produktionens variabler. Vill ägaren hålla den borta från produktionen läggs
+  förhandsmiljöerna i ett eget projekt i en egen arbetsyta, och `KA_RAILWAY_PROJEKT` och nyckeln
+  pekar dit. Koden kräver inget annat än projektets id och en nyckel som får skapa miljöer där.
+
+**GitHubs kvot för körar-repot.** Körar-repot är privat och drar på kontots minuter och lagring för
+Actions. På gratisplanen är det ungefär 2 000 minuter och 500 MB i månaden. Ett varv är en kodning
+(upp till 80 minuter), en granskning (upp till 50) och en publicering, så kvoten räcker till
+något tiotal varv. När den är slut startar GitHub inga jobb: varven slutar i `kodningen_foll` eller
+`tidsgransen`, säkringen slår till, och orsaken syns bara hos GitHub (Settings, Billing and plans).
+Månadstaket här räknar bara Anthropics kostnad. Ägaren väljer därför plan eller ett betalsätt med
+en budget för Actions innan flödet slås på för kunder. Förbrukningen per varv mäts i de tre
+körningarna för hand nedan och skrivs in här.
 
 API-nyckeln till Anthropic och nyckeln som publicerar i det publika repot ligger **aldrig hos
 Railway**. De ligger i körar-repots miljöer hos GitHub, bundna till dess huvudgren: API-nyckeln

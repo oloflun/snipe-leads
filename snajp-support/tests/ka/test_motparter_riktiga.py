@@ -345,19 +345,32 @@ async def test_grenens_topp_ar_commitens_hash_och_inget_annat():
 ARENDE = "00000000-0000-4000-8000-000000000046"
 
 
-def _railway(svar) -> tuple[RailwayHttp, list[dict]]:
+def _railway(svar, sort: str = "konto", sonder: list | None = None) -> tuple[RailwayHttp, list[dict]]:
+    """En påhittad Railway. `sort` är nyckelns sort: en nyckel för arbetsytan (`konto`) svarar
+    Not Authorized på projektnyckelns fråga, en projektnyckel svarar med sin miljö. Frågan som
+    avgör sorten räknas i `sonder`, inte i `fragor`."""
     fragor: list[dict] = []
 
     def gql(request: httpx.Request) -> httpx.Response:
         kropp = json.loads(request.content)
-        fragor.append(kropp)
-        assert request.headers["project-access-token"] == "proj-nyckel"
         # Cloudflare framför Railway nekar en klients förvalda User-Agent (scripts/railway.py).
         assert request.headers["user-agent"] == motparter.RAILWAYS_USER_AGENT
+        if "projectToken" in kropp["query"]:
+            if sonder is not None:
+                sonder.append(kropp)
+            assert request.headers["project-access-token"] == "r-nyckel" and "authorization" not in request.headers
+            if sort == "projekt":
+                return httpx.Response(200, json={"data": {"projectToken": {"projectId": "p1", "environmentId": "e0"}}})
+            return httpx.Response(200, json={"errors": [{"message": "Not Authorized"}], "data": None})
+        fragor.append(kropp)
+        if sort == "projekt":
+            assert request.headers["project-access-token"] == "r-nyckel" and "authorization" not in request.headers
+        else:
+            assert request.headers["authorization"] == "Bearer r-nyckel" and "project-access-token" not in request.headers
         return httpx.Response(200, json={"data": svar(kropp["query"], kropp["variables"])})
 
     natet = Natet({("POST", "backboard.railway.com", "/graphql/v2"): gql})
-    return RailwayHttp(projekt="p1", nyckel="proj-nyckel", repo="exempel/snajp", appens_ursprung="https://app.snajp.example",
+    return RailwayHttp(projekt="p1", nyckel="r-nyckel", repo="exempel/snajp", appens_ursprung="https://app.snajp.example",
                        transport=natet.transport), fragor
 
 
@@ -422,6 +435,47 @@ async def test_forhandsmiljon_rivs():
     railway, fragor = _railway(svar)
     await railway.riv_forhandsmiljo(arende_id=ARENDE)
     assert len(fragor) == 2
+
+
+@pytest.mark.parametrize("sort", ["konto", "projekt"])
+async def test_railways_nyckel_gar_i_rubriken_for_sin_sort_och_sorten_avgors_en_gang(sort):
+    """En nyckel för arbetsytan går som Authorization: Bearer, en projektnyckel i
+    Project-Access-Token (scripts/railway.py:auktorisering). Rubrikerna prövas i `_railway`."""
+    sonder: list = []
+    railway, fragor = _railway(lambda q, v: _projekt(True) if "project(id" in q else {"environmentDelete": True},
+                               sort=sort, sonder=sonder)
+    await railway.riv_forhandsmiljo(arende_id=ARENDE)
+    await railway.riv_forhandsmiljo(arende_id=ARENDE)
+    assert len(fragor) == 4 and len(sonder) == 1
+
+
+async def test_ett_tillfalligt_fel_nar_sorten_avgors_kastas_och_sparas_inte():
+    svar = {"kod": 503}
+
+    def gql(request: httpx.Request) -> httpx.Response:
+        kropp = json.loads(request.content)
+        if "projectToken" in kropp["query"] and svar["kod"] != 200:
+            return httpx.Response(svar["kod"], text="tillfälligt")
+        if "projectToken" in kropp["query"]:
+            return httpx.Response(401, json={"errors": [{"message": "Not Authorized"}]})
+        assert request.headers["authorization"] == "Bearer r-nyckel"
+        return httpx.Response(200, json={"data": _projekt(False)})
+
+    natet = Natet({("POST", "backboard.railway.com", "/graphql/v2"): gql})
+    railway = RailwayHttp(projekt="p1", nyckel="r-nyckel", repo="exempel/snajp",
+                          appens_ursprung="https://app.snajp.example", transport=natet.transport)
+    for kod in (503, 429):
+        svar["kod"] = kod
+        with pytest.raises(httpx.HTTPStatusError):
+            await railway.forhandsmiljons_adress(arende_id=ARENDE)
+    svar["kod"] = 200
+    assert await railway.forhandsmiljons_adress(arende_id=ARENDE) is None
+
+
+def test_nyckeln_star_inte_i_motpartens_repr():
+    railway = RailwayHttp(projekt="p1", nyckel="r-nyckel", repo="exempel/snajp", appens_ursprung="https://a.example")
+    railway._rubriker = {"Authorization": "Bearer r-nyckel"}
+    assert "Bearer" not in repr(railway)
 
 
 # -- Byggandet -------------------------------------------------------------------------------

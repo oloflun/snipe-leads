@@ -86,18 +86,45 @@ def test_migrationerna():
     assert andra[0].ok and not andra[1].ok and "20261216210000_212_y" in andra[1].lage
 
 
+def test_en_projektnyckel_hos_railway_racker_inte_och_nyckeln_syns_aldrig(monkeypatch):
+    """En projektnyckel läser projektet men är bunden till en miljö, och dirigenten skapar en miljö
+    per ärende. En nyckel för arbetsytan går som Authorization: Bearer och ger ja."""
+    import httpx
+
+    def svarare(sort):
+        def post(adress, *, timeout, headers, json):
+            assert headers["User-Agent"] == "snajp-railway-client/1.0"
+            if "projectToken" in json["query"]:
+                assert headers.get("Project-Access-Token") == HEMLIGT
+                kropp = ({"data": {"projectToken": {"projectId": "p", "environmentId": "e"}}} if sort == "projekt"
+                         else {"errors": [{"message": "Not Authorized"}], "data": None})
+                return httpx.Response(200, json=kropp)
+            if sort == "projekt":
+                assert headers.get("Project-Access-Token") == HEMLIGT and "Authorization" not in headers
+            else:
+                assert headers.get("Authorization") == f"Bearer {HEMLIGT}" and "Project-Access-Token" not in headers
+            return httpx.Response(200, json={"data": {"project": {"id": "p"}}})
+        return post
+
+    monkeypatch.setattr(httpx, "post", svarare("konto"))
+    assert kl._railway_status(HEMLIGT, "p") == "ja"
+    monkeypatch.setattr(httpx, "post", svarare("projekt"))
+    svar = kl._railway_status(HEMLIGT, "p")
+    assert svar == kl.PROJEKTNYCKEL and svar.startswith("nej") and HEMLIGT not in svar
+
+
 def test_motparterna_fragas_med_api_nycklarna_och_svaret_syns_inte(monkeypatch):
     fragor: list[tuple[str, str]] = []
 
     def github(nyckel, vag):
         fragor.append((nyckel, vag))
-        return 404 if vag.endswith("slaihop.yml?ref=main") else 200
+        return 404 if vag.endswith("/actions/workflows/slaihop.yml") else 200
 
     monkeypatch.setattr(kl, "_github_status", github)
     monkeypatch.setattr(kl, "_railway_status", lambda nyckel, projekt: "nej, HTTP 403")
     rader = kl.motparternas_rader(API)
     assert all(n == HEMLIGT for n, _ in fragor)
-    assert {v for _, v in fragor} >= {f"repos/exempel/korare/contents/.github/workflows/{f}?ref=main"
+    assert {v for _, v in fragor} >= {f"repos/exempel/korare/actions/workflows/{f}"
                                       for f in kl.KORAR_FLODEN} | {"repos/exempel/snajp"}
     fallna = [r.namn for r in rader if not r.ok]
     assert fallna == ["körar-repots slaihop.yml på main", "KA_RAILWAY_NYCKEL läser projektet"]

@@ -12,8 +12,9 @@ Skriptet samlar det som annars är ett dussin skript och tre tjänster:
    `true` är på, som i koden). Ingen hemlighet skrivs ut, inte heller dess längd.
 2. Motparterna, med nycklarna som redan ligger på `api` (utan `--utan-motparter`): att
    `KA_KORAR_NYCKEL` läser körar-repots fyra arbetsflöden på `main` och det publika repot, och att
-   `KA_RAILWAY_NYCKEL` läser projektet med rubriken Project-Access-Token. Anropen går med samma
-   rubriker som dirigenten använder och läser bara. Ett nej säger statuskoden, aldrig svaret.
+   `KA_RAILWAY_NYCKEL` läser projektet och är en nyckel för arbetsytan, inte en projektnyckel.
+   Anropen går med samma rubriker som dirigenten använder och läser bara. Ett nej säger
+   statuskoden eller skälet, aldrig svaret.
 3. GitHubs miljöer `drift-development` och `drift-main` och deras grenregel (steg S3), med din
    egen inloggning i `gh`.
 4. Migrationerna som inte är körda i miljöns databas (utan `--utan-databas`), som
@@ -172,13 +173,32 @@ def _github_status(nyckel: str, vag: str) -> int | None:
     return svar.status_code
 
 
+#: Svaret när nyckeln läser projektet men är en projektnyckel: den är bunden till en miljö.
+PROJEKTNYCKEL = ("nej, nyckeln är en projektnyckel som är bunden till en miljö: den kan inte skapa "
+                 "förhandsmiljöer. Lägg en nyckel för arbetsytan")
+
+
 def _railway_status(nyckel: str, projekt: str) -> str:
-    """'ja' när projektnyckeln läser projektet, annars skälet i en kod. Samma rubrik som dirigenten."""
+    """'ja' när nyckeln läser projektet och är en nyckel för kontot eller arbetsytan, annars skälet.
+    Sorten avgörs som hos dirigenten (motparter.railways_rubriker): frågan som bara en projektnyckel
+    svarar på. En projektnyckel läser projektet men är bunden till en miljö, och dirigenten skapar en
+    miljö per ärende."""
     import httpx
 
+    adress, ua = "https://backboard.railway.com/graphql/v2", "snajp-railway-client/1.0"
     try:
-        svar = httpx.post("https://backboard.railway.com/graphql/v2", timeout=20,
-                          headers={"Project-Access-Token": nyckel, "User-Agent": "snajp-railway-client/1.0"},
+        sond = httpx.post(adress, timeout=20, headers={"Project-Access-Token": nyckel, "User-Agent": ua},
+                          json={"query": "query{ projectToken{ projectId environmentId } }", "variables": {}})
+        projektnyckel = False
+        if sond.status_code == 200:
+            try:
+                data = sond.json()
+            except ValueError:
+                data = None
+            if isinstance(data, dict):
+                projektnyckel = bool((((data.get("data") or {}).get("projectToken")) or {}).get("projectId"))
+        bar = {"Project-Access-Token": nyckel} if projektnyckel else {"Authorization": f"Bearer {nyckel}"}
+        svar = httpx.post(adress, timeout=20, headers={**bar, "User-Agent": ua},
                           json={"query": "query($id:String!){ project(id:$id){ id } }", "variables": {"id": projekt}})
     except httpx.HTTPError:
         return "nej, nätfel"
@@ -190,7 +210,7 @@ def _railway_status(nyckel: str, projekt: str) -> str:
         return "nej, svaret var inte json"
     if data.get("errors") or not ((data.get("data") or {}).get("project") or {}).get("id"):
         return "nej, projektet gick inte att läsa"
-    return "ja"
+    return PROJEKTNYCKEL if projektnyckel else "ja"
 
 
 def motparternas_rader(api: Mapping[str, str]) -> list[Rad]:
@@ -200,7 +220,7 @@ def motparternas_rader(api: Mapping[str, str]) -> list[Rad]:
     rader: list[Rad] = []
     if korar and nyckel:
         for flode in KORAR_FLODEN:
-            kod = _github_status(nyckel, f"repos/{korar}/contents/.github/workflows/{flode}?ref=main")
+            kod = _github_status(nyckel, f"repos/{korar}/actions/workflows/{flode}")
             rader.append(Rad(m, f"körar-repots {flode} på main", "ja" if kod == 200 else f"nej, {kod or 'nätfel'}",
                              kod == 200))
     else:

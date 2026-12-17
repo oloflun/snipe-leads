@@ -372,7 +372,7 @@ async def las_tjanster_hos_railway(
     settings: Any, *, transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, str] | None:
     """Tjänsterna i den här miljön och deras senaste driftsättnings läge, ur en läsning hos
-    Railway med projektnyckeln. None när nyckeln, projektet eller miljöns id saknas, eller
+    Railway med `KA_RAILWAY_NYCKEL`. None när nyckeln, projektet eller miljöns id saknas, eller
     läsningen faller: då är det "kunde inte läsas", aldrig ett fynd. Skriven mot de frågor
     som redan finns i repot (scripts/railway.py, ka/motparter.py), inte prövad mot Railway."""
     projekt = str(getattr(settings, "ka_railway_projekt", "") or "").strip()
@@ -385,9 +385,11 @@ async def las_tjanster_hos_railway(
         "serviceInstances{ edges{ node{ environmentId latestDeployment{ status } } } } } } } } }"
     )
     try:
+        from ..ka.motparter import railways_rubriker
+
+        rubriker = await railways_rubriker(nyckel, transport=transport, adress=_RAILWAY)
         async with httpx.AsyncClient(timeout=_TIDSTAK, transport=transport) as klient:
-            svar = await klient.post(_RAILWAY, headers={"Project-Access-Token": nyckel,
-                                                        "User-Agent": _RAILWAYS_USER_AGENT},
+            svar = await klient.post(_RAILWAY, headers=rubriker,
                                      json={"query": fraga, "variables": {"p": projekt}})
         svar.raise_for_status()
         data = svar.json()
