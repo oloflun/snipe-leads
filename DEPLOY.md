@@ -994,6 +994,12 @@ Vad som återstår i en miljö visar `python scripts/ka_lage.py --env <miljön>`
 Dockerfile, att `KA_KORAR_NYCKEL` läser körar-repots arbetsflöden och det publika repot, att
 `KA_RAILWAY_NYCKEL` läser projektet, GitHubs miljöer från S3 och migrationerna som inte är körda.
 Skriptet läser bara. Kör det före varje steg.
+Överblicken före påslagningen ger `python scripts/ka_forkontroll.py --env <miljön>` (med
+`--korar-repo <ägare>/<namn>` innan `KA_KORAR_REPO` är satt): en rad KLART, SAKNAS eller GÅR INTE ATT
+LÄSA för byggets kod i grenen hos GitHub, migrationerna 211 till 227, variablerna per steg och
+brytarna, körar-repot och dess miljöer, det publika repots miljöer och skydd, och api:s hälsa, med ditt
+steg och nästa kommando, och sist listan över det som återstår i ordning. Inga värden skrivs ut, och
+slutkoden är 0 när miljön är redo för steg 1.
 Först `development`, sedan `main`. I varje miljö först appens egna kraschrapporter, sedan kundernas
 ärenden, och var och en först i skuggläget. Mellan två steg körs
 `python scripts/ka_veckorapport.py --env <miljön> --sedan <tiden då förra steget togs>` (till exempel

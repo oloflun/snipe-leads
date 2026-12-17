@@ -136,28 +136,29 @@ def _json(kod: int, ut: str):
         return None
 
 
-def repohemligheter(gh: Gh) -> tuple[set[str] | None, str]:
-    kod, ut, fel = gh(["secret", "list", "--repo", REPO, "--json", "name"])
+def repohemligheter(gh: Gh, repo: str = REPO) -> tuple[set[str] | None, str]:
+    kod, ut, fel = gh(["secret", "list", "--repo", repo, "--json", "name"])
     data = _json(kod, ut)
     if data is None:
         return None, fel.strip() or f"gh gav kod {kod}"
     return {s["name"] for s in data}, ""
 
 
-def miljons_hemligheter(gh: Gh, miljo: str) -> set[str] | None:
-    data = _json(*gh(["secret", "list", "--repo", REPO, "--env", miljo, "--json", "name"])[:2])
+def miljons_hemligheter(gh: Gh, miljo: str, repo: str = REPO) -> set[str] | None:
+    data = _json(*gh(["secret", "list", "--repo", repo, "--env", miljo, "--json", "name"])[:2])
     return None if data is None else {s["name"] for s in data}
 
 
-def miljons_lage(gh: Gh, miljo: str) -> tuple[bool, set[str] | None]:
-    """(finns miljön, grenreglerna). Grenreglerna är None när miljön tar emot alla grenar."""
-    data = _json(*gh(["api", f"repos/{REPO}/environments/{miljo}"])[:2])
+def miljons_lage(gh: Gh, miljo: str, repo: str = REPO) -> tuple[bool, set[str] | None]:
+    """(finns miljön, grenreglerna). Grenreglerna är None när miljön tar emot alla grenar.
+    `repo` är det publika repot om inget annat ges (scripts/ka_forkontroll.py läser körar-repot)."""
+    data = _json(*gh(["api", f"repos/{repo}/environments/{miljo}"])[:2])
     if data is None:
         return False, None
     policy = data.get("deployment_branch_policy")
     if not policy or not policy.get("custom_branch_policies"):
         return True, None
-    regler = _json(*gh(["api", f"repos/{REPO}/environments/{miljo}/deployment-branch-policies"])[:2])
+    regler = _json(*gh(["api", f"repos/{repo}/environments/{miljo}/deployment-branch-policies"])[:2])
     if regler is None:
         return True, None
     return True, {r["name"] for r in regler.get("branch_policies", []) if r.get("type", "branch") == "branch"}
