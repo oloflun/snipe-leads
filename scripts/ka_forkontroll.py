@@ -409,9 +409,10 @@ def kontroller_c(env: str, k: Kallor, lage: RailwayLage, motparter: bool) -> lis
     ok = all(o for o, _ in rader)
     if forst:
         nasta = "; ".join(_satt_kommando(n, env) for n in saknade)
-        if "KA_KORAR_NYCKEL" in saknade:
-            nasta += (". KA_KORAR_NYCKEL skickas som en fast Bearer-nyckel, så en GitHub-apps nyckel (som går ut "
-                      "efter en timme) fungerar inte; nyckelns sort är ditt beslut")
+        if "KA_KORAR_NYCKEL" in saknade or "KA_RAILWAY_NYCKEL" in saknade:
+            nasta += (". KA_KORAR_NYCKEL är en finkornig personlig nyckel hos GitHub (en apps nyckel går ut efter "
+                      "en timme), och KA_RAILWAY_NYCKEL är en nyckel för arbetsytan hos Railway (en projektnyckel "
+                      "kan inte skapa förhandsmiljöer). Rättigheterna står i DEPLOY.md under Nycklarnas sort")
     elif not ok:
         nasta = (f"Läs raden som föll: en nyckel som svarar 401, 403 eller 404 byts med "
                  f"python scripts/railway_hemlighet.py --namn <namnet> --env {env} --apply --byt")
