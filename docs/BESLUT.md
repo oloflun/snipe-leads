@@ -7,6 +7,33 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-18 (kväll) — Snajps utskick skrivs i Snajps egen form (Sebbe)
+
+**Beslut.** Snajps egna utskick från Iris i struktur A (val A vid Kör Iris), om Iris och om Supportagenten, skrivs i en fast form. Den gäller både nya utkast och de som redan ligger i kön men inte har gått ut. Struktur B är oförändrad:
+
+> Hej Niklas,
+>
+> Vi har kollat på hur ni arbetar mot kunder inom byggnadssmide och stålkonstruktioner. Där behövs det att man når entreprenören innan stomme och smide handlas upp, och de projekten syns sällan förrän upphandlingen redan är igång.
+>
+> När vi arbetar med er hittar Iris, vår leadsagent, [vilka företag] och skriver ett färdigt första mejl till var och en. Du godkänner varje mejl innan det skickas, och Iris följer sedan upp dem som inte svarar.
+>
+> Har du 15 minuter nästa vecka för en kort genomgång?
+
+Formen innehåller ingen pilot, ingen demolänk och ingen mening om vem bolaget är. Foten står kvar: org.nr, policylänken och hur man avböjer. Kundernas egna utskick rörs inte.
+
+**Sebbes resonemang.** Sebbe lät skriva 90 utkast för hand i team@snajp.se. Om bolagsmeningen: "Ta bort den första 'info' texten om deras bolag … Skriv istället 'Vi har kollat på hur ni arbetar mot kunder inom (deras bransch). Där behövs det (argument för Leads eller support agent).' … BRA ARGUMENT INOM DEN BRANSCHEN VARFÖR MAN BEHÖVER DEN AGENTEN". Sedan: "Alla utskick som Iris gör framöver och som den har gjort ska ändras till precis dessa du har gjort, de blev riktigt bra." Sebbe valde de 50 senaste som förebild, alltså de som slutar med frågan om 15 minuter. Foten behålls av juridiska skäl. Demolänken tas bort. Om var formen hör hemma: "Dessa ska in på utskick val A. Ändringen ska bara ske på utskick A."
+
+**I koden.**
+- `utkaststruktur.snajp_block` innehåller formen och sex förebilder ur Sebbes utkast.
+- `snajpform_fynd` kontrollerar styckena. `med_snajpfraga` sätter frågan i rätt tilltal i kod.
+- `upplagg.for_trad` väljer formen när upplägget blir A för Snajps egna avsändare (`ar_snajps`: Snajps id, eller en slug i `AMNESPARR_KUNDER`). Det gäller oavsett om A kom av ett uttryckligt val, ett test eller standard. B och egna upplägg rörs inte. Strukturen på tråden förblir "a".
+- `stilkontroll.kontrollera` känner igen formen. "Hur ni arbetar" om bolaget tillsammans med "du" till personen är formen och fälls inte. Ordtaket är 115.
+- `demolank.lagg_till` lägger ingen länk i formen.
+- Sändvägen håller kvar Snajps första mejl i A som inte är skrivna i formen (`scheduler.haller_fore_snajpform`) tills de skrivits om med `scripts/snajpform_i_utkast.py`. Det gäller aldrig B, ett svar i ett samtal eller en kampanj.
+- Snajps instruktion i `scripts/snajp_malgrupp.py` säger detsamma.
+
+**Inte ändrat.** Struktur B, kundernas A och B och uppföljningarna. Facit för A (INV-LEADS-UTKAST-002) är oförändrat och går igenom. Men för Snajps egna utskick ersätter formen facits A, så Anton ska säga ja vid releasen.
+
 ## 2026-12-18 — Iris skriver till dem, aldrig om dem, och börjar i deras arbete (Sebbe)
 
 **Beslut.** Ett utskick talar aldrig om mottagaren i tredje person och konstaterar aldrig vad de gör. Första meningen i det korta mejlet (struktur B) börjar i deras arbete och knyter det till agenten: "När ni är ute på servicejobben kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som under tiden …". Agenten säljs på det den tar över i just deras vardag: för Iris tiden att hitta och kontakta nästa kund, för Supportagenten kundernas frågor medan de arbetar. Produktvalet följer vad bolaget gör, som förut (fastighetsbolag får Supportagenten, byggföretag och hantverkare Iris).

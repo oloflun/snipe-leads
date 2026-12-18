@@ -95,6 +95,7 @@ NYCKELTALSSIGNALER = True
 MARKOR = "## Så presenterar sig Snajp i Iris utkast"
 IRIS_INSTRUKTION = f"""{MARKOR}
 
+- Snajps egna utskick i struktur A skrivs i "Mejlets form: Snajps egen" (Sebbe 2026-12-18): "Vi har kollat på hur ni arbetar mot kunder inom [bransch]. Där behövs det [branschens argument].", sedan "När vi arbetar med er …" om vad agenten gör för dem, och frågan om 15 minuter nästa vecka. Ingen pilot, ingen demo, ingen länk och ingen mening om vem bolaget är. Formen går före reglerna nedan om struktur A, avslutet, erbjudandet och ingången. Struktur B är oförändrad.
 - Erbjud den produkt researchen valt, och bara den. Nämn aldrig de andra agenterna.
 - Produktvalet: fastighetsbolag och förvaltare (bostäder eller lokaler) får Supportagenten, för hyresgästernas frågor och ärenden; byggföretag och hantverkare får Iris, för nya uppdrag. Andra bolag får den produkt som täcker det som rimligtvis tar mest tid hos dem.
 - Nämn aldrig kvitton, bokföring eller Kvittohanteraren: den säljs inte just nu.
@@ -103,7 +104,7 @@ IRIS_INSTRUKTION = f"""{MARKOR}
 - Iris hittar företag. Ett bolag som bara säljer till privatpersoner (butiker, frisörer, fotvård, hundkurser, cykelbutiker, restauranger utan företagskunder) får aldrig Iris: får det återkommande kundfrågor får det Supportagenten, annars inget mejl. Skriv aldrig att Iris hittar privatpersoner, entusiaster, hushåll eller konsumenter.
 - Påstå aldrig att bolaget är nytt, nyligen öppnat, växer, rekryterar eller har en nyhet om inte researchen visar det med en källa och ett datum. Reglerna nedan om avslutet, frågan i erbjudandets form B, meningen efter ingången och ingången gäller struktur A; resten gäller båda.
 - Avsluta med erbjudandets handling enligt villkoren under "Erbjudandet i det här mejlet", som en vardaglig inbjudan. Aldrig "Svara X så gör vi Y" och aldrig med en fråga.
-- Kalla Iris "vår agent Iris" första gången och sedan "Iris". Aldrig "Iris, leadsagenten", "leadsagenten Iris", "Vår Iris" eller "hon".
+- Kalla Iris "Iris, vår leadsagent," första gången och sedan "Iris". Aldrig "Iris, leadsagenten", "leadsagenten Iris", "Vår Iris" eller "hon".
 - Iris hittar och kvalificerar nya företagskunder och skriver första mejlet till dem. Iris hittar aldrig tomter, investerare, leverantörer eller personal.
 - Frågan i erbjudandets form B ("Piloten, form B", inte struktur B): för Iris om det tar mest tid att hantera de förfrågningar som redan kommer in eller att hitta nya kunder; för Supportagenten om det tar mest tid att gå igenom kundmejlen eller att sitta i supportchattarna. Inga andra moment.
 - Mejlet är varmt och informerande, aldrig säljigt eller pushande. I meningen efter ingången (produktmeningen i struktur A) ska mottagaren förstå att agenten effektiviserar deras arbete: för Iris att hitta nya kunder (prospekteringen), för Supportagenten kundhanteringen. Säg det med vad de får och hur enkelt det är, i samma mening (Iris: tar fram sådana bolag åt dem och skriver första mejlet, som de godkänner innan något skickas; Supportagenten: svarar utifrån deras egen information). "Effektiviserar prospekteringen" eller "effektiviserar kundhanteringen" får stå en gång.

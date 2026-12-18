@@ -57,7 +57,12 @@ class _Sandare:
 
 def _konto(storage: MemoryStorage, monkeypatch, tenant_id: str, *, mejlval):
     monkeypatch.setattr(ts, "TENANT", tenant_id)
-    item_id, thread_id, message_id = ts._seed(storage, scheduled_at=ts.WITHIN_WINDOW_UTC)
+    # Snajps första mejl går bara ut i Snajps egen form (Sebbe 2026-12-18,
+    # tests/leads/test_snajpform.py); en kunds mejl i vilken form som helst.
+    from app.leads.utkaststruktur import SNAJP_FOREBILDER
+
+    body = "Hej,\n\n" + SNAJP_FOREBILDER["leads"][1] + "\n\n" + ts.GODKAND_BRODTEXT.split("\n\n", 1)[1] if tenant_id == SNAJP_TENANT_ID else ts.GODKAND_BRODTEXT
+    item_id, thread_id, message_id = ts._seed(storage, scheduled_at=ts.WITHIN_WINDOW_UTC, body=body)
     storage.tenants[tenant_id].update({"slug": "snajp" if tenant_id == SNAJP_TENANT_ID else "kund-ab12cd34", "mejlval": mejlval})
     return {"id": item_id, "thread_id": thread_id}, message_id
 

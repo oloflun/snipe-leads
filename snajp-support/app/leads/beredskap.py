@@ -110,7 +110,7 @@ UTAN_KRAV: dict[tuple[str, str | None], str] = {
     ("testlage_fore_lyft", None): "Utkastet skrevs i testläget: en människa läser det och säger ja på nytt.",
     ("fore_svaret", None): "Leadet har svarat efter att utkastet skrevs: ett beslut om konversationen.",
     ("provperiod_tre_manader", None): "Texten nämner en provperiod som inte gäller: rättas i utkastet.",
-    ("gammal_amnesrad_eller_form", None): "Utkastet skrevs i den gamla formen (ämnesrad ur listan eller utan presentation): skapas om.",
+    ("gammal_amnesrad_eller_form", None): "Utkastet skrevs i en gammal form (ämnesrad ur listan, utan presentation eller före Snajps egen form): skapas om.",
     ("motesautomatik", None): "Iris egen möteslogistik lämnas över till en människa.",
     ("mote_bekraftelse", None): "Mötestiden håller inte längre: ett beslut om mötet.",
     ("inaktuell_dag", None): "Dagen i utkastet har passerat: texten ändras, inget krav saknas.",

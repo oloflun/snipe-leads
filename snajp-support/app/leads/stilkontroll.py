@@ -446,6 +446,14 @@ def kontrollera(
     `regler` (ett eget upplägg, app/leads/upplagg.py) går före `struktur` och
     `tak`. Utan dem gäller strukturens regler som förut."""
     text = text or ""
+    from .utkaststruktur import SNAJP_ORDTAK, ar_snajpform
+
+    # Snajps egen form (Sebbe 2026-12-18, kväll; utkaststruktur.snajp_block):
+    # B:s regler, eget ordtak, och ingången "Vi har kollat på hur ni arbetar
+    # …" med "du" till personen är formen, inte ett fel.
+    snajp = ar_snajpform(text) and not regler
+    if snajp:
+        regler = Grindregler(SNAJP_ORDTAK, MAX_ORD_MENING_B, True, b_regler=True)
     regler = regler or Grindregler.for_struktur(struktur, tak)
     ar_b = regler.b_regler
     fynd: list[Anmarkning] = []
@@ -498,7 +506,9 @@ def kontrollera(
             lagg("kritisk_ingang", f"ingången läses som kritik av dem (\"{kritik.group(0)[:40]}\"); beskriv en utmaning i deras sorts arbete")
     tilltal = "\n".join(meningar)
     du, ni = _DU.search(tilltal), _NI.search(tilltal)
-    if du and ni:
+    if snajp:
+        pass
+    elif du and ni:
         lagg("du_och_ni", f"blandar du och ni om samma mottagare (\"{du.group(0)}\" och \"{ni.group(0)}\")")
     elif _NAMNGIVEN.match(text) and re.search(r"\bni\b", tilltal, re.IGNORECASE) and not du:
         # "Hej Per," och sedan "ni" rakt igenom (2026-10-15): till en
@@ -549,7 +559,7 @@ def kontrollera(
         )
     if ar_b:
         konstaterar = b_konstaterande_ingang(text)
-        if konstaterar and not tredje:
+        if konstaterar and not tredje and not snajp:
             lagg(
                 "b_konstaterande_ingang",
                 f"ingången konstaterar något de redan vet (\"{konstaterar}\"); börja i deras arbete och knyt det "
@@ -812,6 +822,14 @@ def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[A
     B-mejl och ge omskrivningar som inte går att lyckas med."""
     fynd = []
     egen_ingang, egen_uppmaning = ingang(text), uppmaning(text)
+    # Snajps egen form (Sebbe 2026-12-18, kväll) börjar och slutar likadant med
+    # flit: bara samma bransch ordagrant är ett fynd.
+    from .utkaststruktur import ar_snajpform
+
+    if ar_snajpform(text):
+        if egen_ingang and any(ingang(t) == egen_ingang for t in andra):
+            fynd.append(Anmarkning("samma_ingang", "Stil: samma ingång som ett annat mejl i körningen", allvarlig=True))
+        return fynd
     # I B är pilotmeningen villkoret självt och står likadant i varje
     # pilotmejl (volymprovet 2026-11-05): den är ingen ingång att variera.
     pilot_i_b = struktur == "b" and "pilot" in egen_ingang

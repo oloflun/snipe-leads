@@ -281,6 +281,234 @@ def block(
     return "\n".join(delar)
 
 
+# ---------------------------------------------------------------------------
+# Snajps egen form (Sebbe 2026-12-18, kväll)
+#
+# Sebbe skrev 90 utkast för hand med Claude i team@snajp.se och sa sedan:
+# "Alla utskick som Iris gör framöver och som den har gjort ska ändras till
+# precis dessa du har gjort, de blev riktigt bra." Formen gäller Snajps egna
+# utskick om Iris och Supportagenten (`ar_snajps`), inte kundernas, och bara
+# struktur A ("Dessa ska in på utskick val A … Ändringen ska bara ske på
+# utskick A"). B är oförändrad. Ingen pilot, ingen demolänk och ingen
+# bolagsfakta, bara bransch, argument, vad agenten gör och en fråga om 15
+# minuter. Foten (org.nr, policy, avböj) står kvar som i alla utskick.
+#
+#   Hej Niklas,
+#
+#   Vi har kollat på hur ni arbetar mot kunder inom byggnadssmide och
+#   stålkonstruktioner. Där behövs det att man når entreprenören innan stomme
+#   och smide handlas upp, och de projekten syns sällan förrän upphandlingen
+#   redan är igång.
+#
+#   När vi arbetar med er hittar Iris, vår leadsagent, …
+#
+#   Har du 15 minuter nästa vecka för en kort genomgång?
+# ---------------------------------------------------------------------------
+
+#: Första stycket ordagrant så långt Sebbe skrev det ("Skriv istället 'Vi har
+#: kollat på hur ni arbetar mot kunder inom (deras bransch). Där behövs det
+#: (argument …)'").
+SNAJP_INGANG = "Vi har kollat på hur ni arbetar mot kunder inom"
+SNAJP_ARGUMENT = "Där behövs det"
+SNAJP_ANDRA = "När vi arbetar med er"
+SNAJP_FRAGA = {
+    "du": "Har du 15 minuter nästa vecka för en kort genomgång?",
+    "ni": "Har ni 15 minuter nästa vecka för en kort genomgång?",
+}
+#: Brödtexten utan hälsningen: Sebbes 50 utkast hade 81–114 ord.
+SNAJP_ORDTAK = 115
+_SNAJP_INGANG = re.compile(r"\bvi\s+har\s+kollat\s+på\s+hur\s+ni\s+arbetar\s+mot\s+kunder\s+inom\b", re.IGNORECASE)
+_SNAJP_FRAGA = re.compile(r"\bhar\s+(?:du|ni)\s+15\s+minuter\s+nästa\s+vecka\b[^?]*\?\s*$", re.IGNORECASE)
+
+
+def ar_snajpform(text: str) -> bool:
+    """Är mejlet skrivet i Snajps egen form? Ingången är det som känner igen
+    den: ingen annan form börjar så."""
+    return bool(_SNAJP_INGANG.search(text or ""))
+
+
+def snajps_kunder() -> frozenset[str]:
+    """Snajps egna avsändare (slug), samma som sändspärrarnas
+    (`provperiod.KUNDER_STANDARD`, miljövariabeln AMNESPARR_KUNDER)."""
+    import os
+
+    from .provperiod import KUNDER_STANDARD
+
+    ra = os.environ.get("AMNESPARR_KUNDER", KUNDER_STANDARD)
+    return frozenset(d.strip() for d in ra.split(",") if d.strip())
+
+
+async def ar_snajps(storage, tenant_id: str) -> bool:
+    """Skickar kunden Snajps egna utskick? Snajps fasta id eller en slug i
+    `snajps_kunder`. Kastar aldrig: ett läsfel ger False, alltså kundens
+    vanliga form."""
+    from ..config import SNAJP_TENANT_ID
+
+    if str(tenant_id or "") == SNAJP_TENANT_ID:
+        return True
+    try:
+        tenant = await storage.get_tenant(tenant_id) or {}
+    except Exception:  # noqa: BLE001 — formvalet får inte fälla utkastet
+        return False
+    return bool(tenant.get("slug")) and tenant["slug"] in snajps_kunder()
+
+
+#: Förebilderna är ett urval av Sebbes 50 utkast, ordagrant utom hälsningen.
+#: De gäller riktiga branscher men inga namn: bolaget står aldrig i mejlet.
+SNAJP_FOREBILDER: dict[str, tuple[str, ...]] = {
+    "leads": (
+        "Vi har kollat på hur ni arbetar mot kunder inom ljud, ljus och scen för event. Där behövs det att "
+        "man når arrangören medan eventet planeras, ofta månader innan, och inte när tekniken redan är bokad "
+        "hos någon annan."
+        "\n\nNär vi arbetar med er hittar Iris, vår leadsagent, företag och arrangörer som planerar "
+        "konferenser, mässor och event, och skriver ett färdigt första mejl till var och en. Du godkänner "
+        "varje mejl innan det skickas, och Iris följer sedan upp dem som inte svarar."
+        "\n\nHar du 15 minuter nästa vecka för en kort genomgång?",
+        "Vi har kollat på hur ni arbetar mot kunder inom gardiner och solskydd. Där behövs det att man når "
+        "kontor, hotell och fastighetsbolag när de renoverar, eftersom solskyddet bestäms tidigt i projektet "
+        "och sällan byts förrän nästa ombyggnad."
+        "\n\nNär vi arbetar med er hittar Iris, vår leadsagent, kontor, hotell och fastighetsbolag i "
+        "Stockholm som renoverar eller flyttar in i nya lokaler, och skriver ett färdigt första mejl till var "
+        "och en. Ni godkänner varje mejl innan det skickas, och Iris följer sedan upp dem som inte svarar."
+        "\n\nHar ni 15 minuter nästa vecka för en kort genomgång?",
+        "Vi har kollat på hur ni arbetar mot kunder inom jaktelektronik via återförsäljare. Där behövs det "
+        "fler butiker som tar in sortimentet, och varje butik behöver en egen kontakt i god tid före "
+        "jaktsäsongen, när inköpen görs."
+        "\n\nNär vi arbetar med er hittar Iris, vår leadsagent, jakt- och friluftsbutiker som ännu inte har "
+        "ert sortiment, och skriver ett färdigt första mejl till var och en. Du godkänner varje mejl innan "
+        "det skickas, och Iris följer sedan upp dem som inte svarar."
+        "\n\nHar du 15 minuter nästa vecka för en kort genomgång?",
+    ),
+    "support": (
+        "Vi har kollat på hur ni arbetar mot kunder inom uthyrning av kajak och SUP. Där behövs det snabba "
+        "svar under högsäsongen, när bokningsfrågorna kommer som mest samtidigt som hela personalen är ute "
+        "på vattnet."
+        "\n\nNär vi arbetar med er svarar vår Supportagent direkt på de frågor som återkommer, som bokning, "
+        "vad som ingår, vilken nivå en tur kräver och hur företagsevent går till. Den svarar i chatt och mejl "
+        "dygnet runt, utifrån er egen information, och lämnar över till någon av er när den inte säkert kan "
+        "svara."
+        "\n\nHar ni 15 minuter nästa vecka för en kort genomgång?",
+        "Vi har kollat på hur ni arbetar mot kunder inom värmepumpar. Där behövs det snabba svar till "
+        "husägare som jämför flera installatörer samtidigt, och den som svarar först och tydligast får "
+        "oftast jobbet."
+        "\n\nNär vi arbetar med er svarar vår Supportagent direkt på frågorna som kommer in i chatt och mejl, "
+        "som vilken pump som passar huset, hur en installation går till och när servicen ska göras. Den "
+        "svarar dygnet runt, utifrån er egen information, och lämnar över frågor som kräver en bedömning "
+        "till er, med kundens uppgifter samlade."
+        "\n\nHar ni 15 minuter nästa vecka för en kort genomgång?",
+        "Vi har kollat på hur ni arbetar mot kunder inom symaskiner och sykurser. Där behövs det svar på "
+        "vilken maskin som passar, service och kurstider, och de frågorna kommer ofta när butiken är stängd."
+        "\n\nNär vi arbetar med er svarar vår Supportagent direkt på de frågor som återkommer, som vilken "
+        "maskin som passar, när nästa kurs går, service och leveranser. Den svarar i chatt och mejl dygnet "
+        "runt, utifrån er egen information, och lämnar över till någon i butiken när den inte säkert kan "
+        "svara."
+        "\n\nHar ni 15 minuter nästa vecka för en kort genomgång?",
+    ),
+}
+
+
+def snajp_block(*, produkt: str | None, namngiven_: bool) -> str:
+    """Promptblocket för Snajps egen form. Ersätter erbjudandeblocket och
+    B-blocket: inget erbjudande, ingen pilot och ingen demo står i mejlet."""
+    from .stilkontroll import produktslag
+
+    leads = produktslag(produkt) != "support"
+    tilltal = "du" if namngiven_ else "ni"
+    agent = "Iris, vår leadsagent," if leads else "vår Supportagent"
+    delar = [
+        "## Mejlets form: Snajps egen (gäller före skrivstilens regler om ingång, avslut och längd)",
+        "Mejlet har efter hälsningen exakt tre stycken med en tom rad emellan. Inget annat: ingen pilot, ingen "
+        "rabatt, ingen demo, ingen länk och ingen mening om vem bolaget är eller vad de gör.",
+        "\n### Första stycket: branschen och argumentet (två meningar)",
+        f"Första meningen är ordagrant \"{SNAJP_INGANG} [deras bransch].\". Branschen ur researchen, så "
+        "konkret att den bara passar dem (\"byggnadssmide och stålkonstruktioner\", \"djurfoder på "
+        "prenumeration\", \"uthyrning av kajak och SUP\"), aldrig bara \"bygg\" eller \"handel\".",
+        f"Andra meningen börjar ordagrant \"{SNAJP_ARGUMENT}\" och är det skarpaste argumentet för "
+        + (
+            "Iris i just den branschen: NÄR och HUR deras kunder väljer leverantör, och varför man måste "
+            "nå dem före det (\"innan upphandlingen\", \"när de renoverar\", \"före säsongen\", \"under "
+            "första året, eftersom de flesta sedan behåller sin byrå i många år\")."
+            if leads else
+            "Supportagenten i just den branschen: NÄR deras kunders frågor kommer och vad ett sent svar "
+            "kostar (\"under högsäsongen när personalen är ute\", \"kvällar när butiken är stängd\", \"den "
+            "som inte får hjälp direkt avslutar hellre prenumerationen\")."
+        )
+        + " Ett sant och branschkunnigt påstående om hur branschen fungerar, inte om just dem: aldrig att de "
+        "brister, missar eller inte hinner, och aldrig ett påstående om bolaget som inte står i researchen.",
+        "\n### Andra stycket: vad agenten gör för just dem (två meningar)",
+        f"Börjar ordagrant \"{SNAJP_ANDRA}\" och sedan "
+        + (
+            f"\"hittar {agent} [vilka sorters företag som kan bli deras kunder, så konkret som underlaget "
+            "tillåter, gärna med ort], och skriver ett färdigt första mejl till var och en.\" Andra meningen: "
+            f"\"{'Du' if namngiven_ else 'Ni'} godkänner varje mejl innan det skickas, och Iris följer sedan "
+            "upp dem som inte svarar.\" Iris hittar FÖRETAG, aldrig privatpersoner, konsumenter eller "
+            "hushåll."
+            if leads else
+            f"\"svarar {agent} direkt på [deras kunders återkommande frågor, uppräknade konkret för deras "
+            "bransch].\" Andra meningen: \"Den svarar i chatt och mejl dygnet runt, utifrån er egen "
+            "information, och lämnar över till [någon av er / någon i butiken] när den inte säkert kan svara.\""
+        ),
+        "\n### Tredje stycket: frågan",
+        f"Ordagrant: \"{SNAJP_FRAGA[tilltal]}\" Mejlet slutar med den.",
+        "\n### Tilltal",
+        (
+            "Mottagaren är namngiven: \"du\" till personen (\"Du godkänner\", \"Har du\"), och \"ni\" och \"er\" "
+            "om bolaget i första och andra stycket (\"hur ni arbetar\", \"När vi arbetar med er\"). Den "
+            "blandningen är formen, inte ett fel."
+            if namngiven_ else
+            "Ingen namngiven mottagare: \"ni\" och \"er\" rakt igenom."
+        ),
+        "\n### Ämnesraden",
+        "Tre till sex ord om det mejlet handlar om för just dem, utan bolagets och produktens namn: för Iris "
+        "vilka nya kunder (\"Fler återförsäljare inom jakt\", \"Solskydd till kontor och hotell\"), för "
+        "Supportagenten vilka frågor (\"Frågor om uthyrning och kurser\", \"Frågor om värmepumpar\").",
+        f"\nHela brödtexten högst {SNAJP_ORDTAK - 10} ord.",
+        "\n### Förebilder (brödtexten efter hälsningen)\n"
+        "Följ dem i form och ton. Branscherna i dem gäller andra bolag: skriv aldrig av ett argument, hitta "
+        "det som gäller just mottagarens bransch.\n"
+        + "\n".join(f"- \"{e}\"" for e in SNAJP_FOREBILDER["leads" if leads else "support"]).replace("\n\n", " / "),
+    ]
+    return "\n".join(delar)
+
+
+def snajpform_fynd(text: str, produkt: str | None) -> list[str]:
+    """Det som skiljer ett utkast från Snajps egen form, som text till
+    omskrivningen. Tom lista = formen hålls."""
+    from .stilkontroll import produktslag
+
+    stycken = [s.strip() for s in str(text or "").strip().split("\n\n") if s.strip()]
+    if stycken and _HALSNINGSRAD.match(stycken[0].splitlines()[0]):
+        _, *rest = stycken[0].splitlines()
+        stycken = (["\n".join(rest).strip()] if "".join(rest).strip() else []) + stycken[1:]
+    fynd: list[str] = []
+    if not stycken or not stycken[0].startswith(SNAJP_INGANG):
+        fynd.append(f"Form: första stycket ska börja ordagrant \"{SNAJP_INGANG} [deras bransch].\"")
+    elif SNAJP_ARGUMENT not in stycken[0]:
+        fynd.append(f"Form: andra meningen i första stycket ska börja \"{SNAJP_ARGUMENT}\" med branschens argument")
+    if len(stycken) != 3:
+        fynd.append(f"Form: mejlet ska ha exakt tre stycken efter hälsningen, inte {len(stycken)}")
+    if len(stycken) >= 2 and not stycken[1].startswith(SNAJP_ANDRA):
+        fynd.append(f"Form: andra stycket ska börja \"{SNAJP_ANDRA}\" och säga vad agenten gör för dem")
+    if stycken and not _SNAJP_FRAGA.search(stycken[-1]):
+        fynd.append("Form: mejlet ska sluta med \"Har du/ni 15 minuter nästa vecka för en kort genomgång?\"")
+    if re.search(r"https?://|www\.|\bdemo\b|\bpilot\w*|\brabatt\b", text or "", re.IGNORECASE):
+        fynd.append("Form: ingen länk, demo, pilot eller rabatt i Snajps form")
+    slag = produktslag(produkt)
+    namn = "iris" if slag == "leads" else "supportagent"
+    if slag and len(stycken) >= 2 and namn not in stycken[1].casefold():
+        fynd.append(f"Form: andra stycket ska namnge {'Iris' if slag == 'leads' else 'Supportagenten'}")
+    return fynd
+
+
+def med_snajpfraga(text: str, *, namngiven_: bool) -> str:
+    """Sista stycket blir frågan i rätt tilltal, i kod: hälsningen kan ha
+    rättats efter modellen (`tilltal.ratta_tilltal`)."""
+    stycken = str(text or "").rstrip().split("\n\n")
+    if stycken and _SNAJP_FRAGA.search(stycken[-1].strip()):
+        stycken[-1] = SNAJP_FRAGA["du" if namngiven_ else "ni"]
+    return "\n\n".join(stycken)
+
+
 def har_presentation(text: str, produkt: str | None) -> bool:
     """Står agenten och vad den är i ett stycke före frågan? (Sebbe
     2026-12-18). Brödtexten utan hälsningsrad; frågan är sista stycket."""

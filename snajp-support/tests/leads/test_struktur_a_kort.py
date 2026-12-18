@@ -32,6 +32,18 @@ from tests.leads.test_utkaststruktur_b import (  # noqa: F401 — fixturerna anv
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import snajp_malgrupp as sm  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _inte_snajps_egen_form(monkeypatch):
+    """A prövas här som för en kund. Snajps egna utskick i A har Snajps egen
+    form sedan 2026-12-18 (tests/leads/test_snajpform.py)."""
+    from app.leads import utkaststruktur
+
+    async def _nej(*_a, **_k):
+        return False
+
+    monkeypatch.setattr(utkaststruktur, "ar_snajps", _nej)
+
 UTFALL_SUPPORT = sm.KORT_UTFALL[sm.SUPPORT]
 
 #: Förslag 1 som Anton valde, i Iris och Supportagentens tappning (påhittade bolag).

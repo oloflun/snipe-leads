@@ -888,6 +888,9 @@ async def test_andrat_till_tva_manader_gar_utkastet_ut():
     storage = MemoryStorage()
     item_id, thread_id, message_id = _seed(storage, scheduled_at=WITHIN_WINDOW_UTC, body=TRE_MANADER)
     _snajps(storage)
+    # Ett B-mejl: Snajps första mejl i A hålls sedan 2026-12-18 tills det är i
+    # Snajps egen form (tests/leads/test_snajpform.py), och här prövas provperioden.
+    await storage.satt_trad_struktur(TENANT, thread_id, "b")
     provider = _FakeSendProvider()
     post = _godkand_post(storage, item_id, godkand_at=WITHIN_WINDOW_UTC)
     assert await process_due_item(

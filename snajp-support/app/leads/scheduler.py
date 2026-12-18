@@ -810,6 +810,28 @@ async def haller_gammal_amnesrad(storage: Storage, tenant_id: str, message: dict
     return await _outbound_sent_count(storage, tenant_id, str(message.get("thread_id") or "")) == 0
 
 
+async def haller_fore_snajpform(storage: Storage, tenant_id: str, message: dict | None) -> bool:
+    """Ska Snajps första mejl hållas för att det inte är skrivet i Snajps egna
+    form (Sebbe 2026-12-18, kväll: "Alla utskick som Iris … har gjort ska
+    ändras")? Bara Snajps egna avsändare, bara ett första mejl till någon som
+    inte skrivit till oss (ett svar i ett samtal har sin egen form), aldrig en
+    kampanj. Texten prövas först; databasen bara när den kan hållas."""
+    from . import utkaststruktur
+
+    if not message or message.get("kampanj_id"):
+        return False
+    if utkaststruktur.ar_snajpform(str(message.get("body") or "")):
+        return False
+    if not await utkaststruktur.ar_snajps(storage, tenant_id):
+        return False
+    thread_id = str(message.get("thread_id") or "")
+    trad = await storage.get_outreach_thread(tenant_id, thread_id) if thread_id else None
+    # Bara struktur A (Sebbe 2026-12-18, kväll): B och egna upplägg rörs inte.
+    if not trad or trad.get("last_inbound_at") or trad.get("struktur") not in (None, "a"):
+        return False
+    return await _outbound_sent_count(storage, tenant_id, thread_id) == 0
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -1069,7 +1091,10 @@ async def _behandla_post(
 
     # Den gamla ämnesraden och B-formen utan presentation (Sebbe 2026-12-18):
     # samma väg som provperioden, och godkännandet följer inte med.
-    if decision.action in ("send", "requeue") and await haller_gammal_amnesrad(storage, tenant_id, message):
+    if decision.action in ("send", "requeue") and (
+        await haller_gammal_amnesrad(storage, tenant_id, message)
+        or await haller_fore_snajpform(storage, tenant_id, message)
+    ):
         await storage.update_send_queue_status(
             tenant_id, item["id"], status="awaiting_review",
             gate_checks={

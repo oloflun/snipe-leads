@@ -269,6 +269,11 @@ async def lagg_till(
         # Ett mejl bär en länk: finns demoraden redan rörs inget.
         if not thread_id or har_demolank(text):
             return text
+        # Snajps egen form har ingen länk (Sebbe 2026-12-18, kväll).
+        from .utkaststruktur import ar_snajpform
+
+        if ar_snajpform(text):
+            return text
         if installningar is None:
             installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
         val = installningar.get("erbjudanden") or {}
