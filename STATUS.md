@@ -1,5 +1,13 @@
 # Snipra Status
 
+## 2026-12-18 — Claude — Iris skriver personligt, till mottagaren och aldrig om dem
+
+- **Första mejlet:** ämnesrad per bolag, ett stycke om vem som skriver före frågan, och sedan Björkö Bygg en ingång som börjar i deras arbete ("När ni …") i stället för "X arbetar med …". Tredje person fälls i kod i alla mejl och uppföljningar.
+- **Svarsutkast** för förtydligande ("Hur menar du?") och hänvisning till kollega; **kunder i Snajp CRM** spärras vid utskick.
+- **Allt i `development`** (`3286933b`–`dd8719cf`) och i **release-PR 151**, som väntar på Anton (migrationer 211–227 mot main före mergen).
+- **Efter mergen:** `python scripts/snajp_malgrupp.py --env main --apply` (Sebbes ja finns), och Skapa om utkast för gamla köade utkast, som den nya koden håller.
+- Ingen utskickspaus i main (Sebbes beslut). Logg: `session-logs/2026-12-18-session-log.md`.
+
 ## 2026-12-15 — Claude — Iris kvalificerar hårdare och ger inte upp vid första nejet
 
 - **Målgruppsgrinden** (`37024247`): bolag utan ett behov Snajp löser fälls i kod före Jev och Gemini. Det gäller till exempel bolag med fler än 50 anställda, storkoncerner, ägarbolag, icke säljdrivna SNI-koder och offentliga aktörer. SR Energy fälls. Okänd storlek eller okänt ägande flaggas, och sådana leads går alltid till granskning (`5242c7a3`). Nyckeltalssignalerna (omsättning upp eller ner, ny lokal) är påslagna för Buddy i development.

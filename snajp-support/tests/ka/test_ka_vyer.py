@@ -37,7 +37,7 @@ async def test_kunden_ser_forsoket_och_forhandsvisningen_men_inga_koder_och_admi
 
             forsta = await storage.skapa_ka_varv(skapad["id"], varv=1)
             await storage.andra_ka_varv(forsta["id"], falt={
-                "lage": "nytt_varv", "gren": "ka/f-x-v1", "andringsbegaran": 17, "version": "abc",
+                "lage": "nytt_varv", "gren": "ka/f-x-v1", "andringsbegaran": 17, "version": "ver-zq7",
                 "grind_utslag": {"godkand": True, "brister": []}, "bilder": ["b1", "b2"],
                 "underlag": {"steg": "1. Öppna Leads."},
             })
@@ -48,7 +48,7 @@ async def test_kunden_ser_forsoket_och_forhandsvisningen_men_inga_koder_och_admi
             kund = (await c.get(f"/api/plattformsarenden?rapportor={ANNA}", headers=hjalp)).json()["arenden"][0]
             assert kund["ka"] == {"forsok": 2, "av": 3, "i_forhandsvisning": True, "aterstalls": False, "main": None}
             text = str(kund)
-            for internt in ("ka/f-x-v1", "abc", "grind", "hos_kunden", "eskalering", "Öppna Leads"):
+            for internt in ("ka/f-x-v1", "ver-zq7", "grind", "hos_kunden", "eskalering", "Öppna Leads"):
                 assert internt not in text
 
             admin = (await c.get("/api/admin/plattformsarenden", headers=MASTER)).json()["arenden"][0]
