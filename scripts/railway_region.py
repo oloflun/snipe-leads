@@ -16,7 +16,9 @@ resonemang som stängde av DeepSeek för kunddata.
 
 ## Skriptet gissar aldrig
 
-Saknar Railways svar regionfältet skrivs "okänd" ut och det räknas som
+Regionen läses ur fältet `region` och annars ur senaste driftsättningens manifest
+(`deploy.multiRegionConfig`), där Railway numera skriver den. Går ingen av dem att
+läsa skrivs "okänd" ut och det räknas som
 OVERIFIERAT, inte som EU. Exit 1 vid varje tjänst som inte bevisligen ligger i
 EU — det ska synas som ett fel i terminalen, inte som en rad bland andra i en
 logg. Samma hållning som redis_kontroll.py: en gissning i fel riktning är
@@ -44,7 +46,7 @@ query($id: String!) {
     name
     environments { edges { node { id name } } }
     services { edges { node { name
-      serviceInstances { edges { node { environmentId region } } }
+      serviceInstances { edges { node { environmentId region latestDeployment { meta } } } }
     } } }
   }
 }
@@ -57,7 +59,32 @@ def _ar_eu_region(region: str) -> bool:
     Samma prefixtest som redis_kontroll._är_eu_region, med flit: tom sträng
     och "okänd" faller igenom som False, alltså overifierat.
     """
-    return region.lower().startswith(("eu", "europe"))
+    r = region.lower()
+    return r in _EU_KORTNAMN or r.startswith(("eu", "europe"))
+
+
+#: Railways kortnamn för en region i EU, som manifestet bär i stället för det långa
+#: namnet. Bara Amsterdam (`europe-west4`): ett okänt kortnamn räknas aldrig som EU.
+_EU_KORTNAMN = frozenset({"ams"})
+
+
+def regioner(instans: dict) -> list[str]:
+    """Ren funktion: instansens regioner, eller en tom lista när ingen går att läsa.
+
+    Railway fyller inte längre i fältet `region` (alla tjänster gav "okänd" från
+    2026-09). Regionen står i senaste driftsättningens manifest,
+    `deploy.multiRegionConfig`, med en nyckel per region. Fältet går före när det finns."""
+    falt = (instans.get("region") or "").strip()
+    if falt:
+        return [falt]
+    meta = (instans.get("latestDeployment") or {}).get("meta") or {}
+    konfig = ((meta.get("serviceManifest") or {}).get("deploy") or {}).get("multiRegionConfig") or {}
+    return sorted(str(namn) for namn in konfig)
+
+
+def i_eu(lista: list[str]) -> bool:
+    """Ren funktion: varje region ligger i EU. Ingen region alls är overifierat, aldrig EU."""
+    return bool(lista) and all(_ar_eu_region(r) for r in lista)
 
 
 def main() -> None:
@@ -86,13 +113,14 @@ def main() -> None:
                 continue
             hittade = True
 
-            # Tomt/saknat fält blir "okänd" och räknas som overifierat —
+            # Ingen läsbar region blir "okänd" och räknas som overifierat —
             # aldrig som EU. Se docstringen.
-            region = instans.get("region") or "okänd"
-            markor = "EU" if _ar_eu_region(region) else "UTANFÖR EU / OVERIFIERAD"
+            lista = regioner(instans)
+            region = ", ".join(lista) or "okänd"
+            markor = "EU" if i_eu(lista) else "UTANFÖR EU / OVERIFIERAD"
             print(f"  [{miljo}] {tjanst['name']:<10} region: {region:<20} {markor}")
 
-            if not _ar_eu_region(region):
+            if not i_eu(lista):
                 avvikande.append(f"[{miljo}] {tjanst['name']}: region={region!r}")
 
     if not hittade:
