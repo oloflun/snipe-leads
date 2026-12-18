@@ -88,7 +88,7 @@ def fornamn(namn: str | None, epost: str | None = None, *, ensamt: bool = False)
 
     lokal = _asci(str(epost or "").split("@")[0]) if "@" in str(epost or "") else ""
     for d in led:
-        if len(_asci(d)) >= 3 and lokal.startswith(_asci(d)):
+        if len(_asci(d)) >= 3 and lokal.startswith(_asci(d)) and _liknar_fornamn(d):
             return d
     # Utan stöd i adressen måste ordet se ut som ett förnamn: kontaktsökningen
     # gav "Scandinavia" (ur bolagsnamnet) och "Polarhandlare Inget" (2026-10-15).

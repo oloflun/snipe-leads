@@ -117,7 +117,7 @@ FOREBILDER: dict[str | None, tuple[str, ...]] = {
     # deras arbete och knyter det till agenten: "När ni …".
     "leads": (
         "När ni är ute på servicejobben hos fastighetsbolagen kan det ta mycket tid från försäljningen. "
-        "Vi på Snajp har en AI-agent, Iris, som under tiden tar fram nya företagskunder åt er och skriver "
+        "Vi på Snajp har en AI-agent, Iris, som tar fram nya företagskunder åt er och skriver "
         "ett personligt första mejl till var och en, som ni godkänner innan något skickas."
         "\n\nOm Iris kunde ta fram 40–50 fastighetsbolag och föreningar i veckan som behöver "
         "ventilationsservice, skulle det vara till nytta för er?",
@@ -270,7 +270,10 @@ def block(
             "\n### Förebilder (brödtexten efter hälsningen)\n"
             "Mejlet utgår från de här förebilderna: samma längd, ton och rörelse, anpassat till just "
             "mottagarens verksamhet ur researchen. Bolagen i dem är påhittade; deras detaljer (ventilation, "
-            "kaffe, kurser) skrivs aldrig om de inte stämmer för mottagaren, och ingen mening skrivs av.\n"
+            "kaffe, kurser) skrivs aldrig om de inte stämmer för mottagaren, och ingen mening skrivs av. "
+            "Bryggan och orden runt den (\"kan det ta mycket tid\", \"under tiden\") är exempel: välj den "
+            "brygga och de ord som passar just deras arbete, så att två mejl aldrig låter likadant "
+            "(provet i development 2026-12-18: sex av åtta skrev samma två fraser).\n"
             + "\n".join(f"- \"{e}\"" for e in exempel).replace("\n\n", " / ")
         )
     if villkor:

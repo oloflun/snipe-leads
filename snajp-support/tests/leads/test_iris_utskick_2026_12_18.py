@@ -394,3 +394,11 @@ def test_koat_utkast_i_tredje_person_halls_vid_utskick():
                    "AI-agent, Iris, som tar fram nya företagskunder åt er.\n\nOm Iris kunde ta fram "
                    "byggföretag i Göteborg, skulle det vara till nytta för er?"}
     assert not gammal_amnesrad_eller_form(bra, forsta=True)
+
+
+def test_funktionsord_i_adressen_blir_inget_fornamn():
+    """VP SalesTech: kontakten "Sales Tech" och adressen sales@ gav "Hej Sales,"
+    (development 2026-12-18)."""
+    assert styrkt_fornamn("Sales Tech", "sales@exempel.se") is None
+    assert styrkt_fornamn("Info Kontakt", "info@exempel.se") is None
+    assert styrkt_fornamn("Kim Exempel", "kim@exempel.se") == "Kim"
