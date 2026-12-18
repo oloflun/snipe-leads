@@ -129,8 +129,10 @@ MAX_STOPP = 3
 _VINKLAR: dict[int, str] = {
     1: (
         "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Nytt om bolaget\", och "
-        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: ett konkret exempel på vad "
-        "produkten gör, ur underlaget, och inget om bolaget. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: en kort mening ur \"Om bolaget "
+        "(vad de gör)\" och vad produkten gör för just dem; saknas båda, ett konkret exempel på vad produkten gör "
+        "och inget om bolaget. Säg vem som skriver (\"Vi på <avsändaren> …\"): mottagaren minns sällan förra "
+        "mejlet. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -475,10 +477,38 @@ def _om_bolaget(lage: str, citat: list[str]) -> str:
     rader = [m.strip() for t in (lage, *citat) for m in re.split(r"(?<=[.!?])\s+|\n", t) if _NYHET.search(m)]
     if rader:
         return "## Nytt om bolaget\n" + "\n".join(f"- {r}" for r in dict.fromkeys(rader)) + "\n\n"
+    # Sebbe 2026-12-18: "Personliga mail ska det vara, inte allmänna." Utan
+    # nyhet får mejlet ändå säga vad de gör (verksamheten ur researchen),
+    # aldrig registrets siffror, adress eller "matchar kriterierna".
+    verksamhet = [
+        m.strip() for m in re.split(r"(?<=[.!?])\s+|\n", lage)
+        if _VERKSAMHET.search(m) and not _REGISTERFAKTA.search(m)
+    ][:2]
+    if verksamhet:
+        return (
+            "## Om bolaget (vad de gör)\n" + "\n".join(f"- {r}" for r in verksamhet) + "\n"
+            "Inget nytt om dem. Börja med EN kort mening om vad de gör eller vilka kunder de har, med andra ord än "
+            "förra mejlet, och knyt produkten till just det. Inga siffror, ingen adress, inget om anställda, "
+            "omsättning eller register.\n\n"
+        )
     return (
         "## Om bolaget\nVi vet inget nytt om dem. Skriv ingenting om bolaget, branschen eller orten: "
         "börja med produkten och vad den gör.\n\n"
     )
+
+
+#: En mening om vad bolaget gör ("erbjuder relining åt fastighetsbolag").
+_VERKSAMHET = re.compile(
+    r"\b(?:erbjuder|säljer|tillverkar|bygger|utför|levererar|driver|arbetar\s+med|specialiserar|"
+    r"är\s+verksam\w*|verksamt?\s+inom|hjälper|installerar|renoverar|konsult\w*\s+inom)\b",
+    re.IGNORECASE,
+)
+#: Registrets fakta och researchens egna omdömen hör inte hemma i ett mejl.
+_REGISTERFAKTA = re.compile(
+    r"\d|\b(?:anställd\w*|omsättning\w*|allabolag|merinfo|register\w*|kriteri\w*|matchar|snajp|"
+    r"postadress|org\.?\s*nr|organisationsnummer|enligt)\b",
+    re.IGNORECASE,
+)
 
 
 #: Gissad arbetsbelastning ("med nio anställda är det fullt upp").

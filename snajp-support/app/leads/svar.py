@@ -1112,15 +1112,19 @@ def _sprak(thread: dict[str, Any]) -> str:
     return "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
 
 
-def _halsa_pa(thread: dict[str, Any], prospekt: dict[str, Any], body: str) -> tuple[str | None, str | None]:
-    """(namn, adress) att hälsa på: den som skrivit under svaret, annars den
-    som svarade, annars leadets kontakt. Förut alltid kontakten i registret,
-    också när någon annan svarat."""
+def _halsa_pa(thread: dict[str, Any], prospekt: dict[str, Any], body: str) -> tuple[str | None, str | None, bool]:
+    """(namn, adress, signerat) att hälsa på: den som skrivit under svaret,
+    annars den som svarade, annars leadets kontakt. Förut alltid kontakten i
+    registret, också när någon annan svarat. `signerat`: namnet är svarets
+    egen underskrift, som styrker också ett ensamt förnamn ("Mvh Danne")."""
     adress = svarsadress.mottagare(thread) or None
-    for namn in (svarston.undertecknat(body), thread.get("svarsnamn") if thread.get("svarsadress") else None):
-        if namn and fornamn(str(namn)):
-            return str(namn), adress
-    return prospekt.get("contact_name"), prospekt.get("contact_email")
+    signerat = svarston.undertecknat(body)
+    if signerat and fornamn(str(signerat), ensamt=True):
+        return str(signerat), adress, True
+    namn = thread.get("svarsnamn") if thread.get("svarsadress") else None
+    if namn and fornamn(str(namn)):
+        return str(namn), adress, False
+    return prospekt.get("contact_name"), prospekt.get("contact_email"), False
 
 
 def _motesplaner(
@@ -1513,7 +1517,7 @@ async def _skriv_svarsutkast(
     thread_id = str(thread["id"])
     company_name = thread.get("company_name") or "prospektet"
     sprak = _sprak(thread)
-    namn, adress = _halsa_pa(thread, prospekt, body)
+    namn, adress, signerat = _halsa_pa(thread, prospekt, body)
     val = svarston.normalisera(installningar.get("svarston"))
     tilltal = svarston.tilltal_for(val, svarston.egen_text(body))
     skickade = [m for m in meddelanden if m["direction"] == "outbound" and m.get("sent_at")]
@@ -1671,6 +1675,7 @@ async def _skriv_svarsutkast(
             kodstycke=vald.kodstycke,
             mote_data=mote_data,
             mottagare=namn,
+            mottagare_signerade=signerat,
             avslutning=svarston.avslutning(val, sprak),
             brodtext_ut=brodtext_ut,
         )
@@ -1682,6 +1687,7 @@ async def _skriv_svarsutkast(
         ren = normalisera_utkast(
             finalize_outreach_body(strip_markdown(bast[plan.vinkel][0]).strip()),
             kontakt=namn, bolag=prospekt.get("company_name"), sprak=sprak, epost=adress, svar=True,
+            signerat=signerat,
         ).strip()
         return f"{ren}\n\n{plan.kodstycke}" if plan.kodstycke else ren
 

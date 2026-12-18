@@ -204,6 +204,9 @@ def fynd(amne: str, *, brodtext: str = "", egna: Iterable[str] = ()) -> list[Fyn
         else "versaler" if sum(c.isupper() for c in rad) > max(3, len(rad) // 3)
         else "falsk tråd (Re:/Fwd:)" if _FALSK_TRAD.match(rad)
         else "punkt sist" if rad.endswith(".")
+        # "relining och nya uppdrag i göteborg" (development 2026-12-18): en
+        # rad i gemener ser slarvig ut, och ortnamnet tappade sin versal.
+        else "gemen först" if rad[:1].isalpha() and rad[:1].islower()
         else f"över {MAX_TECKEN} tecken" if len(rad) > MAX_TECKEN
         else None
     )

@@ -234,7 +234,8 @@ def block(
         "Det ämnesraden säger ska förklaras i mejlet. Aldrig bolagets namn eller produktens namn, aldrig "
         "tidsord eller händelser som inte står i mejlet (nyheten, färsk, just nu, rekryterar, växer, "
         "expanderar, redo att köpa), aldrig våra egna ord (prospektering, pipeline, leads, leadlistor, "
-        "säljteam, research, effektivisering), inget utropstecken och ingen punkt sist. "
+        "säljteam, research, effektivisering), inget utropstecken och ingen punkt sist. Stor bokstav "
+        "först och på ortnamn, som i en vanlig mening. "
         "Formen, för andra bolag än mottagaren: \"Fler kontor som vill ha fikat levererat\", "
         "\"Nya fastighetskunder i Västerbotten\", \"Frågorna om lediga datum, besvarade direkt\"."
     )

@@ -398,7 +398,7 @@ def test_vilande_traffar_produktnamnet_inte_amnet():
 def _fynd(text, sekvens=1, max_uppfoljningar=2):
     from app.leads.follow_up_generator import _stilfynd
 
-    return _stilfynd({"subject": "x", "body": text}, villkor=None, produkt=None, bolag="Alfa AB", amne_i_kod=True,
+    return _stilfynd({"subject": "X", "body": text}, villkor=None, produkt=None, bolag="Alfa AB", amne_i_kod=True,
                      andra=[], sekvens=sekvens, max_uppfoljningar=max_uppfoljningar)
 
 
@@ -508,3 +508,16 @@ def test_bara_nyheter_om_bolaget_nar_prompten():
     med = _om_bolaget("Golvläggare i Umeå med 14 anställda. Har nyligen öppnat en butik i Skellefteå.", [])
     assert "Skellefteå" in med and "14 anställda" not in med
     assert "Vi vet inget nytt" in _om_bolaget("Servicebyrå med flyttstädning.", [])
+
+
+def test_utan_nyhet_far_uppfoljningen_saga_vad_bolaget_gor_men_aldrig_registret():
+    """Sebbe 2026-12-18: de omskrivna uppföljningarna var allmänna ("Iris tar
+    fram nya företagskunder åt er …" i alla fem). Verksamheten får stå, inte
+    siffrorna eller researchens omdöme."""
+    from app.leads.follow_up_generator import _om_bolaget
+
+    lage = ("Pelagia AB är ett konsultföretag i Umeå som specialiserar sig på naturmiljöfrågor och erbjuder "
+            "biologiska analyser. Enligt allabolag.se har bolaget 12 anställda. Bolaget matchar Snajps kriterier.")
+    text = _om_bolaget(lage, [])
+    assert "naturmiljöfrågor" in text and "vad de gör" in text
+    assert "12 anställda" not in text and "kriterier." not in text and "allabolag" not in text

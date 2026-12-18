@@ -73,6 +73,9 @@ _FEL_PERSON = re.compile(
     r"(?:vidare\s+)?till|please\s+contact|reach\s+out\s+to)\s+"
     r"(?:(?i:vår|våran|vårt|min|mitt|our)\s+\w+|[A-ZÅÄÖ][a-zåäöé]+)"
     r"|(?i:\b(?:rätt|fel)\s+person\b|\binte\s+rätt\s+(?:person|mottagare)\b|\bwrong\s+person\b)"
+    # Budi (development 2026-12-18): "Jag har vidarebefordrat ditt mail" är
+    # också en hänvisning, till någon vi inte vet namnet på.
+    r"|(?i:\b(?:har|kommer\s+att|ska)\s+vidarebefordra(?:t|r)?\b|\bvidarebefordrar\b|\bforwarded\s+your\b)"
 )
 
 
@@ -84,7 +87,13 @@ def ar_fel_person(body: str) -> bool:
 def ar_fortydligande(body: str) -> bool:
     """Är svaret en kort fråga om vad mejlet gällde ("Hur menar du?", "?")?"""
     egen = " ".join(egen_text(body).split())
-    utan_avslut = re.split(r"\b(?:mvh|med\s+vänlig|vänliga\s+hälsningar|hälsningar|/)\b", egen, maxsplit=1)[0]
+    # Skiftlägesokänsligt: "Med vänlig hälsning / Best Regards" stod kvar med
+    # hela signaturen, och Falafels "Hur menar du?" blev 30 ord (development
+    # 2026-12-18).
+    utan_avslut = re.split(
+        r"\b(?:mvh|med\s+vänliga?|vänliga?\s+hälsningar|hälsningar|best\s+regards|kind\s+regards|regards)\b|\s/\s",
+        egen, maxsplit=1, flags=re.IGNORECASE,
+    )[0]
     return len(utan_avslut.split()) <= _FORTYDLIGANDE_MAX_ORD and bool(_FORTYDLIGANDE.search(utan_avslut))
 
 

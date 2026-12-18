@@ -99,6 +99,20 @@ och frågar efter adressen. Avregistreringslänken pekar på Railway-adressen i 
 Vilket erbjudande som gäller (piloten för 20 företag i två månader står i villkoren) är kundens
 inställning och ändrades inte.
 
+**Provet i development samma dag (efter push av 3286933b):** första mejlet i B till ett riktigt
+lead blev som tänkt: ett stycke om bolaget, vem som skriver, frågan och demolänken. Fem andra
+leads var redan kontaktade, så omskrivningen gällde deras uppföljningar, och de var allmänna
+("Iris tar fram nya företagskunder åt er …" i alla fem): uppföljningen fick inte säga något om
+bolaget utan en nyhet (2026-12-14, mot inklämda registerfakta). Nu får den en mening om vad
+bolaget gör ur researchen, aldrig siffror, adress eller register, och säger vem som skriver
+(`follow_up_generator._om_bolaget`). Svarsutkasten på riktiga svar visade tre fel som rättades:
+"Med vänlig hälsning / Best Regards" med versal stod kvar och gjorde Falafels "Hur menar du?" till
+30 ord (inget förtydligande); ett svar undertecknat "Mvh Danne" fick "Hej," eftersom ett ensamt
+förnamn inte räknades som styrkt (underskriften styrker det nu, `halsning.fornamn(ensamt=True)`
+bara för svarets egen underskrift); och "Jag har vidarebefordrat ditt mail" blir en hänvisning
+som frågar vem vi ska kontakta. En ämnesrad i gemener ("relining och nya uppdrag i göteborg")
+fälls nu av formkontrollen.
+
 ## 2026-12-17 — Den autonoma supportagenten: val i sömgranskningen inför första riktiga körningen (agentens val, inte Antons ord)
 
 **Beslutet:** sex läsare gick igenom sömmarna mot de riktiga tjänsterna (GitHub, Railway, Vertex,

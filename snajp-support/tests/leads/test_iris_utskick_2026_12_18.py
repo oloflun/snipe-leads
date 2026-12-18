@@ -270,3 +270,50 @@ async def test_skriv_om_gor_en_gammal_hanvisning_till_fel_person():
 async def test_skriv_om_lamnar_pris_och_klagomal_som_de_ar():
     assert await _typ_vid_skriv_om("Hur menar du? Vad kostar det?", "pris") == "pris"
     assert await _typ_vid_skriv_om("Prata med vår projektchef.", "klagomal") == "oklart"
+
+
+def test_falafels_riktiga_svar_med_signatur_ar_ett_fortydligande():
+    """Svaret som det kom in (development 2026-12-18): versal i avslutet och
+    hela signaturen efter. Förut blev det 'fraga'."""
+    svar = (
+        "Hej,\r\n\r\n\r\nHur menar du?\r\n\r\n\r\nMed vänlig hälsning / Best Regards\r\nFadi\r\n\r\n\r\n"
+        "Falafel Exempel ABAdress: Grönsaksgatan 7411 04 GöteborgTel:+46-31000000 <tel:031000000>"
+        "<http://www.exempel.se/><info@exempel.se>\r\n\r\n\r\n\r\n"
+        "Den fredag 18 december 2026 kl. 08:01:10 +01:00, skrev Sebastian <s@snajp.se>:\r\n\r\n> Hej,\r\n> Om vår agent"
+    )
+    assert svarston.ar_fortydligande(svar)
+    assert svarston.ar_fortydligande("Hej!\n\nVad gäller det?\n\nMVH\nAnna Svensson\nBolaget AB, Storgatan 1, 111 11 Stockholm")
+    assert not svarston.ar_fortydligande("Hej, hur menar du med att ni hittar kunder åt oss, vi har redan fullt "
+                                         "upp med uppdrag hela våren och tar inte in fler just nu.\nMvh Anna")
+
+
+def test_ett_svar_signerat_med_bara_fornamnet_halsas_med_namnet():
+    """'Kan vara intressant! Mvh Danne' (development 2026-12-18) gav 'Hej,'.
+    Underskriften styrker namnet; kontaktfältets ensamma ord gör det inte."""
+    from app.leads.halsning import normalisera_utkast
+    from app.leads.svar import _halsa_pa
+
+    svar = "Kan vara intressant!\r\n\r\nMvh\r\nDanne\r\n\r\n2026-12-11 08:03 skrev Sebastian Bergman:\r\n> Hej,"
+    namn, _, signerat = _halsa_pa({"prospect_email": "info@bolaget.se"}, {"contact_name": "Brand"}, svar)
+    assert (namn, signerat) == ("Danne", True)
+    text = "Kul att höra! Passar tisdag?"
+    assert normalisera_utkast(text, kontakt=namn, bolag="Bolaget AB", epost=None, svar=True,
+                              signerat=signerat).startswith("Hej Danne,")
+    # Kontaktfältet utan underskrift: inget gissat namn.
+    namn, _, signerat = _halsa_pa({}, {"contact_name": "Brand"}, "Kan vara intressant!")
+    assert signerat is False
+    assert normalisera_utkast(text, kontakt=namn, bolag="Bolaget AB", epost=None, svar=True,
+                              signerat=signerat).startswith("Hej,")
+
+
+def test_ett_vidarebefordrat_mejl_ar_en_hanvisning():
+    assert svarston.ar_fel_person("Hej Sebastian, Tack för ditt mail. Jag har vidarebefordrat ditt mail till ansvarig.")
+    assert svarston.ar_fel_person("Jag vidarebefordrar till min kollega.")
+    assert not svarston.ar_fel_person("Tack, vi är inte intresserade.")
+
+
+def test_en_amnesrad_i_gemener_fangas():
+    koder = {f.kod for f in amnesrad.fynd("relining och nya uppdrag i göteborg", brodtext="Ni gör relining i Göteborg.")}
+    assert "amne_form" in koder
+    assert "amne_form" not in {f.kod for f in amnesrad.fynd("Relining och nya uppdrag i Göteborg",
+                                                             brodtext="Ni gör relining i Göteborg.")}
