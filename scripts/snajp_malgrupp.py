@@ -52,7 +52,9 @@ PRODUKTER = [
         "namn": "Iris, leadsagenten",
         # Sebbe 2026-10-29: effektiviseringen först, så att mottagaren förstår
         # tidigt att prospekteringen går fortare, och en inblick i hur enkelt.
-        "nytta": "effektiviserar prospekteringen: hittar och kvalificerar nya företagskunder efter er idealkund och skriver färdiga första mejl som ni själva godkänner innan något skickas, så att tiden går till samtal i stället för research",
+        # Sebbe 2026-12-18: "hitta och kvalificera nya kunder åt er, skriva det
+        # första mejlet till dem och följa upp dem" är frågan som får svar.
+        "nytta": "effektiviserar prospekteringen: hittar och kvalificerar nya företagskunder efter er idealkund, skriver färdiga första mejl som ni själva godkänner innan något skickas och följer upp dem, så att tiden går till samtal i stället för research",
     },
     {
         "namn": "Supportagenten",
@@ -96,7 +98,9 @@ IRIS_INSTRUKTION = f"""{MARKOR}
 - Erbjud den produkt researchen valt, och bara den. Nämn aldrig de andra agenterna.
 - Produktvalet: fastighetsbolag och förvaltare (bostäder eller lokaler) får Supportagenten, för hyresgästernas frågor och ärenden; byggföretag och hantverkare får Iris, för nya uppdrag. Andra bolag får den produkt som täcker det som rimligtvis tar mest tid hos dem.
 - Nämn aldrig kvitton, bokföring eller Kvittohanteraren: den säljs inte just nu.
-- Struktur B (det korta mejlet) följer blocket "Mejlets struktur: B" och förebilderna där: kort, rakt på, och mejlet slutar med frågan. Reglerna nedan om avslutet, frågan i erbjudandets form B, meningen efter ingången och ingången gäller struktur A; resten gäller båda.
+- Struktur B (det korta mejlet) följer blocket "Mejlets struktur: B" och förebilderna där: ett kort stycke om just dem och om att vi på Snajp har en AI-agent och vad den gör åt dem, och sedan frågan, som mejlet slutar med. Mottagaren ska aldrig behöva fråga "Hur menar du?".
+- Iris hittar företag. Ett bolag som bara säljer till privatpersoner (butiker, frisörer, fotvård, hundkurser, cykelbutiker, restauranger utan företagskunder) får aldrig Iris: får det återkommande kundfrågor får det Supportagenten, annars inget mejl. Skriv aldrig att Iris hittar privatpersoner, entusiaster, hushåll eller konsumenter.
+- Påstå aldrig att bolaget är nytt, nyligen öppnat, växer, rekryterar eller har en nyhet om inte researchen visar det med en källa och ett datum. Reglerna nedan om avslutet, frågan i erbjudandets form B, meningen efter ingången och ingången gäller struktur A; resten gäller båda.
 - Avsluta med erbjudandets handling enligt villkoren under "Erbjudandet i det här mejlet", som en vardaglig inbjudan. Aldrig "Svara X så gör vi Y" och aldrig med en fråga.
 - Kalla Iris "vår agent Iris" första gången och sedan "Iris". Aldrig "Iris, leadsagenten", "leadsagenten Iris", "Vår Iris" eller "hon".
 - Iris hittar och kvalificerar nya företagskunder och skriver första mejlet till dem. Iris hittar aldrig tomter, investerare, leverantörer eller personal.
@@ -134,59 +138,13 @@ _PILOT = (
 #: Kortnamnet i texten ("Iris", inte "Iris, leadsagenten"): Anton 2026-10-25 om
 #: mejlen som "berättar om 'leadsagenten' helt utan kontext".
 _PILOTER = {agent: _PILOT.format(agent=agent.split(",")[0]) for agent in (IRIS, SUPPORT)}
-#: Ämnesraderna per produkt (Sebbe 2026-10-29), i du-form: koden väljer en
-#: per mejl och skriver om den till ni-form när mottagaren inte är namngiven
-#: (app/leads/erbjudanden.py:valj_amne). Den första i varje lista är den
-#: starkaste och står i ungefär vart tredje mejl.
-AMNEN = {
-    IRIS: [
-        "Effektivisering av prospektering",
-        # Tidsvinst i sökandet
-        "Sluta leta efter kunder, låt dem hittas åt dig",
-        "Från timmar av research till minuter",
-        "Din säljare ska sälja, inte googla bolag",
-        "Researchen är klar innan kaffet är slut",
-        "Mer tid till samtal, mindre tid i Excel",
-        "Den tråkiga delen av prospekteringen, automatiserad",
-        # Träffsäkerhet och idealkund
-        "Rätt företag, rätt tidpunkt, varje morgon",
-        "Bara bolag som matchar din idealkund",
-        "Slipp leadlistor som inte leder någonvart",
-        "Vilka bolag i din bransch växer just nu?",
-        "Nya företagskunder som redan passar din profil",
-        "Träffsäker prospektering, utan gissningar",
-        # Signaler och timing
-        "Vi märker när ett bolag är redo att köpa",
-        "Nyanställd säljchef hos din målgrupp? Du vet det först",
-        "Kontakta bolaget medan nyheten fortfarande är färsk",
-        "Prospektering som styrs av vad som händer, inte av magkänsla",
-        "Ett bolag rekryterar eller expanderar. Du får veta samma dag",
-        # Skalbarhet och pipeline
-        "En full säljpipeline utan extra researchtjänster",
-        "Fyll pipen utan att öka bemanningen",
-        "Hur hittar du dina nästa 50 kunder?",
-        "Så får ditt team jämnare flöde av nya leads",
-        "Samma säljteam, fler kvalificerade samtal",
-        # Frågor som väcker nyfikenhet
-        "Hur lång tid tar det dig att hitta en ny kund?",
-        "Vad kostar en timme av ditt säljteams researchtid?",
-        "Hur vet du vilka bolag du borde ringa i dag?",
-        "Skulle du vilja ha dina nästa leads färdiga i morgon bitti?",
-    ],
-    SUPPORT: [
-        "Support 24/7 för dina kunder",
-        "Svar till dina kunder, även klockan 03:00",
-        "Halvera din supportkö utan att anställa",
-        "Kunder som får svar direkt blir kvar längre",
-        "Slipp upprepa samma svar 50 gånger om dagen",
-        "Vad händer med frågorna som kommer efter kl. 17?",
-        "En supportagent som kan din FAQ utantill",
-        "Kortare svarstider, nöjdare kunder",
-        "Så avlastar du supporten under säsongstopparna",
-        "Din support, alltid på. Utan extra bemanning",
-        "Färre tickets till teamet, snabbare svar till kunden",
-    ],
-}
+#: Ämnesraderna per produkt (Sebbe 2026-10-29) är borttagna 2026-12-18 (Sebbe):
+#: koden valde en rad ur listan oberoende av mottagaren, och "Kontakta bolaget
+#: medan nyheten fortfarande är färsk" gick till ett bolag från 2018. Modellen
+#: skriver nu ämnesraden för varje bolag, och snajp-support/app/leads/amnesrad.py
+#: prövar den (den gamla listan står där som det raden aldrig får vara).
+#: En tom lista nollar kundens sparade.
+AMNEN: dict[str, list[str]] = {}
 #: Struktur B:s utfall per produkt (Sebbe 2026-11-05, app/leads/utkaststruktur.py):
 #: frågan i det korta mejlet bygger på det ("Om vår agent Iris kunde ta fram
 #: 40–50 nya företag i veckan …, skulle det vara till nytta?"). Siffran är
@@ -196,7 +154,7 @@ KORT_UTFALL = {
     # med den längre texten ("… som ni godkänner innan det skickas").
     # Utan "som passar er" (volymprovet 2026-11-05): frågan ska säga VILKA
     # kunder, och den generiska bisatsen kopierades in i nästan varje mejl.
-    IRIS: "40–50 nya företagskunder i veckan, med ett färdigt första mejl till varje",
+    IRIS: "40–50 nya företagskunder i veckan, med ett färdigt första mejl till varje och uppföljningen av dem",
     SUPPORT: "svar direkt på de vanligaste kundfrågorna, dygnet runt, utifrån er egen information",
 }
 #: A/B (Anton 2026-10-25): samma pilot, två former, hälften var. Sedan
@@ -277,7 +235,7 @@ def main() -> None:
     oforandrad = ny_instruktion.rstrip() == instruktion.rstrip()
     print("Iris-instruktion:", "oförändrad" if oforandrad else "skrivs (ersätter Snajps tidigare block)")
     print("Erbjudanden:", ", ".join(a["nyckel"] for a in ERBJUDANDEN["aktiva"]), "(lika vikt, villkor per produkt)")
-    print("Ämnesrader:", ", ".join(f"{p} {len(r)}" for p, r in AMNEN.items()))
+    print("Ämnesrader:", "skrivs per bolag (ingen lista)" if not AMNEN else ", ".join(f"{p} {len(r)}" for p, r in AMNEN.items()))
     if not args.apply:
         print("\nTORRKÖRNING. Ingenting skrevs. Kör igen med --apply.")
         return

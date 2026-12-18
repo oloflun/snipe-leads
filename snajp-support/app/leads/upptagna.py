@@ -440,13 +440,18 @@ async def kund_enligt_listan(storage: Any, tenant_id: str, thread: dict[str, Any
     uppladdningen inte får ett mejl när bolaget står som kund.
 
     Prövas på organisationsnummer, bolagsnamn och domän: leadets webbplats och
-    mottagarens adress. Bara kundlistan räknas, inte CRM-bolagen: dit flyttas
-    också leads som bearbetas, och kunderna där stoppas redan på sina adresser
-    (crm/lagring.py: kundadresser)."""
+    mottagarens adress. Sedan 2026-12-18 (Sebbe, Buddy AB) räknas också
+    CRM-bolagen med relationen kund (crm/lagring.py: kundrader): kunder som
+    laddats upp i CRM:et stoppades förut bara på sina adresser, och ett lead
+    som Iris hittat med en annan adress gick igenom. Prospekt och leads som
+    flyttats till CRM:et räknas inte: de bearbetas."""
+    from ..crm import lagring as crm_lagring
     from . import svarsadress
 
-    sedda = bolagsnycklar(await storage.lista_kundlistans_bolag(tenant_id)) | await skyddade_nycklar(
-        storage, tenant_id
+    sedda = (
+        bolagsnycklar(await storage.lista_kundlistans_bolag(tenant_id))
+        | bolagsnycklar(await crm_lagring.kundrader(storage, tenant_id))
+        | await skyddade_nycklar(storage, tenant_id)
     )
     if not sedda:
         return False

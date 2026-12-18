@@ -123,7 +123,10 @@ def anyio_backend():
 
 
 @pytest.mark.anyio
-async def test_kon_far_amnesraden_ur_listan_for_vald_produkt(monkeypatch):
+async def test_kon_far_aldrig_amnesraden_ur_listan(monkeypatch):
+    """Ersatt 2026-12-18 (Sebbe): förut valdes raden ur kundens lista för den
+    valda produkten. Nu står modellens rad för just bolaget kvar, och listan
+    är det raden aldrig får vara (app/leads/amnesrad.py)."""
     from app.config import get_settings
     from tests.agent.test_leads_v2_wiring import TENANT, _FakeLLM, _prepare_outreach
 
@@ -162,9 +165,8 @@ async def test_kon_far_amnesraden_ur_listan_for_vald_produkt(monkeypatch):
         )
     get_settings.cache_clear()
     assert result["queued"] is True
-    # Ingen namngiven mottagare: ni-form, och aldrig en Iris-rad i ett supportmejl.
-    assert result["subject"] in {erbjudanden.till_ni(r) for r in SUPPORT}
-    assert result["subject"] != "Returfrågor"
+    listan = {x for r in SUPPORT + LEADS for x in (r, erbjudanden.till_ni(r))}
+    assert result["subject"] not in listan
 
 
 @pytest.mark.parametrize(
@@ -345,7 +347,8 @@ async def test_piloten_valjs_aven_nar_researchen_saknar_produkten(monkeypatch):
     assert "### Villkor för erbjudandet" in llm.user_messages[0]
     assert "Prova gratis i två månader" not in llm.user_messages[0]
     assert "effektiviserar kundhanteringen" in llm.user_messages[0]
-    assert result["subject"] in {erbjudanden.till_ni(r) for r in SUPPORT}
+    # Sedan 2026-12-18 aldrig en rad ur listan (app/leads/amnesrad.py).
+    assert result["subject"] not in {x for r in SUPPORT for x in (r, erbjudanden.till_ni(r))}
 
 
 def test_iris_ar_aldrig_hon_och_tilltalet_foljer_halsningen():
@@ -399,4 +402,5 @@ async def test_amnesraden_foljer_halsningspasset_vid_koningen(monkeypatch):
     get_settings.cache_clear()
     ko = await storage.list_review_queue(TENANT)
     assert ko and ko[0]["body"].startswith("Hej,")
-    assert ko[0]["subject"] == "Support 24/7 för era kunder"
+    # Listan väljs inte längre (2026-12-18): raden ur valj_amne når aldrig kön.
+    assert ko[0]["subject"] not in {"Support 24/7 för dina kunder", "Support 24/7 för era kunder"}

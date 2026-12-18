@@ -363,6 +363,17 @@ async def _queue_outreach_draft_impl(
             stilfynd += fynd_mot_upplagg(finalized_body, upplagg_val.upplagg)
         if ar_uppfoljning:
             stilfynd = stil.i_uppfoljning(stilfynd)
+        elif not upplagg_val and not kampanj_id and int(outreach.sequence_index or 0) == 0:
+            # Ämnesraden i första mejlet (Sebbe 2026-12-18, app/leads/amnesrad.py):
+            # kvarstår ett fynd efter kedjans omskrivningar går mejlet till en
+            # människa, aldrig ut som det står.
+            from ..leads import amnesrad
+            from ..textkvalitet import Anmarkning
+
+            stilfynd += [
+                Anmarkning(f.kod, f"Stil: {f.beskrivning}", allvarlig=True)
+                for f in amnesrad.fynd(subject, brodtext=finalized_body)
+            ]
         if stilfynd:
             force_review = True
             granskningsskal = "; ".join(

@@ -121,7 +121,7 @@ STOPPSKAL: tuple[str, ...] = (
     "3_suppression", "4_personuppgiftsflagga", "5_volymtak", "begransad_behandling", "sparrad_doman",
     "exempelbolag", "testkorning", "ej_styrkt", "arkiverad", "avslutad", "sparrat_orgnr", "kundlista",
     "5_leveransstopp", "6_granskningsko", "begransning_okand", "kundlista_okand", "testlage_fore_lyft",
-    "fore_svaret", "provperiod_tre_manader", "motesautomatik", "mote_bekraftelse", "inaktuell_dag", "takt",
+    "fore_svaret", "provperiod_tre_manader", "gammal_amnesrad_eller_form", "motesautomatik", "mote_bekraftelse", "inaktuell_dag", "takt",
     "leverans", "avsandare_okand", "snajpadress_dagstak", "spegel", "ingen_mottagare", "mote", "ingen_koppling",
     "kalender_avvisad", "kalender_fel", "sparr", "sparr_okand", "vantar", "annan",
 )

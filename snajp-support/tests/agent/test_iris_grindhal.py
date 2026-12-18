@@ -186,30 +186,33 @@ async def _utkast(storage, thread_id: str) -> dict:
         )
 
 
-async def test_andring_efter_grinden_kan_inte_koa_ett_ostott_pastaende(monkeypatch):
-    """Ämnesraden väljs i kod efter grinden. Bär den ett tal som inget
-    underlag har, ska det fällas på den text som köas, inte passera."""
+async def test_listans_rad_valjs_aldrig_efter_grinden(monkeypatch):
+    """Förut valdes ämnesraden ur kundens lista i kod efter grinden, och
+    testet prövade att ett ostött tal i den fälldes. Sedan 2026-12-18 (Sebbe)
+    väljs ingen rad ur listan alls: modellens rad för just bolaget står kvar
+    och har gått genom grinden (app/leads/amnesrad.py)."""
     storage = MemoryStorage()
     thread_id = await _med_amnen(storage, ["Support dygnet runt för dina kunder"])
-    monkeypatch.setattr(erbjudanden, "valj_amne", lambda rader, nyckel, *, du: "Spara 37 % på returerna")
+
+    def aldrig(*_a, **_k):
+        raise AssertionError("valj_amne ska inte anropas för första mejlet")
+
+    monkeypatch.setattr(erbjudanden, "valj_amne", aldrig)
 
     result = await _utkast(storage, thread_id)
 
-    assert result["queued"] is False
-    assert result["escalated"] is True
-    assert result["grounding"]["ok"] is False
-    assert any("37" in rad for rad in result["grounding"]["unsupported_after"])
-    assert "Faktagrinden" in (result["escalation_reason"] or "")
-    assert await storage.list_review_queue(TENANT) == []
+    assert result["queued"] is True, result["escalation_reason"]
+    assert result["subject"] not in {"Support dygnet runt för dina kunder", "Support dygnet runt för era kunder"}
 
 
-async def test_kundens_egen_amnesrad_med_tal_koas_fortfarande():
-    """Kundens ämnesrader är kundens eget underlag: "Support 24/7 för dina
-    kunder" ska inte fällas på 24 och 7 när ämnesraden nu grindas."""
+async def test_kundens_egna_amnesrader_ar_inget_faktaunderlag():
+    """Kundens ämnesrader stod i faktagrindens underlag, och därför passerade
+    "Ett bolag rekryterar eller expanderar" (Sebbe 2026-12-18). Raden ur
+    listan köas inte, och utkastet köas med modellens rad."""
     storage = MemoryStorage()
     thread_id = await _med_amnen(storage, ["Support 24/7 för dina kunder"])
 
     result = await _utkast(storage, thread_id)
 
     assert result["queued"] is True, result["escalation_reason"]
-    assert result["subject"] == erbjudanden.till_ni("Support 24/7 för dina kunder")
+    assert result["subject"] != erbjudanden.till_ni("Support 24/7 för dina kunder")

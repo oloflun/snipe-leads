@@ -37,6 +37,7 @@ from ..agentcore.instruktioner import las_instruktioner
 from ..agentcore.overlays import pack_version
 from ..agentcore.packs import RunLedger
 from ..config import get_settings
+from ..leads import amnesrad
 from ..leads import context_pack as kontextpaket
 from ..leads import erbjudanden
 from ..leads import stilkontroll as stil
@@ -63,6 +64,7 @@ from .leads_agent import (
 )
 from .step_runner import RunTrace, run_step
 from .tools import strip_markdown
+from ..textkvalitet import Anmarkning
 
 logger = logging.getLogger("snajp-support.leads-agent-v2")
 
@@ -1102,6 +1104,7 @@ def _stilfynd(
     kort_utfall: str = "",
     tak: int | None = None,
     upplagg: Any = None,
+    egna_amnen: list[str] | tuple[str, ...] = (),
 ) -> list[str]:
     """Stilgrindens fynd på ett råutkast (före humanizern), som text till
     omskrivningen: markörerna i app/leads/stilkontroll.py, erbjudandets
@@ -1138,6 +1141,14 @@ def _stilfynd(
             str(draft.get("subject") or ""), bolag=None if namn_i_amnet else bolag, produkt=produkt,
             andra=andra_amnen or [],
         )
+        # Sebbe 2026-12-18 (app/leads/amnesrad.py): ämnesraden skrivs för just
+        # dem och lovar bara det mejlet säger. Inte i ett eget upplägg, som
+        # styr sin ämnesrad själv.
+        if not upplagg:
+            fynd += [
+                Anmarkning(f.kod, f"Stil: {f.beskrivning}", allvarlig=True)
+                for f in amnesrad.fynd(str(draft.get("subject") or ""), brodtext=body, egna=egna_amnen)
+            ]
     # for_langt skrivs om sedan 2026-10-25: villkoren är korta nu, och
     # provkörningen gav 105–150 ord, längre än Antons exempel.
     # lang_mening skrivs om i A när villkoren inte kan vara orsaken (varje
@@ -1150,6 +1161,19 @@ def _stilfynd(
         ut.append(
             "Stil: frågan återger utfallet ordagrant; översätt det till just dem med en konkret detalj ur "
             "researchen (vilka sorts kunder eller bolag), till exempel \"40–50 nya hotell och restauranger\""
+        )
+    # Sebbe 2026-12-18: B förklarar vem som skriver och vad agenten är innan
+    # frågan ställs ("Hur menar du?" när mejlet bara var frågan).
+    if struktur == "b" and not utkaststruktur.har_presentation(body, produkt):
+        ut.append(
+            "Stil: mejlet förklarar inte vem som skriver och vad agenten är; skriv först ett stycke med en "
+            "konkret sak om dem och en mening om att vi har en AI-agent och vad den gör åt dem, sedan frågan"
+        )
+    privat = utkaststruktur.privatpersoner_i_iris(body, produkt)
+    if privat:
+        ut.append(
+            f"Stil: mejlet lovar \"{privat}\", men Iris hittar företag, aldrig privatpersoner; säg vilka "
+            "sorters företag som kan bli deras kunder, eller skriv om något de gör för företag"
         )
     fel_sak = utkaststruktur.fel_sak_i_fragan(body, produkt) if struktur == "b" else None
     if fel_sak:
@@ -1314,6 +1338,7 @@ async def run_outreach_draft_v2(
             utfall=kort_utfall,
             villkor=utkaststruktur.kort_villkor(erbjudande.villkor) if b_erbjudande else None,
             ingang=b_ingang,
+            avsandare=kortnamn(tenant_name),
         ) + "\n\n"
     # Med kundens erbjudande styr det och produktens nytta (första raden,
     # api/leads.py), inte researchens eget erbjudandeförslag: omkörningen
@@ -1324,7 +1349,13 @@ async def run_outreach_draft_v2(
     # Kundens ämnesrader för produkten (Sebbe 2026-10-29): raden väljs i kod
     # sist, så modellens ämnesrad prövas inte av grinden.
     # Ett eget upplägg styr sin ämnesrad själv: kundens lista gäller A och B.
-    amne_i_kod = bool(erbjudande and erbjudande.amnen) and not eget
+    # Sebbe 2026-12-18: ämnesraden väljs inte längre ur kundens lista. Raden
+    # skrevs oberoende av mottagaren ("Kontakta bolaget medan nyheten
+    # fortfarande är färsk" till ett bolag från 2018); modellen skriver den nu
+    # för varje bolag och app/leads/amnesrad.py prövar den. Listan prövas
+    # bara som något raden inte får vara (`egna_amnen`).
+    amne_i_kod = False
+    egna_amnen = tuple(erbjudande.amnen) if erbjudande and not eget else ()
     # Körningens andra utkast (Anton 2026-10-12): modellen kan inte variera
     # ingången mot mejl den aldrig sett. De som väntar på granskning läggs i
     # ärendet som "redan använda", och stilgrinden nedan prövar detsamma i kod.
@@ -1626,7 +1657,7 @@ async def run_outreach_draft_v2(
         )
 
     stilfynd = _stilfynd(draft, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
+                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
                          struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
     if stilfynd:
         fore = len(trace.steps)
@@ -1650,7 +1681,7 @@ async def run_outreach_draft_v2(
 
     slutligt = _version(humanized, draft)
     kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                     bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
+                     bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
                          struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
     basta, basta_fynd = slutligt, kvar
     for _varv in range(2):
@@ -1663,7 +1694,7 @@ async def run_outreach_draft_v2(
             break
         slutligt = _version(humanized, draft)
         kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
+                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
                          struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
         if len(kvar) <= len(basta_fynd):
             basta, basta_fynd = slutligt, kvar
@@ -1711,15 +1742,14 @@ async def run_outreach_draft_v2(
             # Villkorens siffror är kundens egna och får stå i mejlet.
             # Struktur B:s korta utfall är kundens text likaså ("40–50 nya
             # företag i veckan"), och frågan bygger på det. Kundens ämnesrader
-            # likaså: raden väljs efter grinden nedan och prövas sedan med
-            # samma fakta ("Support 24/7 för dina kunder" är kundens egen).
+            # är INTE fakta sedan 2026-12-18 (Sebbe): "Ett bolag rekryterar
+            # eller expanderar" passerade grinden därför att listan stod här.
             offer_summary="\n".join(
                 d
                 for d in (
                     offer_summary,
                     erbjudande.villkor if erbjudande else "",
                     kort_utfall,
-                    *(erbjudande.amnen if erbjudande else ()),
                 )
                 if d
             ),
@@ -1753,14 +1783,9 @@ async def run_outreach_draft_v2(
             if villkor:
                 body = erbjudanden.behall_upp_till(body, villkor)
         elif erbjudande:
-            # Sebbe 2026-10-29: ämnesraden ur kundens lista för produkten, i
-            # mejlets tilltal, och villkorens "upp till" står kvar i mejlet.
-            subject = erbjudanden.valj_amne(
-                # Du-form efter den slutliga hälsningen: ratta_tilltal kan ha
-                # gjort "Hej Per," till "Hej," (två du-rader till "Hej," 10-29).
-                list(erbjudande.amnen), f"{tenant_id}:{thread.get('prospect_id') or thread_id}",
-                du=stil.namngiven(body),
-            ) or subject
+            # Villkorens "upp till" står kvar i mejlet. Ämnesraden väljs inte
+            # längre ur kundens lista (Sebbe 2026-12-18, app/leads/amnesrad.py):
+            # modellens rad för just dem står kvar och har prövats av grinden.
             if villkor:
                 body = erbjudanden.behall_upp_till(body, villkor)
 

@@ -524,7 +524,16 @@ def _stilfynd(
     )
     if not amne_i_kod:
         fynd += stil.amne_fynd(str(utkast.get("subject") or ""), bolag=bolag, produkt=produkt)
-    return [a.beskrivning for a in stil.i_uppfoljning(fynd)] + [
+    # Ämnesraden lovar bara det mejlet säger (Sebbe 2026-12-18). En uppföljning
+    # är kort och svarar ofta på tråden, så förankringen prövas inte här.
+    from . import amnesrad
+
+    amnet = [
+        f"Stil: {f.beskrivning}"
+        for f in amnesrad.fynd(str(utkast.get("subject") or ""), brodtext=body)
+        if f.kod not in ("amne_utan_ankare", "amne_saknas")
+    ]
+    return amnet + [a.beskrivning for a in stil.i_uppfoljning(fynd)] + [
         f.text for f in _tonfynd(body, sekvens, max_uppfoljningar, underlag)
     ]
 
@@ -611,7 +620,8 @@ async def _en_uppfoljning(
     context_pack = await kontextpaket.for_produkt(storage, tenant_id, context_pack, produktnamn)
     erbjudande = await erbjudanden.for_trad(storage, tenant_id, thread, produktnamn)
     villkor = erbjudande.villkor if erbjudande else None
-    amne_i_kod = bool(erbjudande and erbjudande.amnen)
+    # Sebbe 2026-12-18: inte längre en rad ur kundens lista (app/leads/amnesrad.py).
+    amne_i_kod = False
     produkttext = f"{vald['namn']}: {vald['nytta']}" if vald else ""
 
     # Tilltalet som i första mejlet (leads_research_v2): kontaktens förnamn ger
@@ -753,11 +763,8 @@ async def _en_uppfoljning(
         # grindats. Ämnesraderna är kundens egen text och står därför i
         # faktaunderlaget nedan ("Support 24/7 för dina kunder" fälldes förut
         # på 24 och 7, och valdes därför efter grinden utan kontroll).
-        anvanda = {str(m.get("subject") or "").strip().casefold() for m in meddelanden}
-        rader = [r for r in erbjudande.amnen if r.casefold() not in anvanda and erbjudanden.till_ni(r).casefold() not in anvanda]
-        subject = erbjudanden.valj_amne(
-            rader, f"{tenant_id}:{prospect_id or thread_id}:uppf{sekvens}", du=stil.namngiven(body)
-        ) or subject
+        # Ämnesraden väljs inte längre ur listan (Sebbe 2026-12-18): modellens
+        # rad står kvar och har prövats av stilgrinden och amnesrad.py.
         body = erbjudanden.behall_upp_till(body, erbjudande.villkor)
 
     # INV-GROUND-001 gäller uppföljningar precis som första mejlet. Villkorens
@@ -766,7 +773,7 @@ async def _en_uppfoljning(
     facts = build_permitted_facts(
         context_pack=context_pack,
         research_evidence=tuple(sparad.get("research_evidence") or ()),
-        offer_summary="\n".join([produkttext, str(villkor or ""), *erbjudande.amnen]) if erbjudande else produkttext,
+        offer_summary="\n".join([produkttext, str(villkor or "")]) if erbjudande else produkttext,
         brief=str(prospekt.get("lagesbeskrivning") or ""),
         tenant_name=tenant_name,
         company_name=company_name,

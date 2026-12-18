@@ -9,12 +9,23 @@ om ett konkret utfall ("If I could … would that be useful?"), signatur.
 
 - **A** är oförändrad: ingång, produkt, erbjudande, inbjudan (facit
   2026-10-16, INV-LEADS-UTKAST-002, och formen i `erbjudanden.FORMER`).
-- **B** är hälsningen, högst en kort mening om något konkret hos dem och en
+- **B** är hälsningen, ett kort stycke om dem och om vad agenten är, och en
   fråga om produktens utfall för dem. Mejlet SLUTAR med frågan, och
   erbjudandet (piloten) står bara i ungefär vart tredje B-mejl
   (`med_erbjudande`). Reglerna "aldrig sluta med en fråga" och "piloten i
   varje mejl" gäller A, inte B (Sebbe 2026-11-05: "gäller bara en förändring
   i nya B").
+
+## Presentationen före frågan (Sebbe 2026-12-18)
+
+Fram till 2026-12-18 var B ofta bara frågan: "Om vår agent Iris kunde hitta
+… skulle det vara till nytta för er?". Mottagaren fick aldrig veta vad Iris
+är, och Falafel Alshaam svarade "Hur menar du?". Sebbe: frågan ska stå kvar,
+"men kanske ett stycke ovan om det företaget och att Iris tar fram nya
+kunder åt er". Varje B-mejl har sedan dess ett första stycke med (1) en
+konkret, sann sak om just dem ur researchen och (2) vem som skriver och vad
+agenten gör, i en eller två meningar, och sedan frågan i eget stycke.
+Stilgrinden fäller ett B-mejl utan stycket (`b_utan_presentation`).
 
 ## Utfallet frågan bygger på
 
@@ -65,15 +76,10 @@ def med_erbjudande(tenant_id: str, prospect_id: str | None) -> bool:
 
 
 def med_ingang(tenant_id: str, prospect_id: str | None) -> bool:
-    """Bär B-mejlet en kort mening om dem före frågan? Hälften av mejlen utan
-    erbjudandet, deterministiskt, så att en körnings B-mejl inte alla ser
-    likadana ut. Aldrig tillsammans med erbjudandet: provet i development
-    2026-11-05 gav då 76 ord (ingång + agent + pilot + fråga), förebilderna
-    har en sak före frågan, inte två."""
-    if med_erbjudande(tenant_id, prospect_id):
-        return False
-    digest = hashlib.sha256(f"struktur_b_ingang:{tenant_id}:{prospect_id}".encode("utf-8")).digest()
-    return digest[0] % 2 == 0
+    """Bär B-mejlet ett stycke om dem före frågan? Alltid sedan 2026-12-18
+    (Sebbe): utan det förstod mottagaren inte vad mejlet gällde. Förut hälften
+    av mejlen utan erbjudandet. Signaturen står kvar för anroparna."""
+    return True
 
 
 _HANDLING = re.compile(r"\s*Handling:.*$", re.IGNORECASE | re.DOTALL)
@@ -95,28 +101,45 @@ def kort_villkor(villkor: str | None) -> str:
 #: bolag och ska bytas mot mottagarens; formen och tonen är det som följs.
 #: Hälsningen och signaturen läggs på i kod och står därför inte här.
 FOREBILDER: dict[str | None, tuple[str, ...]] = {
+    # Sebbe 2026-12-18: frågan står kvar, men först ett stycke om dem och om
+    # vad agenten är. Bolagen är påhittade; formen är det som följs. "\n\n"
+    # är stycket.
     "leads": (
-        # Sebbes exempel, med frågan översatt till mottagaren (volymprovet
-        # 2026-11-05: utan detaljen blev frågan samma mening till alla).
-        "Om vår agent Iris kunde ta fram 40–50 nya byggföretag i veckan som behöver era tjänster, med "
-        "ett färdigt första mejl till varje, skulle det vara till nytta?",
-        "Ni har nyss börjat ta uppdrag åt fastighetsbolag. Om vår agent Iris varje vecka tog fram "
-        "fastighetsbolag i regionen och skrev första mejlet till dem, skulle det hjälpa?",
-        # Agenten före siffrorna (Antons regel, stilkontroll agent_efter_loftet),
-        # och erbjudandet i EN mening: provet 2026-11-05 upprepade annars vad
-        # agenten gör i frågan.
-        "Vår agent Iris finns just nu i en kostnadsfri pilot för 20 företag. Om Iris tog fram hotell "
-        "och konferensanläggningar som köper era tjänster och skrev första mejlet till dem, vore det "
+        "Ni gör ventilationsservice åt fastighetsbolag och bostadsrättsföreningar i Västerbotten. "
+        "Vi på Snajp har en AI-agent, Iris, som tar fram nya företagskunder åt bolag som ert och "
+        "skriver ett personligt första mejl till var och en, som ni godkänner innan något skickas."
+        "\n\nOm Iris kunde ta fram 40–50 fastighetsbolag och föreningar i veckan som behöver "
+        "ventilationsservice, skulle det vara till nytta för er?",
+        "Ni levererar kaffe och fikabröd till kontor runt Göteborg. Vi på Snajp har byggt Iris, en "
+        "AI-agent som letar upp företag som passar er och skriver första mejlet till dem åt er."
+        "\n\nOm Iris varje vecka tog fram kontor och konferensanläggningar i Göteborg som kan bli "
+        "nya kunder, skulle det hjälpa er?",
+        "Ni håller kurser i heta arbeten och första hjälpen för byggföretag. Vi på Snajp har en "
+        "AI-agent, Iris, som hittar nya företagskunder och skriver det första mejlet åt er. Den finns "
+        "just nu i en kostnadsfri pilot för 20 företag."
+        "\n\nOm Iris tog fram byggföretag i regionen som behöver utbilda sin personal, vore det "
         "intressant för er?",
+
+        # Sebbe 2026-12-18: "Det är bra utskick. Behåll dessa och liknande. De
+        # får vi svar på." Frågan som han skrev den, stycket före anpassat.
+        "Ni bygger om badrum och kök åt bostadsrättsföreningar och fastighetsägare i Uppsala. Vi på "
+        "Snajp har en AI-agent, Iris, som letar upp företag som passar er."
+        "\n\nOm vår agent Iris kunde hitta och kvalificera nya kunder åt er, skriva det första mejlet "
+        "till dem och följa upp dem, skulle det vara till nytta för er?",
     ),
     "support": (
-        "Om vår Supportagent svarade direkt på kundernas frågor om leveranser och returer, dygnet runt, "
-        "utifrån er egen information, skulle det frigöra tid för er?",
-        "Ni har många kurser med olika datum och intyg. Om vår Supportagent svarade på frågorna om "
-        "dem direkt i chatten och mejlen, även kvällar och helger, skulle det vara användbart?",
-        "Vår Supportagent finns just nu i en kostnadsfri pilot för 20 företag. Om den svarade på era "
-        "kunders frågor utifrån er egen information och lämnade över när den inte är säker, låter det "
-        "som något för er?",
+        "Ni hyr ut släpvagnar och maskiner i Luleå, och kunderna frågar ofta om lediga datum och "
+        "priser. Vi på Snajp har en Supportagent som svarar på sådana frågor direkt i chatten och "
+        "mejlen, utifrån er egen information, och lämnar över när den inte är säker."
+        "\n\nOm den svarade på frågorna om lediga datum och priser dygnet runt, skulle det frigöra "
+        "tid för er?",
+        "Ni har många kurser med olika datum och intyg. Vi på Snajp har byggt en Supportagent som "
+        "svarar på kundernas frågor utifrån er egen information, även kvällar och helger."
+        "\n\nOm den tog frågorna om datum och intyg i chatten och mejlen, skulle det vara användbart?",
+        "Ni säljer arbetskläder till hantverkare, och frågorna om storlekar och leveranser kommer hela "
+        "dagen. Vi på Snajp har en Supportagent, just nu i en kostnadsfri pilot för 20 företag, som "
+        "svarar på sådana frågor utifrån er egen information."
+        "\n\nOm den svarade era kunder direkt, även efter stängning, låter det som något för er?",
     ),
 }
 
@@ -136,55 +159,84 @@ def block(
     nytta: str | None,
     utfall: str | None,
     villkor: str | None,
-    ingang: bool,
+    ingang: bool = True,
+    avsandare: str | None = None,
 ) -> str:
     """Promptblocket för struktur B, i utkaststeget och humanizern. Ersätter
     erbjudandeblocket i A. `villkor` = erbjudandets villkor när just det här
-    mejlet ska bära erbjudandet (`med_erbjudande`), annars None."""
+    mejlet ska bära erbjudandet (`med_erbjudande`), annars None. `avsandare`
+    är kundens namn ("Snajp"), som presentationen bär. `ingang` står kvar för
+    gamla anropare: stycket om dem finns alltid sedan 2026-12-18."""
     namn = (produkt or "produkten").split(",")[0].strip()
+    # "Snajp AI Handelsbolag" har kortnamnet "Snajp AI"; "Vi på Snajp AI har en
+    # AI-agent" säger AI två gånger.
+    avs = re.sub(r"\s+AI$", "", (avsandare or "").strip())
+    vi = f"Vi på {avs}" if avs else "Vi"
     grund = (utfall or "").strip() or (nytta or "").strip()
+    from .stilkontroll import produktslag
+
+    leads = produktslag(produkt) != "support"
     delar = [
-        "## Mejlets struktur: B, kort och rakt på",
-        "Mejlet är ett kort, personligt meddelande, inte ett säljmejl. Det går före skrivstilens "
-        "regler om ingång, stycken och avslut. Efter hälsningen, i den här ordningen:",
+        "## Mejlets struktur: B, kort, personligt och tydligt",
+        "Mejlet är ett kort, personligt meddelande till just det här bolaget, inte ett säljmejl. Mottagaren "
+        "ska efter tio sekunder veta vem som skriver, vad agenten är och vad den skulle göra för just dem. "
+        "Det går före skrivstilens regler om ingång, stycken och avslut. Efter hälsningen, två stycken "
+        "med en tom rad emellan:",
+        "\n### Första stycket (två, högst tre meningar, högst 50 ord)",
+        "(1) En mening om något konkret och sant om just dem ur researchen: vad de gör, för vilka kunder "
+        "och var. Skriv till dem (\"Ni …\"), inte om dem, och aldrig bolagsnamnet som subjekt. Inget "
+        "problem och ingen kritik: aldrig vad de eller deras kunder kräver, förväntar sig, behöver eller "
+        "måste, och ingen uppräkning av sortimentet eller märken. Påstå aldrig att något är nytt, nyligen "
+        "hänt, växer, rekryterar eller öppnar om inte researchen säger det med en källa.",
+        f"(2) En mening som presenterar avsändaren och agenten: \"{vi} har …\" och vad {namn} gör, "
+        + (
+            "konkret för dem: tar fram nya företagskunder av den sort som passar dem och skriver ett "
+            "personligt första mejl till var och en, som de godkänner innan något skickas."
+            if leads else
+            "konkret för dem: svarar på deras kunders återkommande frågor direkt, utifrån deras egen "
+            "information, och lämnar över till en människa när den inte är säker."
+        )
+        + " Namnge agenten och säg att det är en AI-agent.",
     ]
-    steg = 1
-    if ingang:
-        delar.append(
-            f"({steg}) En mening om högst 20 ord som konstaterar något konkret ur deras verksamhet enligt "
-            f"researchen som {namn} hjälper dem med. Inget problem och ingen kritik: aldrig vad de eller "
-            "deras kunder kräver, förväntar sig, behöver eller måste, aldrig \"för att driva "
-            "verksamheten framåt\", och ingen uppräkning av sortimentet eller märken."
-        )
-        steg += 1
     if villkor:
-        # Provet 2026-11-05: med en egen mening om vad agenten gör blev
-        # varianten 53–76 ord, och frågan upprepade samma sak.
         delar.append(
-            f"({steg}) EN mening om högst 15 ord med erbjudandet ur villkoren nedan, där {namn} står före "
-            "siffrorna (\"Vår … finns just nu i …\"), siffrorna oförändrade i sak. Ingen separat mening om "
-            "vad agenten gör, och inget annat ur villkoren."
+            f"(3) Erbjudandet i EN kort mening ur villkoren nedan, där {namn} står före siffrorna "
+            "(\"Den finns just nu i …\"), siffrorna oförändrade i sak. Inget annat ur villkoren."
         )
-        steg += 1
-    # Volymprovet 2026-11-05 (30 B-mejl): frågan blev ofta samma mening med
-    # bara bolagsnamnet utbytt, och långa bolagsnamn sprängde meningstaket.
     delar.append(
-        f"({steg}) En enda fråga om högst 30 ord: om {namn} kunde ge dem utfallet nedan, översatt till "
-        "deras verksamhet, skulle det vara till nytta (eller användbart, intressant) för dem? "
-        f"{namn} namnges i frågan. Frågan bär alltid en konkret detalj ur researchen om just dem, "
-        "till exempel vilka deras kunder är eller vilken sorts bolag som passar dem (\"40–50 "
-        "restauranger och caféer i regionen\" i stället för \"40–50 nya företag som passar er\"), "
-        "aldrig bara bolagsnamnet. Skriv inte bolagsnamnet i frågan: \"för er\" eller \"för dig\" räcker. "
-        "Detaljen får aldrig ändra vad produkten gör: hittar den företag är det sorter av företag "
-        "(\"hotell och restauranger\"), aldrig privatpersoner, uppdrag eller \"kunder\" i allmänhet. "
-        "Frågans ordalydelse väljer du själv."
+        "\n### Andra stycket: frågan (en mening, högst 35 ord)\n"
+        f"Om {namn} kunde ge dem utfallet nedan, översatt till deras verksamhet, skulle det vara till "
+        "nytta (eller användbart, intressant) för dem? Frågan bär en konkret detalj om just dem, till "
+        "exempel vilka sorters "
+        + ("företag som kan bli deras kunder (\"40–50 restauranger och caféer i Göteborg\" i stället "
+           "för \"40–50 nya företag som passar er\"). Detaljen får aldrig ändra vad produkten gör: Iris "
+           "hittar FÖRETAG. Aldrig privatpersoner, konsumenter, entusiaster, hushåll, uppdrag eller "
+           "projekt. Säljer bolaget bara till privatpersoner finns ingen sådan fråga att ställa: skriv då "
+           "hellre om något annat de gör för företag, och hitta aldrig på det."
+           if leads else
+           "frågor deras kunder har (\"lediga datum och priser\")."
+        )
+        + " Har första stycket redan sagt vilka kunder det gäller får frågan ha den allmänna form som "
+        "fått svar (\"hitta och kvalificera nya kunder åt er, skriva det första mejlet till dem och följa "
+        "upp dem\"), om utfallet nedan säger det. Skriv inte bolagsnamnet i frågan: \"för er\" eller "
+        "\"för dig\" räcker. Frågan upprepar inte första stycket ordagrant."
     )
     delar.append(
-        "Mejlet SLUTAR med frågan. Ingen inbjudan efter den, ingen länk, ingen bokning, ingen "
-        "funktionslista och inget annat stycke. Säg aldrig samma sak två gånger: frågan upprepar inte "
-        "en tidigare mening. "
+        "\nMejlet SLUTAR med frågan. Ingen inbjudan efter den, ingen länk och ingen bokning: en länk till "
+        "demon läggs på i kod efter frågan. "
         + ("" if villkor else "Inget erbjudande, ingen pilot och ingen rabatt i det här mejlet. ")
-        + f"Hela brödtexten högst {MAX_ORD_B} ord. Ämnesraden två till fem ord om utfallet för dem."
+        + f"Hela brödtexten högst {MAX_ORD_B} ord."
+    )
+    delar.append(
+        "\n### Ämnesraden\n"
+        "Skriv den för just dem: tre till sju ord, högst 60 tecken, om vad de vinner, med en konkret "
+        "detalj ur mejlet (vilka kunder, orten, vad de gör), så att de tänker \"det här gäller oss\". "
+        "Det ämnesraden säger ska förklaras i mejlet. Aldrig bolagets namn eller produktens namn, aldrig "
+        "tidsord eller händelser som inte står i mejlet (nyheten, färsk, just nu, rekryterar, växer, "
+        "expanderar, redo att köpa), aldrig våra egna ord (prospektering, pipeline, leads, leadlistor, "
+        "säljteam, research, effektivisering), inget utropstecken och ingen punkt sist. "
+        "Formen, för andra bolag än mottagaren: \"Fler kontor som vill ha fikat levererat\", "
+        "\"Nya fastighetskunder i Västerbotten\", \"Frågorna om lediga datum, besvarade direkt\"."
     )
     delar.append(
         f"\n### Utfallet frågan bygger på\n{grund or 'Det som står om produkten i produktlistan.'}\n"
@@ -196,32 +248,75 @@ def block(
         delar.append(
             "\n### Förebilder (brödtexten efter hälsningen)\n"
             "Mejlet utgår från de här förebilderna: samma längd, ton och rörelse, anpassat till just "
-            "mottagarens verksamhet ur researchen. Detaljerna i dem (fastighetsbolag, kurser) gäller andra "
-            "bolag och skrivs aldrig om de inte stämmer för mottagaren.\n"
-            + "\n".join(f"- \"{e}\"" for e in exempel)
+            "mottagarens verksamhet ur researchen. Bolagen i dem är påhittade; deras detaljer (ventilation, "
+            "kaffe, kurser) skrivs aldrig om de inte stämmer för mottagaren, och ingen mening skrivs av.\n"
+            + "\n".join(f"- \"{e}\"" for e in exempel).replace("\n\n", " / ")
         )
     if villkor:
         delar.append(f"\n### Villkor för erbjudandet\n{villkor.strip()}")
     return "\n".join(delar)
 
 
+def har_presentation(text: str, produkt: str | None) -> bool:
+    """Står agenten och vad den är i ett stycke före frågan? (Sebbe
+    2026-12-18). Brödtexten utan hälsningsrad; frågan är sista stycket."""
+    rader = [r.strip() for r in str(text or "").strip().splitlines()]
+    if rader and _HALSNINGSRAD.match(rader[0] or ""):
+        rader = rader[1:]
+    stycken = [s.strip() for s in "\n".join(rader).split("\n\n") if s.strip()]
+    if len(stycken) < 2:
+        # Ett enda stycke: presentationen godtas bara när mer än frågan står där.
+        meningar = re.split(r"(?<=[.!?])\s+", stycken[0]) if stycken else []
+        fore = " ".join(meningar[:-1])
+    else:
+        fore = " ".join(stycken[:-1])
+    stam = (produkt or "").split(",")[0].strip().casefold()[:5]
+    if not fore or not stam:
+        return False
+    return stam in fore.casefold() and bool(re.search(r"\b(ai|\w*agent\w*)\b", fore, re.IGNORECASE))
+
+
+#: Privatpersoner i ett Iris-mejl (Sebbe 2026-12-18): Sigge Cykel fick "nya
+#: cykelentusiaster i Vällingby", Hundsamvaro "hudvårdsprodukter". Iris hittar
+#: företag; att erbjuda en butik privatpersoner är både fel produkt och en
+#: GDPR-fråga.
+_PRIVATPERSONER = re.compile(
+    r"\b(?:privatperson\w*|privatkund\w*|konsument\w*|\w*entusiast\w*|hushåll\w*|villaägar\w*|"
+    r"husägar\w*|familjer|hundägar\w*|bilägar\w*|patienter|motionär\w*|privata\s+kunder|"
+    r"kunder\s+som\s+söker\s+\w*behandling\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def privatpersoner_i_iris(text: str, produkt: str | None) -> str | None:
+    """Ordet som lovar privatpersoner i ett Iris-mejl, annars None."""
+    from .stilkontroll import produktslag
+
+    if produktslag(produkt) != "leads":
+        return None
+    traff = _PRIVATPERSONER.search(text or "")
+    return traff.group(0) if traff else None
+
+
 _HALSNINGSRAD = re.compile(r"^(hej|hejsan|hallå|hi|hello)\b[^.?!]*,?$", re.IGNORECASE)
 _HALSNINGSFRAS = re.compile(r"^(vänliga|bästa|med vänlig|hälsningar|mvh|best|kind)\b", re.IGNORECASE)
+#: Demoraden efter frågan (app/leads/demolank.py, läggs på i kod).
+_DEMORAD = re.compile(r"^(länk till vår demo|here is a link to our demo)\b", re.IGNORECASE)
 
 
 def ar_b(text: str) -> bool:
-    """Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad och
-    hälsningsfras) är högst 70 ord och slutar med en fråga; ett A-mejl slutar
+    """Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad,
+    hälsningsfras och demorad) är högst 110 ord (70 före 2026-12-18) och slutar med en fråga; ett A-mejl slutar
     aldrig med en fråga. Samma regel som `lib/leads/struktur.ts:arStrukturB`,
     för verktyg som läser köade utkast utan körningens spår
     (scripts/granska_utkast.py)."""
     rader = [r.strip() for r in str(text or "").strip().splitlines() if r.strip()]
     if rader and _HALSNINGSRAD.match(rader[0]):
         rader.pop(0)
-    while rader and _HALSNINGSFRAS.match(rader[-1]):
+    while rader and (_HALSNINGSFRAS.match(rader[-1]) or _DEMORAD.match(rader[-1]) or "/prova/" in rader[-1]):
         rader.pop()
     brod = " ".join(rader)
-    return bool(brod) and brod.endswith("?") and len(brod.split()) <= 70
+    return bool(brod) and brod.endswith("?") and len(brod.split()) <= 110
 
 
 def _ordfoljd(text: str) -> list[str]:

@@ -37,7 +37,10 @@ MAX_ORD = 25
 #: mejl, men provkörningen 2026-10-25 gav 105–150 ord: för långt (Anton).
 MAX_ORD_MEJL = 100
 #: Struktur B (app/leads/utkaststruktur.py): kort och rakt på.
-MAX_ORD_B = 60
+#: 90 sedan 2026-12-18 (Sebbe): B bär ett stycke om dem och om vad agenten
+#: är före frågan, så att mottagaren förstår vad mejlet gäller. Förut 60, och
+#: mejlet var ofta bara frågan ("Hur menar du?" från Falafel Alshaam).
+MAX_ORD_B = 90
 #: B:s fråga om utfallet är en enda mening (förebilden 27 ord). Med detaljen
 #: om mottagaren som frågan ska bära blev den 33–37 ord i volymprovet
 #: 2026-11-05; 40 fäller de verkligt långa utan att flagga varje anpassad fråga.

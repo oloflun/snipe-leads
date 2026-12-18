@@ -125,7 +125,8 @@ async def test_uppfoljningen_bar_erbjudandet_amnet_ur_listan_och_villkoren():
     assert rad["produkt"] == "Supportagenten" and rad["erbjudande"] == "pilot"
     assert "## Erbjudandet i uppföljningen" in fall[0]["case"] and PILOT in fall[0]["case"]
     # Ämnesraden ur kundens lista, i ni-form ("Hej,"), aldrig modellens rad med bolagsnamnet.
-    assert rad["subject"] in {erbjudanden.till_ni(a) for a in AMNEN}
+    # Sedan 2026-12-18 (Sebbe) väljs ämnesraden inte ur listan (app/leads/amnesrad.py).
+    assert rad["subject"] not in {x for a in AMNEN for x in (a, erbjudanden.till_ni(a))}
     [koad] = [m for m in await storage.list_outreach_messages(TENANT, trad["id"]) if not m.get("sent_at")]
     assert "upp till 50 %" in koad["body"] and "20 företag" in koad["body"]
 

@@ -94,14 +94,17 @@ def fornamn(namn: str | None, epost: str | None = None) -> str | None:
     # gav "Scandinavia" (ur bolagsnamnet) och "Polarhandlare Inget" (2026-10-15).
     # Ett led som inte kan vara ett namn ("Hising Arbetsledare") gör hela
     # namnet osäkert: efternamnet stod först och rollen efter.
-    return led[0] if all(_liknar_fornamn(d) for d in led) else None
+    # Ett ensamt ord utan stöd i adressen är inget styrkt förnamn (Sebbe
+    # 2026-12-18): "Miele" (ett varumärke) och "Brand" stod ensamma i
+    # kontaktfältet. Förnamn och efternamn som sajten skriver dem godtas.
+    return led[0] if len(led) >= 2 and all(_liknar_fornamn(d) for d in led) else None
 
 
 #: Ord som står med versal intill en adress men aldrig är ett förnamn.
 _INTE_FORNAMN = frozenset({
     "scandinavia", "skandinavien", "sverige", "sweden", "swedish", "nordic", "norden", "europe",
     "norr", "norra", "söder", "södra", "väst", "västra", "öst", "östra", "inget", "ingen", "alla",
-    "butik", "butiken", "brand", "marketing", "marknad", "sales", "office", "admin", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
+    "butik", "butiken", "brand", "miele", "bosch", "electrolux", "siemens", "husqvarna", "volvo", "marketing", "marknad", "sales", "office", "admin", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
 })
 #: Ändelser för substantiv och yrken ("Polarhandlare", "Försäljning",
 #: "Verksamhet") som inga vanliga svenska förnamn har.

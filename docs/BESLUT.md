@@ -7,6 +7,98 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-18 — Kunder uppladdade i Snajp CRM får inga utskick från Iris (Sebbe)
+
+**Beslut.** Ett bolag som kunden har i Snajp CRM med relationen kund får
+inget säljmejl från Iris. Det prövas vid varje utskick på
+organisationsnummer, namn och domän, inte bara på CRM:ets adresser.
+
+**Sebbes ord:** "om Buddy AB laddar upp sina befintliga kunder i vårt CRM,
+så ska Iris inte kunna göra utskick till de på nytt. Iris ska alltså kunna
+läsa in vilka kunder de har i crm listan och spärra nya utskick till de."
+
+**Vad som fanns.** När Iris väljer bolag var CRM-bolagen redan uteslutna
+(`upptagna.hamta` via `crm/lagring.py:upptagna_rader`, sedan 2026-11-26).
+Men sändspärren stoppade CRM-kunderna bara på deras adresser
+(`kundadresser`). Ett lead som Iris hittat före uppladdningen, med info@
+när CRM:et hade en person eller ingen adress, fick sitt mejl.
+
+**Ändringen.** `upptagna.kund_enligt_listan` läser också
+`crm/lagring.py:kundrader` (relationen kund). Prospekt och leads som
+flyttats till CRM:et räknas inte, de bearbetas. En tidigare kund är fri som
+förut (Antons svar 2026-11-26). Prov: `tests/leads/test_sandsparr_kundlista.py`.
+
+## 2026-12-18 — Iris utskick: ämnesrad per bolag, presentationen före frågan, och 50 anställda på riktigt (Sebbe)
+
+**Beslutet:** Iris första mejl ska vara personliga och tydliga, aldrig allmänna eller slarviga.
+(1) Ämnesraden skrivs för varje bolag och väljs aldrig mer ur en fast lista. Den gamla banken
+(27 Iris-rader, 11 för Supportagenten) står kvar i `amnesrad.UTFASADE` som det en rad aldrig får
+vara, och kundens egen lista prövas likadant. En rad får inte påstå en nyhet, en rekrytering,
+tillväxt eller "just nu" som inte står i mejlet, inte bära våra egna ord (prospektering, pipeline,
+leads, säljteam) och måste dela minst ett ord med mejlet. (2) Det korta mejlet (struktur B) behåller
+frågan "Om vår agent Iris kunde …, skulle det vara till nytta för er?" men får alltid ett stycke
+före: en konkret sak om just dem och en mening om att vi på Snajp har en AI-agent och vad den gör
+åt dem. Sebbes egen fråga ("hitta och kvalificera nya kunder åt er, skriva det första mejlet till
+dem och följa upp dem") står bland förebilderna. (3) Iris lovar aldrig privatpersoner
+("cykelentusiaster"); B2C-bolag får Supportagenten eller inget mejl. (4) Ett ensamt ord utan stöd i
+mejladressen blir aldrig ett förnamn ("Hej Brand,", "Hej Miele,"). (5) Platshållaradresser
+(`firstname.lastname@`) och en adress under ett annat lands toppdomän än bolagets sajt
+(`info@active24.cz` till ett bolag i Stockholm) är ingen mottagare. (6) "Hur menar du?" får ett
+förtydligande med presentation, nytta, 15 minuter och demolänken, och en hänvisning till en kollega
+(SR Energy AB bad oss ta kontakt med en kollega) ett tack och en fråga efter kollegans mejladress.
+(7) Köade Snajp-utkast med en rad ur den gamla listan, eller ett första B-mejl utan presentation,
+skickas inte, inte heller godkända: de går till granskning med skälet, och "Skapa om utkast"
+skriver dem i den nya formen. (8) Högst 50 anställda med målgruppsgrinden påslagen, och demolänken
+i varje utkast, ska gälla i båda miljöerna (`scripts/snajp_malgrupp.py`).
+
+**Resonemanget:** Sebbes ord: "Sänk max anställda till 50 anställda hos de företag/leads som Iris
+hittar. Se till att Iris alltid kommer att bibehålla hög kvalitet och aldrig slarva i sina
+utskick." Och: "Inte heller några fler tråkiga/otydliga utskick som gör kunden osäker på vad
+tjänsten är för något. Men ändå bibehålla de korta 'Om Iris kunde ta fram 40 nya kunder' bla bla
+bla, det ska vara kvar, men kanske ett stycke ovan om det företaget och att Iris tar fram nya
+kunder åt er. Personliga mail ska det vara, inte allmänna." Om frågan: "Det är bra utskick. Behåll
+dessa och liknande. De får vi svar på." Om svaren: "man ska knappt behöva skriva själv utan bara
+trycka på skicka på svarsutkasten."
+
+**Underlaget (Gmail 2026-12-18, Sebbe och Claude):** ~50 utskick 07:01–07:03 och ~40 från
+2026-12-11. Falafel Alshaam AB (grundat 2018) fick "Kontakta bolaget medan nyheten fortfarande är
+färsk" och svarade "Hur menar du?" på ett mejl som bara var frågan. Ett tjugotal bolag fick
+"Effektivisering av prospektering". Sigge Cykel fick "Vad kostar en timme av ert säljteams
+researchtid?" och ett mejl om "cykelentusiaster". Wärtsilä, Schmersal och Geobrugg fick mejl.
+Inget av mejlen hade en demolänk.
+
+**Varför det blivit sämre (orsakerna i koden och i inställningarna):**
+- Snajps målgruppsgrind (2026-12-15, högst 50 anställda, koncerner och finansägda ut) var avslagen
+  i BÅDA miljöerna (`malgruppsgrind: null`, storleken 1–49 i ICP:n): `snajp_malgrupp.py --apply`
+  kördes i development, och nattens spegling från main skrev över det. Main kördes aldrig.
+- Demolänken (Anton 2026-11-15) kräver `erbjudanden.demo`, som saknades i båda miljöerna, av
+  samma skäl.
+- Ämnesraden valdes i kod ur listan per prospekt (`valj_amne`, 2026-10-29) och listan stod i
+  faktagrindens underlag, så "Ett bolag rekryterar eller expanderar" passerade som "kundens ord".
+- Struktur B tog ett stycke om mottagaren bara i hälften av mejlen utan erbjudande, och B-mejlet
+  sa aldrig vad Iris är.
+- Sändaren tar kön äldst först: det som gick ut 2026-12-18 skrevs veckor tidigare, i den gamla
+  formen. Spärren i (7) håller dem.
+
+**I koden:** `snajp-support/app/leads/amnesrad.py` (ny), `app/agent/leads_research_v2.py`
+(inget listval, inga ämnesrader som fakta, ämnesradens och B:s fynd i stilgrinden, avsändaren till
+B-blocket), `app/agent/leads_tools.py` (ämnesraden prövas vid köningen), `app/leads/utkaststruktur.py`
+(B-blocket, förebilderna, `har_presentation`, `privatpersoner_i_iris`, `ar_b` utan demoraden),
+`app/leads/stilkontroll.py` (`MAX_ORD_B` 60 → 90), `app/leads/follow_up_generator.py` (inget listval i
+uppföljningarna), `app/leads/halsning.py` och `tilltal.py` (inget gissat förnamn),
+`app/leads/discovery.py` (`ar_platshallaradress`, `landskod_krockar`), `app/leads/svarston.py` och
+`svar.py` (`fortydligande`, `fel_person` med adressfrågan, demolänken i förtydligandet),
+`app/leads/scheduler.py` (`haller_gammal_amnesrad`, kunderna i `AMNESPARR_KUNDER`, som standard
+Snajps två), `lib/leads/struktur.ts` (B upp till 110 ord, demoraden räknas inte),
+`scripts/snajp_malgrupp.py` (ingen ämneslista, B2C-regeln, "följer upp" i nyttan). Tester i
+`tests/leads/test_iris_utskick_2026_12_18.py`; tretton äldre tester skrivna om till de nya reglerna.
+Ingen migration. Facit 2026-10-16 (struktur A) passerar oförändrat.
+
+**Öppet:** Inkorgen sparar inte kopiemottagarna, så Iris ser inte att SR Energy hade kollegan på kopia
+och frågar efter adressen. Avregistreringslänken pekar på Railway-adressen i main (`PUBLIK_BAS_URL`).
+Vilket erbjudande som gäller (piloten för 20 företag i två månader står i villkoren) är kundens
+inställning och ändrades inte.
+
 ## 2026-12-17 — Den autonoma supportagenten: val i sömgranskningen inför första riktiga körningen (agentens val, inte Antons ord)
 
 **Beslutet:** sex läsare gick igenom sömmarna mot de riktiga tjänsterna (GitHub, Railway, Vertex,

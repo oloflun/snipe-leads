@@ -112,3 +112,50 @@ async def test_en_sparrad_doman_stoppar_ocksa_underdomaner_och_punycode():
     for adress in ("vd@intesparrad.se", "vd@sparrad.se.example.com"):
         beslut = await scheduler._kor_send_guard(storage, A, {"prospect_email": adress}, {}, now=nu)
         assert beslut.regel != "sparrad_doman", adress
+
+
+# -- Kunder uppladdade i Snajp CRM (Sebbe 2026-12-18, Buddy AB) ----------------------
+
+
+async def _crm_bolag(storage, tenant_id: str, **falt) -> dict:
+    from app.crm import synk
+
+    bolag, _ = await synk.skapa(storage, tenant_id, "bolag", falt, kalla="import")
+    return bolag
+
+
+async def test_en_kund_uppladdad_i_crm_stoppas_aven_med_en_annan_adress_an_crmets():
+    """Leadet hittades med info@ före uppladdningen; CRM:et har bara bolaget.
+    Förut stoppades CRM-kunder bara på sina adresser, och mejlet gick."""
+    storage = MemoryStorage()
+    pa_nummer = await _lead(storage, A, "Buddy Kund AB", epost="info@buddykund.se", orgnr="5560360793")
+    pa_namn = await _lead(storage, A, "Namnkunden AB", epost="info@namnkunden.se")
+    pa_doman = await _lead(storage, A, "Registernamnet AB", epost="hej@varumarket.se")
+    for lead in (pa_nummer, pa_namn, pa_doman):
+        assert (await _beslut(storage, A, lead)).regel != "kundlista"
+
+    await _crm_bolag(storage, A, namn="Buddy Kund Aktiebolag", orgnr="556036-0793", relation="kund")
+    await _crm_bolag(storage, A, namn="Namnkunden", relation="kund")
+    await _crm_bolag(storage, A, namn="Varumärket", webbplats="https://www.varumarket.se", relation="kund")
+    for lead in (pa_nummer, pa_namn, pa_doman):
+        beslut = await _beslut(storage, A, lead)
+        assert (beslut.atgard, beslut.regel) == (scheduler.SG_BLOCKERA, "kundlista"), lead["company_name"]
+
+
+async def test_prospekt_och_tidigare_kunder_i_crm_stoppas_inte():
+    """Leads som flyttats till CRM:et bearbetas (relationen prospekt), och en
+    tidigare kund är fri att bearbeta (Antons svar 2026-11-26)."""
+    storage = MemoryStorage()
+    prospekt = await _lead(storage, A, "Prospektet AB", epost="vd@prospektet.se")
+    tidigare = await _lead(storage, A, "Tidigare AB", epost="vd@tidigare.se")
+    await _crm_bolag(storage, A, namn="Prospektet AB", relation="prospekt")
+    await _crm_bolag(storage, A, namn="Tidigare AB", relation="tidigare_kund")
+    for lead in (prospekt, tidigare):
+        assert (await _beslut(storage, A, lead)).regel != "kundlista", lead["company_name"]
+
+
+async def test_en_annan_kunds_crm_stoppar_ingenting():
+    storage = MemoryStorage()
+    lead = await _lead(storage, A, "Kunden AB", epost="info@kunden.se", orgnr="5560360793")
+    await _crm_bolag(storage, B, namn="Kunden AB", orgnr="5560360793", relation="kund")
+    assert (await _beslut(storage, A, lead)).regel != "kundlista"

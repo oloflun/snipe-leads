@@ -742,6 +742,67 @@ async def haller_gammal_provperiod(storage: Storage, tenant_id: str, message: di
     return bool(tenant.get("slug")) and tenant["slug"] in kunder
 
 
+#: Utskicken 2026-12-11 och 2026-12-18 (Sebbe): ämnesrader ur den fasta
+#: listan till bolag de inte stämde för, och B-mejl som bara var frågan, utan
+#: ett ord om vad Iris är. Utkasten i kön skrevs så, och inget av dem får gå
+#: ut som det står, inte heller med ett godkännande: skapa om utkastet.
+AMNE_REGEL = "gammal_amnesrad_eller_form"
+AMNE_SKAL = (
+    "Utkastet skrevs med en ämnesrad ur den gamla listan eller utan att förklara vad agenten är. "
+    "Skapa om utkastet, eller ändra ämnesraden och texten, så går det att skicka."
+)
+AMNE_SKAL_EN = (
+    "The draft was written with a subject line from the old list or without explaining what the agent is. "
+    "Recreate the draft, or change the subject and text, and it can be sent."
+)
+
+
+def amnesparrens_kunder() -> frozenset[str]:
+    ra = os.environ.get("AMNESPARR_KUNDER", PROVPERIOD_KUNDER_STANDARD)
+    return frozenset(del_.strip() for del_ in ra.split(",") if del_.strip())
+
+
+def gammal_amnesrad_eller_form(message: dict | None, *, forsta: bool) -> bool:
+    """Är utkastets ämnesrad en ur den gamla listan, eller är det ett första
+    B-mejl utan stycket om vad agenten är? Bara texten; kunden prövas av
+    anroparen. `forsta`: inget utgående mejl har skickats i tråden än (en
+    uppföljning är kort med flit och prövas bara på ämnesraden)."""
+    from . import amnesrad, utkaststruktur
+
+    if not message or message.get("kampanj_id"):
+        return False
+    if amnesrad.ar_utfasat(str(message.get("subject") or "")):
+        return True
+    body = str(message.get("body") or "")
+    if not forsta or not utkaststruktur.ar_b(body):
+        return False
+    return not any(utkaststruktur.har_presentation(body, p) for p in ("Iris", "Supportagenten"))
+
+
+async def haller_gammal_amnesrad(storage: Storage, tenant_id: str, message: dict | None) -> bool:
+    """Ska utkastet hållas för att det skrevs i den gamla formen? Texten prövas
+    först utan databasen; kunden och trådens skickade mejl slås bara upp när
+    texten kan vara den gamla formen."""
+    from . import utkaststruktur
+
+    if not message or message.get("kampanj_id"):
+        return False
+    body = str(message.get("body") or "")
+    gammal_b = utkaststruktur.ar_b(body) and not any(
+        utkaststruktur.har_presentation(body, p) for p in ("Iris", "Supportagenten")
+    )
+    if not gammal_amnesrad_eller_form(message, forsta=gammal_b):
+        return False
+    kunder = amnesparrens_kunder()
+    if "*" not in kunder:
+        tenant = await storage.get_tenant(tenant_id) or {}
+        if not (tenant.get("slug") and tenant["slug"] in kunder):
+            return False
+    if gammal_amnesrad_eller_form(message, forsta=False):
+        return True  # ämnesraden ensam räcker, också i en uppföljning
+    return await _outbound_sent_count(storage, tenant_id, str(message.get("thread_id") or "")) == 0
+
+
 def _grindar(item: dict | None) -> dict:
     """Köpostens gate_checks som dict (Postgres ger jsonb som sträng)."""
     from .utkaststatus import _grind
@@ -997,6 +1058,21 @@ async def _behandla_post(
             },
         )
         logger.info("Utkast %s nämner tre månaders provperiod; till granskning.", item.get("id"))
+        return "awaiting_review"
+
+    # Den gamla ämnesraden och B-formen utan presentation (Sebbe 2026-12-18):
+    # samma väg som provperioden, och godkännandet följer inte med.
+    if decision.action in ("send", "requeue") and await haller_gammal_amnesrad(storage, tenant_id, message):
+        await storage.update_send_queue_status(
+            tenant_id, item["id"], status="awaiting_review",
+            gate_checks={
+                "decision": decision.reason,
+                "send_guard_regel": AMNE_REGEL,
+                "send_guard_skal": AMNE_SKAL,
+                "send_guard_skal_en": AMNE_SKAL_EN,
+            },
+        )
+        logger.info("Utkast %s har gammal ämnesrad eller form; till granskning.", item.get("id"))
         return "awaiting_review"
 
     # Andra anropsplatsen för autonomiregeln. Grinden vid köningen räcker inte:
