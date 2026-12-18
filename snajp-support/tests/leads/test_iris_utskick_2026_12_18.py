@@ -139,7 +139,7 @@ def test_ensamt_ord_utan_stod_i_adressen_ar_inget_fornamn(namn):
 
 def test_styrkt_namn_star_kvar():
     assert styrkt_fornamn("Lars Ingwall", "info@ingwallkoket.se") == "Lars"
-    assert styrkt_fornamn("Fadi", "fadi@falafelalshaam.se") == "Fadi"
+    assert styrkt_fornamn("Sami", "sami@falafelexempel.se") == "Sami"
 
 
 # -- Mottagaren ----------------------------------------------------------------------
@@ -160,7 +160,7 @@ def test_platshallaradress_och_fel_land_ar_ingen_mottagare():
 @pytest.mark.parametrize(
     "svar",
     ["Hej, Hur menar du?", "?", "Vad är det här?", "Vad säljer ni?", "Jag förstår inte", "What do you mean?",
-     "hur menar du? /Fadi"],
+     "hur menar du? /Sami"],
 )
 def test_hur_menar_du_ar_ett_fortydligande(svar):
     assert svarston.ar_fortydligande(svar)
@@ -196,8 +196,8 @@ def test_koat_utkast_i_gammal_form_halls():
 # -- Hänvisningen till en kollega (SR Energy AB) -------------------------------------
 
 SR_ENERGY = (
-    "Hej Sebastian\n\nTa gärna kontakt med Dan sandros, vår projektcehef. Han kan hänvisa dig till vem som är "
-    "lämplig att prata med.\n\nPeter Zachrisson | CEO"
+    "Hej Sebastian\n\nTa gärna kontakt med Kim Exempel, vår projektcehef. Han kan hänvisa dig till vem som är "
+    "lämplig att prata med.\n\nPer Exempel | CEO"
 )
 
 
@@ -276,7 +276,7 @@ def test_falafels_riktiga_svar_med_signatur_ar_ett_fortydligande():
     """Svaret som det kom in (development 2026-12-18): versal i avslutet och
     hela signaturen efter. Förut blev det 'fraga'."""
     svar = (
-        "Hej,\r\n\r\n\r\nHur menar du?\r\n\r\n\r\nMed vänlig hälsning / Best Regards\r\nFadi\r\n\r\n\r\n"
+        "Hej,\r\n\r\n\r\nHur menar du?\r\n\r\n\r\nMed vänlig hälsning / Best Regards\r\nSami\r\n\r\n\r\n"
         "Falafel Exempel ABAdress: Grönsaksgatan 7411 04 GöteborgTel:+46-31000000 <tel:031000000>"
         "<http://www.exempel.se/><info@exempel.se>\r\n\r\n\r\n\r\n"
         "Den fredag 18 december 2026 kl. 08:01:10 +01:00, skrev Sebastian <s@snajp.se>:\r\n\r\n> Hej,\r\n> Om vår agent"
@@ -317,3 +317,7 @@ def test_en_amnesrad_i_gemener_fangas():
     assert "amne_form" in koder
     assert "amne_form" not in {f.kod for f in amnesrad.fynd("Relining och nya uppdrag i Göteborg",
                                                              brodtext="Ni gör relining i Göteborg.")}
+
+
+def test_budis_andra_svar_ar_ocksa_en_hanvisning():
+    assert svarston.ar_fel_person("Tack för ditt mail. Jag förstår och det enda jag kan göra är att vidarebefordra som tidigare.")

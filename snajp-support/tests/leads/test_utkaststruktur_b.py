@@ -620,3 +620,24 @@ def test_iris_fragan_lovar_bara_foretag(mejl, vantat):
 def test_forebilderna_lovar_bara_foretag():
     for e in utkaststruktur.FOREBILDER["leads"]:
         assert utkaststruktur.fel_sak_i_fragan(e, IRIS) is None, e
+
+
+@pytest.mark.anyio
+async def test_b_med_amnesrad_i_gemener_gar_till_granskning_med_skal(miljo):
+    """Development 2026-12-18: "service på portar och dörrar" köades utan skäl
+    när B valts uttryckligen, för köningens ämneskontroll hoppade över varje
+    utkast med ett upplägg. Bara kundens egna upplägg undantas."""
+    from tests.agent.test_leads_v2_wiring import _FakeLLM
+
+    storage = MemoryStorage()
+    trad, prospekt = await _forbered(storage)
+    amne = "fler bostadsrättsföreningar att bygga åt"
+    svar = B_SVAR_PILOT if utkaststruktur.med_erbjudande(TENANT, prospekt) else B_SVAR
+    llm = _FakeLLM({
+        "sa:draft-outreach": {"subject": amne, "body": svar},
+        "snajp:humanizer-svenska": {"final_subject": amne, "final_body": svar},
+    })
+    await _skriv(storage, trad, llm, "b")
+    post = storage.send_queue[TENANT][0]
+    assert post["status"] == "awaiting_review"
+    assert "gemen först" in json.dumps(post, ensure_ascii=False, default=str)

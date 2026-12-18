@@ -107,7 +107,7 @@ bolaget utan en nyhet (2026-12-14, mot inklämda registerfakta). Nu får den en 
 bolaget gör ur researchen, aldrig siffror, adress eller register, och säger vem som skriver
 (`follow_up_generator._om_bolaget`). Svarsutkasten på riktiga svar visade tre fel som rättades:
 "Med vänlig hälsning / Best Regards" med versal stod kvar och gjorde Falafels "Hur menar du?" till
-30 ord (inget förtydligande); ett svar undertecknat "Mvh Danne" fick "Hej," eftersom ett ensamt
+30 ord (inget förtydligande); ett svar undertecknat "Mvh <förnamn>" fick "Hej," eftersom ett ensamt
 förnamn inte räknades som styrkt (underskriften styrker det nu, `halsning.fornamn(ensamt=True)`
 bara för svarets egen underskrift); och "Jag har vidarebefordrat ditt mail" blir en hänvisning
 som frågar vem vi ska kontakta. En ämnesrad i gemener ("relining och nya uppdrag i göteborg")

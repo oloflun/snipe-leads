@@ -65,7 +65,7 @@ _FORTYDLIGANDE = re.compile(
 _FORTYDLIGANDE_MAX_ORD = 15
 
 #: Hänvisningen till en kollega (Sebbe 2026-12-18, SR Energy AB: "Ta gärna
-#: kontakt med Dan sandros, vår projektcehef"). Verbet följt av ett namn med
+#: kontakt med Kim Exempel, vår projektcehef"). Verbet följt av ett namn med
 #: versal eller "vår/min …", eller "rätt/fel person". "Kontakta mig" är ingen.
 _FEL_PERSON = re.compile(
     r"(?i:tar?\s+(?:gärna\s+)?kontakt\s+med|kontakta|vänd\s+(?:dig|er)\s+(?:hellre\s+)?till|"
@@ -75,7 +75,8 @@ _FEL_PERSON = re.compile(
     r"|(?i:\b(?:rätt|fel)\s+person\b|\binte\s+rätt\s+(?:person|mottagare)\b|\bwrong\s+person\b)"
     # Budi (development 2026-12-18): "Jag har vidarebefordrat ditt mail" är
     # också en hänvisning, till någon vi inte vet namnet på.
-    r"|(?i:\b(?:har|kommer\s+att|ska)\s+vidarebefordra(?:t|r)?\b|\bvidarebefordrar\b|\bforwarded\s+your\b)"
+    r"|(?i:\b(?:har|kommer\s+att|ska|kan|att)\s+(?:bara\s+)?vidarebefordra(?:t|r)?\b|\bvidarebefordrar\b|"
+    r"\bforwarded\s+your\b)"
 )
 
 
