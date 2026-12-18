@@ -500,6 +500,12 @@ def snajpform_fynd(text: str, produkt: str | None) -> list[str]:
     return fynd
 
 
+def snajp_argument(text: str) -> str:
+    """Meningen "Där behövs det …" ur ett mejl i Snajps form, eller ""."""
+    traff = re.search(r"\bDär behövs det\b[^.?!]*[.?!]", text or "")
+    return traff.group(0).strip() if traff else ""
+
+
 def med_snajpfraga(text: str, *, namngiven_: bool) -> str:
     """Sista stycket blir frågan i rätt tilltal, i kod: hälsningen kan ha
     rättats efter modellen (`tilltal.ratta_tilltal`)."""

@@ -76,6 +76,12 @@ def test_fragan_foljer_halsningen():
     )
 
 
+def test_argumentet_lases_ur_mejlet():
+    brod = utkaststruktur.SNAJP_FOREBILDER["support"][1]
+    assert utkaststruktur.snajp_argument(brod).startswith("Där behövs det snabba svar till husägare")
+    assert utkaststruktur.snajp_argument("Hej,\n\nNär ni bygger kan Iris hjälpa.") == ""
+
+
 def test_blocket_bar_ingen_pilot_demo_eller_lank():
     for produkt in ("Iris", "Supportagenten"):
         block = utkaststruktur.snajp_block(produkt=produkt, namngiven_=True)

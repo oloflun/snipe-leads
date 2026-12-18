@@ -1384,6 +1384,12 @@ async def run_outreach_draft_v2(
             " Använd inte greppet att de behöver kunna fokusera på sitt arbete och inte på att hitta "
             "nästa uppdrag: det används i andra mejl."
         )
+    # Snajps form (provet i development 2026-12-18): tre byggbolag i Umeå fick
+    # samma argument, "innan entreprenörerna är bundna …", i två av tre mejl.
+    # Modellen ser därför argumenten som redan står i kön.
+    anvanda_argument = [
+        a for a in (utkaststruktur.snajp_argument(t) for t in andra_utkast[:15]) if a
+    ] if snajp else []
     ingangsblock = (
         # B har ingen tilldelad ingångsform: ingången är en valfri mening
         # eller ingen alls (utkaststruktur.block).
@@ -1399,6 +1405,14 @@ async def run_outreach_draft_v2(
         + "\n\n"
         # Snajps form börjar alltid likadant: listan skulle be om en annan ingång.
         if anvanda_ingangar and not snajp
+        else ""
+    ) + (
+        "## Argument som redan används i andra mejl\n"
+        "Bygg argumentet efter \"Där behövs det\" på något annat i just deras bransch (ett annat "
+        "ögonblick då kunden väljer, en annan kostnad för ett sent svar) och med andra ord än dessa:\n"
+        + "\n".join(f"- {a}" for a in anvanda_argument)
+        + "\n\n"
+        if anvanda_argument
         else ""
     )
 
