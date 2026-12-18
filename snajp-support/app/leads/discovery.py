@@ -1001,6 +1001,37 @@ def ar_vd(roll: object) -> bool:
 SAJTENS_HARKOMSTER = ("iris", "test")
 
 
+#: Platshållare som står på sidor men aldrig är någons adress (Sebbe
+#: 2026-12-18: ett utkast gick till firstname.lastname@<koncern>.com).
+_PLATSHALLARADRESS = re.compile(
+    r"(?i)^(?:first[._-]?name|fornamn|förnamn|your[._-]?name|ditt[._-]?namn|din[._-]?adress|namn|name|"
+    r"user(?:name)?|example|exempel|email|e[-_]?post|someone|john[._-]?doe|jane[._-]?doe|xxx+)"
+    r"(?:[._-](?:last[._-]?name|lastname|surname|efternamn|namn|name))?$"
+)
+#: Toppdomäner som säger vilket land en adress hör till. Generiska (.com,
+#: .net, .org, .eu, .io …) säger inget och prövas inte.
+_LANDSKOD = re.compile(r"\.([a-z]{2})$")
+#: .nu är i praktiken svenskt (alfabygg.nu till alfa.se är bolagets egen).
+_EJ_LANDSKOD = frozenset({"eu", "io", "co", "me", "tv", "ai", "app", "nu"})
+
+
+def ar_platshallaradress(epost: str | None) -> bool:
+    return bool(epost) and "@" in str(epost) and bool(_PLATSHALLARADRESS.match(str(epost).split("@", 1)[0]))
+
+
+def landskod_krockar(epost: str | None, webb: str | None) -> bool:
+    """Ligger adressen under ett annat lands toppdomän än bolagets webbplats?
+    info@active24.cz (ett tjeckiskt webbhotell i sajtens fot) till ett
+    glasmästeri i Stockholm, 2026-12-18. Bara när båda har en landskod."""
+    if not epost or "@" not in str(epost) or not webb:
+        return False
+    bolag = _host(webb) if "://" in webb or webb.startswith("www.") else _host("https://" + webb)
+    a, b = _LANDSKOD.search(_epostdoman(str(epost))), _LANDSKOD.search(bolag or "")
+    if not a or not b or a.group(1) in _EJ_LANDSKOD or b.group(1) in _EJ_LANDSKOD:
+        return False
+    return a.group(1) != b.group(1)
+
+
 def mottagare(prospekt: dict[str, Any]) -> str | None:
     """Adressen ett Iris-utkast får skickas till, eller None. Sista grinden
     innan ett utkast adresseras.
@@ -1017,6 +1048,10 @@ def mottagare(prospekt: dict[str, Any]) -> str | None:
     (SAJTENS_HARKOMSTER); för övriga gäller bolagets domän som förut."""
     epost = str(prospekt.get("contact_email") or "").strip()
     if not epost or "@" not in epost or not ar_saljadress(epost) or _ar_skrapadress(epost):
+        return None
+    # Sebbe 2026-12-18: platshållare och en adress under ett annat lands
+    # toppdomän än bolagets sajt är aldrig bolagets kontaktadress.
+    if ar_platshallaradress(epost) or landskod_krockar(epost, prospekt.get("website")):
         return None
     if ar_arbetsmejl(epost, webb=prospekt.get("website")):
         return epost

@@ -24,6 +24,18 @@ from app.leads import stilkontroll as stil
 from app.leads.signatur import bygg_html, dela_utkast, normalisera
 from app.storage.memory import MemoryStorage
 
+
+@pytest.fixture(autouse=True)
+def _inte_snajps_egen_form(monkeypatch):
+    """A prövas här som för en kund. Snajps egna utskick i A har Snajps egen
+    form sedan 2026-12-18 (tests/leads/test_snajpform.py)."""
+    from app.leads import utkaststruktur
+
+    async def _nej(*_a, **_k):
+        return False
+
+    monkeypatch.setattr(utkaststruktur, "ar_snajps", _nej)
+
 TENANT = "tenant-a"
 SIG = {
     "namn": "Sebastian Bergman",
@@ -75,8 +87,9 @@ def test_varianterna_ar_deterministiska_och_ungefar_rätt_andel():
     erb = [utkaststruktur.med_erbjudande(TENANT, f"p-{i}") for i in range(900)]
     ing = [utkaststruktur.med_ingang(TENANT, f"p-{i}") for i in range(900)]
     assert 0.25 < sum(erb) / 900 < 0.42
-    # En tredjedel var: bara frågan (B1), en rad om dem (B2), piloten (B3).
-    assert 0.25 < sum(ing) / 900 < 0.42
+    # Sedan 2026-12-18 (Sebbe) bär varje B-mejl stycket om dem och om agenten
+    # före frågan; förut en tredjedel var (bara frågan, en rad om dem, piloten).
+    assert all(ing)
     assert utkaststruktur.med_erbjudande(TENANT, "p-1") == utkaststruktur.med_erbjudande(TENANT, "p-1")
 
 
@@ -86,9 +99,13 @@ def test_varianterna_ar_deterministiska_och_ungefar_rätt_andel():
 def test_blocket_bar_forebilderna_for_ratt_agent():
     iris = utkaststruktur.block(produkt=IRIS, nytta="hittar kunder", utfall=UTFALL_IRIS, villkor=None, ingang=False)
     sup = utkaststruktur.block(produkt=SUPPORT, nytta="svarar", utfall="", villkor=None, ingang=True)
-    assert all(e in iris for e in utkaststruktur.FOREBILDER["leads"])
-    assert not any(e in iris for e in utkaststruktur.FOREBILDER["support"])
-    assert all(e in sup for e in utkaststruktur.FOREBILDER["support"])
+    # Förebilderna står med styckebrytningen som " / " i blocket.
+    def rad(e: str) -> str:
+        return e.replace("\n\n", " / ")
+
+    assert all(rad(e) in iris for e in utkaststruktur.FOREBILDER["leads"])
+    assert not any(rad(e) in iris for e in utkaststruktur.FOREBILDER["support"])
+    assert all(rad(e) in sup for e in utkaststruktur.FOREBILDER["support"])
     assert UTFALL_IRIS in iris
     # Utan kort utfall bygger frågan på nyttan.
     assert "svarar" in sup
@@ -99,12 +116,12 @@ def test_blocket_bar_forebilderna_for_ratt_agent():
     assert "Förebilder" not in annan and "Mejlets struktur: B" in annan
 
 
-def test_erbjudandet_och_ingangen_kombineras_aldrig():
-    """Provet i development 2026-11-05: ingång + agent + pilot + fråga gav 76
-    ord. Förebilderna har en sak före frågan, aldrig två."""
+def test_ingangen_finns_alltid_ocksa_med_erbjudandet():
+    """Förut (2026-11-05) kombinerades ingången och erbjudandet aldrig, för
+    att hålla B under 60 ord. Sedan 2026-12-18 (Sebbe) presenterar varje
+    B-mejl agenten före frågan, med eller utan piloten, inom 90 ord."""
     for i in range(600):
-        pid = f"p-{i}"
-        assert not (utkaststruktur.med_erbjudande(TENANT, pid) and utkaststruktur.med_ingang(TENANT, pid))
+        assert utkaststruktur.med_ingang(TENANT, f"p-{i}")
 
 
 @pytest.mark.parametrize(
@@ -157,7 +174,7 @@ def test_b_slutar_med_fragan_och_a_gor_det_aldrig():
 
 
 def test_b_har_eget_ordtak():
-    lang = "Hej,\n\n" + "Vår agent Iris hjälper er. " * 14 + "Skulle det vara till nytta?"
+    lang = "Hej,\n\n" + "Vår agent Iris hjälper er. " * 20 + "Skulle det vara till nytta?"
     assert "for_langt" in [a.kod for a in stil.kontrollera(lang, struktur="b").anmarkningar]
 
 
@@ -183,10 +200,13 @@ def test_kort_utfall_normaliseras_och_kravs_galla_en_produkt():
 
 # -- hela kedjan: B går samma väg som A -------------------------------------------
 
+#: Den nya formen (Sebbe 2026-12-18): ett stycke om dem och om agenten, sedan frågan.
 B_SVAR = (
-    "Hej,\n\nNi bygger åt bostadsrättsföreningar. Om vår agent Iris kunde ta fram 40–50 nya "
-    "företag i veckan som passar er, skulle det vara till nytta?"
+    "Hej,\n\nNär ni bygger åt bostadsrättsföreningarna kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som tar fram nya "
+    "företagskunder åt er och skriver första mejlet till dem.\n\nOm Iris kunde ta fram 40–50 "
+    "bostadsrättsföreningar i veckan som behöver er, skulle det vara till nytta?"
 )
+B_AMNE = "Fler bostadsrättsföreningar att bygga åt"
 
 
 async def _forbered(storage: MemoryStorage) -> tuple[str, str]:
@@ -256,8 +276,9 @@ def miljo(monkeypatch):
 
 
 B_SVAR_PILOT = (
-    "Hej,\n\nVår agent Iris hittar nya företagskunder åt er. Just nu tar vi in 20 företag i en "
-    "kostnadsfri pilot. Om Iris kunde ta fram 40–50 nya företag i veckan som passar er, vore det intressant?"
+    "Hej,\n\nNär ni bygger åt bostadsrättsföreningarna kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som hittar nya "
+    "företagskunder åt er. Just nu tar vi in 20 företag i en kostnadsfri pilot.\n\nOm Iris kunde ta fram "
+    "40–50 bostadsrättsföreningar i veckan som behöver er, vore det intressant?"
 )
 
 
@@ -269,8 +290,8 @@ def _b_llm(prospekt: str):
     svar = B_SVAR_PILOT if utkaststruktur.med_erbjudande(TENANT, prospekt) else B_SVAR
     return _FakeLLM(
         {
-            "sa:draft-outreach": {"subject": "Nya kunder", "body": svar},
-            "snajp:humanizer-svenska": {"final_subject": "Nya kunder", "final_body": svar},
+            "sa:draft-outreach": {"subject": B_AMNE, "body": svar},
+            "snajp:humanizer-svenska": {"final_subject": B_AMNE, "final_body": svar},
         }
     )
 
@@ -336,7 +357,7 @@ async def test_b_prompten_bar_strukturen_forebilderna_och_mottagarens_research(m
     assert utkast, llm.calls
     forsta = utkast[0]
     assert "Mejlets struktur: B" in forsta
-    assert utkaststruktur.FOREBILDER["leads"][0] in forsta
+    assert utkaststruktur.FOREBILDER["leads"][0].replace("\n\n", " / ") in forsta
     assert UTFALL_IRIS in forsta
     # Anpassat till mottagaren: researchen och tilltalet följer med som i A.
     assert "bostadsrättsföreningar" in forsta and "Tilltal i det här mejlet" in forsta
@@ -530,7 +551,7 @@ def test_pilotmeningen_ar_ingen_ingang_att_variera_i_b():
 
 def test_fragan_ska_bara_en_detalj_om_dem_och_inte_bolagsnamnet():
     blocket = utkaststruktur.block(produkt=IRIS, nytta="x", utfall=UTFALL_IRIS, villkor=None, ingang=False)
-    assert "konkret detalj ur researchen" in blocket
+    assert "konkret detalj om just dem" in blocket
     assert "Skriv inte bolagsnamnet i frågan" in blocket
 
 
@@ -611,3 +632,24 @@ def test_iris_fragan_lovar_bara_foretag(mejl, vantat):
 def test_forebilderna_lovar_bara_foretag():
     for e in utkaststruktur.FOREBILDER["leads"]:
         assert utkaststruktur.fel_sak_i_fragan(e, IRIS) is None, e
+
+
+@pytest.mark.anyio
+async def test_b_med_amnesrad_i_gemener_gar_till_granskning_med_skal(miljo):
+    """Development 2026-12-18: "service på portar och dörrar" köades utan skäl
+    när B valts uttryckligen, för köningens ämneskontroll hoppade över varje
+    utkast med ett upplägg. Bara kundens egna upplägg undantas."""
+    from tests.agent.test_leads_v2_wiring import _FakeLLM
+
+    storage = MemoryStorage()
+    trad, prospekt = await _forbered(storage)
+    amne = "fler bostadsrättsföreningar att bygga åt"
+    svar = B_SVAR_PILOT if utkaststruktur.med_erbjudande(TENANT, prospekt) else B_SVAR
+    llm = _FakeLLM({
+        "sa:draft-outreach": {"subject": amne, "body": svar},
+        "snajp:humanizer-svenska": {"final_subject": amne, "final_body": svar},
+    })
+    await _skriv(storage, trad, llm, "b")
+    post = storage.send_queue[TENANT][0]
+    assert post["status"] == "awaiting_review"
+    assert "gemen först" in json.dumps(post, ensure_ascii=False, default=str)

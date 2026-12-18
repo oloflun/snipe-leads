@@ -9,7 +9,7 @@ test("chattknappen står på marknadssidorna och inloggningen", () => {
 });
 
 test("chattknappen står inte där chatten redan är sidan eller där CrmRam bär sin egen", () => {
-  for (const sida of ["/embed/pk_x", "/chat/snajp", "/chat/snajp/abc", "/dashboard", "/dashboard/leads", "/admin", "/forhandsvisning/crm/oversikt"]) {
+  for (const sida of ["/embed/pk_x", "/chat/snajp", "/chat/snajp/abc", "/dashboard", "/dashboard/leads", "/admin", "/forhandsvisning/crm/oversikt", "/forhandsvisning/startchatt"]) {
     assert.equal(chattknappPaSidan(sida), false, sida);
   }
 });

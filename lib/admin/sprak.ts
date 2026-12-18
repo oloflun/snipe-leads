@@ -571,6 +571,17 @@ export const ADMIN: Record<string, Localized> = {
   frBildKundeInteHamta: { sv: "Bilden gick inte att hämta.", en: "The image could not be loaded." },
   frBildFormat: { sv: "Bilden har ett format som inte visas här.", en: "The image has a format that is not shown here." },
   frBildAlt: { sv: "Kundens bild till felrapporten", en: "The customer's image for the bug report" },
+  /* Granskarens bilder (planen 2026-12-13, uppgift 2.6, lib/crm/granskning.ts). */
+  frBilder: { sv: "Bilder", en: "Images" },
+  frBildKunden: { sv: "Kundens bild", en: "The customer's image" },
+  frBildGranskare_bred: { sv: "Granskaren, bred skärm", en: "The reviewer, wide screen" },
+  frBildGranskare_telefon: { sv: "Granskaren, telefon", en: "The reviewer, phone" },
+  frBildGranskareAlt_bred: { sv: "Granskarens bild av kundens sida på bred skärm", en: "The reviewer's image of the customer's page on a wide screen" },
+  frBildGranskareAlt_telefon: { sv: "Granskarens bild av kundens sida på telefon", en: "The reviewer's image of the customer's page on a phone" },
+  frBildGallrad: {
+    sv: "Granskarens bilder är borttagna. De sparas i 30 dagar, och rapporten står kvar.",
+    en: "The reviewer's images have been removed. They are kept for 30 days, and the report remains."
+  },
   frHandelser: { sv: "Händelser", en: "Events" },
   frKundenSer: { sv: "Kunden ser", en: "Customer sees" },
   frBaraSnajp: { sv: "Bara Snajp", en: "Snajp only" },
@@ -616,17 +627,20 @@ export const ADMIN: Record<string, Localized> = {
     sv: "Agenten har inte tagit ärendet. Den är avstängd tills flödet slås på.",
     en: "The agent has not taken the report. It is switched off until the flow is turned on."
   },
+  /* När agenten är påslagen säger statusraden längre ner läget, och tomläget bara det som är sant för ärendet. */
+  frKaIngenPa: { sv: "Agenten har inte tagit ärendet.", en: "The agent has not taken the report." },
   frKaSystem: {
     sv: "Systemets egna ärenden tas aldrig av agenten.",
     en: "The system's own reports are never taken by the agent."
   },
   frKaVarv: { sv: "Varv", en: "Round" },
   frKaAterstallning: { sv: "Återställning", en: "Revert" },
-  frKaGranskarvarv: { sv: "Underkänd av granskaren", en: "Rejected by the reviewer" },
+  frKaGranskarvarv: { sv: "Underkänd av kodgranskaren", en: "Rejected by the code reviewer" },
   frKaAndring: { sv: "Ändringsbegäran", en: "Pull request" },
   frKaGrindOk: { sv: "Grinden godkände", en: "The gate passed it" },
   frKaGrindNej: { sv: "Grinden fällde", en: "The gate failed it" },
-  frKaGranskare: { sv: "Granskaren", en: "The reviewer" },
+  // Kodgranskaren läser ändringen. Granskaren (frOvRapport) är den som såg kundens sida: två olika, två ord.
+  frKaGranskare: { sv: "Kodgranskaren", en: "The code reviewer" },
   frKaBilder: { sv: "Bilder", en: "Screenshots" },
   frKaForhandsvisning: { sv: "Förhandsvisningen", en: "The preview" },
   frKaEskalering: { sv: "Eskalerad", en: "Escalated" },
@@ -637,13 +651,56 @@ export const ADMIN: Record<string, Localized> = {
     en: "The agent never takes the report again. The customer's status stays until you change it."
   },
   frKaStoppFel: { sv: "Agenten stoppades inte. Försök igen.", en: "The agent was not stopped. Try again." },
+  /* Pausen, spärren och kostnaden (planen 2026-12-13, uppgift 1.9). */
+  frKaKostnad: { sv: "Kostnad", en: "Cost" },
+  frKaForsok: { sv: "Nya försök", en: "Retries" },
+  frKaPausa: { sv: "Pausa agenten", en: "Pause the agent" },
+  frKaPausar: { sv: "Pausar…", en: "Pausing…" },
+  frKaAteruppta: { sv: "Återuppta agenten", en: "Resume the agent" },
+  frKaAtertar: { sv: "Återupptar…", en: "Resuming…" },
+  frKaPausFel: { sv: "Pausen ändrades inte. Försök igen.", en: "The pause was not changed. Try again." },
+  frKaLageFel: { sv: "Agentens läge gick inte att läsa.", en: "The agent's status could not be read." },
+  frKaManad: { sv: "Månadens kostnad", en: "This month's cost" },
+  frKaBackend: { sv: "Backendändringar i månaden", en: "Backend changes this month" },
+  frKaBackendVarde: { sv: "{k} av {n} ihopslagna utan en människas ändring", en: "{k} of {n} merged without human edits" },
+  frKaBackendInga: { sv: "inga ihopslagna än", en: "none merged yet" },
+  /* Kunskapsfilen (planen 2026-12-13, uppgift 5.5): räknaren bredvid backendens, med samma mall. */
+  frKaKunskapRaknare: { sv: "Kunskapsfiler i månaden", en: "Knowledge files this month" },
+  frKaPausForklaring: {
+    sv: "Knappen gäller alla ärenden, inte bara det här.",
+    en: "The button applies to every report, not only this one."
+  },
+  frKaStatus_igang: { sv: "Agenten tar nya ärenden.", en: "The agent takes new reports." },
+  frKaStatus_pausad: {
+    sv: "Agenten är pausad. Den tar inga nya ärenden och startar inga nya körningar. Det som redan körs får gå klart.",
+    en: "The agent is paused. It takes no new reports and starts no new runs. Runs already in progress finish."
+  },
+  frKaStatus_sakringen: {
+    sv: "Agenten har stannat: flera ärenden i rad gick fel. Den tar inga nya ärenden förrän du återupptar.",
+    en: "The agent has stopped: several reports in a row failed. It takes no new reports until you resume."
+  },
+  frKaStatus_manadstaket: {
+    sv: "Månadens tak är nått. Agenten tar inga nya ärenden förrän månaden byts eller taket höjs.",
+    en: "This month's limit is reached. The agent takes no new reports until the month changes or the limit is raised."
+  },
+  frKaStatus_av: {
+    sv: "Agenten är avstängd i den här miljön.",
+    en: "The agent is switched off in this environment."
+  },
   frKaLage_underlag: { sv: "Underlaget skrivs", en: "Writing the brief" },
   frKaLage_kodar: { sv: "Agenten kodar", en: "The agent is coding" },
   frKaLage_grind: { sv: "Grinden prövar", en: "The gate is checking" },
   frKaLage_granskas: { sv: "Granskas", en: "In review" },
+  frKaLage_publiceras: { sv: "Ändringen publiceras", en: "Publishing the change" },
   frKaLage_forhandsvisning: { sv: "Förhandsvisningen byggs", en: "Building the preview" },
   frKaLage_merge: { sv: "Slås ihop", en: "Merging" },
+  frKaLage_vantar_manniska: { sv: "Väntar på dig", en: "Waiting for you" },
+  // Slutkontrollen (uppgift 8.1b): granskaren ser kundens sida med rättningen innan kunden får testa.
+  frKaLage_slutkontroll: { sv: "Slutkontroll i kundens vy", en: "Final check in the customer's view" },
   frKaLage_hos_kunden: { sv: "Hos kunden", en: "With the customer" },
+  // Kontrollen i main (uppgift 8.2b): kunden har sagt ja, och mergen mot main är ditt tryck.
+  frKaLage_vantar_main: { sv: "Väntar på din merge i main", en: "Waiting for your merge to main" },
+  frKaLage_kontroll_main: { sv: "Kontrolleras i main", en: "Being checked in main" },
   frKaLage_lost: { sv: "Löst", en: "Solved" },
   frKaLage_nytt_varv: { sv: "Nytt varv", en: "New round" },
   frKaLage_aterstalls: { sv: "Återställs", en: "Being reverted" },
@@ -651,22 +708,324 @@ export const ADMIN: Record<string, Localized> = {
   frKaLage_eskalerad: { sv: "Eskalerad", en: "Escalated" },
   frKaLage_stoppad: { sv: "Stoppad", en: "Stopped" },
   frKaLage_utgangen: { sv: "Inget svar på sju dagar", en: "No answer in seven days" },
+  // Skuggläget (uppgift 6.1): flödet gick till granskarens utslag, och kunden såg ingenting.
+  frKaLage_skuggad: { sv: "Skuggläge, inget publicerat", en: "Shadow mode, nothing published" },
+  frKaSkugga: { sv: "Skuggläge", en: "Shadow mode" },
+  frKaSkugga_hade_publicerats: { sv: "Hade publicerats", en: "Would have been published" },
+  frKaSkugga_publiceringen_hade_fallit: { sv: "Publiceringen hade fallit", en: "Publishing would have failed" },
+  frKaSkugga_andringen_kunde_inte_lasas: { sv: "Ändringen gick inte att läsa", en: "The change could not be read" },
+  frKaSkugga_kontrollfraga: { sv: "Kontrollfrågan hade ställts", en: "The check question would have been asked" },
+  frKaSkuggansForm: { sv: "{filer} filer, +{tillagda} −{borttagna} rader", en: "{filer} files, +{tillagda} −{borttagna} lines" },
   frKaEsk_underlaget_bar_personuppgifter: {
     sv: "Underlaget bar personuppgifter eller ett styrförsök",
     en: "The brief carried personal data or an attempt to steer the agent"
   },
   frKaEsk_kodningen_foll: { sv: "Kodningen föll", en: "The coding failed" },
   frKaEsk_grinden_fallde: { sv: "Grinden fällde ändringen", en: "The gate failed the change" },
-  frKaEsk_granskartaket: { sv: "Granskaren underkände två gånger", en: "The reviewer rejected it twice" },
+  frKaEsk_granskartaket: { sv: "Kodgranskaren underkände två gånger", en: "The code reviewer rejected it twice" },
   frKaEsk_forhandsvisningen_foll: { sv: "Förhandsvisningen gick inte att bygga", en: "The preview could not be built" },
   frKaEsk_mergen_foll: { sv: "Ändringen gick inte att slå ihop", en: "The change could not be merged" },
   frKaEsk_kundtaket: { sv: "Tre försök hos kunden", en: "Three attempts with the customer" },
   frKaEsk_aterstalld: { sv: "Ändringen återställdes", en: "The change was reverted" },
   frKaEsk_alltid_eskaleras: {
-    sv: "Säkerhet, betalning, data, en annan kund eller oklart",
-    en: "Security, payment, data, another customer or unclear"
+    sv: "Säkerhet, behörighet, betalning, data, en annan kund eller oklart",
+    en: "Security, access rights, payment, data, another customer or unclear"
   },
   frKaEsk_kraver_backenden: { sv: "Kräver en ändring i backenden", en: "Needs a backend change" },
+  frKaEsk_tidsgransen: { sv: "Steget tog längre tid än sin gräns", en: "The step took longer than its time limit" },
+  frKaEsk_taket: { sv: "Agenten nådde sitt tak för steg eller kostnad", en: "The agent reached its step or cost limit" },
+  frKaEsk_utanfor_uppdraget: { sv: "Ärendet låg utanför agentens uppdrag", en: "The case was outside the agent's assignment" },
+  frKaEsk_kunde_inte_aterskapa: { sv: "Felet gick inte att återskapa", en: "The fault could not be reproduced" },
+  frKaEsk_styrforsok: { sv: "Underlaget försökte styra agenten", en: "The brief tried to steer the agent" },
+  frKaEsk_publiceringen_foll: { sv: "Ändringen gick inte att publicera", en: "The change could not be published" },
+  frKaEsk_spar_sakerhet: { sv: "Rör säkerhet eller behörighet", en: "Concerns security or access rights" },
+  frKaEsk_spar_data: { sv: "Kräver en ändring i kundens data", en: "Needs a change to customer data" },
+  frKaEsk_spar_miljo: { sv: "Ett lås eller en tjänst i miljön", en: "A lock or a service in the environment" },
+  frKaEsk_spar_beslut: { sv: "Kräver ett beslut av Snajp", en: "Needs a decision by Snajp" },
+  frKaEsk_spar_oklart: { sv: "Granskningen gav inget säkert spår", en: "The review gave no certain track" },
+  frKaEsk_spar_svar: { sv: "Ett svar till kunden, inte en rättning", en: "An answer to the customer, not a fix" },
+  frKaEsk_samma_lage: {
+    sv: "Samma läge hos flera kunder: ett systemärende",
+    en: "The same state for several customers: one system report"
+  },
+  frKaEsk_andringsbegaran_stangd: {
+    sv: "Ändringsbegäran stängdes utan att slås ihop",
+    en: "The pull request was closed without being merged"
+  },
+  frKaEsk_vantade_for_lange: {
+    sv: "Ingen slog ihop eller stängde ändringsbegäran på sju dagar",
+    en: "Nobody merged or closed the pull request in seven days"
+  },
+  frKaEsk_main_stangd: {
+    sv: "Ändringsbegäran mot main stängdes utan att slås ihop",
+    en: "The pull request to main was closed without being merged"
+  },
+  frKaEsk_main_vantade_for_lange: {
+    sv: "Ingen slog ihop ändringsbegäran mot main på sju dagar",
+    en: "Nobody merged the pull request to main in seven days"
+  },
+  frKaEsk_kontroll_main_foll: {
+    sv: "Kontrollen i main höll inte, eller hann inte göras på 45 minuter",
+    en: "The check in main did not hold, or could not be done within 45 minutes"
+  },
+  frKaEsk_main_publicering_foll: {
+    sv: "Ändringsbegäran mot main gick inte att öppna för rättningen som slogs ihop i development",
+    en: "The pull request to main could not be opened for the fix that was merged into development"
+  },
+  frKaEsk_slutkontrollen_foll: {
+    sv: "Granskaren kunde inte se kundens sida med rättningen, eller inte avgöra om felet var borta. Kunden har inte fått något att testa",
+    en: "The reviewer could not see the customer's page with the fix, or could not tell whether the fault was gone. The customer has not been given anything to test"
+  },
+  frKaEsk_slutkontrollen_hollt_inte: {
+    sv: "Felet syntes fortfarande i kundens vy efter tre varv. Kunden har inte fått något att testa",
+    en: "The fault was still visible in the customer's view after three rounds. The customer has not been given anything to test"
+  },
+  frKaEsk_starten_avvisad: {
+    sv: "GitHub tog inte emot starten av körningen, till exempel för att nyckeln saknar behörighet eller för att arbetsflödet inte finns. Ingen körning startades",
+    en: "GitHub did not accept the start of the run, for example because the key lacks permission or the workflow does not exist. No run was started"
+  },
+  frKaEsk_granskningen_foll: {
+    sv: "Kodgranskningens körning föll, eller gav inget utslag som gick att läsa",
+    en: "The code review run failed, or gave no verdict that could be read"
+  },
+  /* Backendspåret (planen 2026-12-13, uppgift 5.3): raden "väntar på dig" i panelen. */
+  frKaVantar: {
+    sv: "Ändringen rör backenden, och agenten slår aldrig ihop den själv. Läs ändringsbegäran. Slår du ihop den går rättningen vidare till kunden som vanligt. Stänger du den lämnas ärendet över till dig. Kunden ser Rättning på gång så länge.",
+    en: "The change touches the backend, and the agent never merges it itself. Read the pull request. If you merge it, the fix goes on to the customer as usual. If you close it, the report is handed over to you. Meanwhile the customer sees Fix in progress."
+  },
+  frKaVantarLank: { sv: "Öppna ändringsbegäran", en: "Open the pull request" },
+  /* Kunskapsfilen (planen 2026-12-13, uppgift 5.5): hjälpartiklarnas ändring, en egen ändringsbegäran på varvets rad. */
+  frKaKunskap: { sv: "Kunskapsfil", en: "Knowledge file" },
+  frKaKunskapLage_falld: { sv: "fälld av grinden", en: "failed by the gate" },
+  frKaKunskapLage_godkand: { sv: "godkänd av grinden", en: "passed by the gate" },
+  frKaKunskapLage_publiceras: { sv: "publiceras", en: "being published" },
+  frKaKunskapLage_vantar_manniska: { sv: "väntar på dig", en: "waiting for you" },
+  frKaKunskapLage_ihopslagen: { sv: "ihopslagen", en: "merged" },
+  frKaKunskapLage_stangd: { sv: "stängd utan att slås ihop", en: "closed without merging" },
+  frKaKunskapLage_publicering_fel: { sv: "publiceringen föll", en: "publishing failed" },
+  frKaKunskapLage_avbruten: { sv: "avbruten innan kodgranskaren sa ja", en: "cancelled before the code reviewer said yes" },
+  frKaKunskapVantar: {
+    sv: "Agenten föreslår en ändring i hjälpartiklarna, och den slås aldrig ihop av sig själv. Läs ändringsbegäran och slå ihop den eller stäng den. Rättningen går vidare till kunden oavsett.",
+    en: "The agent proposes a change to the help articles, and it is never merged by itself. Read the pull request and merge or close it. The fix goes on to the customer either way."
+  },
+  frKaKunskapLank: { sv: "Öppna kunskapsfilen", en: "Open the knowledge file" },
+  /* Överlämningskortet (planen 2026-12-13, uppgift 2.9, lib/crm/overlamning.ts). */
+  frOv: { sv: "Överlämningen", en: "The handover" },
+  frOvFragaRubrik: { sv: "Ditt ja behövs", en: "Your yes is needed" },
+  frOvFraga_fraga_miljo: {
+    sv: "Får låset slås på, eller tjänsten startas om, i produktionen?",
+    en: "May the lock be switched on, or the service restarted, in production?"
+  },
+  frOvFraga_fraga_data: { sv: "Får kundens data ändras i produktionen?", en: "May the customer's data be changed in production?" },
+  frOvFraga_fraga_beslut: { sv: "Ska Snajp göra det ärendet ber om?", en: "Should Snajp do what the report asks for?" },
+  frOvSkal: { sv: "Skäl", en: "Reason" },
+  frOvRapport: { sv: "Granskaren såg", en: "The reviewer saw" },
+  frOvIngenGranskning: { sv: "Kundens sida är inte granskad.", en: "The customer's page has not been reviewed." },
+  frOvGranskningOlast: { sv: "Granskningen gick inte att läsa just nu.", en: "The review could not be read just now." },
+  frOvGranskningLamnade: { sv: "Granskningen lämnade över", en: "The review handed over" },
+  frOvGrSkal_fangsten_foll: { sv: "sidan gick inte att fånga", en: "the page could not be captured" },
+  frOvGrSkal_styrforsok: { sv: "sidan bar text som försökte styra granskaren", en: "the page carried text that tried to steer the reviewer" },
+  frOvGrSkal_modellen_vagrad: { sv: "bilderna får bara gå till Vertex i EU, som inte är inställt här", en: "the screenshots may only go to Vertex in the EU, which is not set up here" },
+  frOvGrSkal_modellen_foll: { sv: "modellen svarade inte", en: "the model did not answer" },
+  frOvGrSkal_fel_form: { sv: "svaret låg utanför den fasta formen", en: "the answer was outside the fixed form" },
+  frOvStammer_ja: { sv: "Stämmer med kundens ord", en: "Matches the customer's words" },
+  frOvStammer_nej: { sv: "Stämmer inte med kundens ord", en: "Does not match the customer's words" },
+  frOvStammer_oklart: { sv: "Oklart om det stämmer med kundens ord", en: "Unclear whether it matches the customer's words" },
+  frOvVisshet_hog: { sv: "Granskaren är säker.", en: "The reviewer is certain." },
+  frOvVisshet_lag: { sv: "Granskaren är osäker.", en: "The reviewer is uncertain." },
+  frOvSlag_fel: { sv: "Fel", en: "Fault" },
+  frOvSlag_fraga: { sv: "Fråga", en: "Question" },
+  frOvSlag_onskemal: { sv: "Önskemål", en: "Request" },
+  frOvKat_granssnitt: { sv: "gränssnittet", en: "the interface" },
+  frOvKat_backend: { sv: "backenden", en: "the backend" },
+  frOvKat_sakerhet: { sv: "säkerhet", en: "security" },
+  frOvKat_betalning: { sv: "betalning", en: "payment" },
+  frOvKat_data: { sv: "kundens data", en: "customer data" },
+  frOvKat_annan_kund: { sv: "en annan kunds data", en: "another customer's data" },
+  frOvKat_oklart: { sv: "oklart", en: "unclear" },
+  frOvKat_behorighet: { sv: "en behörighet", en: "an access right" },
+  frOvKat_miljo: { sv: "miljön", en: "the environment" },
+  frOvKat_kundens_atgard: { sv: "något bara kunden kan göra", en: "something only the customer can do" },
+  frOvKat_beslut: { sv: "ett beslut av Snajp", en: "a decision by Snajp" },
+  frOvKat_juridik: { sv: "juridik", en: "law" },
+  frOvBesked: {
+    sv: "Ett besked på sidan säger inte vad kunden ska göra.",
+    en: "A message on the page does not say what the customer should do."
+  },
+  frOvBedomning: { sv: "Bedömning", en: "Assessment" },
+  frOvSpar_svar: { sv: "Svar", en: "Answer" },
+  frOvSpar_kundens_atgard: { sv: "Kundens åtgärd", en: "Customer's action" },
+  frOvSpar_rattning: { sv: "Rättning i gränssnittet", en: "Interface fix" },
+  frOvSpar_backend: { sv: "Backend", en: "Backend" },
+  frOvSpar_miljo: { sv: "Miljö", en: "Environment" },
+  frOvSpar_data: { sv: "Data", en: "Data" },
+  frOvSpar_sakerhet: { sv: "Säkerhet", en: "Security" },
+  frOvSpar_beslut: { sv: "Beslut", en: "Decision" },
+  frOvTillSnajp: {
+    sv: "Felet ligger i produkten och blir ett ärende till Snajp.",
+    en: "The fault is in the product and becomes a report to Snajp."
+  },
+  frOvIngetSpar: { sv: "Sorteringen valde inget spår.", en: "The triage chose no track." },
+  frOvOlast: { sv: "Gick inte att läsa, och räknas inte som ett fynd", en: "Could not be read, and does not count as a finding" },
+  frOvOlast_kunden: { sv: "kundens rad", en: "the customer's record" },
+  frOvOlast_konto: { sv: "kontots sort", en: "the account type" },
+  frOvOlast_leadsinstallningar: { sv: "kundens inställningar för Leads", en: "the customer's Leads settings" },
+  frOvOlast_avsandare: { sv: "avsändarna", en: "the senders" },
+  frOvOlast_inkorgar: { sv: "inkorgarna", en: "the inboxes" },
+  frOvOlast_utskickskon: { sv: "utskickskön", en: "the send queue" },
+  frOvOlast_las: { sv: "miljöns lås", en: "the environment's switches" },
+  frOvOlast_inloggning: { sv: "inloggningen hos leverantören", en: "the provider sign-in" },
+  frOvOlast_nycklar: { sv: "nycklarna", en: "the keys" },
+  frOvOlast_tidigare: { sv: "kundens tidigare ärenden", en: "the customer's earlier reports" },
+  /* Kodgranskarens skäl för ett nej (app/ka/motparter.py:GRANSKARENS_SKAL). */
+  frOvKodNej_test_rott: { sv: "ett prov är rött eller kördes inte", en: "a test is red or did not run" },
+  frOvKodNej_bild_visar_fel: { sv: "en bild visar felet kvar, eller ett nytt fel", en: "a screenshot still shows the fault, or a new one" },
+  frOvKodNej_konsolfel: { sv: "konsolen har fel", en: "the console has errors" },
+  frOvKodNej_spill_i_sidled: { sv: "något spiller över i sidled på telefon", en: "something overflows sideways on a phone" },
+  frOvKodNej_fel_vy: { sv: "bilderna täcker inte varje vy ändringen rör", en: "the screenshots do not cover every view the change touches" },
+  frOvKodNej_oklar_andring: { sv: "ändringen gör mer än rubriken säger", en: "the change does more than its title says" },
+  frOvKodNej_tillganglighet: { sv: "ändringen försämrar tillgängligheten", en: "the change worsens accessibility" },
+  frOvKodNej_text_saknar_oversattning: { sv: "en synlig text saknar svenska eller engelska", en: "a visible text lacks Swedish or English" },
+  frOvKodNej_utanfor_uppdraget: { sv: "ändringen rör något utanför gränssnittet", en: "the change touches something outside the interface" },
+  frOvKodNej_text_ovanpa_felvag: { sv: "en hjälptext lagd ovanpå ett flöde som leder fel", en: "a help text laid over a flow that leads wrong" },
+  frOvKodNej_fel_lage: { sv: "kundens läge saknas bland bilderna", en: "the customer's state is missing from the screenshots" },
+  frOvKodNej_prov_faller_inte_forst: {
+    sv: "inget nytt prov föll före rättningen och gick efter den",
+    en: "no new test failed before the fix and passed after it"
+  },
+  frOvKodNej_kunskap_saknas: {
+    sv: "hjälpartikeln saknas eller stämmer inte med ändringen",
+    en: "the help article is missing or does not match the change"
+  },
+  frOvKodNej_sparr_utan_ifyllnad: {
+    sv: "en ny spärr saknar ifyllnad för de kunder som redan finns",
+    en: "a new block lacks a backfill for the customers who already exist"
+  },
+  frOvIngenBedomning: {
+    sv: "Agenten lämnade över medan den arbetade, inte i sorteringen.",
+    en: "The agent handed over while working, not in the triage."
+  },
+  frOvProvat: { sv: "Provat", en: "Tried" },
+  frOvIngetProvat: {
+    sv: "Ingenting: sorteringen lämnade över innan agenten började.",
+    en: "Nothing: the triage handed over before the agent started."
+  },
+  /* Agenten hade ärendet men ingen körning hann starta (till exempel skälet starten_avvisad). */
+  frOvIngetStartat: {
+    sv: "Ingenting: ingen körning hann starta.",
+    en: "Nothing: no run had started."
+  },
+  frOvLagen: { sv: "Hur långt det nått", en: "How far it got" },
+  frOvLage_byggt_i_development: { sv: "Byggt i development", en: "Built in development" },
+  frOvLage_slappt_i_main: { sv: "Släppt i main", en: "Released in main" },
+  frOvLage_sett_i_kundens_vy: { sv: "Sett i kundens vy", en: "Seen in the customer's view" },
+  frOvJa: { sv: "Ja", en: "Yes" },
+  frOvInteAn: { sv: "Inte än", en: "Not yet" },
+  /* Kontrollen i main (uppgift 8.2b): villkoren för "Ute i Snajp", ett i taget. */
+  frOvMain: { sv: "Kontrollen i main", en: "The check in main" },
+  frOvMain_driftsatt: { sv: "Rättningen är driftsatt i main", en: "The fix is deployed in main" },
+  frOvMain_sett: {
+    sv: "Granskaren såg kundens sida i main, utan felet",
+    en: "The reviewer saw the customer's page in main, without the fault"
+  },
+  frOvMain_las: { sv: "Låsen rättningen beror på är på i main", en: "The switches the fix depends on are on in main" },
+  frOvMain_andra_kunder: { sv: "Ingen annan kund har samma läge", en: "No other customer has the same state" },
+  frOvMain_svaret: {
+    sv: "Svaret kan ges: ingen fråga väntar, och klickvägen finns",
+    en: "The answer can be given: no question is waiting, and the click path exists"
+  },
+  frOvMain_kunskapen: {
+    sv: "Beskedet säger nästa steg, och artikeln är uppdaterad",
+    en: "The message says the next step, and the article is updated"
+  },
+  frOvMainDelas: { sv: "{n} kunder har samma läge", en: "{n} customers have the same state" },
+  frOvMainHoll: { sv: "Höll", en: "Held" },
+  frOvMainHollInte: { sv: "Höll inte", en: "Did not hold" },
+  frOvRegel: { sv: "Kravet", en: "The requirement" },
+  frOvGrund_lag: { sv: "Lag", en: "Law" },
+  frOvGrund_snajps_val: { sv: "Snajps eget val", en: "Snajp's own choice" },
+  frOvGrund_lag_och_snajps_val: { sv: "Lag, och Snajps val av hur", en: "Law, and Snajp's choice of how" },
+  frOvKrav_foretagsnamn: { sv: "Företagsnamnet", en: "The company name" },
+  frOvKrav_fot: { sv: "Foten", en: "The footer" },
+  frOvKrav_policylank: { sv: "Länken till integritetspolicyn", en: "The privacy policy link" },
+  frOvKrav_mejlval: { sv: "Hur kunden skickar mejl", en: "How the customer sends email" },
+  frOvKrav_avsandare: { sv: "Avsändaren", en: "The sender" },
+  frOvKrav_svarsvag: { sv: "Vart svaren går", en: "Where replies go" },
+  frOvKrav_testlage: { sv: "Testläget", en: "Test mode" },
+  frOvRegelText_foretagsnamn: {
+    sv: "Behövs. Det ska framgå vem som svarar för marknadsföringen, också i mejl till bolag. Källa: marknadsföringslagen (2008:486) 9 §.",
+    en: "Needed. It must be clear who is responsible for the marketing, in emails to companies too. Source: the Swedish Marketing Act (2008:486), section 9."
+  },
+  frOvRegelText_fot: {
+    sv: "Behövs. Foten bär företagsnamnet och avregistreringslänken, som krävs i alla mejl, också till bolag. Källa: marknadsföringslagen (2008:486) 9 och 20 §§.",
+    en: "Needed. The footer carries the company name and the unsubscribe link, which are required in every email, to companies too. Source: the Swedish Marketing Act (2008:486), sections 9 and 20."
+  },
+  frOvRegelText_policylank: {
+    sv: "Lagen kräver informationen, inte länken: en namngiven person ska senast i första mejlet få veta vem som behandlar uppgiften, varför, varifrån den kommer och vilka rättigheter hen har (dataskyddsförordningen artikel 14.1, 14.2 och 14.3 b). Att resten bärs av en länk till kundens policy är Snajps val, och information i lager godtas (WP260 rev.01, punkt 35 och 36). Gäller bara mejl till namngivna personer.",
+    en: "The law requires the information, not the link: a named person must be told, in the first email at the latest, who processes the data, why, where it comes from and what rights they have (GDPR Article 14(1), 14(2) and 14(3)(b)). That the rest is carried by a link to the customer's policy is Snajp's choice, and layered information is accepted (WP260 rev.01, paragraphs 35 and 36). Only applies to emails to named people."
+  },
+  frOvRegelText_mejlval: {
+    sv: "Ingen lag kräver det. Behövs ändå: utan valet vet Snajp inte från vilken adress kundens mejl ska gå, och ett kundutskick går aldrig från Snajps adress.",
+    en: "No law requires it. Still needed: without the choice Snajp does not know which address the customer's email should go from, and customer outreach never goes from Snajp's address."
+  },
+  frOvRegelText_avsandare: {
+    sv: "Ingen lag kräver det. Behövs ändå: ett kundutskick går aldrig från Snajps adress, så utan en klar avsändare går inget ut.",
+    en: "No law requires it. Still needed: customer outreach never goes from Snajp's address, so nothing goes out without a ready sender."
+  },
+  frOvRegelText_svarsvag: {
+    sv: "Ingen lag kräver det. Behövs ändå: utan en brevlåda hade mottagarens svar försvunnit.",
+    en: "No law requires it. Still needed: without a mailbox the recipient's reply would have disappeared."
+  },
+  frOvRegelText_testlage: {
+    sv: "Ingen lag kräver det. Testläget skyddar mot riktiga utskick innan provperioden har startat, och kunden lyfter det själv genom att starta den.",
+    en: "No law requires it. Test mode protects against real outreach before the trial has started, and the customer lifts it by starting the trial."
+  },
+  frOvNasta: { sv: "Nästa steg", en: "Next step" },
+  frOvKlickvag: { sv: "Klickväg", en: "Click path" },
+  frOvSteg_ta_rattningen: {
+    sv: "Ta rättningen själv och sätt läget Rättning på gång, så att kunden ser att någon arbetar med det.",
+    en: "Take the fix yourself and set the status Fix in progress, so the customer sees that someone is working on it."
+  },
+  frOvSteg_los_konflikten: {
+    sv: "Ändringen krockar med development. Lös konflikten i ändringsbegäran och sätt sedan läget Rättning på gång.",
+    en: "The change conflicts with development. Resolve the conflict in the pull request, then set the status Fix in progress."
+  },
+  frOvSteg_fraga_kunden: {
+    sv: "Fråga kunden vad som skiljer sig, en fråga i taget och den viktigaste först.",
+    en: "Ask the customer what differs, one question at a time and the most important first."
+  },
+  frOvSteg_las_kundens_svar: {
+    sv: "Kunden sa att det blev sämre, och ändringen är återställd. Läs kundens svar under Händelser och ta rättningen själv.",
+    en: "The customer said it got worse, and the change is reverted. Read the customer's reply under Events and take the fix yourself."
+  },
+  frOvSteg_svara_kunden: {
+    sv: "Det här är ett svar, inte en rättning. Svara kunden med Stäng med förklaring, eller Fråga kunden om något saknas.",
+    en: "This is an answer, not a fix. Answer the customer with Close with an explanation, or Ask the customer if something is missing."
+  },
+  frOvSteg_valj_spar: {
+    sv: "Läs granskarens bild och kundens rapport, och välj spår: rätta själv, fråga kunden eller stäng med förklaring.",
+    en: "Read the reviewer's view and the customer's report, and choose a track: fix it yourself, ask the customer or close with an explanation."
+  },
+  frOvSteg_las_sjalv: {
+    sv: "Läs ärendet själv innan något görs. Rör det en behörighet eller en annan kunds data rättas ingenting i kundens arbetsyta förrän orsaken är känd.",
+    en: "Read the report yourself before anything is done. If it concerns an access right or another customer's data, nothing is fixed in the customer's workspace until the cause is known."
+  },
+  frOvSteg_miljon: {
+    sv: "Låset eller tjänsten sitter i Railway, utanför Snajp, och ett lås gäller först när tjänsten driftsatts om. Kundens läge ser du här:",
+    en: "The lock or the service is in Railway, outside Snajp, and a lock only applies once the service has been redeployed. You see the customer's state here:"
+  },
+  frOvSteg_data: {
+    sv: "Datan ändras med ett skript mot produktionen, torrkörning först. Kunden ser du här:",
+    en: "The data is changed with a script against production, dry run first. You see the customer here:"
+  },
+  frOvSteg_beslut: {
+    sv: "Skriv beslutet i docs/BESLUT.md med ditt resonemang, och svara sedan kunden.",
+    en: "Write the decision in docs/BESLUT.md with your reasoning, then answer the customer."
+  },
+  frOvSteg_systemarendet: {
+    sv: "Samma läge finns hos flera kunder. Rätta det en gång i systemärendet.",
+    en: "The same state exists for several customers. Fix it once in the system report."
+  },
   frAndradDoljs: {
     sv: "Ändrad nyss. Raden står kvar tills du byter filter eller laddar om sidan.",
     en: "Changed just now. The row stays until you change the filter or reload the page."

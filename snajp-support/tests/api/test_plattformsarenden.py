@@ -143,6 +143,24 @@ async def test_en_annan_rapportor_ser_inget():
 
 
 @pytest.mark.anyio
+async def test_ett_ifyllt_falt_racker_som_rutan_sager():
+    """Hjälprutan säger "Fyll i minst ett av fälten" och skickar en rapport med ett enda fält
+    ifyllt. Backenden tar emot den: vilket av de tre som helst räcker, och en rapport där alla
+    tre är tomma eller bara blanksteg avvisas."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        tomt = {"gjorde": "", "hande": "", "vantade": ""}
+        for falt in ("gjorde", "hande", "vantade"):
+            svar = await c.post("/api/plattformsarenden", headers=h, json=rapport(**{**tomt, falt: "Knappen gör inget"}))
+            assert svar.status_code == 201, (falt, svar.text)
+        utan = rapport()
+        del utan["gjorde"], utan["hande"]
+        assert (await c.post("/api/plattformsarenden", headers=h, json=utan)).status_code == 201
+        for kropp in (rapport(**tomt), rapport(gjorde="  ", hande="\n", vantade=" ")):
+            assert (await c.post("/api/plattformsarenden", headers=h, json=kropp)).status_code == 422
+
+
+@pytest.mark.anyio
 async def test_validering_av_sida_och_bild():
     async with app.router.lifespan_context(app), _klient() as c:
         h = await hjalpnyckel(c)
@@ -399,3 +417,32 @@ async def test_adminvyn_ser_allt_kunden_bara_det_synliga():
         assert kund["handelser"][-1]["meddelande"] == "Rättat i Snajp."
         assert all(set(h) == {"tid", "typ", "status", "meddelande"} for h in kund["handelser"])
         assert "hande" not in kund and "rapportor_namn" not in kund
+
+
+@pytest.mark.anyio
+async def test_arendet_bar_sin_ingang_och_vagen_tar_bara_rutans_tva():
+    """Uppgift 4.6: hjälprutan i appen och samma ruta i chatten på startsidan skapar ärenden
+    genom den här vägen. Mejlbron och systemet skapar sina i lagringen, aldrig härifrån."""
+    async with app.router.lifespan_context(app), _klient() as c:
+        h = await hjalpnyckel(c)
+        utan = await c.post("/api/plattformsarenden", headers=h, json=rapport())
+        chatt = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang="chatt"))
+        ruta = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang="hjalpruta"))
+        assert {utan.status_code, chatt.status_code, ruta.status_code} == {201}, (utan.text, chatt.text, ruta.text)
+        # Kvittot är detsamma som förut, utan ingången.
+        assert set(chatt.json()) == {"id", "nummer", "status", "created_at"}
+
+        for ogiltig in ("mejl", "system", "telefon", ""):
+            nej = await c.post("/api/plattformsarenden", headers=h, json=rapport(ingang=ogiltig))
+            assert nej.status_code == 422, (ogiltig, nej.text)
+
+        admin = {a["id"]: a for a in (await c.get("/api/admin/plattformsarenden", headers=MASTER)).json()["arenden"]}
+        assert admin[utan.json()["id"]]["ingang"] == "hjalpruta"
+        assert admin[ruta.json()["id"]]["ingang"] == "hjalpruta"
+        assert admin[chatt.json()["id"]]["ingang"] == "chatt"
+        assert len(admin) == 3  # de avvisade sparades aldrig
+        assert all(a["kalla"] == "kund" for a in admin.values())
+
+        # Kunden ser ingen ingång i Mina ärenden: vyn är densamma som förut.
+        kund = (await c.get(f"/api/plattformsarenden?rapportor={ANNA}", headers=h)).json()["arenden"]
+        assert len(kund) == 3 and all("ingang" not in a for a in kund)

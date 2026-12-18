@@ -115,22 +115,26 @@ function Postrad({
         type="button"
         onClick={oppna}
         aria-current={vald ? "true" : undefined}
-        className={`crm-tradrad flex min-h-11 w-full items-center gap-3 rounded-[10px] px-2 py-2 text-left ${vald ? "crm-tradrad-vald" : ""}`}
+        className={`crm-tradrad flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] px-2 py-2 text-left sm:flex-nowrap ${vald ? "crm-tradrad-vald" : ""}`}
       >
         <Prick ton={ton} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[0.875rem] font-semibold text-ink">{rubrik}</span>
           <span className="line-clamp-2 text-[0.8125rem] text-ink-muted">{under}</span>
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-1">{slut}</span>
+        {/* På smal skärm står etiketterna under rubriken: agentens etikett är lång och fick
+            annars rubriken att krympa till ingenting (sett i bild 2026-12-16). */}
+        <span className="flex w-full flex-wrap gap-1 pl-5 sm:w-auto sm:shrink-0 sm:flex-col sm:flex-nowrap sm:items-end sm:pl-0">{slut}</span>
       </button>
     </li>
   );
 }
 
 /**
- * Den kodande agentens spår på raden: varvet och läget ("Agent v2 · Granskas"). Hela spåret
- * och knappen som stoppar agenten står i panelen (FelrapportPanel.tsx: KodandeAgenten).
+ * Den kodande agentens spår på raden: varvet och läget ("Agent v2 · Granskas", eller "Agent v1 ·
+ * Väntar på dig" när en ändring i backenden väntar på en människas merge). Hela spåret, länken
+ * till ändringsbegäran och knappen som stoppar agenten står i panelen (FelrapportPanel.tsx:
+ * KodandeAgenten): raden är en knapp, och en länk i en knapp går inte att trycka på för sig.
  */
 function kaRadText(x: AdminArende, locale: Parameters<typeof a>[1]): string | null {
   const rad = kaRad(x.ka_varv);
@@ -323,7 +327,10 @@ export function Felrapportlistor({
                     <>
                       <Lagesetikett status={x.status} />
                       {x.besok_av_admin ? <Badge variant="red" label={a("frBesokAvAdmin", locale)} /> : null}
-                      {kaRadText(x, locale) ? <Badge variant="neutral" label={kaRadText(x, locale)} /> : null}
+                      {kaRadText(x, locale) ? (
+                        // Väntar på dig (uppgift 5.3): samma etikett, i den ton som säger att du har nästa drag.
+                        <Badge variant={kaRad(x.ka_varv)?.lage === "vantar_manniska" ? "yellow" : "neutral"} label={kaRadText(x, locale)} />
+                      ) : null}
                     </>
                   }
                   oppna={() => sattPanel(x.id)}

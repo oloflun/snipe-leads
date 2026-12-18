@@ -37,6 +37,7 @@ from ..agentcore.instruktioner import las_instruktioner
 from ..agentcore.overlays import pack_version
 from ..agentcore.packs import RunLedger
 from ..config import get_settings
+from ..leads import amnesrad
 from ..leads import context_pack as kontextpaket
 from ..leads import erbjudanden
 from ..leads import stilkontroll as stil
@@ -63,6 +64,7 @@ from .leads_agent import (
 )
 from .step_runner import RunTrace, run_step
 from .tools import strip_markdown
+from ..textkvalitet import Anmarkning
 
 logger = logging.getLogger("snajp-support.leads-agent-v2")
 
@@ -1102,6 +1104,8 @@ def _stilfynd(
     kort_utfall: str = "",
     tak: int | None = None,
     upplagg: Any = None,
+    egna_amnen: list[str] | tuple[str, ...] = (),
+    snajp: bool = False,
 ) -> list[str]:
     """Stilgrindens fynd på ett råutkast (före humanizern), som text till
     omskrivningen: markörerna i app/leads/stilkontroll.py, erbjudandets
@@ -1138,6 +1142,14 @@ def _stilfynd(
             str(draft.get("subject") or ""), bolag=None if namn_i_amnet else bolag, produkt=produkt,
             andra=andra_amnen or [],
         )
+        # Sebbe 2026-12-18 (app/leads/amnesrad.py): ämnesraden skrivs för just
+        # dem och lovar bara det mejlet säger. Inte i ett eget upplägg, som
+        # styr sin ämnesrad själv.
+        if not upplagg:
+            fynd += [
+                Anmarkning(f.kod, f"Stil: {f.beskrivning}", allvarlig=True)
+                for f in amnesrad.fynd(str(draft.get("subject") or ""), brodtext=body, egna=egna_amnen)
+            ]
     # for_langt skrivs om sedan 2026-10-25: villkoren är korta nu, och
     # provkörningen gav 105–150 ord, längre än Antons exempel.
     # lang_mening skrivs om i A när villkoren inte kan vara orsaken (varje
@@ -1150,6 +1162,19 @@ def _stilfynd(
         ut.append(
             "Stil: frågan återger utfallet ordagrant; översätt det till just dem med en konkret detalj ur "
             "researchen (vilka sorts kunder eller bolag), till exempel \"40–50 nya hotell och restauranger\""
+        )
+    # Sebbe 2026-12-18: B förklarar vem som skriver och vad agenten är innan
+    # frågan ställs ("Hur menar du?" när mejlet bara var frågan).
+    if struktur == "b" and not utkaststruktur.har_presentation(body, produkt):
+        ut.append(
+            "Stil: mejlet förklarar inte vem som skriver och vad agenten är; skriv först ett stycke med en "
+            "konkret sak om dem och en mening om att vi har en AI-agent och vad den gör åt dem, sedan frågan"
+        )
+    privat = utkaststruktur.privatpersoner_i_iris(body, produkt)
+    if privat:
+        ut.append(
+            f"Stil: mejlet lovar \"{privat}\", men Iris hittar företag, aldrig privatpersoner; säg vilka "
+            "sorters företag som kan bli deras kunder, eller skriv om något de gör för företag"
         )
     fel_sak = utkaststruktur.fel_sak_i_fragan(body, produkt) if struktur == "b" else None
     if fel_sak:
@@ -1164,6 +1189,9 @@ def _stilfynd(
             "Stil: produktmeningen säger bara \"nya företagskunder\"; säg vilka sorters företag Iris tar fram åt "
             "just dem, ur researchen om vilka de säljer till, eller \"fler sådana\" om ingången redan sagt vilka"
         )
+    # Snajps egen form (Sebbe 2026-12-18, kväll): styckena och frågan i ordning.
+    if snajp:
+        ut += utkaststruktur.snajpform_fynd(body, produkt)
     if not fokus_ok and stil.fokusgrepp(body):
         ut.append("Stil: greppet \"fokusera på …\" ska inte användas i det här mejlet; bygg ingången på ett annat sätt")
     return ut
@@ -1280,8 +1308,15 @@ async def run_outreach_draft_v2(
     # per prospekt, så att ett omskrivet utkast behåller sin.
     struktur = upplagg_val.upplagg.struktur
     b = struktur == "b"
+    # Snajps egen form (Sebbe 2026-12-18, kväll: "Ändringen ska bara ske på
+    # utskick A"; utkaststruktur.snajp_block): Snajps egna utskick i A, utan
+    # erbjudande, pilot och demo. Strukturen på tråden är fortfarande A.
+    snajp = struktur == "a" and bool(getattr(upplagg_val, "snajpform", False))
+    if snajp:
+        erbjudande = None
+        erbjudandeblock = ""
     _pid = str(thread.get("prospect_id") or thread_id)
-    b_erbjudande = b and erbjudande is not None and utkaststruktur.med_erbjudande(tenant_id, _pid)
+    b_erbjudande = b and not snajp and erbjudande is not None and utkaststruktur.med_erbjudande(tenant_id, _pid)
     b_ingang = b and utkaststruktur.med_ingang(tenant_id, _pid)
     # A:s produktmening bygger på samma korta utfall som B:s fråga
     # (erbjudanden.for_trad), och utfallet går in i faktagrindens underlag.
@@ -1314,6 +1349,7 @@ async def run_outreach_draft_v2(
             utfall=kort_utfall,
             villkor=utkaststruktur.kort_villkor(erbjudande.villkor) if b_erbjudande else None,
             ingang=b_ingang,
+            avsandare=kortnamn(tenant_name),
         ) + "\n\n"
     # Med kundens erbjudande styr det och produktens nytta (första raden,
     # api/leads.py), inte researchens eget erbjudandeförslag: omkörningen
@@ -1324,7 +1360,13 @@ async def run_outreach_draft_v2(
     # Kundens ämnesrader för produkten (Sebbe 2026-10-29): raden väljs i kod
     # sist, så modellens ämnesrad prövas inte av grinden.
     # Ett eget upplägg styr sin ämnesrad själv: kundens lista gäller A och B.
-    amne_i_kod = bool(erbjudande and erbjudande.amnen) and not eget
+    # Sebbe 2026-12-18: ämnesraden väljs inte längre ur kundens lista. Raden
+    # skrevs oberoende av mottagaren ("Kontakta bolaget medan nyheten
+    # fortfarande är färsk" till ett bolag från 2018); modellen skriver den nu
+    # för varje bolag och app/leads/amnesrad.py prövar den. Listan prövas
+    # bara som något raden inte får vara (`egna_amnen`).
+    amne_i_kod = False
+    egna_amnen = tuple(erbjudande.amnen) if erbjudande and not eget else ()
     # Körningens andra utkast (Anton 2026-10-12): modellen kan inte variera
     # ingången mot mejl den aldrig sett. De som väntar på granskning läggs i
     # ärendet som "redan använda", och stilgrinden nedan prövar detsamma i kod.
@@ -1342,11 +1384,17 @@ async def run_outreach_draft_v2(
             " Använd inte greppet att de behöver kunna fokusera på sitt arbete och inte på att hitta "
             "nästa uppdrag: det används i andra mejl."
         )
+    # Snajps form (provet i development 2026-12-18): tre byggbolag i Umeå fick
+    # samma argument, "innan entreprenörerna är bundna …", i två av tre mejl.
+    # Modellen ser därför argumenten som redan står i kön.
+    anvanda_argument = [
+        a for a in (utkaststruktur.snajp_argument(t) for t in andra_utkast[:15]) if a
+    ] if snajp else []
     ingangsblock = (
         # B har ingen tilldelad ingångsform: ingången är en valfri mening
         # eller ingen alls (utkaststruktur.block).
         ""
-        if b or eget
+        if b or eget or snajp
         else f"## Ingångens form i det här mejlet\n{ingangsform}\n"
         "Formen är tilldelad just det här mejlet så att körningens mejl inte börjar likadant; "
         "innehållet hämtas ur bolagets egna ord.\n\n"
@@ -1355,7 +1403,16 @@ async def run_outreach_draft_v2(
         "Bygg din ingång på ett annat sätt och kring ett annat moment än dessa:\n"
         + "\n".join(f"- {i}" for i in anvanda_ingangar)
         + "\n\n"
-        if anvanda_ingangar
+        # Snajps form börjar alltid likadant: listan skulle be om en annan ingång.
+        if anvanda_ingangar and not snajp
+        else ""
+    ) + (
+        "## Argument som redan används i andra mejl\n"
+        "Bygg argumentet efter \"Där behövs det\" på något annat i just deras bransch (ett annat "
+        "ögonblick då kunden väljer, en annan kostnad för ett sent svar) och med andra ord än dessa:\n"
+        + "\n".join(f"- {a}" for a in anvanda_argument)
+        + "\n\n"
+        if anvanda_argument
         else ""
     )
 
@@ -1377,6 +1434,19 @@ async def run_outreach_draft_v2(
         else "## Tilltal i det här mejlet\nIngen namngiven mottagare. Hälsa \"Hej,\" och skriv i ni-form "
         "rakt igenom.\n\n"
     )
+    if snajp:
+        # "Hur ni arbetar" om bolaget och "du" till personen är formen (Sebbes 90 utkast).
+        tilltalsblock = (
+            f"## Tilltal i det här mejlet\nMottagaren är {_namn}. Hälsa \"Hej {_namn},\". Tilltalet följer "
+            "\"Mejlets form: Snajps egen\": du till personen, ni och er om bolaget.\n\n"
+            if _namn
+            else "## Tilltal i det här mejlet\nIngen namngiven mottagare. Hälsa \"Hej,\" och skriv i ni-form "
+            "rakt igenom.\n\n"
+        )
+        erbjudandeblock = utkaststruktur.snajp_block(
+            produkt=vald_nu["namn"] if vald_nu else erbjudanden.produkt_ur_research(research_summary),
+            namngiven_=bool(_namn),
+        ) + "\n\n"
 
     base = (
         f"## Uppdrag\nDu skriver ett kallt första mejl till {kortnamn(company_name)} åt {tenant_name}. "
@@ -1407,7 +1477,10 @@ async def run_outreach_draft_v2(
         "- Skriv produktnamnen exakt som i erbjudandet, med samma stora och små "
         "bokstäver varje gång.\n"
         + (
-            "- Avsluta med frågan enligt \"Mejlets struktur: B\". Skriv INGEN hälsningsfras och "
+            "- Avsluta med frågan enligt \"Mejlets form: Snajps egen\". Skriv INGEN hälsningsfras och "
+            "inget namn: signaturen läggs på automatiskt.\n"
+            if snajp
+            else "- Avsluta med frågan enligt \"Mejlets struktur: B\". Skriv INGEN hälsningsfras och "
             "inget namn: signaturen läggs på automatiskt.\n"
             if b
             else "- Avsluta enligt \"Mejlets upplägg\". Skriv INGEN hälsningsfras och "
@@ -1461,7 +1534,7 @@ async def run_outreach_draft_v2(
         + (
             "\n\n## Strukturen\nBehåll mejlet lika kort och låt det sluta med frågan. Lägg inte till "
             "något stycke, ingen inbjudan och ingen avslutning."
-            if b
+            if b or snajp
             else f"\n\n## Strukturen\nBehåll mejlets delar, ordning och avslut enligt \"Mejlets upplägg\", "
             f"högst {ordtak} ord i brödtexten. Lägg inte till någon mening, fråga eller förklaring."
             if eget
@@ -1558,7 +1631,9 @@ async def run_outreach_draft_v2(
 
     # B utan erbjudande: inga villkor att hålla intakta i mejlet; B med
     # erbjudandet: bara villkorens första mening (utkaststruktur.kort_villkor).
-    if b:
+    if snajp:
+        villkor = None
+    elif b:
         villkor = utkaststruktur.kort_villkor(erbjudande.villkor) if b_erbjudande else None
     else:
         villkor = erbjudande.villkor if erbjudande else None
@@ -1569,6 +1644,12 @@ async def run_outreach_draft_v2(
         "underlaget och villkoren, ingen kritik av dem och ingen mallfras; ämnesraden och avslutet "
         "enligt upplägget."
         if eget
+        else "DITT FÖRRA UTKAST FÄLLDES AV STILGRINDEN. Skriv om hela mejlet enligt "
+        "\"Mejlets form: Snajps egen\" så att varje punkt nedan är åtgärdad: tre stycken, första "
+        f"meningen ordagrant \"{utkaststruktur.SNAJP_INGANG} [bransch].\", argumentet efter "
+        f"\"{utkaststruktur.SNAJP_ARGUMENT}\", andra stycket \"{utkaststruktur.SNAJP_ANDRA} …\" och "
+        "frågan om 15 minuter sist; ingen pilot, demo eller länk; ämnesraden utan bolagets och produktens namn."
+        if snajp
         else "DITT FÖRRA UTKAST FÄLLDES AV STILGRINDEN. Skriv om hela mejlet enligt "
         "\"Mejlets struktur: B\" så att varje punkt nedan är åtgärdad: kort och rakt på, "
         "produktens namn i frågan, inga siffror utöver utfallet och villkoren, ingen "
@@ -1626,8 +1707,8 @@ async def run_outreach_draft_v2(
         )
 
     stilfynd = _stilfynd(draft, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
+                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget, snajp=snajp)
     if stilfynd:
         fore = len(trace.steps)
         omskriven = await skriv_om(draft, stilfynd)
@@ -1650,8 +1731,8 @@ async def run_outreach_draft_v2(
 
     slutligt = _version(humanized, draft)
     kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                     bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
+                     bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget, snajp=snajp)
     basta, basta_fynd = slutligt, kvar
     for _varv in range(2):
         if not kvar:
@@ -1663,12 +1744,15 @@ async def run_outreach_draft_v2(
             break
         slutligt = _version(humanized, draft)
         kvar = _stilfynd(slutligt, villkor=villkor, produkt=produktnamn, andra=andra_utkast,
-                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod,
-                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget)
+                         bolag=company_name, andra_amnen=andra_amnen, fokus_ok=fokus_ok, amne_i_kod=amne_i_kod, egna_amnen=egna_amnen,
+                         struktur=struktur, kort_utfall=kort_utfall, tak=ordtak, upplagg=eget, snajp=snajp)
         if len(kvar) <= len(basta_fynd):
             basta, basta_fynd = slutligt, kvar
 
     subject = strip_markdown(basta.get("subject") or "").strip()
+    if snajp and subject:
+        # Stor bokstav först, som i Sebbes ämnesrader ("byggmaterial och nya kunder" i provet 2026-12-18).
+        subject = subject[0].upper() + subject[1:]
     body = sign_off(strip_markdown(basta.get("body") or ""), tenant_name)
     # Hälsningen avgörs i kod (leads/tilltal.py): mätningen 2026-10-06 fann ett
     # påhittat förnamn och mallens platshållare i hälsningen.
@@ -1678,6 +1762,9 @@ async def run_outreach_draft_v2(
     except (TypeError, ValueError, AttributeError):
         mottagare = None
     body = ratta_tilltal(body, mottagare, prospect_email)
+    if snajp:
+        # Frågan i rätt tilltal, i kod: hälsningen kan just ha rättats.
+        body = utkaststruktur.med_snajpfraga(body, namngiven_=stil.namngiven(body))
 
     # --- Kod: sidoeffekter — identisk grindlogik med V1 -------------------
     context = OutreachContext(
@@ -1711,15 +1798,14 @@ async def run_outreach_draft_v2(
             # Villkorens siffror är kundens egna och får stå i mejlet.
             # Struktur B:s korta utfall är kundens text likaså ("40–50 nya
             # företag i veckan"), och frågan bygger på det. Kundens ämnesrader
-            # likaså: raden väljs efter grinden nedan och prövas sedan med
-            # samma fakta ("Support 24/7 för dina kunder" är kundens egen).
+            # är INTE fakta sedan 2026-12-18 (Sebbe): "Ett bolag rekryterar
+            # eller expanderar" passerade grinden därför att listan stod här.
             offer_summary="\n".join(
                 d
                 for d in (
                     offer_summary,
                     erbjudande.villkor if erbjudande else "",
                     kort_utfall,
-                    *(erbjudande.amnen if erbjudande else ()),
                 )
                 if d
             ),
@@ -1740,6 +1826,8 @@ async def run_outreach_draft_v2(
         escalated_steps = [s.skill for i, s in enumerate(trace.steps) if s.escalated and i not in valfria_brott]
         # Reparationen kan ha skrivit om hälsningen; samma regel igen.
         body = ratta_tilltal(body, mottagare, prospect_email)
+        if snajp:
+            body = utkaststruktur.med_snajpfraga(body, namngiven_=stil.namngiven(body))
         # Registernamnet ("… Aktiebolag") blir kortnamnet i det som köas, i
         # kod och sist: modellen läser registernamnet i researchen.
         # Och namnet EN gång i hela mejlet (tilltal.ett_bolagsnamn), resten
@@ -1753,14 +1841,9 @@ async def run_outreach_draft_v2(
             if villkor:
                 body = erbjudanden.behall_upp_till(body, villkor)
         elif erbjudande:
-            # Sebbe 2026-10-29: ämnesraden ur kundens lista för produkten, i
-            # mejlets tilltal, och villkorens "upp till" står kvar i mejlet.
-            subject = erbjudanden.valj_amne(
-                # Du-form efter den slutliga hälsningen: ratta_tilltal kan ha
-                # gjort "Hej Per," till "Hej," (två du-rader till "Hej," 10-29).
-                list(erbjudande.amnen), f"{tenant_id}:{thread.get('prospect_id') or thread_id}",
-                du=stil.namngiven(body),
-            ) or subject
+            # Villkorens "upp till" står kvar i mejlet. Ämnesraden väljs inte
+            # längre ur kundens lista (Sebbe 2026-12-18, app/leads/amnesrad.py):
+            # modellens rad för just dem står kvar och har prövats av grinden.
             if villkor:
                 body = erbjudanden.behall_upp_till(body, villkor)
 

@@ -1,4 +1,4 @@
-import { rapportkropp } from "@/lib/felrapport";
+import { granskarePa, rapportkropp } from "@/lib/felrapport";
 import { skickaTillBackenden } from "@/lib/felrapport-server";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -12,6 +12,8 @@ import { getWorkspaceContext } from "@/lib/workspace";
  *
  * Kroppen tvättas en gång till här (`rapportkropp`): klienten får inte välja
  * källa eller kund. Kunden är arbetsytans slug ur sessionen, aldrig ur kroppen.
+ * Kraschens spår (`spar`) bär bara filnamn, funktionsnamn och rader, aldrig
+ * felmeddelandet, och följer med bara när `GRANSKARE_PA` är på.
  *
  * Svaret är alltid 204. Användaren har redan fått sitt besked, och ett svar som
  * säger om rapporten gick fram vore bara en väg att pröva sig fram på.
@@ -20,8 +22,8 @@ export const dynamic = "force-dynamic";
 
 const KLART = () => new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
 
-/** Högst så här stor kropp läses: en rapport är fem korta fält. */
-const MAXLANGD = 2000;
+/** Högst så här stor kropp läses: en rapport är fem korta fält och ett spår på högst åtta rader. */
+const MAXLANGD = 4000;
 
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -35,14 +37,17 @@ export async function POST(request: Request): Promise<Response> {
 
     const text = await request.text();
     if (text.length > MAXLANGD) return KLART();
-    const ra = JSON.parse(text) as { kod?: unknown; vag?: unknown; metod?: unknown; referens?: unknown; feltyp?: unknown; felnamn?: unknown };
+    const ra = JSON.parse(text) as { kod?: unknown; vag?: unknown; metod?: unknown; referens?: unknown; feltyp?: unknown; felnamn?: unknown; spar?: unknown };
     const kropp = rapportkropp({
       kod: typeof ra.kod === "number" ? ra.kod : null,
       vag: typeof ra.vag === "string" ? ra.vag : "",
       metod: typeof ra.metod === "string" ? ra.metod : null,
       referens: typeof ra.referens === "string" ? ra.referens : null,
       feltyp: ra.feltyp === "felgrans" ? "felgrans" : "fetch",
-      felnamn: typeof ra.felnamn === "string" ? ra.felnamn : null
+      felnamn: typeof ra.felnamn === "string" ? ra.felnamn : null,
+      // Spåret (filnamn, funktioner, rader) tvättas rad för rad i `rapportkropp`, och går
+      // vidare bara när GRANSKARE_PA är på.
+      spar: granskarePa() && typeof ra.spar === "string" ? ra.spar : null
     });
     if (!kropp) return KLART();
 

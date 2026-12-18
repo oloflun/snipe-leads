@@ -41,8 +41,10 @@ export type Upplaggsval = "produkt" | Struktur;
 export const STANDARDVAL: Upplaggsval = "produkt";
 
 /**
- * Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad och
- * hälsningsfras) är högst 70 ord och slutar med en fråga. Ett A-mejl slutar
+ * Är mejlet skrivet i struktur B? Brödtexten (utan hälsningsrad,
+ * hälsningsfras och demoraden) är högst 110 ord och slutar med en fråga.
+ * 110 sedan 2026-12-18: B bär ett stycke om mottagaren och vad agenten är
+ * före frågan (Sebbe), förut 70. Ett A-mejl slutar
  * aldrig med en fråga (stilgrinden fäller det), så det skiljer dem åt utan att
  * strukturen behöver lagras på utkastet.
  */
@@ -57,12 +59,14 @@ export function arStrukturB(text: string): boolean {
   // Namnraden efter hälsningsfrasen ("Anna, Hjärtsäker AB") hör till
   // signaturen: kort, utan meningsslut. Demons utkast bär den i texten.
   const namnrad = (r: string) => r.split(/\s+/).length <= 6 && !/[.?!:]$/.test(r);
+  // Demoraden står efter frågan och läggs på i kod (app/leads/demolank.py).
+  const demorad = (r: string) => /^(länk till vår demo|here is a link to our demo)\b/i.test(r) || /\/prova\//.test(r);
   while (rader.length) {
     const sist = rader[rader.length - 1];
-    if (fras(sist)) rader.pop();
+    if (fras(sist) || demorad(sist)) rader.pop();
     else if (rader.length >= 2 && namnrad(sist) && fras(rader[rader.length - 2])) rader.splice(-2);
     else break;
   }
   const brod = rader.join(" ");
-  return brod.length > 0 && brod.endsWith("?") && brod.split(/\s+/).length <= 70;
+  return brod.length > 0 && brod.endsWith("?") && brod.split(/\s+/).length <= 110;
 }

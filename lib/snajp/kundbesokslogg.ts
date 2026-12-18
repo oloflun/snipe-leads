@@ -12,6 +12,10 @@ import { ruttmall } from "./ruttmall.ts";
  * Databasfunktionen `logga_kundbesok` gör om kontrollen att anroparen är
  * plattformsadmin: ett anrop härifrån i någon annans namn ger ingen rad.
  *
+ * Granskarens session (den autonoma supportagenten, uppgift 2.6) ger aldrig en rad per
+ * anrop här: kunden ser en rad per ärende, som backenden skriver när biljetten löses in
+ * (snajp-support/app/granskare/session.py: logga_besoket, migration 216).
+ *
  * Modulen går att pröva utan databas: frågan skickas in. Den riktiga står i
  * lib/snajp/kundbesoksloggDb.ts, som proxyvägarna anropar.
  */
@@ -22,13 +26,15 @@ export type Besokare = {
   isDemo: boolean;
   userId: string;
   slug: string;
+  /** Satt för granskarens session (lib/snajp/tenant.ts). Loggas aldrig per anrop. */
+  granskare?: unknown;
 };
 
 export type Kor = (userId: string, sql: string, parametrar: unknown[]) => Promise<unknown>;
 
-/** Bara ett riktigt kundbesök loggas: inte kundens egna anrop och inte demokontot. */
+/** Bara ett riktigt kundbesök loggas: inte kundens egna anrop, inte demokontot och inte granskaren. */
 export function kundbesokSkaLoggas(b: Besokare): boolean {
-  return b.impersonerar && !b.isDemo;
+  return b.impersonerar && !b.isDemo && !b.granskare;
 }
 
 /**

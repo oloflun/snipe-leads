@@ -177,3 +177,58 @@ test("varje varvläge och eskaleringskod har en text på båda språken", async 
     assert.ok(ADMIN[`frKaEsk_${kod}`]?.sv && ADMIN[`frKaEsk_${kod}`]?.en, kod);
   }
 });
+
+// --- Backendspåret: en människas merge (planen 2026-12-13, uppgift 5.3) ------------------
+
+test("raden väntar på dig: bara när det senaste varvet väntar, med länken bara om den är GitHubs", async () => {
+  const { kaVantarPaDig } = await import("./plattformsarenden.ts");
+  const varv = (n: number, lage: string, extra: Record<string, unknown> = {}) =>
+    ({ varv: n, lage, andringsbegaran: null, andringsbegaran_url: null, ...extra }) as never;
+  const lank = "https://github.com/exempel-org/exempel-repo/pull/446";
+  assert.deepEqual(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 446, andringsbegaran_url: lank })]), {
+    varv: 1,
+    andringsbegaran: 446,
+    url: lank
+  });
+  // Utan inställt repo: numret står kvar, utan länk.
+  assert.deepEqual(kaVantarPaDig([varv(2, "vantar_manniska", { andringsbegaran: 446 })]), { varv: 2, andringsbegaran: 446, url: null });
+  // En adress som inte är en ändringsbegäran hos GitHub visas aldrig som länk.
+  for (const fel of ["http://github.com/a/b/pull/1", "https://ond.example/a/b/pull/1", "javascript:alert(1)", "https://github.com.ond.example/a/b/pull/1"]) {
+    assert.equal(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 1, andringsbegaran_url: fel })])?.url, null, fel);
+  }
+  // Ett äldre varv som väntade räknas inte: det senaste avgör.
+  assert.equal(kaVantarPaDig([varv(1, "vantar_manniska", { andringsbegaran: 4 }), varv(2, "kodar")]), null);
+  assert.equal(kaVantarPaDig([varv(1, "merge", { andringsbegaran: 4 })]), null);
+  assert.equal(kaVantarPaDig(undefined), null);
+  assert.equal(kaVantarPaDig([]), null);
+});
+
+// --- Kunskapsfilen (uppgift 5.5) -----------------------------------------------------------
+
+test("kunskapsfilen på varvets rad: läget och numret, länken bara om den är GitHubs", async () => {
+  const { kaKunskapen } = await import("./plattformsarenden.ts");
+  const lank = "https://github.com/exempel-org/exempel-repo/pull/447";
+  const k = (extra: Record<string, unknown>) => ({ kunskap: { lage: "vantar_manniska", andringsbegaran: null, andringsbegaran_url: null, ...extra } }) as never;
+  assert.deepEqual(kaKunskapen(k({ andringsbegaran: 447, andringsbegaran_url: lank })), { lage: "vantar_manniska", andringsbegaran: 447, url: lank, vantar: true });
+  assert.deepEqual(kaKunskapen(k({ lage: "ihopslagen", andringsbegaran: 447, andringsbegaran_url: lank })), { lage: "ihopslagen", andringsbegaran: 447, url: lank, vantar: false });
+  // Före publiceringen: läget utan nummer och utan länk.
+  assert.deepEqual(kaKunskapen(k({ lage: "falld" })), { lage: "falld", andringsbegaran: null, url: null, vantar: false });
+  for (const fel of ["http://github.com/a/b/pull/1", "https://ond.example/a/b/pull/1", "javascript:alert(1)"]) {
+    assert.equal(kaKunskapen(k({ andringsbegaran: 1, andringsbegaran_url: fel }))?.url, null, fel);
+  }
+  // En länk utan nummer, ett trasigt nummer och ett okänt läge.
+  assert.equal(kaKunskapen(k({ andringsbegaran_url: lank }))?.url, null);
+  assert.equal(kaKunskapen(k({ andringsbegaran: 1.5 }))?.andringsbegaran, null);
+  assert.equal(kaKunskapen(k({ lage: "okant" })), null);
+  assert.equal(kaKunskapen({ kunskap: null } as never), null);
+  assert.equal(kaKunskapen({} as never), null);
+  assert.equal(kaKunskapen(undefined), null);
+});
+
+test("varje läge för kunskapsfilen har en text på båda språken", async () => {
+  const { KA_KUNSKAPSLAGEN } = await import("./plattformsarenden.ts");
+  const { ADMIN } = await import("./sprak.ts");
+  for (const lage of KA_KUNSKAPSLAGEN) {
+    assert.ok(ADMIN[`frKaKunskapLage_${lage}`]?.sv && ADMIN[`frKaKunskapLage_${lage}`]?.en, lage);
+  }
+});

@@ -414,6 +414,9 @@ class Val:
     erbjudande: str | None = None
     #: onskat, trad, test, standard eller a (ingen produktrad).
     kalla: str = "a"
+    #: Snajps egen form (Sebbe 2026-12-18, kväll; utkaststruktur.snajp_block):
+    #: Snajps egna utskick skrivs alltid i den, på B:s låsta rad.
+    snajpform: bool = False
 
 
 def onskat(varde: Any) -> str | None:
@@ -506,7 +509,17 @@ async def for_trad(
     Sparar ingenting (`spara_val` gör det när utkastet köas). Kastar aldrig:
     ett läsfel ger A, som förut."""
     try:
-        return await _for_trad(storage, tenant_id, thread, produktnamn, globals()["onskat"](onskat))
+        val = await _for_trad(storage, tenant_id, thread, produktnamn, globals()["onskat"](onskat))
+        # Sebbe 2026-12-18, kväll: "Dessa ska in på utskick val A … Ändringen
+        # ska bara ske på utskick A." Snajps egna utskick i struktur A skrivs i
+        # Snajps form; B och egna upplägg är oförändrade.
+        from . import utkaststruktur
+
+        if val.upplagg.struktur == "a" and await utkaststruktur.ar_snajps(storage, tenant_id):
+            from dataclasses import replace
+
+            return replace(val, snajpform=True)
+        return val
     except Exception:  # noqa: BLE001 - ett utkast ska inte falla på valet av upplägg
         import logging
 

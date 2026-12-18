@@ -30,7 +30,7 @@ test("ett A-mejl är aldrig B", () => {
 });
 
 test("ett långt mejl som råkar sluta med en fråga är inte B", () => {
-  assert.equal(arStrukturB(`Hej,\n\n${"Ord ".repeat(80)}skulle det hjälpa?`), false);
+  assert.equal(arStrukturB(`Hej,\n\n${"Ord ".repeat(120)}skulle det hjälpa?`), false);
 });
 
 test("signaturens namnrad räknas inte in i brödtexten", () => {
@@ -47,4 +47,15 @@ test("upplaggsvalet börjar alltid på produktens upplägg och minns ingenting",
   assert.equal(struktur.STANDARDVAL, "produkt");
   assert.equal("lasUpplaggsval" in struktur, false);
   assert.equal("sparaUpplaggsval" in struktur, false);
+});
+
+// Sebbe 2026-12-18: B har ett stycke om dem och om agenten före frågan, och
+// demoraden står efter frågan.
+test("det nya B-mejlet med presentation och demorad känns igen", () => {
+  assert.equal(
+    arStrukturB(
+      "Hej,\n\nNi tillverkar falafel i Göteborg åt grossister och butiker. Vi på Snajp har en AI-agent, Iris, som tar fram nya företagskunder åt bolag som ert och skriver ett personligt första mejl till var och en, som ni godkänner innan något skickas.\n\nOm Iris kunde ta fram 40–50 restauranger och pizzerior i Göteborg i veckan som kan köpa er falafel, skulle det vara till nytta för er?\n\nLänk till vår demo, där ni kan se hur det fungerar och testa mot ert företag: https://www.snajp.se/prova/abc\n\nVänliga hälsningar,"
+    ),
+    true
+  );
 });

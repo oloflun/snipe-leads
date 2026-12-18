@@ -207,7 +207,9 @@ async def test_autosvar_skjuter_kon_i_stallet_for_att_stalla_in():
 async def test_okand_klass_faller_till_fraga_inte_till_krasch():
     storage = MemoryStorage()
     thread_id = await _tradd_med_skickat(storage)
-    resultat, _, _ = await _kor(storage, thread_id, "??", {
+    # Inte "??": ett ensamt frågetecken är sedan 2026-12-18 ett förtydligande
+    # (Sebbe), som besvaras med vad vi erbjuder (test_iris_utskick_2026_12_18).
+    resultat, _, _ = await _kor(storage, thread_id, "Hmm, kanske det.", {
         "sa:call-summary": {"klass": "nagot_pahittat"},
         "snajp:humanizer-svenska": {"forslag": [{"text": "Tack för svaret — berätta gärna vad du menar."}]},
     })

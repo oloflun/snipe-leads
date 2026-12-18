@@ -3,6 +3,8 @@
 
     python scripts/hjalp_sokprov.py          # missar och bräckliga träffar
     python scripts/hjalp_sokprov.py --visa   # varje fråga med artikelns plats
+    python scripts/hjalp_sokprov.py --vagar  # vägarna i facit och artiklarna mot funktionsgrafen, utan databas
+    python scripts/hjalp_sokprov.py --samtal # samtalsfacit: kontrollfrågorna och svarets ordning, utan databas
 
 ## Varför skriptet finns
 
@@ -28,6 +30,19 @@ Skriptet ersätter inte CI-jobbet. Det efterbildar frågan, och `kontrollera_kal
 vägrar köra om sökningen i postgres.py inte längre ser ut som den gjorde när
 efterbildningen skrevs. Embeddings ingår inte: i drift är det fulltexten som körs.
 
+## Samtalsfacit (--samtal)
+
+Hjälpagentens facit ur veckans ärenden (planen för den autonoma supportagenten, fas 7):
+SAMTALSFACIT i tests/sokfragor.py, ett påhittat meddelande per fall med kundens läge,
+artikeln som bär svaret, kontrollfrågan när svaret ska börja med en, och ett mönstersvar.
+Provet håller fyra saker utan databas och utan modell: att mönstersvaret följer
+samtalsreglerna (app/tenants/hjalp_samtal.py: `svarsfel`, med svarets ordning och
+veckans fyra kontrollfrågor), att kontrollfrågan står ordagrant i hjälpagentens
+instruktion, att varje belägg i svaret står i det agenten får för just det fallet
+(artikeln, läget, talen eller instruktionen), och att artikeln går igenom urvalet för
+kundens gränssnitt och roll. Svaren i SAMTALSFACIT_FEL ska fällas med sin kod. Att
+kundens ord hittar artikeln prövar sökprovet ovan: raderna står också i HJALPFRAGOR.
+
 Ansluter bara till en lokal databas (LOKAL_DSN, annars lokal_stack.py:s öppna
 förval). Adressen skrivs aldrig ut.
 """
@@ -46,17 +61,102 @@ sys.path.insert(0, str(ROT / "snajp-support"))
 from app.tenants import snajp_hjalp  # noqa: E402
 
 
-def _fragorna() -> list[tuple[str, str, str]]:
-    """Frågorna läses som fil: `tests` är ett annat paket när rotens svit importerar skriptet."""
+def _facit():
+    """Facit läses som fil: `tests` är ett annat paket när rotens svit importerar skriptet."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("hjalp_sokfragor", ROT / "snajp-support/tests/sokfragor.py")
     modul = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(modul)  # type: ignore[union-attr]
-    return list(modul.HJALPFRAGOR)
+    return modul
+
+
+def _fragorna() -> list[tuple[str, str, str]]:
+    return list(_facit().HJALPFRAGOR)
 
 
 HJALPFRAGOR = _fragorna()
+#: Svar med vägar i, och om de håller mot funktionsgrafen (planen för den autonoma supportagenten, fas 7).
+VAGFACIT: list[tuple[str, bool]] = list(_facit().VAGFACIT)
+#: Samtalsfacit (fas 7): fallen, svaren som ska fällas och ärendena som ska täckas.
+SAMTALSFACIT: list[dict] = list(_facit().SAMTALSFACIT)
+SAMTALSFACIT_FEL: list[tuple[str, str, dict, str]] = list(_facit().SAMTALSFACIT_FEL)
+FAS7_ARENDEN: tuple[str, ...] = tuple(_facit().FAS7_ARENDEN)
+
+
+def vagprov() -> list[str]:
+    """Vägarna mot funktionsgrafen: varje svar i VAGFACIT ska hålla eller fällas som facit säger,
+    och varje väg i en artikel om Snajp CRM ska stå i grafen. Ingen databas behövs."""
+    from app.tenants import hjalp_funktionsgraf
+
+    fel = []
+    for svar, haller in VAGFACIT:
+        okanda = hjalp_funktionsgraf.okanda_vagar(svar)
+        if (not okanda) != haller:
+            fel.append(f"facit: {svar!r} ska {'hålla' if haller else 'fällas'}, vägar utanför grafen: {okanda}")
+    for artikel in snajp_hjalp.KB_ARTICLES:
+        if artikel.get("yta") == snajp_hjalp.CRM:
+            for vag in hjalp_funktionsgraf.okanda_vagar(f"{artikel['title']}\n{artikel['content']}"):
+                fel.append(f"artikeln {artikel['title']!r}: {vag!r} står inte i funktionsgrafen")
+    return fel
+
+
+
+def _underlaget(rad: dict) -> str:
+    """Allt agenten får för fallet: raden om var kunden står, läget, talen, instruktionen och artikeln."""
+    from app import hjalp_lagesbild
+    from app.tenants import hjalp_samtal
+
+    yta, sidnamn = snajp_hjalp.plats(rad["sida"])
+    delar = [snajp_hjalp.ytblock(yta, sidnamn), snajp_hjalp.lageblock(rad.get("lage")), hjalp_samtal.samtalsblock()]
+    if rad.get("lagesbild"):
+        delar += hjalp_lagesbild.talrader(hjalp_lagesbild.Lagesbild(**rad["lagesbild"]))
+    if rad.get("artikel"):
+        artikel = next((a for a in snajp_hjalp.KB_ARTICLES if a["title"] == rad["artikel"]), None)
+        if artikel:
+            delar += [artikel["title"], artikel["content"]]
+    return "\n".join(delar)
+
+
+def samtalsprov() -> list[str]:
+    """Samtalsfacit mot samtalsreglerna, instruktionen, läget och artiklarna. Ingen databas behövs."""
+    from app.tenants import hjalp_samtal
+
+    fel: list[str] = []
+    block = hjalp_samtal.samtalsblock()
+    for rad in SAMTALSFACIT:
+        namn = f"{rad['arende']} {rad['fraga']!r}"
+        nyckel = rad.get("kontrollfraga")
+        if nyckel and hjalp_samtal.KONTROLLFRAGOR[nyckel] not in block:
+            fel.append(f"{namn}: kontrollfrågan {nyckel!r} står inte i hjälpagentens instruktion")
+        svar = rad["svar"].replace("{fraga}", hjalp_samtal.KONTROLLFRAGOR[nyckel]) if nyckel else rad["svar"]
+        for kod in hjalp_samtal.svarsfel(svar, kontrollfraga=nyckel, **rad.get("flaggor", {})):
+            fel.append(f"{namn}: mönstersvaret bryter mot regeln {kod}")
+        try:
+            underlaget = _underlaget(rad).casefold()
+        except ValueError as e:  # en lägesbild som schemat inte godtar
+            fel.append(f"{namn}: lägesbilden håller inte ({type(e).__name__})")
+            continue
+        for belagg in rad.get("belagg", ()):
+            if belagg.casefold() not in svar.casefold():
+                fel.append(f"{namn}: belägget {belagg!r} står inte i svaret")
+            if belagg.casefold() not in underlaget:
+                fel.append(f"{namn}: belägget {belagg!r} står inte i det agenten får")
+        if rad.get("artikel"):
+            artikel = next((a for a in snajp_hjalp.KB_ARTICLES if a["title"] == rad["artikel"]), None)
+            if artikel is None:
+                fel.append(f"{namn}: artikeln {rad['artikel']!r} finns inte")
+            elif not snajp_hjalp.urval([artikel], snajp_hjalp.plats(rad["sida"])[0], rad.get("lage")):
+                fel.append(f"{namn}: artikeln {rad['artikel']!r} faller bort i urvalet för kundens gränssnitt och roll")
+    for arende, svar, flaggor, kod in SAMTALSFACIT_FEL:
+        svar = svar.format(**hjalp_samtal.KONTROLLFRAGOR)
+        if kod not in hjalp_samtal.svarsfel(svar, **flaggor):
+            fel.append(f"{arende}: svaret {svar!r} ska fällas med {kod}, men gör det inte")
+    saknas = set(FAS7_ARENDEN) - {r["arende"] for r in SAMTALSFACIT}
+    if saknas:
+        fel.append(f"facit saknar ärendena {sorted(saknas, key=lambda a: int(a[1:]))}")
+    return fel
+
 
 _LOKALA = {"localhost", "127.0.0.1", "::1"}
 
@@ -139,6 +239,19 @@ def _lokal_dsn() -> str:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    if "--vagar" in sys.argv[1:]:
+        fel = vagprov()
+        for rad in fel:
+            print(rad)
+        print(f"{len(VAGFACIT)} svar i facit, artiklarna om Snajp CRM: {len(fel)} fel.")
+        return 1 if fel else 0
+    if "--samtal" in sys.argv[1:]:
+        fel = samtalsprov()
+        for rad in fel:
+            print(rad)
+        print(f"{len(SAMTALSFACIT)} fall och {len(SAMTALSFACIT_FEL)} svar som ska fällas, "
+              f"{len(FAS7_ARENDEN)} ärenden: {len(fel)} fel.")
+        return 1 if fel else 0
     fel = kontrollera_kallan()
     if fel:
         print("Sökningen har ändrats sedan provet skrevs. Rätta scripts/hjalp_sokprov.py först:")

@@ -5,6 +5,8 @@ Varje nyckel mappar till exakt en tenant:
 - snajp_live_-nycklar → sha256-uppslag i lagringen → nyckelns tenant.
 - Master-nyckeln är administrativ (skapa tenants/nycklar) och har INGEN tenant —
   den kan därför inte användas mot kunddata-endpoints.
+- Granskarens sessionsnycklar (`snajp_gsess_`, uppgift 2.1) → sessionens kund, bara
+  läsningar (`_granskartenant`).
 """
 
 import hmac
@@ -14,6 +16,7 @@ from fastapi import Header, HTTPException, Request
 
 from .. import omfang as omfang_modul
 from .. import roller
+from ..granskare import session as granskarsession
 from ..config import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, get_settings
 
 
@@ -47,6 +50,9 @@ async def require_api_key(
 ) -> dict:
     if not x_api_key:
         raise HTTPException(status_code=401, detail="X-API-Key saknas.")
+    if x_api_key.startswith(granskarsession.SESSION_PREFIX):
+        return await _granskartenant(request, x_api_key)
+    granskarsession.satt_endast_lasning(False)
     settings = get_settings()
     if x_api_key == settings.snajp_demo_api_key:
         return {"tenant_id": DEFAULT_TENANT_ID, "tenant_name": DEFAULT_TENANT_NAME, "master": False,
@@ -69,6 +75,69 @@ async def require_api_key(
             "tenant_slug": record.get("tenant_slug"),
         }
     raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
+
+
+async def _granskartenant(request: Request, nyckel: str) -> dict:
+    """Granskarens sessionsnyckel (uppgift 2.1, app/granskare/session.py), i stället för
+    kundens nyckel. Grinden sitter HÄR, där varje nyckel prövas, så att ingen väg kan
+    glömma den (INV-GRANSK-001):
+
+    - Kunden kommer ur sessionens rad, aldrig ur anropet: bara ärendets kund nås.
+    - Bara läsningar. Varje annan metod nekas med 403 `granskare_las`, före vägen.
+    - Ingen master-rätt och ingen hjälprätt: `master` är falsk och kunden är ärendets,
+      så adminvägarna (`require_master_key`) svarar 403 och hjälpens vägar 404.
+    - Med brytaren av, eller en session som inte gäller: samma 401 som en okänd nyckel.
+
+    Nyckeln skrivs aldrig i ett fel eller en logg (INV-GRANSK-003)."""
+    rad = await granskarsession.las_session(request.app.state.storage, nyckel)
+    if rad is None:
+        raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
+    if not granskarsession.far_anvandas(request.method):
+        raise HTTPException(status_code=403, detail=dict(granskarsession.NEKAD_SKRIVNING))
+    # Rapportörens roll och insyn (resten av K2), ur ärendet och registret. Ett ärende
+    # från en plattformsadmins kundbesök har ingen kundanvändares vy: samma 401.
+    rapportor = await granskarsession.rapportoren(request.app.state.storage, rad)
+    if rapportor is None:
+        raise HTTPException(status_code=401, detail="Ogiltig API-nyckel.")
+    # Märket för läsningar som annars skriver: `ar_kundbesok` (och därmed
+    # `neka_kundbesok`) och GET /api/leads/produkter, som då inte flyttar kundens lista.
+    request.state.granskare = True
+    # Samma märke för koden som läser utan `request` (`granskarsession.endast_lasning`).
+    granskarsession.satt_endast_lasning(True)
+    _satt_granskarens_anvandare(request, str(rad["biljett_id"]))
+    return {
+        "tenant_id": rad["tenant_id"],
+        "tenant_name": rad["kund_tenant_slug"],
+        "master": False,
+        "omfang": ["*"],
+        "nyckel_id": "",
+        "tenant_slug": rad["kund_tenant_slug"],
+        "granskare": {
+            "biljett_id": rad["biljett_id"],
+            "arende_id": rad["arende_id"],
+            "kund_workspace_id": rad["kund_workspace_id"],
+            "kund_tenant_slug": rad["kund_tenant_slug"],
+            "giltig_till": rad["giltig_till"],
+            "rapportor": rapportor.ut(),
+        },
+        # Omfånget `_satt_anvandaromfang` sätter i stället för rubrikernas.
+        "granskarens_omfang": rapportor.omfang,
+    }
+
+
+def _satt_granskarens_anvandare(request: Request, biljett_id: str) -> None:
+    """Användaren i anropet är biljettens id, vilket `X-Snajp-User` anropet än bär (K2b).
+
+    Vägar som läser huvudet direkt (kalenderkopplingen, inkorgens inloggning, lägesbilden,
+    triagen, CRM-API:ts aktör) ser då granskarens egen användare och aldrig en annan, också
+    när huvudet förs med, upprepas eller fattas. Webben skickar samma id
+    (`lib/snajp/tenant.ts`). Huvudet byts i anropets scope, och requestens sparade huvuden
+    släpps, så att varje läsning efter nyckelns prövning ser det nya värdet."""
+    namn = omfang_modul.RUBRIK_ANVANDARE.encode("latin-1")
+    huvuden = [(n, v) for n, v in request.scope.get("headers") or [] if n.lower() != namn]
+    huvuden.append((namn, biljett_id.encode("latin-1")))
+    request.scope["headers"] = huvuden
+    request.__dict__.pop("_headers", None)
 
 
 async def require_tenant(
@@ -102,8 +171,15 @@ async def _satt_anvandaromfang(request: Request, tenant: dict) -> None:
     """Användarens roll och insyn ur rubrikerna, för en nyckel med fullt
     omfång. Nyckeln finns bara på servern (webbens proxy): rubrikerna kan bara
     begränsa det den ger. Utan rubriker (schemaläggaren, en integration med
-    egen nyckel) gäller hela kunden, som före P11."""
-    anvandaromfang = omfang_modul.ur_rubriker(request.headers)
+    egen nyckel) gäller hela kunden, som före P11.
+
+    Granskarens session (resten av K2) får rapportörens omfång ur registret
+    (`_granskartenant`), och rubrikerna läses inte alls: webben bygger dem åt en
+    webbläsare utan inloggning, och granskaren ska se exakt det rapportören ser."""
+    if tenant.get("granskare"):
+        anvandaromfang = tenant["granskarens_omfang"]
+    else:
+        anvandaromfang = omfang_modul.ur_rubriker(request.headers)
     omfang_modul.satt(anvandaromfang)
     if anvandaromfang is not None:
         tenant["anvandaromfang"] = anvandaromfang
@@ -270,7 +346,12 @@ def ar_kundbesok(request: Request) -> bool:
 
     En definition: spår D och spår A hade var sin, och den senare skuggade den
     förra (granskningen av samlat, småsak 1). Den som gällde, A:s strängare,
-    står kvar."""
+    står kvar.
+
+    Granskarens session (uppgift 2.1) räknas alltid som ett kundbesök: den skriver aldrig,
+    och en läsning som annars flyttar kundens data ska inte göra det åt den."""
+    if getattr(request.state, "granskare", False):
+        return True
     return any(str(v).strip().lower() not in _FALSKT for v in request.query_params.getlist("is_test"))
 
 

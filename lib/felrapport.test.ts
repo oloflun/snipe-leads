@@ -1,6 +1,78 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FELBESKED, RAPPORTFONSTER_MS, RAPPORTTAK, farSkickas, rapportkropp, renVag, skaRapporteras } from "./felrapport.ts";
+import {
+  FELBESKED,
+  RAPPORTFONSTER_MS,
+  RAPPORTTAK,
+  SPARRADER,
+  farSkickas,
+  granskarePa,
+  rapportkropp,
+  renSpar,
+  renVag,
+  skaRapporteras,
+  sparUrFel
+} from "./felrapport.ts";
+
+/** Ett fel som det ser ut i Chromium: rubrikraden bär meddelandet, raderna under spåret. */
+function chromiumfel(meddelande: string): { name: string; message: string; stack: string } {
+  return {
+    name: "TypeError",
+    message: meddelande,
+    stack: [
+      `TypeError: ${meddelande}`,
+      "    at hamtaLista (https://kund.example.se/_next/static/chunks/app/leads/page-abc123.js?v=1:1:4521)",
+      "    at async Object.ladda [as load] (webpack-internal:///(app-pages-browser)/./components/crm/Lista.tsx:88:17)",
+      "    at new Vy (https://kund.example.se/_next/static/chunks/vy.js:3:9)",
+      "    at https://kund.example.se/_next/static/chunks/main.js#x:2:10"
+    ].join("\n")
+  };
+}
+
+test("spåret bär filnamn, funktionsnamn och rader, aldrig värden eller meddelandet", () => {
+  const spar = sparUrFel(chromiumfel("Kunde inte spara anna@example.com"));
+  assert.equal(spar, ["page-abc123.js:1:4521 hamtaLista", "Lista.tsx:88:17 Object.ladda", "vy.js:3:9 Vy", "main.js:2:10 ?"].join("\n"));
+  // Ingen värd (en kunds egen domän), ingen frågesträng, ingen mejladress.
+  assert.doesNotMatch(spar ?? "", /example|@|\?v=|https?:/);
+});
+
+test("ett felmeddelande med en mejladress i når aldrig rapporten", () => {
+  // Meddelandet kan försöka se ut som spårrader: det tas bort innan raderna läses.
+  const fel = chromiumfel("Kontakten anna@example.com saknas\n    at anna@example.com (lista.js:1:1)\nanna.svensson@kund.js:4:2");
+  const kropp = rapportkropp({ kod: null, vag: "/dashboard/leads", feltyp: "felgrans", felnamn: fel.name, spar: sparUrFel(fel) });
+  assert.ok(kropp?.spar);
+  assert.doesNotMatch(JSON.stringify(kropp), /anna|example|@/);
+  // Också när meddelandet inte går att skilja ut faller raden som inte är ett funktionsnamn.
+  assert.equal(sparUrFel({ stack: "Error\n    at anna@example.com (lista.js:1:1)" }), "lista.js:1:1 ?");
+  assert.equal(sparUrFel({ stack: "Error\nskicka till anna@example.com:12:3" }), null);
+});
+
+test("Firefox och Safari skriver spåret som funktion@adress", () => {
+  const stack = "hamtaLista@https://kund.example.se/_next/static/chunks/page-abc123.js:1:4521\n@https://kund.example.se/main.js:2:10\n";
+  assert.equal(sparUrFel({ message: "x", stack }), "page-abc123.js:1:4521 hamtaLista\nmain.js:2:10 ?");
+});
+
+test("spåret är kort och tål vad som helst", () => {
+  const djup = Array.from({ length: 30 }, (_, i) => `    at f${i} (https://snajp.se/a.js:${i + 1}:1)`).join("\n");
+  assert.equal(sparUrFel({ stack: `Error: x\n${djup}` })?.split("\n").length, SPARRADER);
+  for (const fel of [null, undefined, "text", 5, {}, { stack: 5 }, { stack: "" }, { stack: "Error: bara text" }]) assert.equal(sparUrFel(fel), null, String(fel));
+});
+
+test("rapporten släpper bara igenom spårrader i fast form", () => {
+  assert.equal(renSpar("page.js:1:4521 hamtaLista\napp/leads/korning.py:88 kor\nmain.js:2 ?"), "page.js:1:4521 hamtaLista\napp/leads/korning.py:88 kor\nmain.js:2 ?");
+  for (const rad of ["anna@example.com:1 x", "example.com:1 x", "../hemlig.py:1 x", "/etc/x.py:1 x", "a//b.js:1 x", "page.js x", "page.js:1 anna@example.com", "page.js:1 med blank", `${"a".repeat(90)}.js:1 x`])
+    assert.equal(renSpar(rad), null, rad);
+  assert.equal(renSpar(Array.from({ length: 20 }, (_, i) => `a.js:${i + 1} f`).join("\n"))?.split("\n").length, SPARRADER);
+  assert.equal(renSpar(null), null);
+  assert.equal(rapportkropp({ kod: null, vag: "/dashboard", feltyp: "felgrans", spar: "anna@example.com:1 x" })?.spar, undefined);
+});
+
+test("spåret går vidare till backenden bara när GRANSKARE_PA är på", () => {
+  assert.equal(granskarePa({}), false);
+  assert.equal(granskarePa({ GRANSKARE_PA: "0" }), false);
+  assert.equal(granskarePa({ GRANSKARE_PA: "nej" }), false);
+  for (const varde of ["1", "true", "ja", "on", " TRUE "]) assert.equal(granskarePa({ GRANSKARE_PA: varde }), true, varde);
+});
 
 test("alla 5xx rapporteras, och varje 4xx som inte hör till det vanliga flödet", () => {
   for (const status of [500, 502, 503, 504, 599, 400, 405, 413, 415, 418]) assert.equal(skaRapporteras(status), true, String(status));

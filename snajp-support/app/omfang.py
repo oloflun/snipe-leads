@@ -317,10 +317,15 @@ class OmfangsMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        from .granskare import session as granskarsession
+
         t1 = _omfang.set(None)
         t2 = _skapare.set(None)
+        # Granskarens märke (app/granskare/session.py) följer inte heller med till nästa rad.
+        t3 = granskarsession.satt_endast_lasning(False)
         try:
             await self.app(scope, receive, send)
         finally:
             _omfang.reset(t1)
             _skapare.reset(t2)
+            granskarsession.nolla_endast_lasning(t3)

@@ -360,3 +360,20 @@ def test_stampeln_anvands_bara_for_tunga_tabeller_med_paslagen_trigger():
     dc = _Markor([(tung, True, True)])
     synk.stampellage(dc, _Markor([(tung, True, True)]), "t")
     assert "g.tgname = 'synk_markera' and g.tgenabled in ('O', 'A')" in dc.fragor[0][0]
+
+
+def test_snajps_egna_kunskapsbaser_speglas_inte():
+    """Kunskapsbaserna för Snajps egna kunder (`snajp` och hjälpens `snajp-hjalp`) ägs av
+    filerna och synkas vid varje uppstart (snajp-support/app/tenants/egen_kb.py). Speglades
+    de hade mains äldre artiklar kommit tillbaka i development efter varje uppstart, och
+    developments egna raderats när fönstret gått ut. Villkoret läses på båda sidor, så
+    raderna är osynliga för planen: de varken kopieras eller raderas. Övriga kunders
+    kunskapsbas speglas som förut."""
+    villkor = synk.KONFIG["ss_knowledge_base"]
+    assert "'snajp'" in villkor and "'snajp-hjalp'" in villkor and "ss_tenants" in villkor
+    for t, v in synk.KONFIG.items():
+        if t != "ss_knowledge_base":
+            assert v == "false", t
+    cur = _Markor([(True,), (False,), [("a", None, "h", None, "k1")]])
+    assert set(synk.rader(cur, "ss_knowledge_base", ["id"], ["k1"])) == {"a"}
+    assert f"not coalesce(({villkor}), false)" in cur.fragor[-1][0]

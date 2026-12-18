@@ -166,13 +166,15 @@ async def test_kon_rattar_gamla_utkast_vid_lasning():
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             svar = (await client.get("/api/leads/queue", headers=DEMO)).json()
             post = next(i for i in svar["items"] if i["id"] == item_id)
-        # Hälsningen: kontakten "Kontaktpersoner Lahoud" rensas till Lahoud.
-        assert post["brodtext"].startswith("Hej Lahoud,\n\n")
+        # Hälsningen: kontakten "Kontaktpersoner Lahoud" rensas till Lahoud, ett
+        # ensamt ord utan stöd i adressen (info@). Sedan 2026-12-18 (Sebbe: "Hej
+        # Brand,", "Hej Miele,") blir det inget förnamn utan "Hej,".
+        assert post["brodtext"].startswith("Hej,\n\n")
         # Signaturen lades på och visas i svansen.
         assert post["svans"].startswith("Sebastian Bergman")
         # Det LAGRADE utkastet rättades — granskningstexten är utskickstexten.
         lagrat = storage.outreach_messages[DEFAULT_TENANT_ID][-1]["body"]
-        assert lagrat.startswith("Hej Lahoud,") and "Sebastian Bergman" in lagrat
+        assert lagrat.startswith("Hej,") and "Sebastian Bergman" in lagrat
         # En andra läsning ändrar ingenting: fixen är idempotent, annars
         # hade varje öppning av kön skrivit en ny rad.
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

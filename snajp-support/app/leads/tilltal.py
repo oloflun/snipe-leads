@@ -27,11 +27,10 @@ def fornamn(namn: str | None, epost: str | None = None) -> str:
     "Delsbo Magnus" med magnus@ är Magnus, Anton 2026-10-15)."""
     from .halsning import fornamn as personens_fornamn
 
-    ratt = personens_fornamn(namn, epost)
-    if ratt:
-        return ratt
-    delar = str(namn or "").strip().split()
-    return delar[0] if delar else ""
+    # Inget första ord som reserv (Sebbe 2026-12-18): "Hej Brand," och "Hej
+    # Miele," gick ut därför att kontaktfältets första ord blev förnamnet när
+    # namnet inte gick att styrka. Hellre "Hej," än ett gissat namn.
+    return personens_fornamn(namn, epost) or ""
 
 
 def ratta_tilltal(body: str, mottagare: str | None, epost: str | None = None) -> str:

@@ -76,7 +76,7 @@ def rensa_personnamn(namn: str | None) -> str | None:
     return " ".join(_versal(d) for d in led)
 
 
-def fornamn(namn: str | None, epost: str | None = None) -> str | None:
+def fornamn(namn: str | None, epost: str | None = None, *, ensamt: bool = False) -> str | None:
     """Förnamnet. Bär adressens lokaldel ett av namnets led är det förnamnet,
     oavsett ordning: kontakten "Delsbo Magnus" (orten före namnet på sajten)
     med magnus@akesmotor.se gav "Hej Delsbo," (Anton 2026-10-15)."""
@@ -88,20 +88,27 @@ def fornamn(namn: str | None, epost: str | None = None) -> str | None:
 
     lokal = _asci(str(epost or "").split("@")[0]) if "@" in str(epost or "") else ""
     for d in led:
-        if len(_asci(d)) >= 3 and lokal.startswith(_asci(d)):
+        if len(_asci(d)) >= 3 and lokal.startswith(_asci(d)) and _liknar_fornamn(d):
             return d
     # Utan stöd i adressen måste ordet se ut som ett förnamn: kontaktsökningen
     # gav "Scandinavia" (ur bolagsnamnet) och "Polarhandlare Inget" (2026-10-15).
     # Ett led som inte kan vara ett namn ("Hising Arbetsledare") gör hela
     # namnet osäkert: efternamnet stod först och rollen efter.
-    return led[0] if all(_liknar_fornamn(d) for d in led) else None
+    # Ett ensamt ord utan stöd i adressen är inget styrkt förnamn (Sebbe
+    # 2026-12-18): "Miele" (ett varumärke) och "Brand" stod ensamma i
+    # kontaktfältet. Förnamn och efternamn som sajten skriver dem godtas.
+    # `ensamt`: namnet är personens egen underskrift i ett svar ("Mvh Danne").
+    # Det styrker namnet, också ett ensamt förnamn (development 2026-12-18).
+    if ensamt and len(led) == 1 and _liknar_fornamn(led[0]):
+        return led[0]
+    return led[0] if len(led) >= 2 and all(_liknar_fornamn(d) for d in led) else None
 
 
 #: Ord som står med versal intill en adress men aldrig är ett förnamn.
 _INTE_FORNAMN = frozenset({
     "scandinavia", "skandinavien", "sverige", "sweden", "swedish", "nordic", "norden", "europe",
     "norr", "norra", "söder", "södra", "väst", "västra", "öst", "östra", "inget", "ingen", "alla",
-    "butik", "butiken", "brand", "marketing", "marknad", "sales", "office", "admin", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
+    "butik", "butiken", "brand", "miele", "bosch", "electrolux", "siemens", "husqvarna", "volvo", "marketing", "marknad", "sales", "office", "admin", "kundtjänst", "support", "service", "försäljning", "info", "kontakt",
 })
 #: Ändelser för substantiv och yrken ("Polarhandlare", "Försäljning",
 #: "Verksamhet") som inga vanliga svenska förnamn har.
@@ -158,11 +165,11 @@ def _utan_ortsled(namn: str) -> str:
     return kvar or namn
 
 
-def halsningsrad(kontakt: str | None, sprak: str = "sv", epost: str | None = None) -> str:
+def halsningsrad(kontakt: str | None, sprak: str = "sv", epost: str | None = None, *, ensamt: bool = False) -> str:
     """Hälsningsraden ett utkast SKA ha: personens förnamn om en namngiven
     person finns, annars EXAKT "Hej," på egen rad (Sebbe 2026-10-12:
     bolagsnamnet skrivs ALDRIG efter "Hej" — det avslöjar en mall direkt)."""
-    namn = fornamn(kontakt, epost)
+    namn = fornamn(kontakt, epost, ensamt=ensamt)
     if not namn:
         return "Hello," if sprak == "en" else "Hej,"
     return f"{'Hi' if sprak == 'en' else 'Hej'} {namn},"
@@ -175,7 +182,8 @@ def _ar_halsningsrad(rad: str, sprak: str) -> re.Match[str] | None:
 
 
 def sakra_halsning(
-    body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None
+    body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None,
+    ensamt: bool = False,
 ) -> str:
     """Ser till att utkastet börjar med en riktig hälsningsrad. Idempotent.
 
@@ -189,9 +197,9 @@ def sakra_halsning(
     Tilltalsformen (du/ni) rörs inte här — det gör tilltala_med_ni efteråt."""
     rader = body.split("\n")
     forsta = next((i for i, r in enumerate(rader) if r.strip()), None)
-    if kontakt and _ar_bolagstilltal(fornamn(kontakt, epost) or "", bolag):
+    if kontakt and _ar_bolagstilltal(fornamn(kontakt, epost, ensamt=ensamt) or "", bolag):
         kontakt = None
-    ratt = halsningsrad(kontakt, sprak, epost)
+    ratt = halsningsrad(kontakt, sprak, epost, ensamt=ensamt)
     if forsta is None:
         # En tom text lämnas tom: textkvalitetens tom_text-kontroll ska se
         # den, inte en hälsningsrad som ser ut som ett utkast.
@@ -222,7 +230,7 @@ def sakra_halsning(
         rensat = rensa_personnamn(namnet)
         # Känd mottagare: hälsningen bär mottagarens förnamn, inget annat namn
         # ("Hej Delsbo," till Magnus, Anton 2026-10-15).
-        kant = fornamn(kontakt, epost)
+        kant = fornamn(kontakt, epost, ensamt=ensamt)
         if (
             rensat
             and (not kant or rensat.casefold() == kant.casefold())
@@ -282,7 +290,7 @@ def utan_upprepat_namn(text: str) -> str:
 
 def normalisera_utkast(
     body: str, *, kontakt: str | None, bolag: str | None, sprak: str = "sv", epost: str | None = None,
-    svar: bool = False,
+    svar: bool = False, signerat: bool = False,
 ) -> str:
     """Hela hälsningspasset för ett utkast: rätt hälsningsrad + rätt tilltal.
 
@@ -295,8 +303,13 @@ def normalisera_utkast(
     också när vi inte vet namnet, så tilltalet är textens eget (Sebbe
     2026-12-13): "Hej, kul att höra! Hur ser det ut för dig på tisdag?"."""
     from .outreach_playbook import _intervallstreck, tilltala_med_ni
+    from .utkaststruktur import ny_snajpingang
 
-    text = utan_upprepat_namn(sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost))
+    # Snajps form fick ny ingång 2026-12-18 (kväll); köns mejl byts i samma pass.
+    body = ny_snajpingang(body)
+    text = utan_upprepat_namn(
+        sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost, ensamt=svar and signerat)
+    )
     if sprak != "en" and not svar:
         # "Hej," utan namn tilltalar bolaget: mejlet säger ni rakt igenom.
         text = tilltala_med_ni(text)

@@ -37,7 +37,10 @@ MAX_ORD = 25
 #: mejl, men provkörningen 2026-10-25 gav 105–150 ord: för långt (Anton).
 MAX_ORD_MEJL = 100
 #: Struktur B (app/leads/utkaststruktur.py): kort och rakt på.
-MAX_ORD_B = 60
+#: 90 sedan 2026-12-18 (Sebbe): B bär ett stycke om dem och om vad agenten
+#: är före frågan, så att mottagaren förstår vad mejlet gäller. Förut 60, och
+#: mejlet var ofta bara frågan ("Hur menar du?" från Falafel Alshaam).
+MAX_ORD_B = 90
 #: B:s fråga om utfallet är en enda mening (förebilden 27 ord). Med detaljen
 #: om mottagaren som frågan ska bära blev den 33–37 ord i volymprovet
 #: 2026-11-05; 40 fäller de verkligt långa utan att flagga varje anpassad fråga.
@@ -76,6 +79,69 @@ def bolag_i_ingangen(text: str, bolag: str | None) -> str | None:
     meningar = _meningar(_brodtext(text))
     forsta = re.findall(r"[\wÅÄÖåäö]+", meningar[0])[:3] if meningar else []
     return next((o for o in forsta if o.casefold() == ord_i_namn[0].casefold()), None)
+
+
+#: Mottagaren i tredje person (Sebbe 2026-12-18, Björkö Bygg): "Jonas Selén på
+#: Björkö bygg arbetar med byggprojekt i Göteborg" till Jonas själv, och 25 av
+#: 50 första mejl samma vecka öppnade "X arbetar med/erbjuder/säljer …". Mejlet
+#: skrivs TILL dem; deras namn eller bolagets namn som subjekt i första meningen
+#: är alltid fel, i varje struktur och i uppföljningarna.
+_TREDJE_PERSON_VERB = (
+    r"(?:arbetar|jobbar|erbjuder|är|säljer|levererar|utvecklar|hjälper|tillverkar|specialiserar|har|driver|"
+    r"bygger|gör|utför|håller|förser|hyr|renoverar|installerar|projekterar|sysslar|verkar|finns|tar|ser|"
+    r"skapar|producerar|importerar|distribuerar|förmedlar|vårdar|städar|transporterar|designar|konstruerar)"
+)
+_TREDJE_PERSON = re.compile(
+    r"^(?P<namn>[A-ZÅÄÖÉ][\w&.'’-]*(?:\s+(?:&\s+)?[A-ZÅÄÖÉ0-9][\w&.'’-]*){0,4})"
+    r"(?:\s+(?:på|hos|från|i)\s+[\w&.'’-]+(?:\s+[\w&.'’-]+){0,3}?)?\s+" + _TREDJE_PERSON_VERB + r"\b"
+)
+#: Ord som kan börja en mening till dem utan att vara ett namn.
+_EJ_TREDJE_PERSON = frozenset({
+    "när", "medan", "ni", "du", "er", "era", "ert", "din", "ditt", "dina", "vi", "jag", "om", "mitt", "mellan",
+    "under", "varje", "så", "samtidigt", "i", "med", "hos", "det", "att", "som", "för", "efter", "inför",
+    "utan", "tack", "en", "ett", "här", "den", "de", "alla", "många", "vad", "hur", "just", "iris", "snajp",
+    "supportagenten", "vår", "våra", "vårt", "ute", "kunderna", "kunder", "frågorna", "dagarna", "ofta",
+})
+_INLEDANDE_HEJ = re.compile(r"^(?:hej|hejsan|hallå)\b[^,\n]*,\s*", re.IGNORECASE)
+
+
+def tredje_person(text: str, bolag: str | None = None) -> str | None:
+    """Början av första meningen när den talar OM mottagaren i tredje person
+    ("Jonas Selén på Björkö bygg arbetar …", "Frigus säljer …"), annars None."""
+    meningar = _meningar(_brodtext(text))
+    if not meningar:
+        return None
+    forsta = _INLEDANDE_HEJ.sub("", meningar[0]).strip()
+    traff = _TREDJE_PERSON.match(forsta)
+    if traff and traff.group("namn").split()[0].casefold().strip(".,") not in _EJ_TREDJE_PERSON:
+        return traff.group(0)
+    namn = bolag_i_ingangen(forsta, bolag)
+    return namn
+
+
+#: B:s ingång (Sebbe 2026-12-18): "Utskicken får inte förklara självklara
+#: påståenden som 'ni jobbar med blablabla' utan det ska vara 'När ni arbetar
+#: med de här bitarna så skulle Iris …'". Första meningen börjar i deras
+#: arbete och knyter det till agenten, med ett av de här leden först.
+_BRYGGA = re.compile(
+    r"^(?:när|medan|mitt\s+i|mellan|under|varje\s+gång|samtidigt\s+som|så\s+länge|ute\s+på|efter)\b",
+    re.IGNORECASE,
+)
+
+
+def b_konstaterande_ingang(text: str) -> str | None:
+    """Första meningen i ett B-mejl när den bara konstaterar något om dem
+    ("Ni levererar …") i stället för att börja i deras arbete ("När ni …")."""
+    meningar = _meningar(_brodtext(text))
+    if len(meningar) < 2:
+        return None
+    forsta = _INLEDANDE_HEJ.sub("", meningar[0]).strip()
+    # "När Footnet säljer …" är bryggan med bolaget som subjekt: den ska
+    # handla om dem, i andra person.
+    if _BRYGGA.match(forsta) and re.search(r"\b(?:ni|du|er|era|ert|dig|din|dina|ditt)\b", forsta, re.IGNORECASE):
+        return None
+    return forsta[:50]
+
 
 _HALSNING = re.compile(
     r"^\s*(?:med\s+vänlig(?:a)?\s+hälsning(?:ar)?|vänliga\s+hälsningar|bästa\s+hälsningar|"
@@ -380,6 +446,14 @@ def kontrollera(
     `regler` (ett eget upplägg, app/leads/upplagg.py) går före `struktur` och
     `tak`. Utan dem gäller strukturens regler som förut."""
     text = text or ""
+    from .utkaststruktur import SNAJP_ORDTAK, ar_snajpform
+
+    # Snajps egen form (Sebbe 2026-12-18, kväll; utkaststruktur.snajp_block):
+    # B:s regler, eget ordtak, och "När vi arbetar med er …" med "du" till
+    # personen är formen, inte ett fel.
+    snajp = ar_snajpform(text) and not regler
+    if snajp:
+        regler = Grindregler(SNAJP_ORDTAK, MAX_ORD_MENING_B, True, b_regler=True)
     regler = regler or Grindregler.for_struktur(struktur, tak)
     ar_b = regler.b_regler
     fynd: list[Anmarkning] = []
@@ -410,6 +484,10 @@ def kontrollera(
         if fakta:
             lagg("registerfakta_i_ingangen", f"registerfakta i ingången (mottagaren vet redan): \"{fakta.group(0)}\"")
         slentrian = _SLENTRIAN.search(meningar[0])
+        # B börjar med flit i deras arbete, "När ni …" (Sebbe 2026-12-18); A
+        # behåller förbudet (Anton 2026-11-06).
+        if slentrian and ar_b and slentrian.group(0).casefold() == "när":
+            slentrian = None
         if slentrian:
             lagg("slentrian_ingang", f"ingången börjar med en slentrianöppning (\"{slentrian.group(0)} …\"); börja i det konkreta i deras vardag, vilka kunder de har eller vad kunderna hör av sig om")
         utbud = _UTBUD.search(meningar[0])
@@ -428,7 +506,9 @@ def kontrollera(
             lagg("kritisk_ingang", f"ingången läses som kritik av dem (\"{kritik.group(0)[:40]}\"); beskriv en utmaning i deras sorts arbete")
     tilltal = "\n".join(meningar)
     du, ni = _DU.search(tilltal), _NI.search(tilltal)
-    if du and ni:
+    if snajp:
+        pass
+    elif du and ni:
         lagg("du_och_ni", f"blandar du och ni om samma mottagare (\"{du.group(0)}\" och \"{ni.group(0)}\")")
     elif _NAMNGIVEN.match(text) and re.search(r"\bni\b", tilltal, re.IGNORECASE) and not du:
         # "Hej Per," och sedan "ni" rakt igenom (2026-10-15): till en
@@ -469,6 +549,22 @@ def kontrollera(
     svara = next((m for m in meningar[-1:] if _SVARA_ORDER.match(m)), None) or next(
         (m for m in meningar if _SVARA_KODORD.search(m)), None
     )
+    # Sebbe 2026-12-18: mejlet skrivs till dem, aldrig om dem (alla strukturer).
+    tredje = tredje_person(text, bolag)
+    if tredje and not namn:
+        lagg(
+            "tredje_person",
+            f"första meningen talar om mottagaren i tredje person (\"{tredje[:50]}\"); skriv till dem och börja "
+            "i deras arbete: \"När ni …\"",
+        )
+    if ar_b:
+        konstaterar = b_konstaterande_ingang(text)
+        if konstaterar and not tredje and not snajp:
+            lagg(
+                "b_konstaterande_ingang",
+                f"ingången konstaterar något de redan vet (\"{konstaterar}\"); börja i deras arbete och knyt det "
+                "till agenten: \"När ni …\" och vad agenten gör åt dem då",
+            )
     if svara:
         lagg("svara_sa_avslut", f"avslutet är en order (\"{svara[:50]}\"); skriv en vardaglig inbjudan")
     antal_ord = sum(len(m.split()) for m in meningar)
@@ -717,6 +813,9 @@ def _gemensam_fras(a: str, b: str, n: int = 4) -> str | None:
     return None
 
 
+_UTAN_DAR = re.compile(r"^\s*där\s+behövs\s+det\s+(?:att\s+)?", re.IGNORECASE)
+
+
 def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[Anmarkning]:
     """Batchkontrollen för ETT mejl mot de andra i samma körning.
 
@@ -726,6 +825,28 @@ def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[A
     B-mejl och ge omskrivningar som inte går att lyckas med."""
     fynd = []
     egen_ingang, egen_uppmaning = ingang(text), uppmaning(text)
+    # Snajps egen form (Sebbe 2026-12-18, kväll) börjar och slutar likadant med
+    # flit: bara samma bransch ordagrant är ett fynd.
+    from .utkaststruktur import ar_snajpform, snajp_argument
+
+    if ar_snajpform(text):
+        if egen_ingang and any(ingang(t) == egen_ingang for t in andra):
+            fynd.append(Anmarkning("samma_ingang", "Stil: samma ingång som ett annat mejl i körningen", allvarlig=True))
+        # Argumentet är det som ska vara skrivet för just dem (provet i
+        # development 2026-12-18: "innan entreprenörerna är bundna till andra
+        # avtal" i tre av sju mejl, trots listan i prompten).
+        eget_arg = _UTAN_DAR.sub("", snajp_argument(text))
+        for annan in andra:
+            fras = _gemensam_fras(eget_arg, _UTAN_DAR.sub("", snajp_argument(annan)), n=5) if eget_arg else None
+            if fras:
+                fynd.append(Anmarkning(
+                    "samma_argument",
+                    f"Stil: argumentet efter \"Där behövs det\" delar \"{fras}\" med ett annat mejl; skriv ett "
+                    "argument för just deras bransch med egna ord",
+                    allvarlig=True,
+                ))
+                break
+        return fynd
     # I B är pilotmeningen villkoret självt och står likadant i varje
     # pilotmejl (volymprovet 2026-11-05): den är ingen ingång att variera.
     pilot_i_b = struktur == "b" and "pilot" in egen_ingang

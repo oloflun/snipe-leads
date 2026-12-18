@@ -160,10 +160,14 @@ export const SKURTAK = {
  * en för stor kropp. De här stoppen når aldrig backenden och därmed inte dess
  * larm (snajp-support/app/chattlarm.py), och chatten visar inte längre
  * serverns text. Utan raden syntes de ingenstans. Slag och kund, aldrig
- * besökarens adress.
+ * besökarens adress. Kunden kommer ur besökarens kropp och klipps till
+ * LOGG_KUND_TECKEN tecken, så att en enda fråga inte kan fylla loggen.
  */
+export const LOGG_KUND_TECKEN = 64;
+
 export function loggaStopp(slag: string, kund?: string | null): void {
-  console.warn(JSON.stringify({ handelse: "chattstopp_proxy", slag, kund: kund ?? null }));
+  const klippt = kund == null ? null : Array.from(String(kund)).slice(0, LOGG_KUND_TECKEN).join("");
+  console.warn(JSON.stringify({ handelse: "chattstopp_proxy", slag, kund: klippt }));
 }
 
 /** Nyckeln för pollningens skurspärr: en räknare per adress och jobb. */

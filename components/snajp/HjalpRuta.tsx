@@ -63,7 +63,14 @@ export type Arende = {
    * kunden: vilket försök det är och om rättningen ligger i en förhandsvisning. Inga lägen,
    * koder eller grenar. Saknas eller är null när agenten inte rör ärendet.
    */
-  ka?: { forsok: number; av: number; i_forhandsvisning: boolean; aterstalls: boolean } | null;
+  ka?: {
+    forsok: number;
+    av: number;
+    i_forhandsvisning: boolean;
+    aterstalls: boolean;
+    /** Efter kundens ja (uppgift 8.2b): rättningen väntar på att släppas i main, eller kontrolleras där. Saknas i äldre svar. */
+    main?: "vantar" | "kontroll" | null;
+  } | null;
 };
 
 /** Kundens ord för lägena. De interna stegen syns bara för plattformsadmin. */
@@ -389,6 +396,15 @@ const T = {
     sv: "Vi tar bort ändringen igen, och en person hos Snajp tittar på felet.",
     en: "We are removing the change again, and a person at Snajp is looking at the issue."
   },
+  // Uppgift 8.2b: efter kundens ja, tills rättningen är kontrollerad i Snajp ("Ute i Snajp").
+  kaMainVantar: {
+    sv: "Tack! Rättningen väntar nu på att släppas i Snajp. Vi säger till när den är ute.",
+    en: "Thank you! The fix is now waiting to be released in Snajp. We will let you know when it is live."
+  },
+  kaMainKontroll: {
+    sv: "Rättningen är släppt. Vi kontrollerar att den fungerar i ert konto innan vi säger att den är ute.",
+    en: "The fix is released. We are checking that it works in your account before we say it is live."
+  },
   nyFlik: { sv: "öppnas i en ny flik", en: "opens in a new tab" },
   fungerade: { sv: "Fungerade det?", en: "Did it work?" },
   ja: { sv: "Ja", en: "Yes" },
@@ -401,6 +417,25 @@ const T = {
   andradesTill: { sv: "Läget blev", en: "Status changed to" },
   handelser: { sv: "Förlopp", en: "Progress" }
 } satisfies Record<string, Localized>;
+
+/** Ärendenumret som backenden skriver i händelsen `till_snajp`, och inget annat. */
+const ARENDENUMMER = /^[A-Z]{1,3}-[0-9A-Z]{1,12}$/;
+
+/**
+ * Händelsen `till_snajp` (byggloggens K5): det kunden stötte på är anmält som ett fel i
+ * produkten, antingen ett besked på sidan som inte sa vad kunden skulle göra härnäst eller
+ * samma läge hos flera kunder. Händelsen bär bara numret och inte vilket av dem, så meningen
+ * gäller båda och säger inte vems felet är (i det andra fallet kan hindret vara kundens eget val). Backenden lämnar bara numret, meningen runt det står här på kundens språk.
+ * Allt annat i fältet visas aldrig.
+ */
+function tillSnajp(meddelande: string | null): Localized | null {
+  const nummer = meddelande?.trim() ?? "";
+  if (!ARENDENUMMER.test(nummer)) return null;
+  return {
+    sv: `Vi har anmält det här hos oss som ärende ${nummer}, så att det rättas i Snajp.`,
+    en: `We have reported this on our side as case ${nummer}, so that it gets fixed in Snajp.`
+  };
+}
 
 /** Försöket i den kodande agentens flöde (planen 2026-12-04 del L4). */
 function kaForsok(n: number, av: number): Localized {
@@ -588,12 +623,15 @@ function FelKort({
   kort,
   arLasare,
   onAndra,
-  onVisaArenden
+  onVisaArenden,
+  ingang
 }: Readonly<{
   kort: FelKortLage;
   arLasare: boolean;
   onAndra: (nytt: FelKortLage) => void;
   onVisaArenden: () => void;
+  /** Ärendets ingång (uppgift 4.6): "chatt" när rutan står i chatten på startsidan. */
+  ingang?: "chatt";
 }>) {
   const { text, locale } = useLocale();
   const id = useId();
@@ -646,7 +684,8 @@ function FelKort({
           gjorde: kort.gjorde,
           hande: kort.hande,
           vantade: kort.vantade,
-          bild: kort.bild
+          bild: kort.bild,
+          ...(ingang ? { ingang } : {})
         })
       });
       const kropp = await readJsonBody<{ nummer?: string; kod?: string }>(svar).catch(() => null);
@@ -803,6 +842,10 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
   const testadress = sakerTestadress(arende.testversion_url);
   const handelser = arende.handelser
     .map((h) => {
+      if (h.typ === "till_snajp") {
+        const anmalt = tillSnajp(h.meddelande);
+        return anmalt ? { tid: h.tid, rad: text(anmalt) } : null;
+      }
       const ord = statusord(h.status);
       const rad = h.meddelande?.trim() || (ord ? `${text(T.andradesTill)}: ${text(ord)}` : "");
       return rad ? { tid: h.tid, rad } : null;
@@ -828,6 +871,9 @@ function ArendeKort({ arende }: Readonly<{ arende: Arende }>) {
         <p className={cn(meta, "mt-1.5")}>{text(kaForsok(arende.ka.forsok, arende.ka.av))}</p>
       ) : null}
       {arende.ka?.aterstalls ? <p className={cn(meta, "mt-1.5")}>{text(T.kaAterstalls)}</p> : null}
+      {arende.status === "i_development" && arende.ka?.main ? (
+        <p className={cn(meta, "mt-1.5")}>{text(arende.ka.main === "kontroll" ? T.kaMainKontroll : T.kaMainVantar)}</p>
+      ) : null}
 
       {handelser.length ? (
         <div className="mt-3">
@@ -977,10 +1023,27 @@ export type HjalpRutaStart = {
  * components/crm/app/HjalpOppnare.tsx). Skild från `start`, som gör rutans kort lokala
  * (förhandsvisningen).
  */
-export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => void; start?: HjalpRutaStart; utkast?: string }>) {
+export function HjalpRuta({
+  onStang,
+  start,
+  utkast,
+  plats = "meny",
+  lasare
+}: Readonly<{
+  onStang: () => void;
+  start?: HjalpRutaStart;
+  utkast?: string;
+  /**
+   * Var arket står på desktop. "meny": intill sidomenyn, som i appen. "horn": nere till höger,
+   * där chattknappen står på marknadssidorna, som saknar sidomeny (uppgift 4.5).
+   */
+  plats?: "meny" | "horn";
+  /** Läsrollen ur serverns session, där ingen DashboardProvider finns (marknadssidorna). */
+  lasare?: boolean;
+}>) {
   const { text } = useLocale();
   const dashboard = useDashboard();
-  const arLasare = start?.lasare ?? dashboard.arLasare;
+  const arLasare = start?.lasare ?? lasare ?? dashboard.arLasare;
   const rubrikId = useId();
   const rubrikRef = useRef<HTMLHeadingElement>(null);
   const [flikVal, setFlikVal] = useState<Flik>(start?.flik ?? "samtal");
@@ -1039,10 +1102,11 @@ export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => 
           arLasare={arLasare}
           onAndra={(nytt) => andraKort(kortId, nytt)}
           onVisaArenden={() => setFlikVal("arenden")}
+          ingang={plats === "horn" ? "chatt" : undefined}
         />
       );
     },
-    [kort, arLasare, andraKort]
+    [kort, arLasare, andraKort, plats]
   );
 
   const vantande = (arenden ?? []).filter(vantarPaKund);
@@ -1055,7 +1119,10 @@ export function HjalpRuta({ onStang, start, utkast }: Readonly<{ onStang: () => 
       role="dialog"
       aria-modal="false"
       aria-labelledby={rubrikId}
-      className="safe-top fixed inset-0 z-50 flex flex-col bg-paper text-ink lg:inset-auto lg:bottom-3 lg:left-[268px] lg:h-[min(46rem,calc(100dvh-1.5rem))] lg:w-[26rem] lg:overflow-hidden lg:rounded-card lg:border lg:border-ink/15 lg:shadow-lift"
+      className={cn(
+        "safe-top fixed inset-0 z-50 flex flex-col bg-paper text-ink lg:inset-auto lg:bottom-3 lg:h-[min(46rem,calc(100dvh-1.5rem))] lg:w-[26rem] lg:overflow-hidden lg:rounded-card lg:border lg:border-ink/15 lg:shadow-lift",
+        plats === "horn" ? "lg:right-6" : "lg:left-[268px]"
+      )}
     >
       <div className="flex items-start justify-between gap-3 px-4 pt-3">
         <div className="min-w-0">

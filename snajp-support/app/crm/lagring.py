@@ -780,6 +780,17 @@ async def upptagna_rader(storage: Any, tenant_id: str) -> list[dict[str, Any]]:
     return [rad for rad in map(upptagen_rad, rader) if rad]
 
 
+async def kundrader(storage: Any, tenant_id: str) -> list[dict[str, Any]]:
+    """CRM-bolagen med relationen kund, i formen `upptagen_rad` lämnar.
+    Sändspärren (app/leads/upptagna.py: kund_enligt_listan) prövar varje
+    utskick mot dem på nummer, namn och domän, inte bara på adresserna
+    (`kundadresser`): ett lead som hittades innan kunden laddade upp sina
+    kunder har ofta en annan adress än CRM:et (Sebbe 2026-12-18, Buddy AB).
+    Prospekt och leads som flyttats hit räknas inte: de bearbetas."""
+    rader = await _valj(storage, tenant_id, "crm_bolag", lika={"relation": "kund"}, levande=True)
+    return [rad for rad in map(upptagen_rad, rader) if rad]
+
+
 async def kontakta_inte_adresser(storage: Any, tenant_id: str) -> set[str]:
     """Adresser som aldrig får ett utskick enligt CRM:et: bolag och personer
     märkta kontakta inte (dit hör varje privatperson), och personerna hos ett

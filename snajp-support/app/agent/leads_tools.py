@@ -266,6 +266,7 @@ async def _queue_outreach_draft_impl(
     #: Den som svarade, när det är någon annan än kontakten: hälsningen gäller
     #: hen (Sebbe 2026-12-13). None = leadets kontakt.
     mottagare: str | None = None,
+    mottagare_signerade: bool = False,
     #: Hälsningsfrasen före signaturen (kundens tonval). None = standard.
     avslutning: str | None = None,
     #: Sätts till den slutliga brödtexten (hälsning, korrektur och kodens
@@ -308,6 +309,7 @@ async def _queue_outreach_draft_impl(
         sprak=sprak,
         epost=outreach.prospect_email if mottagare else prospekt.get("contact_email"),
         svar=bool(trad.get("last_inbound_at")),
+        signerat=bool(mottagare) and mottagare_signerade,
     )
     # Hälsningspasset kan göra "Hej Per," till "Hej," och mejlet till ni-form;
     # ämnesraden följer med (omskrivningen 2026-10-29: "Support 24/7 för dina
@@ -363,6 +365,23 @@ async def _queue_outreach_draft_impl(
             stilfynd += fynd_mot_upplagg(finalized_body, upplagg_val.upplagg)
         if ar_uppfoljning:
             stilfynd = stil.i_uppfoljning(stilfynd)
+        elif (
+            not (upplagg_val and upplagg_val.upplagg.eget)
+            and not kampanj_id
+            and int(outreach.sequence_index or 0) == 0
+        ):
+            # Ämnesraden i första mejlet (Sebbe 2026-12-18, app/leads/amnesrad.py):
+            # kvarstår ett fynd efter kedjans omskrivningar går mejlet till en
+            # människa, aldrig ut som det står. Också med ett uttryckligt A/B
+            # (development 2026-12-18: "service på portar och dörrar" köades
+            # utan skäl när B valts); bara kundens egna upplägg styr själva.
+            from ..leads import amnesrad
+            from ..textkvalitet import Anmarkning
+
+            stilfynd += [
+                Anmarkning(f.kod, f"Stil: {f.beskrivning}", allvarlig=True)
+                for f in amnesrad.fynd(subject, brodtext=finalized_body)
+            ]
         if stilfynd:
             force_review = True
             granskningsskal = "; ".join(

@@ -15,12 +15,21 @@
  * - `?sakerhet=stangd`: krävs, och aldrig öppnad
  * - `?atkomstlogg=tom`: ingen har varit här
  *
+ * Loggen bär supportagentens besök som en rad per ärende (planen 2026-12-13, uppgift 2.6,
+ * migration 216): F-058 i dag, och adminens blick på granskarens bilder av ärendet strax efter.
+ *
  * Adminens besked när kunden inte gett åtkomst visas med `?supportatkomst=nej` i Byt kund
  * och på kundens sida (Forhandsvisning.tsx: FORHANDSATGARDER).
  */
 
 type Supportatkomst = { kravs: boolean; aktiv: boolean; tillaten_till: string | null; satt_at: string | null };
-type Atkomstrad = { nar: string; kanal: "kundbesok" | "master"; atgard: "oppna" | "las" | "andra"; resurs: string; aktor: "support" | "system" };
+type Atkomstrad = {
+  nar: string;
+  kanal: "kundbesok" | "master" | "granskare";
+  atgard: "oppna" | "las" | "andra" | "granska";
+  resurs: string;
+  aktor: "support" | "system" | "agent";
+};
 
 const nu = Date.now();
 const iso = (timmar: number) => new Date(nu + timmar * 36e5).toISOString();
@@ -45,8 +54,13 @@ function start(): Supportatkomst {
 
 let lage: Supportatkomst | null = null;
 
-/** Ett kundbesök i förrgår och en läsning genom adminytan, nyaste först. Mallar, aldrig id:n. */
+/**
+ * Supportagentens besök för ett ärende och adminens blick på bilderna i dag, ett kundbesök i
+ * förrgår och en läsning genom adminytan, nyaste först. Mallar, aldrig id:n.
+ */
 const RADER: Atkomstrad[] = [
+  { nar: iso(-1.5), kanal: "master", atgard: "las", resurs: "/api/admin/plattformsarenden/{arende_id}/granskningar/{granskning_id}/bilder/{vy}", aktor: "support" },
+  { nar: iso(-2), kanal: "granskare", atgard: "granska", resurs: "arende:F-058", aktor: "agent" },
   { nar: iso(-26), kanal: "kundbesok", atgard: "las", resurs: "/api/leads/listor/{id}/items", aktor: "support" },
   { nar: iso(-26.1), kanal: "kundbesok", atgard: "andra", resurs: "/api/leads/queue/{id}", aktor: "support" },
   { nar: iso(-26.2), kanal: "kundbesok", atgard: "las", resurs: "/api/leads/queue", aktor: "support" },

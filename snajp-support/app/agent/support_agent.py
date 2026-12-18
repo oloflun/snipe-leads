@@ -34,7 +34,7 @@ from ..integrationer import handelser as integrationshandelser
 from ..integrationer import uppslag as integrationsuppslag
 from ..minne import arbetsminne
 from .. import hjalp_lagesbild, kunskapsluckor
-from ..tenants import snajp_hjalp
+from ..tenants import hjalp_samtal, snajp_hjalp
 from . import arbetsyta_siffror
 from ..moderation.abuse_gate import check_abuse, ton_instruktion
 from ..moderation.maskering import maskera_personnummer
@@ -1387,6 +1387,10 @@ async def run_support_agent(
         if talblock:
             case_context = f"{case_context}\n\n{talblock}"
             lageblock = f"{lageblock}\n\n{talblock}" if lageblock else talblock
+        # Samtalsreglerna (planen för den autonoma supportagenten, fas 7): supportskillens
+        # arbetssätt som instruktion, efter läget så att reglerna kan peka på det. Vår fasta
+        # text, och inte en källa för faktagrinden.
+        case_context = f"{case_context}\n\n{hjalp_samtal.samtalsblock()}"
         # Urvalet gäller alltid hjälpens frågor: det andra gränssnittets artiklar bort när
         # gränssnittet är känt, och plattformsadminens artiklar bort utom för plattformsadmin
         # (planen 2026-12-04, del J2 steg 10).

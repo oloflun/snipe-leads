@@ -33,7 +33,7 @@ from . import autosvar, eskalering, konversation
 # -- Mejltypen ---------------------------------------------------------------------
 
 MEJLTYPER = (
-    "intresserad", "fraga", "pris", "forhandling", "inte_nu", "nej", "vilka_ar_ni", "juridik",
+    "intresserad", "fraga", "pris", "forhandling", "inte_nu", "nej", "vilka_ar_ni", "fortydligande", "juridik",
     "avregistrering", "fel_person", "autosvar", "klagomal", "invandning", "oklart",
 )
 
@@ -44,12 +44,59 @@ _TYP_UR_KLASS = {
 }
 #: Typerna som får stå under en annan klass än sin egen.
 _FRIA_TYPER = {
-    "fraga": {"fraga", "pris", "vilka_ar_ni", "fel_person", "invandning", "oklart"},
-    "invandning": {"invandning", "pris", "fraga", "fel_person", "vilka_ar_ni"},
+    "fraga": {"fraga", "pris", "vilka_ar_ni", "fortydligande", "fel_person", "invandning", "oklart"},
+    "invandning": {"invandning", "pris", "fraga", "fel_person", "vilka_ar_ni", "fortydligande"},
     "positivt": {"intresserad", "pris", "fel_person"},
 }
 #: Typerna Iris aldrig skriver ett svar på.
 UTAN_UTKAST = frozenset({"forhandling", "juridik", "klagomal", "avregistrering", "autosvar"})
+
+#: Mottagaren förstod inte vad mejlet gällde (Sebbe 2026-12-18: Falafel
+#: Alshaam svarade "Hej, Hur menar du?" på ett mejl som bara var frågan). Ett
+#: kort svar med de här orden är ett förtydligande, vad modellen än klassar
+#: det som: det ska förklara vilka vi är och vad agenten gör för just dem.
+_FORTYDLIGANDE = re.compile(
+    r"^\W*(?:hej\W+)?(?:hur\s+menar\s+(?:du|ni)|vad\s+menar\s+(?:du|ni)|vad\s+(?:är|gäller)\s+(?:det\s+här|detta|det)|"
+    r"vad\s+(?:säljer|gör|erbjuder)\s+ni|vad\s+handlar\s+det\s+om|vad\s+är\s+iris|vem\s+är\s+(?:du|ni)|"
+    r"jag\s+(?:förstår|fattar)\s+inte|förstår\s+inte|what\s+do\s+you\s+mean|what\s+is\s+(?:this|it)|"
+    r"i\s+don'?t\s+understand|\?+)\W*",
+    re.IGNORECASE,
+)
+_FORTYDLIGANDE_MAX_ORD = 15
+
+#: Hänvisningen till en kollega (Sebbe 2026-12-18, SR Energy AB: "Ta gärna
+#: kontakt med Kim Exempel, vår projektcehef"). Verbet följt av ett namn med
+#: versal eller "vår/min …", eller "rätt/fel person". "Kontakta mig" är ingen.
+_FEL_PERSON = re.compile(
+    r"(?i:tar?\s+(?:gärna\s+)?kontakt\s+med|kontakta|vänd\s+(?:dig|er)\s+(?:hellre\s+)?till|"
+    r"hör\s+(?:gärna\s+|hellre\s+)?av\s+(?:dig|er)\s+till|prata\s+(?:hellre\s+)?med|skicka\s+(?:det|mejlet)\s+"
+    r"(?:vidare\s+)?till|please\s+contact|reach\s+out\s+to)\s+"
+    r"(?:(?i:vår|våran|vårt|min|mitt|our)\s+\w+|[A-ZÅÄÖ][a-zåäöé]+)"
+    r"|(?i:\b(?:rätt|fel)\s+person\b|\binte\s+rätt\s+(?:person|mottagare)\b|\bwrong\s+person\b)"
+    # Budi (development 2026-12-18): "Jag har vidarebefordrat ditt mail" är
+    # också en hänvisning, till någon vi inte vet namnet på.
+    r"|(?i:\b(?:har|kommer\s+att|ska|kan|att)\s+(?:bara\s+)?vidarebefordra(?:t|r)?\b|\bvidarebefordrar\b|"
+    r"\bforwarded\s+your\b)"
+)
+
+
+def ar_fel_person(body: str) -> bool:
+    """Hänvisar svaret till någon annan på bolaget?"""
+    return bool(_FEL_PERSON.search(egen_text(body)))
+
+
+def ar_fortydligande(body: str) -> bool:
+    """Är svaret en kort fråga om vad mejlet gällde ("Hur menar du?", "?")?"""
+    egen = " ".join(egen_text(body).split())
+    # Skiftlägesokänsligt: "Med vänlig hälsning / Best Regards" stod kvar med
+    # hela signaturen, och Falafels "Hur menar du?" blev 30 ord (development
+    # 2026-12-18).
+    utan_avslut = re.split(
+        r"\b(?:mvh|med\s+vänliga?|vänliga?\s+hälsningar|hälsningar|best\s+regards|kind\s+regards|regards)\b|\s/\s",
+        egen, maxsplit=1, flags=re.IGNORECASE,
+    )[0]
+    return len(utan_avslut.split()) <= _FORTYDLIGANDE_MAX_ORD and bool(_FORTYDLIGANDE.search(utan_avslut))
+
 
 _FORHANDLING = re.compile(
     r"\b(?:rabatt\w*|billigare|pruta|prutmån|bättre\s+pris|lägre\s+pris|sänk\w*\s+pris\w*|"
@@ -144,6 +191,14 @@ def avgor(klassificering: dict[str, Any], klass: str, body: str, regler: Any = N
         return Bedomning("forhandling", True, SKAL["forhandling"], False)
 
     typ = ur_modellen if ur_modellen in _FRIA_TYPER.get(klass, ()) else _TYP_UR_KLASS.get(klass, "oklart")
+    # Sebbe 2026-12-18: "Hur menar du?" är inget oklart svar och ingen fråga om
+    # adressen. Det är en mottagare som inte förstod vad vi erbjöd.
+    if klass in ("fraga", "invandning", "positivt", "oklart") and ar_fortydligande(body):
+        typ = "fortydligande"
+    elif klass in ("fraga", "invandning", "positivt", "oklart", "negativt", "aterkom") and ar_fel_person(body):
+        # SR Energy (2026-12-18): en hänvisning till en kollega är varken ett
+        # nej eller en fråga. Utkastet tackar och frågar efter kollegans adress.
+        typ = "fel_person"
     if klass in ("fraga", "invandning"):
         if "juridik" in amnen and regler["juridik"]:
             return Bedomning("juridik", True, SKAL["juridik"], False)
@@ -254,6 +309,8 @@ class Inriktning:
 #: Typerna där Iris gör ett säljförsök till i stället för att tacka och sluta
 #: (Sebbe 2026-12-15). De får längre svar och kundens underlag (svar.py).
 SALJFORSOKSTYPER = frozenset({"nej", "inte_nu"})
+#: Typerna som får ett längre svar (förklaringen behöver plats) och demolänken.
+FORKLARANDE_TYPER = frozenset({"fortydligande"})
 
 SALJFORSOK = (
     "Prospektet har tackat nej eller sagt att det inte passar nu, för första gången. Ge inte upp: gör ett, och "
@@ -337,10 +394,33 @@ INRIKTNING: dict[str, Inriktning] = {
         (("svar", "Källan, skälet och erbjudandet om borttagning."), ("kort", "Samma sak, kortare.")),
         fraga=None,
     ),
+    "fortydligande": Inriktning(
+        "Prospektet förstod inte vad mejlet gällde (\"Hur menar du?\", \"Vad är det här?\"). Det var vårt mejl "
+        "som var otydligt. Tacka kort för svaret och ta på dig oklarheten i en kort bisats. Presentera dig med "
+        "förnamn och bolaget enligt signaturen, och säg enkelt vad agenten är och vad den skulle göra för just dem, "
+        "med en konkret detalj om dem ur underlaget (vad de gör, vilka kunder, orten). Säg sedan nyttan i en mening: "
+        "vad de slipper eller får. Föreslå en kort genomgång på 15 minuter. En länk till demon läggs på i kod efter "
+        "din text: skriv ingen länk själv, men du får säga att den finns nedan. Lova inget som inte står i underlaget.",
+        (
+            ("genomgang", "Förklara, och föreslå 15 minuter där du visar konkreta exempel för deras ort och bransch."),
+            ("kort", "Samma förklaring kortare, och erbjud genomgången eller demon nedan."),
+        ),
+        fraga=None,
+    ),
     "fel_person": Inriktning(
-        "Du har skrivit till fel person. Tacka för att de sa till och fråga vem som är rätt. Har de redan nämnt en "
-        "person eller adress: tacka och säg att du hör av dig dit, utan ny fråga.",
-        (("namn", "Fråga vem det är bäst att prata med."), ("vidare", "Fråga om de kan skicka mejlet vidare.")),
+        # Sebbe 2026-12-18 (SR Energy AB bad oss ta kontakt med en kollega):
+        # svaret ska gå att skicka som det står, och få fram kollegans adress.
+        "Prospektet säger att någon annan är rätt kontakt. Tacka kort och vänligt för att de tog sig tid att "
+        "svara. Har de nämnt en person men ingen mejladress: säg att du gärna hör av dig till personen direkt, och "
+        "fråga vilken mejladress du kan nå hen på, med förnamnet om de skrev det. Har de redan gett en adress: tacka, "
+        "säg att du hör av dig dit och att du nämner att de tipsade, och ställ ingen fråga. Har de inte nämnt någon: "
+        "fråga vem som är rätt person att prata med om det mejlet gällde, och hur du når hen. Ingen pitch och ingen "
+        "ursäkt för mejlet: en mening om vad det gällde räcker om de själva verkar osäkra. Lova inget om vad du "
+        "skriver till kollegan.",
+        (
+            ("adress", "Tacka och fråga efter mejladressen till personen de nämnde, eller vem det är och hur du når hen."),
+            ("vidare", "Tacka och fråga om de vill skicka vidare mejlet till personen, eller ge dig adressen."),
+        ),
         fraga=None,
     ),
     "oklart": Inriktning(

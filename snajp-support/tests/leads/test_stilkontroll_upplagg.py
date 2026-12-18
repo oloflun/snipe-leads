@@ -87,7 +87,8 @@ _B_MEJL = [
     "Hej Anna,\n\n" + utkaststruktur.FOREBILDER["leads"][1],
     "Hej Anna,\n\n" + utkaststruktur.FOREBILDER["support"][2],
     "Hej Anna,\n\nNi kräver att era kunder svarar snabbt. Vi finns här.",
-    "Hej Anna,\n\n" + " ".join(["Vi gör mycket för er varje dag."] * 12) + " Vore det till nytta?",
+    # 18 meningar à 7 ord: över B:s tak, 90 ord sedan 2026-12-18.
+    "Hej Anna,\n\n" + " ".join(["Vi gör mycket för er varje dag."] * 18) + " Vore det till nytta?",
 ]
 _A_MEJL = [
     "Hej Anna,\n\nNi sköter tolv fastigheter i Umeå. Vår golvläggning byter golv på en vecka. Hör av dig så visar jag.",

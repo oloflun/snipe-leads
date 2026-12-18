@@ -76,7 +76,7 @@ export function Arbetsytemeny({
   publikDemo?: boolean;
 }>) {
   const { text, toggleLocale } = useLocale();
-  const { isPlatformAdmin, impersonation, vy, signedIn, userEmail, products } = useDashboard();
+  const { isPlatformAdmin, impersonation, vy, signedIn, userEmail, products, granskare } = useDashboard();
   // Admin och Demo har ingen egen yta för förloppet (menyn stänger sig): banderollen visar det.
   const { bytVyMedBesked, vybyte, loggaUt } = useSkaletsAtgarder();
   const byter = vybyte?.lage === "pagar";
@@ -110,8 +110,9 @@ export function Arbetsytemeny({
         icon={morkt ? Sun : Moon}
         onClick={() => valjTema(morkt ? "ljust" : "morkt")}
       />
-      {/* Installera som app (steg 5.18, SK-153): bara där webbläsaren erbjuder det, eller instruktionen på iOS. Aldrig i den publika demon. */}
-      <InstalleraMenyval publikDemo={publikDemo} visaInstruktion={() => oppna("installera")} />
+      {/* Installera som app (steg 5.18, SK-153): bara där webbläsaren erbjuder det, eller instruktionen på iOS. Aldrig i den
+          publika demon och aldrig för granskaren (K2): appen öppnar inloggningen. */}
+      <InstalleraMenyval publikDemo={publikDemo || Boolean(granskare)} visaInstruktion={() => oppna("installera")} />
       <Divider />
       <NavHeadingMenuItem label={text({ sv: "Kontakt", en: "Contact" })} icon={Mail} onClick={() => oppna("kontakt")} />
       <NavHeadingMenuItem label={text({ sv: "Dataskydd", en: "Data protection" })} icon={Lock} onClick={() => oppna("dataskydd")} />

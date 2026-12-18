@@ -13,6 +13,8 @@
 !agent-core
 !snajp-support/app
 !snajp-support/requirements.txt
+# Den kodande agentens grind läser gränssnittets beroenden här (app/ka/grind.py).
+!package.json
 
 # Skräp inuti de tillåtna katalogerna (sista matchning vinner).
 **/__pycache__

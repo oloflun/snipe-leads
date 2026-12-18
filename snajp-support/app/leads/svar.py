@@ -436,8 +436,9 @@ async def hantera_prospektsvar(
                 "eller budget), tar_upp_juridik (bool — avtal, villkor, juridik eller "
                 "personuppgifter). "
                 f"mejltyp (exakt ett av: {', '.join(svarston.MEJLTYPER)}; 'forhandling' är en begäran "
-                "om rabatt eller bättre villkor, 'vilka_ar_ni' frågar vilka vi är eller hur vi fick "
-                "adressen, 'fel_person' säger att någon annan är rätt kontakt, 'klagomal' är irritation, "
+                "om rabatt eller bättre villkor, 'vilka_ar_ni' frågar hur vi fick adressen eller "
+                "vem som skickar, 'fortydligande' förstod inte vad mejlet gällde eller vad vi säljer "
+                "('Hur menar du?', 'Vad är det här?', 'Vad säljer ni?'), 'fel_person' säger att någon annan är rätt kontakt, 'klagomal' är irritation, "
                 "klagomål eller hot om anmälan, 'oklart' när du inte säkert förstår svaret), "
                 "behover_manniska (bool — du är osäker, eller svaret kräver ett beslut av en människa), "
                 "manniska_skal (svenska, högst en mening, eller null). "
@@ -1111,15 +1112,19 @@ def _sprak(thread: dict[str, Any]) -> str:
     return "en" if str(thread.get("language_state") or "") == "en_confirmed" else "sv"
 
 
-def _halsa_pa(thread: dict[str, Any], prospekt: dict[str, Any], body: str) -> tuple[str | None, str | None]:
-    """(namn, adress) att hälsa på: den som skrivit under svaret, annars den
-    som svarade, annars leadets kontakt. Förut alltid kontakten i registret,
-    också när någon annan svarat."""
+def _halsa_pa(thread: dict[str, Any], prospekt: dict[str, Any], body: str) -> tuple[str | None, str | None, bool]:
+    """(namn, adress, signerat) att hälsa på: den som skrivit under svaret,
+    annars den som svarade, annars leadets kontakt. Förut alltid kontakten i
+    registret, också när någon annan svarat. `signerat`: namnet är svarets
+    egen underskrift, som styrker också ett ensamt förnamn ("Mvh Danne")."""
     adress = svarsadress.mottagare(thread) or None
-    for namn in (svarston.undertecknat(body), thread.get("svarsnamn") if thread.get("svarsadress") else None):
-        if namn and fornamn(str(namn)):
-            return str(namn), adress
-    return prospekt.get("contact_name"), prospekt.get("contact_email")
+    signerat = svarston.undertecknat(body)
+    if signerat and fornamn(str(signerat), ensamt=True):
+        return str(signerat), adress, True
+    namn = thread.get("svarsnamn") if thread.get("svarsadress") else None
+    if namn and fornamn(str(namn)):
+        return str(namn), adress, False
+    return prospekt.get("contact_name"), prospekt.get("contact_email"), False
 
 
 def _motesplaner(
@@ -1392,6 +1397,7 @@ async def _skriv_for_typ(
     # Ett första nej eller "inte nu" får ett säljförsök till (Sebbe 2026-12-15):
     # samma underlag och längd som ett sakligt svar, inte ett kort tack.
     saljforsok = typ in svarston.SALJFORSOKSTYPER
+    forklarande = typ in svarston.FORKLARANDE_TYPER
     deras = svarston.egen_text(body) + f"\n{context_pack}"
     dagar = moten.foresla_dagar(motesinst, fran=fran, antal=1) if typ == "pris" else []
 
@@ -1401,8 +1407,9 @@ async def _skriv_for_typ(
             vinkel, text,
             Krav(
                 sprak=sprak, tilltal=tilltal, fraga=inriktning.fraga, dagar=tuple(egna), idag=idag, deras_text=deras,
-                manader=frozenset({manad} if manad else ()), max_ord=120 if saljforsok else 90,
-                max_meningar=8 if saljforsok else 5,
+                manader=frozenset({manad} if manad else ()),
+                max_ord=120 if saljforsok or forklarande else 90,
+                max_meningar=8 if saljforsok or forklarande else 5,
                 kundens_ord=svarston.egen_text(body) if saljforsok else None,
             ),
             mote_data={"dagar": [d.isoformat() for d in egna], "skrivet": idag.isoformat()} if egna else None,
@@ -1510,7 +1517,7 @@ async def _skriv_svarsutkast(
     thread_id = str(thread["id"])
     company_name = thread.get("company_name") or "prospektet"
     sprak = _sprak(thread)
-    namn, adress = _halsa_pa(thread, prospekt, body)
+    namn, adress, signerat = _halsa_pa(thread, prospekt, body)
     val = svarston.normalisera(installningar.get("svarston"))
     tilltal = svarston.tilltal_for(val, svarston.egen_text(body))
     skickade = [m for m in meddelanden if m["direction"] == "outbound" and m.get("sent_at")]
@@ -1662,11 +1669,13 @@ async def _skriv_svarsutkast(
             language_state=str(thread.get("language_state") or "sv"),
             humanizer_variant=last_humanizer_variant(trace.skills_used),
             force_review=not (beslut is not None and beslut.skickas),
-            # Ett svar i ett levande samtal bär ingen demolänk.
-            demolank=False,
+            # Ett svar i ett levande samtal bär ingen demolänk, utom
+            # förtydligandet (Sebbe 2026-12-18): den som undrar vad det är får se det.
+            demolank=typ in svarston.FORKLARANDE_TYPER,
             kodstycke=vald.kodstycke,
             mote_data=mote_data,
             mottagare=namn,
+            mottagare_signerade=signerat,
             avslutning=svarston.avslutning(val, sprak),
             brodtext_ut=brodtext_ut,
         )
@@ -1678,6 +1687,7 @@ async def _skriv_svarsutkast(
         ren = normalisera_utkast(
             finalize_outreach_body(strip_markdown(bast[plan.vinkel][0]).strip()),
             kontakt=namn, bolag=prospekt.get("company_name"), sprak=sprak, epost=adress, svar=True,
+            signerat=signerat,
         ).strip()
         return f"{ren}\n\n{plan.kodstycke}" if plan.kodstycke else ren
 
@@ -1715,6 +1725,11 @@ async def _senaste_bedomning(storage, tenant_id: str, thread: dict[str, Any], bo
     return svarston.avgor({}, str(thread.get("svarsklass") or "fraga"), body, regler).som_dict()
 
 
+#: Typer som svarets egna ord får göra om till förtydligande eller fel person
+#: vid Skriv om. Aldrig klagomål, förhandling, juridik, pris eller avregistrering.
+_OMPROVAS_UR_ORDEN = frozenset({"oklart", "fraga", "invandning", "vilka_ar_ni", "intresserad", "nej", "inte_nu"})
+
+
 async def generera_svarsutkast(
     storage,
     tenant_id: str,
@@ -1743,6 +1758,14 @@ async def generera_svarsutkast(
     installningar = await storage.get_agent_settings(tenant_id, agent_type="leads")
     bedomning = await _senaste_bedomning(storage, tenant_id, thread, body, installningar.get("eskalering"))
     typ = str(bedomning["mejltyp"])
+    # Svar klassade före 2026-12-18 kunde inte bli förtydligande eller fel
+    # person (Sebbe): svarets egna ord avgör dem också vid Skriv om.
+    if typ in _OMPROVAS_UR_ORDEN:
+        egen = svarston.egen_text(body)
+        if svarston.ar_fortydligande(egen):
+            typ = "fortydligande"
+        elif svarston.ar_fel_person(egen):
+            typ = "fel_person"
     # Människan har bett om ett utkast: också ett ämne Iris annars lämnar över
     # får ett försök, med det försiktigaste uppdraget.
     if typ in svarston.UTAN_UTKAST:

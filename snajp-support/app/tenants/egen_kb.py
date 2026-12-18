@@ -138,10 +138,13 @@ async def synka_vid_uppstart(storage) -> dict[str, dict[str, int]]:
     from ..config import get_settings
     from . import snajp_hjalp, snajp_kb
 
-    hjalp = get_settings().hjalp_tenant_slug
+    settings = get_settings()
+    hjalp = settings.hjalp_tenant_slug
     egna = (
         ("snajp", snajp_kb.KB_ARTICLES, snajp_kb.FORLEGADE_RUBRIKER),
-        (hjalp, snajp_hjalp.artiklar_for(), snajp_hjalp.forlegade()),
+        # Löftesartikeln följer KA_PA (hjalp_loften.artikel): Railway startar om api när
+        # variabeln ändras, och synken här byter då artikeln.
+        (hjalp, snajp_hjalp.artiklar_for(ka_pa=settings.ka_pa), snajp_hjalp.forlegade()),
     )
     utfall: dict[str, dict[str, int]] = {}
     for slug, artiklar, forlegade in egna:

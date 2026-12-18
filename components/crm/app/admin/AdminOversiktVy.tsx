@@ -63,7 +63,7 @@ import type { EventRow, TenantRow } from "@/lib/data/admin";
 import { useLocale, type Localized } from "@/lib/i18n";
 import { formateraPris } from "@/lib/pricing";
 import { adress } from "@/lib/crm/adress";
-import { ANKARE } from "@/lib/crm/adminfelrapporter";
+import { ANKARE, KORTET_FEL } from "@/lib/crm/adminfelrapporter";
 
 /** Kundens sida under Kunder (steg 5.15). */
 const KUNDPROFIL = (bas: string, id: string) => adress(bas, `admin/kunder/${encodeURIComponent(id)}`);
@@ -404,7 +404,7 @@ export function AdminOversiktVy({
 
           <Panelkort
             id="admin-fel"
-            titel={text({ sv: "Fel och eskaleringar", en: "Errors and escalations" })}
+            titel={text(KORTET_FEL)}
             hoger={<Kortlank label={text({ sv: "Alla händelser", en: "All events" })} href={adress(bas, `admin/logg?flik=handelser`)} />}
             fot={text({ sv: `Felen de senaste ${FELFONSTER_DAGAR} dagarna, grupperade på källa och meddelande.`, en: `The errors of the last ${FELFONSTER_DAGAR} days, grouped by source and message.` })}
           >
