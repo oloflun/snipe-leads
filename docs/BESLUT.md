@@ -7,6 +7,19 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-18 (sent) — Snajps form handlar om branschen, inte om mottagaren (Sebbe)
+
+**Beslut.** Första meningen i Snajps egen form blir "Vi har kollat på hur företag arbetar inom [bransch]." i stället för "Vi har kollat på hur ni arbetar mot kunder inom [bransch].". Hela första stycket, alltså också argumentet efter "Där behövs det", handlar om hur företag i branschen arbetar och säger aldrig ni, er eller era. Det gäller nya utkast, köns osända utkast och de Gmail-utkast i team@snajp.se som ännu inte gått ut. Resten av formen är oförändrad. Ersätter ingången i beslutet nedan (2026-12-18, kväll).
+
+**Sebbes resonemang.** "ändra alla utskick så de inte handlar om hur deras företag jobbar eller hur de jobbar mot kunder. Skriv istället hur företag inom den branschen jobbar. Gäller alla framöver och de som går att skriva om nu"
+
+**I koden.**
+- `utkaststruktur.SNAJP_INGANG` är den nya ingången. Förebilderna och prompten följer den.
+- `snajpform_fynd` ger ett fynd när första stycket säger ni, er, era eller ert, så att utkastet skrivs om.
+- `ny_snajpingang` byter den gamla ingången mot den nya ordagrant. Den körs i hälsningspasset (`halsning.normalisera_utkast`), som går vid köningen, köläsningen, godkännandet, sändningen och utkastsvepet. Inget mejl i kön går alltså ut med den gamla ingången, och omskrivningen kostar inga modellanrop.
+- `ar_snajpform` känner bara igen den nya ingången. Ett första mejl med den gamla hålls därför i sändvägen tills passet har bytt den.
+- `scripts/snajpform_i_utkast.py` och Snajps instruktion i `scripts/snajp_malgrupp.py` säger detsamma.
+
 ## 2026-12-18 (kväll) — Snajps utskick skrivs i Snajps egen form (Sebbe)
 
 **Beslut.** Snajps egna utskick från Iris i struktur A (val A vid Kör Iris), om Iris och om Supportagenten, skrivs i en fast form. Den gäller både nya utkast och de som redan ligger i kön men inte har gått ut. Struktur B är oförändrad:

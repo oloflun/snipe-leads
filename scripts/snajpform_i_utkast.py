@@ -42,7 +42,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-INGANG = "Vi har kollat på hur ni arbetar mot kunder inom"
+# Den nya ingången (Sebbe 2026-12-18, sent): "hur företag arbetar inom". Den gamla
+# byts i hälsningspasset (`utkaststruktur.ny_snajpingang`) och skrivs aldrig om här.
+INGANG = "Vi har kollat på hur företag arbetar inom"
 KUNDER = ("snajp", "kund-d2ae900d")
 
 URVAL = """

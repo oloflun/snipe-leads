@@ -1,9 +1,10 @@
 """Snajps egen form (Sebbe 2026-12-18, kväll; app/leads/utkaststruktur.py).
 
 "Alla utskick som Iris gör framöver och som den har gjort ska ändras till
-precis dessa du har gjort." Formen: "Vi har kollat på hur ni arbetar mot
-kunder inom [bransch]. Där behövs det [argument].", "När vi arbetar med er
-…" och frågan om 15 minuter. Bara Snajps egna utskick; kundernas rörs inte.
+precis dessa du har gjort." Formen: "Vi har kollat på hur företag arbetar
+inom [bransch]. Där behövs det [argument].", "När vi arbetar med er …" och
+frågan om 15 minuter. Bara Snajps egna utskick; kundernas rörs inte. Ingången
+hette först "hur ni arbetar mot kunder inom"; den byts i hälsningspasset.
 """
 
 from __future__ import annotations
@@ -83,7 +84,7 @@ def test_argumentet_lases_ur_mejlet():
 
 
 def test_samma_argument_som_ett_annat_mejl_ar_ett_fynd():
-    a = ("Hej,\n\nVi har kollat på hur ni arbetar mot kunder inom bygg. Där behövs det att man når beställare "
+    a = ("Hej,\n\nVi har kollat på hur företag arbetar inom bygg. Där behövs det att man når beställare "
          "tidigt, innan entreprenörerna är bundna till andra avtal.\n\nNär vi arbetar med er hittar Iris, vår "
          "leadsagent, byggföretag.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?")
     b = a.replace("inom bygg.", "inom mark och anläggning.").replace("beställare tidigt", "kommuner i tid")
@@ -98,7 +99,7 @@ def test_samma_argument_som_ett_annat_mejl_ar_ett_fynd():
     ("Där är det viktigt att nå anläggningar", "Där behövs det att man når anläggningar"),
 ])
 def test_varianter_av_argumentets_borjan_ratttas(variant, ratt):
-    text = f"Hej,\n\nVi har kollat på hur ni arbetar mot kunder inom bygg. {variant} i tid.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?"
+    text = f"Hej,\n\nVi har kollat på hur företag arbetar inom bygg. {variant} i tid.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?"
     assert ratt in utkaststruktur.med_snajpfraga(text, namngiven_=False)
 
 
@@ -154,3 +155,28 @@ async def test_snajps_gamla_forsta_mejl_halls_men_inte_formen_eller_en_kund():
     kund, ktid = await _kund("prov-kund")
     ktrad = await _trad(kund, ktid)
     assert not await haller_fore_snajpform(kund, ktid, {**gammalt, "thread_id": ktrad["id"]})
+
+
+def test_gamla_ingangen_byts_i_halsningspasset_och_halls_annars():
+    from app.leads.halsning import normalisera_utkast
+
+    gammal = ("Hej Niklas,\n\nVi har kollat på hur ni arbetar mot kunder inom bygg. Där behövs det att man når "
+              "beställare tidigt.\n\nNär vi arbetar med er hittar Iris, vår leadsagent, byggföretag.\n\n"
+              "Har du 15 minuter nästa vecka för en kort genomgång?")
+    assert not utkaststruktur.ar_snajpform(gammal)
+    ny = normalisera_utkast(gammal, kontakt="Niklas Berg", bolag="Bolag AB")
+    assert "Vi har kollat på hur företag arbetar inom bygg. Där behövs det" in ny
+    assert utkaststruktur.ar_snajpform(ny)
+    assert normalisera_utkast(ny, kontakt="Niklas Berg", bolag="Bolag AB") == ny
+    # En kunds text utan ingången rörs inte.
+    assert utkaststruktur.ny_snajpingang("Hej,\n\nVi har kollat på er sajt.") == "Hej,\n\nVi har kollat på er sajt."
+
+
+@pytest.mark.parametrize("arg", [
+    "Där behövs det att ni når beställarna tidigt.",
+    "Där behövs det att era kunder får svar direkt.",
+])
+def test_ni_och_era_i_forsta_stycket_ar_ett_fynd(arg):
+    text = (f"Hej,\n\nVi har kollat på hur företag arbetar inom bygg. {arg}\n\nNär vi arbetar med er hittar "
+            "Iris, vår leadsagent, byggföretag.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?")
+    assert any("inte om dem" in f for f in utkaststruktur.snajpform_fynd(text, "Iris"))

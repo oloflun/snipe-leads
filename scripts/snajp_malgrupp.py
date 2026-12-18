@@ -95,7 +95,7 @@ NYCKELTALSSIGNALER = True
 MARKOR = "## Så presenterar sig Snajp i Iris utkast"
 IRIS_INSTRUKTION = f"""{MARKOR}
 
-- Snajps egna utskick i struktur A skrivs i "Mejlets form: Snajps egen" (Sebbe 2026-12-18): "Vi har kollat på hur ni arbetar mot kunder inom [bransch]. Där behövs det [branschens argument].", sedan "När vi arbetar med er …" om vad agenten gör för dem, och frågan om 15 minuter nästa vecka. Ingen pilot, ingen demo, ingen länk och ingen mening om vem bolaget är. Formen går före reglerna nedan om struktur A, avslutet, erbjudandet och ingången. Struktur B är oförändrad.
+- Snajps egna utskick i struktur A skrivs i "Mejlets form: Snajps egen" (Sebbe 2026-12-18): "Vi har kollat på hur företag arbetar inom [bransch]. Där behövs det [branschens argument]." Första stycket handlar om hur företag i branschen arbetar, aldrig om hur de själva arbetar eller arbetar mot sina kunder. Sedan "När vi arbetar med er …" om vad agenten gör för dem, och frågan om 15 minuter nästa vecka. Ingen pilot, ingen demo, ingen länk och ingen mening om vem bolaget är. Formen går före reglerna nedan om struktur A, avslutet, erbjudandet och ingången. Struktur B är oförändrad.
 - Erbjud den produkt researchen valt, och bara den. Nämn aldrig de andra agenterna.
 - Produktvalet: fastighetsbolag och förvaltare (bostäder eller lokaler) får Supportagenten, för hyresgästernas frågor och ärenden; byggföretag och hantverkare får Iris, för nya uppdrag. Andra bolag får den produkt som täcker det som rimligtvis tar mest tid hos dem.
 - Nämn aldrig kvitton, bokföring eller Kvittohanteraren: den säljs inte just nu.

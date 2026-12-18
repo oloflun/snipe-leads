@@ -303,7 +303,10 @@ def normalisera_utkast(
     också när vi inte vet namnet, så tilltalet är textens eget (Sebbe
     2026-12-13): "Hej, kul att höra! Hur ser det ut för dig på tisdag?"."""
     from .outreach_playbook import _intervallstreck, tilltala_med_ni
+    from .utkaststruktur import ny_snajpingang
 
+    # Snajps form fick ny ingång 2026-12-18 (kväll); köns mejl byts i samma pass.
+    body = ny_snajpingang(body)
     text = utan_upprepat_namn(
         sakra_halsning(body, kontakt=kontakt, bolag=bolag, sprak=sprak, epost=epost, ensamt=svar and signerat)
     )

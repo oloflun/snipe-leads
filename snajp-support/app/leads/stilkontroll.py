@@ -449,8 +449,8 @@ def kontrollera(
     from .utkaststruktur import SNAJP_ORDTAK, ar_snajpform
 
     # Snajps egen form (Sebbe 2026-12-18, kväll; utkaststruktur.snajp_block):
-    # B:s regler, eget ordtak, och ingången "Vi har kollat på hur ni arbetar
-    # …" med "du" till personen är formen, inte ett fel.
+    # B:s regler, eget ordtak, och "När vi arbetar med er …" med "du" till
+    # personen är formen, inte ett fel.
     snajp = ar_snajpform(text) and not regler
     if snajp:
         regler = Grindregler(SNAJP_ORDTAK, MAX_ORD_MENING_B, True, b_regler=True)
