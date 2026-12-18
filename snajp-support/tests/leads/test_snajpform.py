@@ -82,6 +82,16 @@ def test_argumentet_lases_ur_mejlet():
     assert utkaststruktur.snajp_argument("Hej,\n\nNär ni bygger kan Iris hjälpa.") == ""
 
 
+def test_samma_argument_som_ett_annat_mejl_ar_ett_fynd():
+    a = ("Hej,\n\nVi har kollat på hur ni arbetar mot kunder inom bygg. Där behövs det att man når beställare "
+         "tidigt, innan entreprenörerna är bundna till andra avtal.\n\nNär vi arbetar med er hittar Iris, vår "
+         "leadsagent, byggföretag.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?")
+    b = a.replace("inom bygg.", "inom mark och anläggning.").replace("beställare tidigt", "kommuner i tid")
+    assert "samma_argument" in {f.kod for f in stilkontroll.mot_andra(a, [b])}
+    egen = utkaststruktur.SNAJP_FOREBILDER["leads"][0]
+    assert stilkontroll.mot_andra("Hej,\n\n" + egen, ["Hej,\n\n" + utkaststruktur.SNAJP_FOREBILDER["leads"][1]]) == []
+
+
 def test_blocket_bar_ingen_pilot_demo_eller_lank():
     for produkt in ("Iris", "Supportagenten"):
         block = utkaststruktur.snajp_block(produkt=produkt, namngiven_=True)

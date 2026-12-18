@@ -813,6 +813,9 @@ def _gemensam_fras(a: str, b: str, n: int = 4) -> str | None:
     return None
 
 
+_UTAN_DAR = re.compile(r"^\s*där\s+behövs\s+det\s+(?:att\s+)?", re.IGNORECASE)
+
+
 def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[Anmarkning]:
     """Batchkontrollen för ETT mejl mot de andra i samma körning.
 
@@ -824,11 +827,25 @@ def mot_andra(text: str, andra: Sequence[str], *, struktur: str = "a") -> list[A
     egen_ingang, egen_uppmaning = ingang(text), uppmaning(text)
     # Snajps egen form (Sebbe 2026-12-18, kväll) börjar och slutar likadant med
     # flit: bara samma bransch ordagrant är ett fynd.
-    from .utkaststruktur import ar_snajpform
+    from .utkaststruktur import ar_snajpform, snajp_argument
 
     if ar_snajpform(text):
         if egen_ingang and any(ingang(t) == egen_ingang for t in andra):
             fynd.append(Anmarkning("samma_ingang", "Stil: samma ingång som ett annat mejl i körningen", allvarlig=True))
+        # Argumentet är det som ska vara skrivet för just dem (provet i
+        # development 2026-12-18: "innan entreprenörerna är bundna till andra
+        # avtal" i tre av sju mejl, trots listan i prompten).
+        eget_arg = _UTAN_DAR.sub("", snajp_argument(text))
+        for annan in andra:
+            fras = _gemensam_fras(eget_arg, _UTAN_DAR.sub("", snajp_argument(annan)), n=5) if eget_arg else None
+            if fras:
+                fynd.append(Anmarkning(
+                    "samma_argument",
+                    f"Stil: argumentet efter \"Där behövs det\" delar \"{fras}\" med ett annat mejl; skriv ett "
+                    "argument för just deras bransch med egna ord",
+                    allvarlig=True,
+                ))
+                break
         return fynd
     # I B är pilotmeningen villkoret självt och står likadant i varje
     # pilotmejl (volymprovet 2026-11-05): den är ingen ingång att variera.
