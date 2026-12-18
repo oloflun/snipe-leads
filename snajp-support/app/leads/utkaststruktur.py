@@ -423,7 +423,8 @@ def snajp_block(*, produkt: str | None, namngiven_: bool) -> str:
         f"Första meningen är ordagrant \"{SNAJP_INGANG} [deras bransch].\". Branschen ur researchen, så "
         "konkret att den bara passar dem (\"byggnadssmide och stålkonstruktioner\", \"djurfoder på "
         "prenumeration\", \"uthyrning av kajak och SUP\"), aldrig bara \"bygg\" eller \"handel\".",
-        f"Andra meningen börjar ordagrant \"{SNAJP_ARGUMENT}\" och är det skarpaste argumentet för "
+        f"Andra meningen börjar ordagrant \"{SNAJP_ARGUMENT}\" (aldrig \"Där krävs det\", \"Där är det viktigt\" "
+        "eller en annan variant) och är det skarpaste argumentet för "
         + (
             "Iris i just den branschen: NÄR och HUR deras kunder väljer leverantör, och varför man måste "
             "nå dem före det (\"innan upphandlingen\", \"när de renoverar\", \"före säsongen\", \"under "
@@ -506,10 +507,27 @@ def snajp_argument(text: str) -> str:
     return traff.group(0).strip() if traff else ""
 
 
+#: Modellens omskrivningar av "Där behövs det" (provet i development
+#: 2026-12-18: "Där krävs det", "Där är det avgörande med", "Där är det
+#: viktigt att nå"). Sebbe skrev formen ordagrant; de vanliga varianterna rättas i kod.
+_DAR_VARIANTER = (
+    (re.compile(r"\bDär\s+krävs\s+det\s+"), "Där behövs det "),
+    (re.compile(r"\bDär\s+är\s+det\s+(?:avgörande|viktigt|centralt|nödvändigt)\s+med\s+"), "Där behövs det "),
+    (re.compile(r"\bDär\s+är\s+det\s+(?:avgörande|viktigt|centralt|nödvändigt)\s+att\s+nå\b"), "Där behövs det att man når"),
+)
+
+
 def med_snajpfraga(text: str, *, namngiven_: bool) -> str:
     """Sista stycket blir frågan i rätt tilltal, i kod: hälsningen kan ha
-    rättats efter modellen (`tilltal.ratta_tilltal`)."""
-    stycken = str(text or "").rstrip().split("\n\n")
+    rättats efter modellen (`tilltal.ratta_tilltal`). Och argumentet börjar
+    "Där behövs det" när modellen skrivit en av de vanliga varianterna."""
+    text = str(text or "")
+    if SNAJP_ARGUMENT not in text:
+        for monster, ersattning in _DAR_VARIANTER:
+            text, antal = monster.subn(ersattning, text, count=1)
+            if antal:
+                break
+    stycken = text.rstrip().split("\n\n")
     if stycken and _SNAJP_FRAGA.search(stycken[-1].strip()):
         stycken[-1] = SNAJP_FRAGA["du" if namngiven_ else "ni"]
     return "\n\n".join(stycken)

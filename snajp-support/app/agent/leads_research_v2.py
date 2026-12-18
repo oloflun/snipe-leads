@@ -1750,6 +1750,9 @@ async def run_outreach_draft_v2(
             basta, basta_fynd = slutligt, kvar
 
     subject = strip_markdown(basta.get("subject") or "").strip()
+    if snajp and subject:
+        # Stor bokstav först, som i Sebbes ämnesrader ("byggmaterial och nya kunder" i provet 2026-12-18).
+        subject = subject[0].upper() + subject[1:]
     body = sign_off(strip_markdown(basta.get("body") or ""), tenant_name)
     # Hälsningen avgörs i kod (leads/tilltal.py): mätningen 2026-10-06 fann ett
     # påhittat förnamn och mallens platshållare i hälsningen.

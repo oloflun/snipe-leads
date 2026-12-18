@@ -92,6 +92,16 @@ def test_samma_argument_som_ett_annat_mejl_ar_ett_fynd():
     assert stilkontroll.mot_andra("Hej,\n\n" + egen, ["Hej,\n\n" + utkaststruktur.SNAJP_FOREBILDER["leads"][1]]) == []
 
 
+@pytest.mark.parametrize("variant,ratt", [
+    ("Där krävs det att man når", "Där behövs det att man når"),
+    ("Där är det avgörande med snabba svar", "Där behövs det snabba svar"),
+    ("Där är det viktigt att nå anläggningar", "Där behövs det att man når anläggningar"),
+])
+def test_varianter_av_argumentets_borjan_ratttas(variant, ratt):
+    text = f"Hej,\n\nVi har kollat på hur ni arbetar mot kunder inom bygg. {variant} i tid.\n\nHar ni 15 minuter nästa vecka för en kort genomgång?"
+    assert ratt in utkaststruktur.med_snajpfraga(text, namngiven_=False)
+
+
 def test_blocket_bar_ingen_pilot_demo_eller_lank():
     for produkt in ("Iris", "Supportagenten"):
         block = utkaststruktur.snajp_block(produkt=produkt, namngiven_=True)
