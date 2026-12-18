@@ -7,6 +7,23 @@ Ett beslut som ersätts stryks inte: det får en rad om vad som ersatte det.
 Format: datum, vem, beslutet, resonemanget (så nära beslutsfattarens ord som
 möjligt), vad det betyder i koden.
 
+## 2026-12-18 — Iris skriver till dem, aldrig om dem, och börjar i deras arbete (Sebbe)
+
+**Beslut.** Ett utskick talar aldrig om mottagaren i tredje person och konstaterar aldrig vad de gör. Första meningen i det korta mejlet (struktur B) börjar i deras arbete och knyter det till agenten: "När ni är ute på servicejobben kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som under tiden …". Agenten säljs på det den tar över i just deras vardag: för Iris tiden att hitta och kontakta nästa kund, för Supportagenten kundernas frågor medan de arbetar. Produktvalet följer vad bolaget gör, som förut (fastighetsbolag får Supportagenten, byggföretag och hantverkare Iris).
+
+**Sebbes resonemang.** Mejlet till Björkö Bygg 2026-12-17 öppnade "<namn> på Björkö bygg arbetar med byggprojekt i Göteborg", till personen själv: "Det är helt fel skrivet, inga utskick får se ut såhär framåt." Och: "Utskicken får inte förklara självklara påståenden som 'ni jobbar med blablabla' utan det ska vara 'När ni arbetar med de här bitarna så skulle Iris …'". Iris ska hitta bolagets USP:ar och sälja in leads eller support efter vad de gör.
+
+**Underlaget.** Av de 50 senaste första mejlen i Gmail (2026-12-17/18) öppnade 25 med bolaget eller en person i tredje person ("Frigus säljer …", "SM Stockholm Bygg arbetar med …", "Ingwallköket är specialister på …") eller med ett konstaterande ("Ni hjälper företag med …"). Formen som gick till development samma morgon ("Ni levererar träprodukter …") var ett konstaterande av samma slag.
+
+**I koden.**
+- `stilkontroll.tredje_person` fäller ett namn eller bolagsnamn som subjekt i första meningen, i alla strukturer och i uppföljningarna (`tredje_person`).
+- `stilkontroll.b_konstaterande_ingang` fäller en B-ingång som inte börjar i deras arbete med "När/Medan/Mitt i/Mellan … ni" (`b_konstaterande_ingang`). Fynden skrivs om i kedjan; kvarstår de går mejlet till granskning.
+- Förbudet mot "När …" som ingång (Anton 2026-11-06, `_SLENTRIAN`) gäller inte längre B. A behåller det. Skälet till förbudet var att samma öppning upprepades i mejl efter mejl; B varierar därför mellan flera bryggor, och förebilderna visar fyra.
+- Förebilderna i `utkaststruktur.FOREBILDER`, B-blocket och uppföljningens vinkel och "Om bolaget" är omskrivna efter formen. Snajps instruktion i `scripts/snajp_malgrupp.py` säger detsamma.
+- Sändkön håller köade utkast i tredje person (`scheduler.gammal_amnesrad_eller_form`), också uppföljningar.
+
+**Inte ändrat.** Struktur A:s facit (INV-LEADS-UTKAST-002) ändras bara med Antons ja. A:s ingång konstaterar fortfarande något om dem, men tredje person fälls också där.
+
 ## 2026-12-18 — Kunder uppladdade i Snajp CRM får inga utskick från Iris (Sebbe)
 
 **Beslut.** Ett bolag som kunden har i Snajp CRM med relationen kund får

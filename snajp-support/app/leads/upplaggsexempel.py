@@ -75,6 +75,8 @@ FYND_EN: dict[str, str] = {
     "slutar_med_fraga": "The email should not end with a question but does.",
     "kravande_ingang": "The opening is demanding.",
     "bolagsbeskrivning": "The email describes the recipient's own company back to them.",
+    "tredje_person": "The email talks about the recipient in the third person.",
+    "b_konstaterande_ingang": "The opening states what the recipient already knows about their own work.",
     "svara_sa_avslut": "The ending asks the recipient to just reply.",
     "for_langt": "The email is longer than the format allows.",
     "lang_mening": "A sentence is too long.",

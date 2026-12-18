@@ -763,8 +763,9 @@ def amnesparrens_kunder() -> frozenset[str]:
 
 
 def gammal_amnesrad_eller_form(message: dict | None, *, forsta: bool) -> bool:
-    """Är utkastets ämnesrad en ur den gamla listan, eller är det ett första
-    B-mejl utan stycket om vad agenten är? Bara texten; kunden prövas av
+    """Är utkastets ämnesrad en ur den gamla listan, talar mejlet om
+    mottagaren i tredje person, eller är det ett första B-mejl utan stycket om
+    vad agenten är? Bara texten; kunden prövas av
     anroparen. `forsta`: inget utgående mejl har skickats i tråden än (en
     uppföljning är kort med flit och prövas bara på ämnesraden)."""
     from . import amnesrad, utkaststruktur
@@ -774,6 +775,12 @@ def gammal_amnesrad_eller_form(message: dict | None, *, forsta: bool) -> bool:
     if amnesrad.ar_utfasat(str(message.get("subject") or "")):
         return True
     body = str(message.get("body") or "")
+    # Sebbe 2026-12-18 (Björkö Bygg): mottagaren i tredje person ("X arbetar
+    # med …") går aldrig ut, inte heller i en uppföljning.
+    from . import stilkontroll
+
+    if stilkontroll.tredje_person(body):
+        return True
     if not forsta or not utkaststruktur.ar_b(body):
         return False
     return not any(utkaststruktur.har_presentation(body, p) for p in ("Iris", "Supportagenten"))

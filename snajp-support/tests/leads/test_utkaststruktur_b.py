@@ -190,7 +190,7 @@ def test_kort_utfall_normaliseras_och_kravs_galla_en_produkt():
 
 #: Den nya formen (Sebbe 2026-12-18): ett stycke om dem och om agenten, sedan frågan.
 B_SVAR = (
-    "Hej,\n\nNi bygger åt bostadsrättsföreningar. Vi på Snajp har en AI-agent, Iris, som tar fram nya "
+    "Hej,\n\nNär ni bygger åt bostadsrättsföreningarna kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som tar fram nya "
     "företagskunder åt er och skriver första mejlet till dem.\n\nOm Iris kunde ta fram 40–50 "
     "bostadsrättsföreningar i veckan som behöver er, skulle det vara till nytta?"
 )
@@ -264,7 +264,7 @@ def miljo(monkeypatch):
 
 
 B_SVAR_PILOT = (
-    "Hej,\n\nNi bygger åt bostadsrättsföreningar. Vi på Snajp har en AI-agent, Iris, som hittar nya "
+    "Hej,\n\nNär ni bygger åt bostadsrättsföreningarna kan det ta mycket tid från försäljningen. Vi på Snajp har en AI-agent, Iris, som hittar nya "
     "företagskunder åt er. Just nu tar vi in 20 företag i en kostnadsfri pilot.\n\nOm Iris kunde ta fram "
     "40–50 bostadsrättsföreningar i veckan som behöver er, vore det intressant?"
 )

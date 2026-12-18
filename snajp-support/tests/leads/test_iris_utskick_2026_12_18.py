@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from app.leads import amnesrad, stilkontroll, svarston, utkaststruktur
+from app.leads import stilkontroll as stil
 from app.leads.discovery import landskod_krockar, mottagare
 from app.leads.halsning import fornamn as styrkt_fornamn
 from app.leads.scheduler import gammal_amnesrad_eller_form
@@ -321,3 +322,75 @@ def test_en_amnesrad_i_gemener_fangas():
 
 def test_budis_andra_svar_ar_ocksa_en_hanvisning():
     assert svarston.ar_fel_person("Tack för ditt mail. Jag förstår och det enda jag kan göra är att vidarebefordra som tidigare.")
+
+
+# -- Andra varvet: aldrig i tredje person, börja i deras arbete (Sebbe 2026-12-18) --
+
+_TREDJE_PERSON_I_GMAIL = [
+    # Första meningarna i riktiga utskick 2026-12-17/18; personnamnet är bytt.
+    ("Kim Exempel på Björkö bygg arbetar med byggprojekt i Göteborg.", "Björkö Bygg AB"),
+    ("Frigus säljer reservdelar för marina motorer till företag via er e-handelsplattform.", "Frigus AB"),
+    ("SM Stockholm Bygg arbetar med privatkunder, bostadsrättsföreningar och företag.", "SM Stockholm Bygg AB"),
+    ("Ingwallköket är specialister på att byta köksluckor och renovera kök.", "Ingwallköket AB"),
+    ("Skylt & Gravyrteknik i Sverige tillverkar kundanpassade märkskyltar.", "Skylt & Gravyrteknik i Sverige AB"),
+    ("Labkontroll Väst specialiserar sig på skyddsventilation.", "Labkontroll Väst AB"),
+    ("När Footnet säljer sina skor kommer frågorna hela dagen.", "Footnet AB"),
+]
+
+
+@pytest.mark.parametrize("forsta,bolag", _TREDJE_PERSON_I_GMAIL)
+def test_mottagaren_i_tredje_person_falls_i_varje_struktur(forsta, bolag):
+    text = f"Hej,\n\n{forsta} Vi på Snajp har en AI-agent, Iris.\n\nOm Iris kunde hitta fler, skulle det vara till nytta för er?"
+    for struktur in ("a", "b"):
+        koder = [a.kod for a in stil.kontrollera(text, struktur=struktur, bolag=bolag).anmarkningar]
+        assert {"tredje_person", "bolagsbeskrivning"} & set(koder), (struktur, koder)
+    uppf = [a.kod for a in stil.i_uppfoljning(
+        stil.kontrollera(text, bolag=bolag, regler=stil.UPPFOLJNINGSREGLER).anmarkningar)]
+    assert "tredje_person" in uppf or "bolagsbeskrivning" in uppf
+
+
+def test_b_som_konstaterar_vad_de_gor_falls():
+    text = ("Hej,\n\nNi levererar träprodukter till byggvaruhandeln. Vi på Snajp har en AI-agent, Iris, som tar "
+            "fram nya företagskunder åt er.\n\nOm Iris kunde ta fram byggvaruhus i Göteborg, skulle det vara "
+            "till nytta för er?")
+    assert "b_konstaterande_ingang" in [a.kod for a in stil.kontrollera(text, struktur="b").anmarkningar]
+
+
+@pytest.mark.parametrize("ingang", [
+    "När ni är ute på bygget kan det ta mycket tid från försäljningen.",
+    "Medan ni levererar träet till husbyggarna kan Iris, vår AI-agent här på Snajp, leta upp nästa kund.",
+    "Mitt i ett badrumsbygge är det sällan läge för er att leta efter nästa förening.",
+])
+def test_b_som_borjar_i_deras_arbete_godtas(ingang):
+    text = (f"Hej,\n\n{ingang} Vi på Snajp har en AI-agent, Iris, som tar fram nya företagskunder åt er.\n\n"
+            "Om Iris kunde ta fram byggföretag i Göteborg, skulle det vara till nytta för er?")
+    koder = [a.kod for a in stil.kontrollera(text, struktur="b", bolag="Björkö Bygg AB").anmarkningar]
+    assert not {"tredje_person", "b_konstaterande_ingang", "slentrian_ingang", "bolagsbeskrivning"} & set(koder), koder
+
+
+def test_iris_som_subjekt_ar_inte_tredje_person():
+    text = "Hej,\n\nIris tar fram nya kunder åt er medan ni bygger.\n\nSkulle det vara något?"
+    assert stil.tredje_person(text, "Björkö Bygg AB") is None
+
+
+def test_forebilderna_borjar_i_deras_arbete():
+    for produkt in ("leads", "support"):
+        for exempel in utkaststruktur.FOREBILDER[produkt]:
+            text = "Hej,\n\n" + exempel
+            assert stil.b_konstaterande_ingang(text) is None, exempel[:60]
+            assert stil.tredje_person(text) is None, exempel[:60]
+
+
+def test_koat_utkast_i_tredje_person_halls_vid_utskick():
+    forsta = {"subject": "Nya byggprojekt i Göteborg",
+              "body": "Hej,\n\nKim Exempel på Björkö bygg arbetar med byggprojekt i Göteborg. Om vår agent Iris "
+                      "kunde ta fram fler byggföretag, skulle det vara till nytta för er?"}
+    uppf = {"subject": "Re: Nya byggprojekt", "body": "Hej,\n\nPelagia Nature & Environment arbetar med "
+            "biologiska analyser, och vi på Snajp har Iris. Låter det intressant?"}
+    assert gammal_amnesrad_eller_form(forsta, forsta=True)
+    assert gammal_amnesrad_eller_form(uppf, forsta=False)
+    bra = {"subject": "Nya byggprojekt i Göteborg",
+           "body": "Hej,\n\nNär ni är ute på bygget kan det ta mycket tid från försäljningen. Vi på Snajp har en "
+                   "AI-agent, Iris, som tar fram nya företagskunder åt er.\n\nOm Iris kunde ta fram "
+                   "byggföretag i Göteborg, skulle det vara till nytta för er?"}
+    assert not gammal_amnesrad_eller_form(bra, forsta=True)

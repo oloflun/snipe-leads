@@ -80,6 +80,69 @@ def bolag_i_ingangen(text: str, bolag: str | None) -> str | None:
     forsta = re.findall(r"[\wÅÄÖåäö]+", meningar[0])[:3] if meningar else []
     return next((o for o in forsta if o.casefold() == ord_i_namn[0].casefold()), None)
 
+
+#: Mottagaren i tredje person (Sebbe 2026-12-18, Björkö Bygg): "Jonas Selén på
+#: Björkö bygg arbetar med byggprojekt i Göteborg" till Jonas själv, och 25 av
+#: 50 första mejl samma vecka öppnade "X arbetar med/erbjuder/säljer …". Mejlet
+#: skrivs TILL dem; deras namn eller bolagets namn som subjekt i första meningen
+#: är alltid fel, i varje struktur och i uppföljningarna.
+_TREDJE_PERSON_VERB = (
+    r"(?:arbetar|jobbar|erbjuder|är|säljer|levererar|utvecklar|hjälper|tillverkar|specialiserar|har|driver|"
+    r"bygger|gör|utför|håller|förser|hyr|renoverar|installerar|projekterar|sysslar|verkar|finns|tar|ser|"
+    r"skapar|producerar|importerar|distribuerar|förmedlar|vårdar|städar|transporterar|designar|konstruerar)"
+)
+_TREDJE_PERSON = re.compile(
+    r"^(?P<namn>[A-ZÅÄÖÉ][\w&.'’-]*(?:\s+(?:&\s+)?[A-ZÅÄÖÉ0-9][\w&.'’-]*){0,4})"
+    r"(?:\s+(?:på|hos|från|i)\s+[\w&.'’-]+(?:\s+[\w&.'’-]+){0,3}?)?\s+" + _TREDJE_PERSON_VERB + r"\b"
+)
+#: Ord som kan börja en mening till dem utan att vara ett namn.
+_EJ_TREDJE_PERSON = frozenset({
+    "när", "medan", "ni", "du", "er", "era", "ert", "din", "ditt", "dina", "vi", "jag", "om", "mitt", "mellan",
+    "under", "varje", "så", "samtidigt", "i", "med", "hos", "det", "att", "som", "för", "efter", "inför",
+    "utan", "tack", "en", "ett", "här", "den", "de", "alla", "många", "vad", "hur", "just", "iris", "snajp",
+    "supportagenten", "vår", "våra", "vårt", "ute", "kunderna", "kunder", "frågorna", "dagarna", "ofta",
+})
+_INLEDANDE_HEJ = re.compile(r"^(?:hej|hejsan|hallå)\b[^,\n]*,\s*", re.IGNORECASE)
+
+
+def tredje_person(text: str, bolag: str | None = None) -> str | None:
+    """Början av första meningen när den talar OM mottagaren i tredje person
+    ("Jonas Selén på Björkö bygg arbetar …", "Frigus säljer …"), annars None."""
+    meningar = _meningar(_brodtext(text))
+    if not meningar:
+        return None
+    forsta = _INLEDANDE_HEJ.sub("", meningar[0]).strip()
+    traff = _TREDJE_PERSON.match(forsta)
+    if traff and traff.group("namn").split()[0].casefold().strip(".,") not in _EJ_TREDJE_PERSON:
+        return traff.group(0)
+    namn = bolag_i_ingangen(forsta, bolag)
+    return namn
+
+
+#: B:s ingång (Sebbe 2026-12-18): "Utskicken får inte förklara självklara
+#: påståenden som 'ni jobbar med blablabla' utan det ska vara 'När ni arbetar
+#: med de här bitarna så skulle Iris …'". Första meningen börjar i deras
+#: arbete och knyter det till agenten, med ett av de här leden först.
+_BRYGGA = re.compile(
+    r"^(?:när|medan|mitt\s+i|mellan|under|varje\s+gång|samtidigt\s+som|så\s+länge|ute\s+på|efter)\b",
+    re.IGNORECASE,
+)
+
+
+def b_konstaterande_ingang(text: str) -> str | None:
+    """Första meningen i ett B-mejl när den bara konstaterar något om dem
+    ("Ni levererar …") i stället för att börja i deras arbete ("När ni …")."""
+    meningar = _meningar(_brodtext(text))
+    if len(meningar) < 2:
+        return None
+    forsta = _INLEDANDE_HEJ.sub("", meningar[0]).strip()
+    # "När Footnet säljer …" är bryggan med bolaget som subjekt: den ska
+    # handla om dem, i andra person.
+    if _BRYGGA.match(forsta) and re.search(r"\b(?:ni|du|er|era|ert|dig|din|dina|ditt)\b", forsta, re.IGNORECASE):
+        return None
+    return forsta[:50]
+
+
 _HALSNING = re.compile(
     r"^\s*(?:med\s+vänlig(?:a)?\s+hälsning(?:ar)?|vänliga\s+hälsningar|bästa\s+hälsningar|"
     r"hälsningar|mvh|ha\s+en\s+(?:bra|fin|trevlig)\s+(?:dag|helg))\b",
@@ -413,6 +476,10 @@ def kontrollera(
         if fakta:
             lagg("registerfakta_i_ingangen", f"registerfakta i ingången (mottagaren vet redan): \"{fakta.group(0)}\"")
         slentrian = _SLENTRIAN.search(meningar[0])
+        # B börjar med flit i deras arbete, "När ni …" (Sebbe 2026-12-18); A
+        # behåller förbudet (Anton 2026-11-06).
+        if slentrian and ar_b and slentrian.group(0).casefold() == "när":
+            slentrian = None
         if slentrian:
             lagg("slentrian_ingang", f"ingången börjar med en slentrianöppning (\"{slentrian.group(0)} …\"); börja i det konkreta i deras vardag, vilka kunder de har eller vad kunderna hör av sig om")
         utbud = _UTBUD.search(meningar[0])
@@ -472,6 +539,22 @@ def kontrollera(
     svara = next((m for m in meningar[-1:] if _SVARA_ORDER.match(m)), None) or next(
         (m for m in meningar if _SVARA_KODORD.search(m)), None
     )
+    # Sebbe 2026-12-18: mejlet skrivs till dem, aldrig om dem (alla strukturer).
+    tredje = tredje_person(text, bolag)
+    if tredje and not namn:
+        lagg(
+            "tredje_person",
+            f"första meningen talar om mottagaren i tredje person (\"{tredje[:50]}\"); skriv till dem och börja "
+            "i deras arbete: \"När ni …\"",
+        )
+    if ar_b:
+        konstaterar = b_konstaterande_ingang(text)
+        if konstaterar and not tredje:
+            lagg(
+                "b_konstaterande_ingang",
+                f"ingången konstaterar något de redan vet (\"{konstaterar}\"); börja i deras arbete och knyt det "
+                "till agenten: \"När ni …\" och vad agenten gör åt dem då",
+            )
     if svara:
         lagg("svara_sa_avslut", f"avslutet är en order (\"{svara[:50]}\"); skriv en vardaglig inbjudan")
     antal_ord = sum(len(m.split()) for m in meningar)

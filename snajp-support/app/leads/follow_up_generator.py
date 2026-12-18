@@ -129,10 +129,11 @@ MAX_STOPP = 3
 _VINKLAR: dict[int, str] = {
     1: (
         "Vinkel: en NY, konkret sak om dem som inte stod i förra mejlet, ur \"Nytt om bolaget\", och "
-        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: en kort mening ur \"Om bolaget "
-        "(vad de gör)\" och vad produkten gör för just dem; saknas båda, ett konkret exempel på vad produkten gör "
+        "sedan i en egen mening vad produkten gör åt den. Saknas det avsnittet: börja i deras arbete ur \"Om "
+        "bolaget (vad de gör)\" (\"När ni …\") och vad produkten gör åt dem då; saknas båda, ett konkret exempel på vad produkten gör "
         "och inget om bolaget. Säg vem som skriver (\"Vi på <avsändaren> …\"): mottagaren minns sällan förra "
-        "mejlet. Erbjudandet kort, och en lätt fråga sist. Två till fyra meningar."
+        "mejlet. Skriv till dem, aldrig om dem: bolagets namn är aldrig subjekt. Erbjudandet kort, och en lätt "
+        "fråga sist. Två till fyra meningar."
     ),
     2: (
         "Vinkel: EN ny sak till, en detalj om hur det går till eller vad de slipper. En eller två korta meningar och "
@@ -487,9 +488,11 @@ def _om_bolaget(lage: str, citat: list[str]) -> str:
     if verksamhet:
         return (
             "## Om bolaget (vad de gör)\n" + "\n".join(f"- {r}" for r in verksamhet) + "\n"
-            "Inget nytt om dem. Börja med EN kort mening om vad de gör eller vilka kunder de har, med andra ord än "
-            "förra mejlet, och knyt produkten till just det. Inga siffror, ingen adress, inget om anställda, "
-            "omsättning eller register.\n\n"
+            "Inget nytt om dem. Konstatera inte vad de gör (det vet de) och skriv aldrig om dem i tredje person "
+            "(aldrig bolagets eller en persons namn som subjekt, Sebbe 2026-12-18). Börja i deras arbete och knyt "
+            "produkten till det, med andra ord än förra mejlet: \"När ni …\" eller \"Medan ni …\" och vad "
+            "produkten gör åt dem då. Inga siffror, ingen adress, inget om anställda, omsättning eller "
+            "register.\n\n"
         )
     return (
         "## Om bolaget\nVi vet inget nytt om dem. Skriv ingenting om bolaget, branschen eller orten: "

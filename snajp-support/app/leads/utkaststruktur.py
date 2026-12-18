@@ -27,6 +27,14 @@ konkret, sann sak om just dem ur researchen och (2) vem som skriver och vad
 agenten gör, i en eller två meningar, och sedan frågan i eget stycke.
 Stilgrinden fäller ett B-mejl utan stycket (`b_utan_presentation`).
 
+Samma dag, andra varvet (Björkö Bygg fick "Jonas Selén på Björkö bygg
+arbetar med byggprojekt i Göteborg"): stycket konstaterar aldrig vad de gör
+och talar aldrig om dem i tredje person. Det börjar i deras arbete och knyter
+det till agenten ("När ni är ute på servicejobben kan det ta mycket tid från
+försäljningen. Vi på Snajp har en AI-agent, Iris, som under tiden …").
+Stilgrinden fäller `tredje_person` i alla mejl och `b_konstaterande_ingang`
+i B.
+
 ## Utfallet frågan bygger på
 
 Kundens korta utfall per produkt (`erbjudanden.kort_utfall`, t.ex. Snajps
@@ -104,41 +112,44 @@ FOREBILDER: dict[str | None, tuple[str, ...]] = {
     # Sebbe 2026-12-18: frågan står kvar, men först ett stycke om dem och om
     # vad agenten är. Bolagen är påhittade; formen är det som följs. "\n\n"
     # är stycket.
+    # Sebbe 2026-12-18, andra varvet (Björkö Bygg): ingången konstaterar
+    # aldrig vad de gör ("Ni levererar …", "X arbetar med …"), den börjar i
+    # deras arbete och knyter det till agenten: "När ni …".
     "leads": (
-        "Ni gör ventilationsservice åt fastighetsbolag och bostadsrättsföreningar i Västerbotten. "
-        "Vi på Snajp har en AI-agent, Iris, som tar fram nya företagskunder åt bolag som ert och "
-        "skriver ett personligt första mejl till var och en, som ni godkänner innan något skickas."
+        "När ni är ute på servicejobben hos fastighetsbolagen kan det ta mycket tid från försäljningen. "
+        "Vi på Snajp har en AI-agent, Iris, som under tiden tar fram nya företagskunder åt er och skriver "
+        "ett personligt första mejl till var och en, som ni godkänner innan något skickas."
         "\n\nOm Iris kunde ta fram 40–50 fastighetsbolag och föreningar i veckan som behöver "
         "ventilationsservice, skulle det vara till nytta för er?",
-        "Ni levererar kaffe och fikabröd till kontor runt Göteborg. Vi på Snajp har byggt Iris, en "
-        "AI-agent som letar upp företag som passar er och skriver första mejlet till dem åt er."
+        "Medan ni bakar och kör ut till kontoren på morgonen kan Iris, vår AI-agent här på Snajp, leta "
+        "upp fler företag som vill ha fikat levererat och skriva första mejlet till dem åt er."
         "\n\nOm Iris varje vecka tog fram kontor och konferensanläggningar i Göteborg som kan bli "
         "nya kunder, skulle det hjälpa er?",
-        "Ni håller kurser i heta arbeten och första hjälpen för byggföretag. Vi på Snajp har en "
-        "AI-agent, Iris, som hittar nya företagskunder och skriver det första mejlet åt er. Den finns "
-        "just nu i en kostnadsfri pilot för 20 företag."
+        "Mellan era kurstillfällen blir det lätt kort om tid att hitta nästa företag att utbilda. Vi på "
+        "Snajp har en AI-agent, Iris, som hittar nya företagskunder och skriver det första mejlet åt er. "
+        "Den finns just nu i en kostnadsfri pilot för 20 företag."
         "\n\nOm Iris tog fram byggföretag i regionen som behöver utbilda sin personal, vore det "
         "intressant för er?",
 
         # Sebbe 2026-12-18: "Det är bra utskick. Behåll dessa och liknande. De
         # får vi svar på." Frågan som han skrev den, stycket före anpassat.
-        "Ni bygger om badrum och kök åt bostadsrättsföreningar och fastighetsägare i Uppsala. Vi på "
-        "Snajp har en AI-agent, Iris, som letar upp företag som passar er."
+        "När ni står mitt i ett badrumsbygge är det sällan läge att leta efter nästa förening att "
+        "renovera åt. Vi på Snajp har en AI-agent, Iris, som gör det åt er."
         "\n\nOm vår agent Iris kunde hitta och kvalificera nya kunder åt er, skriva det första mejlet "
         "till dem och följa upp dem, skulle det vara till nytta för er?",
     ),
     "support": (
-        "Ni hyr ut släpvagnar och maskiner i Luleå, och kunderna frågar ofta om lediga datum och "
-        "priser. Vi på Snajp har en Supportagent som svarar på sådana frågor direkt i chatten och "
-        "mejlen, utifrån er egen information, och lämnar över när den inte är säker."
+        "När ni har maskinerna ute hos kunderna kommer frågorna om lediga datum och priser ändå hela "
+        "dagen. Vi på Snajp har en Supportagent som svarar på dem direkt i chatten och mejlen, utifrån er "
+        "egen information, och lämnar över när den inte är säker."
         "\n\nOm den svarade på frågorna om lediga datum och priser dygnet runt, skulle det frigöra "
         "tid för er?",
-        "Ni har många kurser med olika datum och intyg. Vi på Snajp har byggt en Supportagent som "
-        "svarar på kundernas frågor utifrån er egen information, även kvällar och helger."
+        "Medan ni står i kurslokalen kommer frågorna om datum och intyg in i mejlen. Vi på Snajp har en "
+        "Supportagent som svarar kunderna utifrån er egen information, även kvällar och helger."
         "\n\nOm den tog frågorna om datum och intyg i chatten och mejlen, skulle det vara användbart?",
-        "Ni säljer arbetskläder till hantverkare, och frågorna om storlekar och leveranser kommer hela "
-        "dagen. Vi på Snajp har en Supportagent, just nu i en kostnadsfri pilot för 20 företag, som "
-        "svarar på sådana frågor utifrån er egen information."
+        "När ni plockar och packar ordrarna kan frågorna om storlekar och leveranser ta mycket tid. Vi på "
+        "Snajp har en Supportagent, just nu i en kostnadsfri pilot för 20 företag, som svarar på sådana "
+        "frågor utifrån er egen information."
         "\n\nOm den svarade era kunder direkt, även efter stängning, låter det som något för er?",
     ),
 }
@@ -180,15 +191,24 @@ def block(
         "## Mejlets struktur: B, kort, personligt och tydligt",
         "Mejlet är ett kort, personligt meddelande till just det här bolaget, inte ett säljmejl. Mottagaren "
         "ska efter tio sekunder veta vem som skriver, vad agenten är och vad den skulle göra för just dem. "
+        "Sälj på det som är värt mest för just dem: den del av deras arbete agenten tar över. "
         "Det går före skrivstilens regler om ingång, stycken och avslut. Efter hälsningen, två stycken "
         "med en tom rad emellan:",
         "\n### Första stycket (två, högst tre meningar, högst 50 ord)",
-        "(1) En mening om något konkret och sant om just dem ur researchen: vad de gör, för vilka kunder "
-        "och var. Skriv till dem (\"Ni …\"), inte om dem, och aldrig bolagsnamnet som subjekt. Inget "
-        "problem och ingen kritik: aldrig vad de eller deras kunder kräver, förväntar sig, behöver eller "
-        "måste, och ingen uppräkning av sortimentet eller märken. Påstå aldrig att något är nytt, nyligen "
-        "hänt, växer, rekryterar eller öppnar om inte researchen säger det med en källa.",
-        f"(2) En mening som presenterar avsändaren och agenten: \"{vi} har …\" och vad {namn} gör, "
+        "(1) Börja i deras arbete och knyt det till agenten (Sebbe 2026-12-18). Första meningen börjar "
+        "med \"När ni …\", \"Medan ni …\", \"Mitt i …\" eller \"Mellan …\" och tar en konkret sak de gör "
+        "i vardagen ur researchen (tar_mest_tid_hos_dem, deras sidor): vilket arbete och för vilka kunder. "
+        "Den säger vad som då får stå tillbaka, och det är det agenten tar hand om: "
+        + ("att hitta och kontakta nästa kund, alltså försäljningen."
+           if leads else "kundernas frågor, som kommer in medan de arbetar.")
+        + " Konstatera aldrig vad de gör som ett eget påstående (\"Ni levererar …\", \"Ni arbetar med …\"): "
+        "det vet de redan. Skriv aldrig om dem i tredje person: aldrig bolagets namn, en persons namn eller "
+        "\"de\" som subjekt. Ingen kritik: aldrig att de brister, missar eller inte hinner, och aldrig vad "
+        "de eller deras kunder kräver, förväntar sig, behöver eller måste. Ingen uppräkning av sortimentet. "
+        "Påstå aldrig att något är nytt, växer, rekryterar eller öppnar om inte researchen säger det med "
+        "en källa.",
+        f"(2) Avsändaren och agenten: \"{vi} har …\" och vad {namn} gör åt dem i just det läget (får stå "
+        "i samma mening som (1): \"… kan Iris, vår AI-agent här på Snajp, …\"), "
         + (
             "konkret för dem: tar fram nya företagskunder av den sort som passar dem och skriver ett "
             "personligt första mejl till var och en, som de godkänner innan något skickas."
