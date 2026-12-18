@@ -94,6 +94,7 @@ FYND_EN: dict[str, str] = {
     "fel_agent": "The email names the wrong agent.",
     "snajp_produkt_hos_kund": "The email names Snajp's own products instead of the customer's.",
     "samma_ingang": "The opening is the same as another email's in the run.",
+    "samma_argument": "The argument for the industry repeats the wording of another email.",
     "samma_konstruktion": "The opening is built like another email's in the run.",
     "samma_fras": "The opening shares a phrase with another email in the run.",
     "samma_uppmaning": "The call to action is the same as another email's in the run.",
